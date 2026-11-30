@@ -7,26 +7,65 @@ require_once __DIR__ . '/../../../api/config.php';
 require_once __DIR__ . '/../../../api/wa_gateway_client.php';
 
 /**
- * Resolve teaching/attendance availability days per active PTK (users.id) from sch_kesediaan x sch_jam_belajar.
- * Returns [user_id => ['Senin' => true, ...]] for teachers present in sch_kesediaan, or null for non-KBM PTK / unset.
+ * Roles/tupoksi that are required to attend every working day regardless of KBM schedule (sch_kesediaan).
  */
-function wa_get_guru_kesediaan_days_map() {
+function wa_is_wajib_masuk_setiap_hari($tupoksi, $jabatan = '')
+{
+    $combined = strtolower(trim((string) $tupoksi . ' ' . (string) $jabatan));
+    if ($combined === '') {
+        return false;
+    }
+    $keywords = [
+        'wakil kepala',
+        'waka',
+        'kepala tu',
+        'ka. tu',
+        'tenaga administrasi',
+        'tata usaha',
+        'it-support',
+        'it support',
+        'pustakawan',
+        'perpustakaan',
+        'tenaga kebersihan',
+        'kebersihan',
+        'tenaga keamanan',
+        'satpam',
+        'keamanan'
+    ];
+    foreach ($keywords as $kw) {
+        if (strpos($combined, $kw) !== false) {
+            return true;
+        }
+    }
+    $tLower = strtolower(trim((string) $tupoksi));
+    return in_array($tLower, ['tu', 'it'], true);
+}
+
+/**
+ * Resolve teaching/attendance availability days per active PTK (users.id) from sch_kesediaan x sch_jam_belajar.
+ * Returns [user_id => ['Senin' => true, ...]] for KBM teachers present in sch_kesediaan, or null for mandatory daily roles / unset.
+ */
+function wa_get_guru_kesediaan_days_map()
+{
     $map = [];
     try {
-        $users = db()->query("SELECT id, username, kode_guru, nama_lengkap FROM users WHERE role = 'guru' AND status = 1")->fetchAll(PDO::FETCH_ASSOC);
+        $users = db()->query("SELECT id, username, kode_guru, nama_lengkap, tupoksi, jabatan FROM users WHERE role = 'guru' AND status = 1")->fetchAll(PDO::FETCH_ASSOC);
         $schGurus = db()->query("SELECT id, kode_guru, singkatan, nama_guru FROM sch_guru")->fetchAll(PDO::FETCH_ASSOC);
 
         $byKode = [];
         $bySingkatan = [];
         $byNama = [];
         foreach ($schGurus as $sg) {
-            $sgId = (int)$sg['id'];
-            $k = strtolower(trim((string)($sg['kode_guru'] ?? '')));
-            $s = strtolower(trim((string)($sg['singkatan'] ?? '')));
-            $n = strtolower(trim((string)($sg['nama_guru'] ?? '')));
-            if ($k !== '') $byKode[$k] = $sgId;
-            if ($s !== '') $bySingkatan[$s] = $sgId;
-            if ($n !== '') $byNama[$n] = $sgId;
+            $sgId = (int) $sg['id'];
+            $k = strtolower(trim((string) ($sg['kode_guru'] ?? '')));
+            $s = strtolower(trim((string) ($sg['singkatan'] ?? '')));
+            $n = strtolower(trim((string) ($sg['nama_guru'] ?? '')));
+            if ($k !== '')
+                $byKode[$k] = $sgId;
+            if ($s !== '')
+                $bySingkatan[$s] = $sgId;
+            if ($n !== '')
+                $byNama[$n] = $sgId;
         }
 
         $kesediaanDays = [];
@@ -36,18 +75,23 @@ function wa_get_guru_kesediaan_days_map() {
             JOIN sch_jam_belajar jb ON ks.jam_belajar_id = jb.id
         ");
         while ($row = $stmtK->fetch(PDO::FETCH_ASSOC)) {
-            $gid = (int)$row['guru_id'];
-            $h = ucfirst(strtolower(trim((string)$row['hari'])));
+            $gid = (int) $row['guru_id'];
+            $h = ucfirst(strtolower(trim((string) $row['hari'])));
             if ($gid > 0 && $h !== '') {
                 $kesediaanDays[$gid][$h] = true;
             }
         }
 
         foreach ($users as $u) {
-            $uid = (int)$u['id'];
-            $uName = strtolower(trim((string)($u['username'] ?? '')));
-            $uKode = strtolower(trim((string)($u['kode_guru'] ?? '')));
-            $uNama = strtolower(trim((string)($u['nama_lengkap'] ?? '')));
+            $uid = (int) $u['id'];
+            if (wa_is_wajib_masuk_setiap_hari($u['tupoksi'] ?? '', $u['jabatan'] ?? '')) {
+                $map[$uid] = null;
+                continue;
+            }
+
+            $uName = strtolower(trim((string) ($u['username'] ?? '')));
+            $uKode = strtolower(trim((string) ($u['kode_guru'] ?? '')));
+            $uNama = strtolower(trim((string) ($u['nama_lengkap'] ?? '')));
 
             $schGuruId = null;
             if ($uName !== '' && isset($byKode[$uName])) {
@@ -75,8 +119,10 @@ function wa_get_guru_kesediaan_days_map() {
 /**
  * Direct function to generate & send Teacher Attendance Report to configured WA Group
  */
-function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
-    if (!$tanggal) $tanggal = date('Y-m-d');
+function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk')
+{
+    if (!$tanggal)
+        $tanggal = date('Y-m-d');
 
     $sendUrl = wa_gateway_endpoint_url('send');
 
@@ -87,19 +133,33 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
 
     // Indonesian Day and Month Names
     $days = [
-        'Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa',
-        'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'
+        'Sunday' => 'Minggu',
+        'Monday' => 'Senin',
+        'Tuesday' => 'Selasa',
+        'Wednesday' => 'Rabu',
+        'Thursday' => 'Kamis',
+        'Friday' => 'Jumat',
+        'Saturday' => 'Sabtu'
     ];
     $months = [
-        1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
-        5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
-        9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'
+        1 => 'Januari',
+        2 => 'Februari',
+        3 => 'Maret',
+        4 => 'April',
+        5 => 'Mei',
+        6 => 'Juni',
+        7 => 'Juli',
+        8 => 'Agustus',
+        9 => 'September',
+        10 => 'Oktober',
+        11 => 'November',
+        12 => 'Desember'
     ];
 
     $ts = strtotime($tanggal);
     $dayName = $days[date('l', $ts)] ?? date('l', $ts);
     $d = date('j', $ts);
-    $m = (int)date('n', $ts);
+    $m = (int) date('n', $ts);
     $y = date('Y', $ts);
     $dateFormatted = "{$dayName}, {$d} " . ($months[$m] ?? '') . " {$y}";
     $currentTime = date('H:i') . ' WIB';
@@ -109,9 +169,11 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
 
     // Fetch teachers with mapped PINs ordered by PIN numerical value ASC
     $jamMulaiPulang = get_setting('wa_guru_mulai_pulang', '13:00:00');
-    if (strlen($jamMulaiPulang) === 5) $jamMulaiPulang .= ':00';
+    if (strlen($jamMulaiPulang) === 5)
+        $jamMulaiPulang .= ':00';
     $waktuIstirahatMulai = get_setting('waktu_istirahat_guru_mulai', '12:00:00');
-    if (strlen($waktuIstirahatMulai) === 5) $waktuIstirahatMulai .= ':00';
+    if (strlen($waktuIstirahatMulai) === 5)
+        $waktuIstirahatMulai .= ':00';
 
     // Fetch teachers with mapped PINs ordered by PIN numerical value ASC
     $stmtG = db()->query("
@@ -136,11 +198,12 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
         ORDER BY waktu_absen ASC
     ");
     $stmtLogs->execute([$tanggal]);
-    
+
     $rawLogs = [];
     while ($row = $stmtLogs->fetch()) {
         $pin = $row['clean_pin'];
-        if (!isset($rawLogs[$pin])) $rawLogs[$pin] = [];
+        if (!isset($rawLogs[$pin]))
+            $rawLogs[$pin] = [];
         $rawLogs[$pin][] = $row['jam'];
     }
 
@@ -158,7 +221,7 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
             if ($last >= $cutoffPulangTap) {
                 $pulang = $last;
             }
-            
+
             // Evaluasi jam istirahat: cari scan di antara waktu istirahat mulai dan jam pulang
             foreach ($scans as $scan) {
                 if ($scan !== $first && $scan !== $pulang && $scan >= $waktuIstirahatMulai) {
@@ -167,7 +230,7 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
                 }
             }
         }
-        
+
         $eAbsenLogs[$pin] = [
             'jam_masuk' => $masuk,
             'jam_istirahat' => $istirahat,
@@ -194,11 +257,11 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
     $countPulang = 0;
 
     foreach ($teachers as $t) {
-        $tid = (int)$t['id'];
+        $tid = (int) $t['id'];
         $nama = strtoupper(trim($t['nama']));
         $cleanPin = $t['clean_pin'];
         $displayNo = (!empty($cleanPin)) ? $cleanPin : $no;
-        $numPadded = sprintf('%02d.', (int)$displayNo);
+        $numPadded = sprintf('%02d.', (int) $displayNo);
 
         $jamMasuk = ($cleanPin && isset($eAbsenLogs[$cleanPin]) && !empty($eAbsenLogs[$cleanPin]['jam_masuk'])) ? substr($eAbsenLogs[$cleanPin]['jam_masuk'], 0, 5) : null;
         $jamIstirahat = ($cleanPin && isset($eAbsenLogs[$cleanPin]) && !empty($eAbsenLogs[$cleanPin]['jam_istirahat'])) ? substr($eAbsenLogs[$cleanPin]['jam_istirahat'], 0, 5) : null;
@@ -297,11 +360,11 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
     }
 
     $header = "━━━━━━━━━━━━━━━━━━━━\n"
-            . "{$headerTitle}\n"
-            . "🏫 *{$namaSekolah}*\n"
-            . "🗓️ *Tanggal:* {$dateFormatted}\n"
-            . "⏰ *Waktu Update:* {$currentTime}\n"
-            . "━━━━━━━━━━━━━━━━━━━━\n\n";
+        . "{$headerTitle}\n"
+        . "🏫 *{$namaSekolah}*\n"
+        . "🗓️ *Tanggal:* {$dateFormatted}\n"
+        . "⏰ *Waktu Update:* {$currentTime}\n"
+        . "━━━━━━━━━━━━━━━━━━━━\n\n";
 
     $body = !empty($lines) ? implode("\n\n", $lines) : "_Tidak ada guru yang memiliki jam kesediaan hadir pada hari ini._";
 
@@ -312,26 +375,36 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
         $footer .= "*📊 RINGKASAN KEHADIRAN:*\n";
         $footer .= "👥 *Total Guru* : {$totalGuru} Orang\n";
         $footer .= "✅ *Hadir* : {$countHadir} Orang\n";
-        if ($countSakit > 0) $footer .= "🏥 *Sakit* : {$countSakit} Orang\n";
-        if ($countIzin > 0) $footer .= "📝 *Izin* : {$countIzin} Orang\n";
-        if ($countAlpha > 0) $footer .= "❌ *NN / TH / TA / BA* : {$countAlpha} Orang\n";
+        if ($countSakit > 0)
+            $footer .= "🏥 *Sakit* : {$countSakit} Orang\n";
+        if ($countIzin > 0)
+            $footer .= "📝 *Izin* : {$countIzin} Orang\n";
+        if ($countAlpha > 0)
+            $footer .= "❌ *NN / TH / TA / BA* : {$countAlpha} Orang\n";
     } elseif ($tipe === 'istirahat') {
         $footer .= "*📊 RINGKASAN ISTIRAHAT:*\n";
         $footer .= "👥 *Total Guru* : {$totalGuru} Orang\n";
         $footer .= "☕ *Hadir Istirahat* : {$countIstirahat} Orang\n";
         $belumIstirahat = $totalGuru - $countIstirahat - $countSakit - $countIzin;
-        if ($belumIstirahat > 0) $footer .= "⏳ *Belum Istirahat* : {$belumIstirahat} Orang\n";
-        if ($countSakit > 0) $footer .= "🏥 *Sakit* : {$countSakit} Orang\n";
-        if ($countIzin > 0) $footer .= "📝 *Izin* : {$countIzin} Orang\n";
+        if ($belumIstirahat > 0)
+            $footer .= "⏳ *Belum Istirahat* : {$belumIstirahat} Orang\n";
+        if ($countSakit > 0)
+            $footer .= "🏥 *Sakit* : {$countSakit} Orang\n";
+        if ($countIzin > 0)
+            $footer .= "📝 *Izin* : {$countIzin} Orang\n";
     } else {
         $footer .= "*📊 RINGKASAN KEPULANGAN:*\n";
         $footer .= "👥 *Total Guru* : {$totalGuru} Orang\n";
         $footer .= "🏠 *Sudah Pulang* : {$countPulang} Orang\n";
         $belumPulang = $countHadir - $countPulang;
-        if ($belumPulang > 0) $footer .= "⏳ *Belum Pulang* : {$belumPulang} Orang\n";
-        if ($countSakit > 0) $footer .= "🏥 *Sakit* : {$countSakit} Orang\n";
-        if ($countIzin > 0) $footer .= "📝 *Izin* : {$countIzin} Orang\n";
-        if ($countAlpha > 0) $footer .= "❌ *NN / TH / TA / BA* : {$countAlpha} Orang\n";
+        if ($belumPulang > 0)
+            $footer .= "⏳ *Belum Pulang* : {$belumPulang} Orang\n";
+        if ($countSakit > 0)
+            $footer .= "🏥 *Sakit* : {$countSakit} Orang\n";
+        if ($countIzin > 0)
+            $footer .= "📝 *Izin* : {$countIzin} Orang\n";
+        if ($countAlpha > 0)
+            $footer .= "❌ *NN / TH / TA / BA* : {$countAlpha} Orang\n";
     }
     $footer .= "━━━━━━━━━━━━━━━━━━━━\n";
     $footer .= "_⚡ Pesan otomatis E-Portal System_";
@@ -372,14 +445,17 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
  * - Absen Masuk (Pagi)  : Broadcast ONLY once when cutoff time arrives (default: 06:30:59)
  * - Absen Pulang (Sore) : Broadcast ONLY once at evening cutoff time (default: 17:00:00) per day
  */
-function checkAndSendWaGroupGuruAbsensiBatch($tanggal = null) {
-    if (!$tanggal) $tanggal = date('Y-m-d');
+function checkAndSendWaGroupGuruAbsensiBatch($tanggal = null)
+{
+    if (!$tanggal)
+        $tanggal = date('Y-m-d');
 
     $groupId = get_setting('wa_group_guru_id');
-    if (empty($groupId)) return false;
+    if (empty($groupId))
+        return false;
 
     // Batasi pengiriman otomatis HANYA untuk hari Senin (1) s/d Jumat (5)
-    $dayOfWeek = (int)date('w', strtotime($tanggal)); // 0 = Minggu, 6 = Sabtu
+    $dayOfWeek = (int) date('w', strtotime($tanggal)); // 0 = Minggu, 6 = Sabtu
     if ($dayOfWeek === 0 || $dayOfWeek === 6) {
         return false;
     }
@@ -387,10 +463,12 @@ function checkAndSendWaGroupGuruAbsensiBatch($tanggal = null) {
     $currentTime = date('H:i:s');
 
     $cutoffMasuk = get_setting('wa_guru_cutoff_masuk', '06:30:00');
-    if (strlen($cutoffMasuk) === 5) $cutoffMasuk .= ':00';
+    if (strlen($cutoffMasuk) === 5)
+        $cutoffMasuk .= ':00';
 
     $jamKirimPulang = get_setting('wa_guru_cutoff_pulang', '17:00:00');
-    if (strlen($jamKirimPulang) === 5) $jamKirimPulang .= ':00';
+    if (strlen($jamKirimPulang) === 5)
+        $jamKirimPulang .= ':00';
 
     $isPagi = ($currentTime < '12:00:00' && $currentTime >= $cutoffMasuk);
     $isSore = ($currentTime >= '12:00:00' && $currentTime >= $jamKirimPulang);
@@ -417,7 +495,7 @@ function checkAndSendWaGroupGuruAbsensiBatch($tanggal = null) {
     // Jika proses lain sedang berjalan, proses ini langsung keluar tanpa menumpuk.
     try {
         $lockStmt = db()->query("SELECT GET_LOCK('wa_guru_broadcast_lock', 0)");
-        $locked = $lockStmt ? (int)$lockStmt->fetchColumn() : 0;
+        $locked = $lockStmt ? (int) $lockStmt->fetchColumn() : 0;
         if ($locked !== 1) {
             return false; // Sedang ada proses broadcast lain yang berjalan
         }
@@ -461,7 +539,8 @@ function checkAndSendWaGroupGuruAbsensiBatch($tanggal = null) {
     } finally {
         try {
             db()->query("SELECT RELEASE_LOCK('wa_guru_broadcast_lock')");
-        } catch (Exception $relEx) {}
+        } catch (Exception $relEx) {
+        }
     }
 
     return false;
