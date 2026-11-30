@@ -52,13 +52,42 @@ function mig_drop_index($pdo, $table, $indexName) {
 }
 }
 
+if (!function_exists('mig_ensure_absensi_sumber')) {
+function mig_ensure_absensi_sumber(PDO $pdo, bool $forceAddIfMissing = true): bool {
+    $cols = $pdo->query("SHOW COLUMNS FROM `acad_absensi` LIKE 'sumber'")->fetchAll();
+    if (empty($cols)) {
+        if (!$forceAddIfMissing) {
+            return false;
+        }
+        $pdo->exec("ALTER TABLE `acad_absensi` ADD COLUMN `sumber` ENUM('manual','mesin','jurnal') NOT NULL DEFAULT 'manual' AFTER `dicatat_oleh`");
+    }
+    $pdo->exec("UPDATE `acad_absensi` SET `sumber` = 'mesin' WHERE `dicatat_oleh` IS NULL");
+    $pdo->exec("UPDATE `acad_absensi` SET `sumber` = 'jurnal' WHERE `jam_ke` >= 4 AND `dicatat_oleh` IS NOT NULL");
+    $pdo->exec("
+        UPDATE `acad_absensi` a
+        JOIN `acad_jurnal` aj
+          ON aj.guru_id = a.dicatat_oleh
+         AND aj.kelas_id = a.kelas_id
+         AND aj.tanggal = a.tanggal
+         AND aj.jenis_jurnal = 'kbm'
+        SET a.sumber = 'jurnal'
+        WHERE a.jam_ke IN (1, 2, 3)
+          AND a.dicatat_oleh IS NOT NULL
+          AND a.status = 'H'
+          AND COALESCE(a.keterangan, '') = ''
+    ");
+    $verify = $pdo->query("SHOW COLUMNS FROM `acad_absensi` LIKE 'sumber'")->fetchAll();
+    return !empty($verify);
+}
+}
+
 if (!function_exists('run_auto_migrations')) {
 function run_auto_migrations() {
     static $ran = false;
     if ($ran) return;
     $ran = true;
 
-    $target_version = 30;
+    $target_version = 31;
     
     // 1. Get current version (default to 0 if not set or if table settings doesn't exist yet)
     $current_version = 0;
@@ -1437,38 +1466,24 @@ function run_auto_migrations() {
         }
     }
 
-    // Version 30: Separate E-Curriculum gate attendance vs Portal Guru KBM journal attendance via acad_absensi.sumber
-    if ($current_version < 30) {
+    // Version 30 & 31: Separate E-Curriculum gate attendance vs Portal Guru KBM journal attendance via acad_absensi.sumber
+    $schemaReady = true;
+    if ($current_version < 31) {
         try {
-            $cols = $pdo->query("SHOW COLUMNS FROM `acad_absensi` LIKE 'sumber'")->fetchAll();
-            if (empty($cols)) {
-                $pdo->exec("ALTER TABLE `acad_absensi` ADD COLUMN `sumber` ENUM('manual','mesin','jurnal') NOT NULL DEFAULT 'manual' AFTER `dicatat_oleh`");
-            }
-            $pdo->exec("UPDATE `acad_absensi` SET `sumber` = 'mesin' WHERE `dicatat_oleh` IS NULL");
-            $pdo->exec("UPDATE `acad_absensi` SET `sumber` = 'jurnal' WHERE `jam_ke` >= 4 AND `dicatat_oleh` IS NOT NULL");
-            $pdo->exec("
-                UPDATE `acad_absensi` a
-                JOIN `acad_jurnal` aj
-                  ON aj.guru_id = a.dicatat_oleh
-                 AND aj.kelas_id = a.kelas_id
-                 AND aj.tanggal = a.tanggal
-                 AND aj.jenis_jurnal = 'kbm'
-                SET a.sumber = 'jurnal'
-                WHERE a.jam_ke IN (1, 2, 3)
-                  AND a.dicatat_oleh IS NOT NULL
-                  AND a.status = 'H'
-                  AND COALESCE(a.keterangan, '') = ''
-            ");
+            $schemaReady = mig_ensure_absensi_sumber($pdo, true);
         } catch (Exception $e) {
-            error_log('Migration v30 error: ' . $e->getMessage());
+            $schemaReady = false;
+            error_log('Migration v30/v31 error: ' . $e->getMessage());
         }
     }
 
-    // Update DB migration version to target_version
-    try {
-        upsert_setting('db_migration_version', (string)$target_version, 'number', 'Versi Migrasi Database E-Portal');
-    } catch (Exception $e) {
-        // Safe fallback
+    // Update DB migration version to target_version only when critical schema checks pass
+    if ($schemaReady) {
+        try {
+            upsert_setting('db_migration_version', (string)$target_version, 'number', 'Versi Migrasi Database E-Portal');
+        } catch (Exception $e) {
+            // Safe fallback
+        }
     }
     } finally {
         if ($locked) {

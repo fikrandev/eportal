@@ -111,9 +111,7 @@ if ($show_diri) {
 $show_siswa = isset($_GET['siswa']) ? $_GET['siswa'] == 1 : false;
 
 if ($show_siswa) {
-    $stmtQS = $db->prepare("SELECT id as instrumen_id, kategori, pertanyaan FROM perf_instrumen WHERE periode_id = ? AND target_jabatan LIKE '%Siswa%' AND (target_dinilai = 'Semua' OR FIND_IN_SET(?, target_dinilai) > 0) ORDER BY kategori ASC, urutan ASC, id ASC");
-    $stmtQS->execute([$periode_id, $ptk['jenis_ptk']]);
-    $questions_siswa = $stmtQS->fetchAll(PDO::FETCH_ASSOC);
+    $questions_siswa = perfGetInstrumenForTarget($db, (int)$periode_id, 'siswa', $ptk, 'Siswa');
 
     $q_ids = array_column($questions_siswa, 'instrumen_id');
     if (!empty($q_ids)) {

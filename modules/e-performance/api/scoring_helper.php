@@ -601,6 +601,89 @@ if (!function_exists('perfGetInstrumenForTarget')) {
     }
 }
 
+if (!function_exists('perfIsSiswaOpenStaffRole')) {
+    /**
+     * Returns true when PTK role is TU / Administrasi, IT-Support, or Pustakawan
+     * (all students can evaluate these service roles without class-schedule mapping).
+     */
+    function perfIsSiswaOpenStaffRole($jenisPtk): bool {
+        $raw = strtolower(trim((string)$jenisPtk));
+        if ($raw === '' || strpos($raw, 'kebersihan') !== false || strpos($raw, 'keamanan') !== false || strpos($raw, 'satpam') !== false) {
+            return false;
+        }
+        $group = normalizeTupoksiGroup($jenisPtk);
+        return in_array($group, ['Tenaga Administrasi', 'IT-Support', 'Pustakawan'], true);
+    }
+}
+
+if (!function_exists('perfGetSiswaTargets')) {
+    /**
+     * Resolve all active PTK targets that a student should evaluate in a period:
+     * assigned class teachers (perf_siswa_guru with sch_jadwal fallback) + all active TU, IT-Support, and Pustakawan.
+     */
+    function perfGetSiswaTargets($db, int $siswaId, int $periodeId, string $siswaKelas = ''): array {
+        $byId = [];
+
+        if ($siswaId > 0) {
+            $stmt = $db->prepare("
+                SELECT p.id, p.nama, p.jenis_ptk, p.jabatan, p.mata_pelajaran
+                FROM perf_ptk p
+                WHERE p.status = 1
+                  AND p.id IN (SELECT perf_ptk_id FROM perf_siswa_guru WHERE perf_siswa_id = ? AND periode_id = ?)
+                ORDER BY p.jenis_ptk, p.nama ASC
+            ");
+            $stmt->execute([$siswaId, $periodeId]);
+            $assignedPtks = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+            if (empty($assignedPtks) && $siswaKelas !== '') {
+                $sqlJadwalSiswa = "
+                    SELECT DISTINCT COALESCE(pp.id, pp_by_name.id) as perf_ptk_id
+                    FROM sch_jadwal sj
+                    JOIN sch_distribusi sd ON sj.distribusi_id = sd.id
+                    JOIN sch_kelas sk ON sj.kelas_id = sk.id
+                    JOIN sch_guru sg ON sd.guru_id = sg.id
+                    LEFT JOIN perf_ptk pp ON (sg.kode_guru = pp.niy AND pp.niy != '' AND pp.status = 1)
+                    LEFT JOIN perf_ptk pp_by_name ON (LOWER(TRIM(sg.nama_guru)) = LOWER(TRIM(pp_by_name.nama)) AND pp_by_name.status = 1)
+                    WHERE sk.nama_kelas = ? AND COALESCE(pp.id, pp_by_name.id) IS NOT NULL
+                ";
+                $stmtJS = $db->prepare($sqlJadwalSiswa);
+                $stmtJS->execute([$siswaKelas]);
+                $guruIds = $stmtJS->fetchAll(PDO::FETCH_COLUMN);
+
+                if (!empty($guruIds)) {
+                    $stmtIns = $db->prepare("INSERT IGNORE INTO perf_siswa_guru (periode_id, perf_siswa_id, perf_ptk_id) VALUES (?, ?, ?)");
+                    foreach ($guruIds as $gid) {
+                        $stmtIns->execute([$periodeId, $siswaId, (int)$gid]);
+                    }
+                    $stmt->execute([$siswaId, $periodeId]);
+                    $assignedPtks = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                }
+            }
+
+            foreach ($assignedPtks as $p) {
+                $pid = (int)$p['id'];
+                $p['target_type'] = perfIsSiswaOpenStaffRole($p['jenis_ptk'] ?? '') ? 'Staf / Layanan' : 'Guru/Staf';
+                $byId[$pid] = $p;
+            }
+        }
+
+        // Open rule: ALL students can evaluate active TU, IT-Support, and Pustakawan
+        $stmtAll = $db->query("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE status = 1 ORDER BY jenis_ptk ASC, nama ASC");
+        while ($row = $stmtAll->fetch(PDO::FETCH_ASSOC)) {
+            if (!perfIsSiswaOpenStaffRole($row['jenis_ptk'] ?? '')) {
+                continue;
+            }
+            $pid = (int)$row['id'];
+            if (!isset($byId[$pid])) {
+                $row['target_type'] = 'Staf / Layanan';
+                $byId[$pid] = $row;
+            }
+        }
+
+        return array_values($byId);
+    }
+}
+
 if (!function_exists('calculateAngketScores')) {
     /**
      * Aggregate angket evaluations, separate main vs Tugas Tambahan, and convert to scale 100.

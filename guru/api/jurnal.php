@@ -442,7 +442,7 @@ function createJurnal($user) {
         db()->commit();
         json_response(201, true, 'Jurnal mengajar berhasil disimpan.', ['id' => $jurnal_id]);
     } catch (PDOException $e) {
-        db()->rollBack();
+        if (db()->inTransaction()) db()->rollBack();
         json_response(500, false, 'Server error: ' . $e->getMessage());
     }
 }
@@ -591,7 +591,7 @@ function updateJurnal($user) {
         db()->commit();
         json_response(200, true, 'Jurnal berhasil diperbarui.');
     } catch (PDOException $e) {
-        db()->rollBack();
+        if (db()->inTransaction()) db()->rollBack();
         json_response(500, false, 'Server error: ' . $e->getMessage());
     }
 }

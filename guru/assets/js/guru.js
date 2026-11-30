@@ -153,13 +153,19 @@
                 opts.body = JSON.stringify(body);
             }
             const res = await fetch(url, opts);
-            const data = await res.json();
             if (res.status === 401) {
                 Auth.clear();
                 Router.navigate('login');
                 throw new Error('Session expired');
             }
-            return data;
+            const text = await res.text();
+            try {
+                return JSON.parse(text);
+            } catch (e) {
+                console.error('Non-JSON server response:', res.status, text);
+                const plain = text ? text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().substring(0, 180) : 'Respon kosong';
+                return { success: false, message: `Server error (${res.status}): ${plain}` };
+            }
         },
 
         get(endpoint) { return this.request('GET', endpoint); },
@@ -211,12 +217,18 @@
                 <div class="toast-icon ${type}">${iconMap[type] || iconMap.info}</div>
                 <div class="toast-body">${escapeHtml(message)}</div>
             `;
-            container.appendChild(toast);
-
-            setTimeout(() => {
+            let removed = false;
+            const dismiss = () => {
+                if (removed) return;
+                removed = true;
                 toast.classList.add('removing');
                 setTimeout(() => toast.remove(), 300);
-            }, 3500);
+            };
+            toast.addEventListener('click', dismiss);
+            container.appendChild(toast);
+
+            const duration = (type === 'error' || type === 'warning') ? 6500 : 3500;
+            setTimeout(dismiss, duration);
             return toast;
         },
         loading(message = 'Memproses...') {
@@ -1329,6 +1341,7 @@
                                 </div>
                             </div>
                         ` : ''}
+                        <div class="guru-modal-error" id="kegiatanModalError" role="alert"></div>
                     </div>
                     <div class="guru-modal-footer">
                         <button class="btn btn-ghost" onclick="GuruApp.closeModal('kegiatanModal')">Batal</button>
@@ -1469,7 +1482,22 @@
             const textarea = $('#kegiatanCatatanText');
             const catatan = textarea?.value?.trim() || '';
 
+            const errBox = $('#kegiatanModalError');
+            const setModalErr = (msg) => {
+                if (!errBox) return;
+                if (msg) {
+                    errBox.textContent = msg;
+                    errBox.classList.add('show');
+                    errBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                } else {
+                    errBox.textContent = '';
+                    errBox.classList.remove('show');
+                }
+            };
+            setModalErr('');
+
             if (!catatan) {
+                setModalErr('Catatan kegiatan wajib diisi.');
                 Toast.show('Catatan kegiatan wajib diisi.', 'warning');
                 if (textarea) textarea.focus();
                 return;
@@ -1511,10 +1539,14 @@
                     else if (Router.currentPage === 'jurnal-kelas') Pages.loadWaliJurnal();
                     else if (Router.currentPage === 'jurnal-guru-wali') Pages.loadGuruWaliJurnal();
                 } else {
-                    Toast.show(res.message || 'Gagal menyimpan jurnal.', 'error');
+                    const errMsg = res.message || 'Gagal menyimpan jurnal.';
+                    setModalErr(errMsg);
+                    Toast.show(errMsg, 'error');
                 }
             } catch(e) {
-                Toast.show('Tidak dapat terhubung ke server.', 'error');
+                const errMsg = (e && e.message) ? `Gagal terhubung ke server (${e.message}).` : 'Tidak dapat terhubung ke server.';
+                setModalErr(errMsg);
+                Toast.show(errMsg, 'error');
             } finally {
                 if (btn) btn.classList.remove('loading');
             }
@@ -1835,6 +1867,7 @@
                                 <div class="skeleton skeleton-card" style="height:50px; margin-bottom:8px;"></div>
                             </div>
                         </div>
+                        <div class="guru-modal-error" id="jurnalModalError" role="alert"></div>
                     </div>
                     <div class="guru-modal-footer">
                         <button class="btn btn-ghost" onclick="GuruApp.closeModal('jurnalModal')">Batal</button>
@@ -1949,6 +1982,19 @@
         async saveJurnal(id, kelas_id, mapel_id, jam_ke, tanggal) {
             const btn = $('#jurnalSaveBtn');
             if (!btn) return;
+            const errBox = $('#jurnalModalError');
+            const setModalErr = (msg) => {
+                if (!errBox) return;
+                if (msg) {
+                    errBox.textContent = msg;
+                    errBox.classList.add('show');
+                    errBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                } else {
+                    errBox.textContent = '';
+                    errBox.classList.remove('show');
+                }
+            };
+            setModalErr('');
             btn.classList.add('loading');
 
             // Gather student attendance data
@@ -1992,10 +2038,14 @@
                     else if (Router.currentPage === 'jurnal-kelas') Pages.loadWaliJurnal();
                     else if (Router.currentPage === 'jurnal-guru-wali') Pages.loadGuruWaliJurnal();
                 } else {
-                    Toast.show(res.message || 'Gagal menyimpan jurnal.', 'error');
+                    const errMsg = res.message || 'Gagal menyimpan jurnal.';
+                    setModalErr(errMsg);
+                    Toast.show(errMsg, 'error');
                 }
             } catch(e) {
-                Toast.show('Tidak dapat terhubung ke server.', 'error');
+                const errMsg = (e && e.message) ? `Tidak dapat terhubung ke server (${e.message}).` : 'Tidak dapat terhubung ke server.';
+                setModalErr(errMsg);
+                Toast.show(errMsg, 'error');
             } finally {
                 btn.classList.remove('loading');
             }

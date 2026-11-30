@@ -114,12 +114,17 @@ function listTarget() {
     $targets = [];
 
     if ($role === 'siswa') {
-        // Ambil ID siswa dari tabel perf_siswa berdasarkan user login
+        // Ambil ID siswa dari tabel perf_siswa berdasarkan user login (fallback username/NIS)
         $stmtSiswa = $db->prepare("SELECT id, kelas, username FROM perf_siswa WHERE perf_user_id = ? LIMIT 1");
         $stmtSiswa->execute([$perf_user_id]);
         $siswa = $stmtSiswa->fetch(PDO::FETCH_ASSOC);
+        if (!$siswa && !empty($auth['username'])) {
+            $stmtSiswaU = $db->prepare("SELECT id, kelas, username FROM perf_siswa WHERE username = ? LIMIT 1");
+            $stmtSiswaU->execute([$auth['username']]);
+            $siswa = $stmtSiswaU->fetch(PDO::FETCH_ASSOC);
+        }
         $siswa_id = $siswa ? (int)$siswa['id'] : 0;
-        $siswa_kelas = $siswa ? trim($siswa['kelas']) : '';
+        $siswa_kelas = $siswa ? trim((string)$siswa['kelas']) : '';
 
         // Jika kelas di perf_siswa kosong, coba cari dari tabel students
         if (!$siswa_kelas && $siswa && !empty($siswa['username'])) {
@@ -131,53 +136,16 @@ function listTarget() {
             }
         }
 
-        $stmt = $db->prepare("
-            SELECT p.id, p.nama, p.jenis_ptk, p.mata_pelajaran 
-            FROM perf_ptk p
-            WHERE p.status = 1 
-            AND p.id IN (SELECT perf_ptk_id FROM perf_siswa_guru WHERE perf_siswa_id = ? AND periode_id = ?)
-            ORDER BY p.jenis_ptk, p.nama ASC
-        ");
-        $stmt->execute([$siswa_id, $periode_id]);
-        $ptks = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $ptks = perfGetSiswaTargets($db, $siswa_id, (int)$periode_id, $siswa_kelas);
 
-        // AUTO-FALLBACK: Jika belum ada target di perf_siswa_guru tapi siswa punya kelas,
-        // otomatis sinkronkan guru pengajar kelasnya dari sch_jadwal secara real-time!
-        if (empty($ptks) && $siswa_id && $siswa_kelas) {
-            $sqlJadwalSiswa = "
-                SELECT DISTINCT 
-                    COALESCE(pp.id, pp_by_name.id) as perf_ptk_id
-                FROM sch_jadwal sj
-                JOIN sch_distribusi sd ON sj.distribusi_id = sd.id
-                JOIN sch_kelas sk ON sj.kelas_id = sk.id
-                JOIN sch_guru sg ON sd.guru_id = sg.id
-                LEFT JOIN perf_ptk pp ON (sg.kode_guru = pp.niy AND pp.niy != '' AND pp.status = 1)
-                LEFT JOIN perf_ptk pp_by_name ON (LOWER(TRIM(sg.nama_guru)) = LOWER(TRIM(pp_by_name.nama)) AND pp_by_name.status = 1)
-                WHERE sk.nama_kelas = ? AND COALESCE(pp.id, pp_by_name.id) IS NOT NULL
-            ";
-            $stmtJS = $db->prepare($sqlJadwalSiswa);
-            $stmtJS->execute([$siswa_kelas]);
-            $guruIds = $stmtJS->fetchAll(PDO::FETCH_COLUMN);
-
-            if (!empty($guruIds)) {
-                $stmtIns = $db->prepare("INSERT IGNORE INTO perf_siswa_guru (periode_id, perf_siswa_id, perf_ptk_id) VALUES (?, ?, ?)");
-                foreach ($guruIds as $gid) {
-                    $stmtIns->execute([$periode_id, $siswa_id, (int)$gid]);
-                }
-
-                // Query ulang setelah di-insert
-                $stmt->execute([$siswa_id, $periode_id]);
-                $ptks = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            }
-        }
-        
         foreach ($ptks as $p) {
             $targets[] = [
                 'target_id' => $p['id'],
                 'nama' => $p['nama'],
                 'jenis_ptk' => $p['jenis_ptk'],
+                'jabatan' => $p['jabatan'] ?? '',
                 'mata_pelajaran' => $p['mata_pelajaran'] ?? null,
-                'target_type' => 'Guru/Staf' // Dari sudut pandang siswa, ini Guru/Staf
+                'target_type' => $p['target_type'] ?? 'Guru/Staf'
             ];
         }
     } else if ($isKepsekRater) {
@@ -552,23 +520,24 @@ function dashboardStats() {
     
     $targets = [];
     if ($role === 'siswa') {
-        $stmtSiswa = $db->prepare("SELECT id FROM perf_siswa WHERE perf_user_id = ? LIMIT 1");
+        $stmtSiswa = $db->prepare("SELECT id, kelas FROM perf_siswa WHERE perf_user_id = ? LIMIT 1");
         $stmtSiswa->execute([$perf_user_id]);
         $siswa = $stmtSiswa->fetch(PDO::FETCH_ASSOC);
-        $siswa_id = $siswa ? $siswa['id'] : 0;
+        if (!$siswa && !empty($auth['username'])) {
+            $stmtSiswaU = $db->prepare("SELECT id, kelas FROM perf_siswa WHERE username = ? LIMIT 1");
+            $stmtSiswaU->execute([$auth['username']]);
+            $siswa = $stmtSiswaU->fetch(PDO::FETCH_ASSOC);
+        }
+        $siswa_id = $siswa ? (int)$siswa['id'] : 0;
+        $siswa_kelas = $siswa ? trim((string)($siswa['kelas'] ?? '')) : '';
 
-        $stmt = $db->prepare("
-            SELECT id as target_id 
-            FROM perf_ptk 
-            WHERE status = 1 
-            AND (
-                jenis_ptk = 'tu' 
-                OR 
-                id IN (SELECT perf_ptk_id FROM perf_siswa_guru WHERE perf_siswa_id = ?)
-            )
-        ");
-        $stmt->execute([$siswa_id]);
-        $targets = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach (perfGetSiswaTargets($db, $siswa_id, (int)$periode_id, $siswa_kelas) as $sp) {
+            $targets[] = [
+                'target_id' => $sp['id'],
+                'jenis_ptk' => $sp['jenis_ptk'],
+                'jabatan' => $sp['jabatan'] ?? ''
+            ];
+        }
     } else if ($isKepsekRater) {
         $stmt = $db->prepare("SELECT id as target_id, jenis_ptk, jabatan FROM perf_ptk WHERE status = 1 AND jenis_ptk != 'Kepala Sekolah'");
         $stmt->execute();

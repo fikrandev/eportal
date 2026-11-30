@@ -889,7 +889,7 @@ const Exam = {
 
         const tipeSelect = tipeOptions.map(([v,l]) => `<option value="${v}" ${v===tipe?'selected':''}>${l}</option>`).join('');
 
-        EModal.form({
+        const formOverlay = EModal.form({
             title: isEdit ? 'Edit Soal' : 'Tambah Soal',
             size: 'lg',
             form: `
@@ -1109,8 +1109,27 @@ const Exam = {
                     const action = isEdit ? 'update_soal' : 'create_soal';
                     this.api('bank_soal.php?action=' + action, { method:'POST', data }).then(r => {
                         EModal.close(loader);
-                        if (r.success) { EModal.toast({type:'success',title:'Berhasil'}); this.navigate('detail_bank', {id: bankId}); }
-                        else EModal.toast({type:'error',title:'Gagal',message:r.message});
+                        if (r.success) {
+                            EModal.toast({type:'success', title:'Berhasil', message: r.message || 'Soal berhasil disimpan'});
+                            window._examQuillPertanyaan = null;
+                            if (formOverlay && formOverlay.parentNode) formOverlay.remove();
+                            this.navigate('detail_bank', {id: bankId});
+
+                            if (!isEdit) {
+                                EModal.confirm({
+                                    title: 'Tambah soal lagi?',
+                                    message: 'Soal berhasil disimpan ke bank soal.',
+                                    type: 'warning',
+                                    confirmText: 'Ya, lembar kosong',
+                                    cancelText: 'Tidak, kembali ke bank soal',
+                                    onConfirm: () => {
+                                        this.addSoalModal(bankId);
+                                    }
+                                });
+                            }
+                        } else {
+                            EModal.toast({type:'error', title:'Gagal', message:r.message});
+                        }
                     }).fail(xhr => {
                         EModal.close(loader);
                         EModal.toast({type:'error',title:'Gagal menyimpan soal', message: this.extractAjaxError(xhr, 'Gagal menyimpan soal')});
