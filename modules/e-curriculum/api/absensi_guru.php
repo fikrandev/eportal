@@ -6,15 +6,17 @@
 require_once __DIR__ . '/auth_helper.php';
 require_once __DIR__ . '/wa_group_helper.php';
 require_once __DIR__ . '/hari_libur.php';
+require_once __DIR__ . '/../../../api/webpush_helper.php';
 
 if (!defined('ACAD_LIB_ONLY')) {
     $user = acad_auth();
     $action = isset($_GET['action']) ? $_GET['action'] : '';
 
-    // Opportunistic auto-broadcast check (e.g. afternoon cutoff at 17:00)
+    // Opportunistic auto-broadcast check (e.g. afternoon cutoff at 17:00) & Web Push reminders
     try {
         checkAndSendWaGroupGuruAbsensiBatch();
     } catch (Exception $e) {}
+    webpush_tick_opportunistic();
 
     switch ($action) {
         case 'list':

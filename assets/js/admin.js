@@ -3059,21 +3059,27 @@ const Admin = {
                     </div>
                     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:12px;">
                         <div class="form-group" style="margin-bottom:0;">
-                            <label class="form-label">Mulai Reminder Masuk</label>
+                            <label class="form-label">Reminder Pagi / Masuk</label>
                             <input type="time" class="form-input" id="setPushJamMasuk" value="06:00">
                         </div>
                         <div class="form-group" style="margin-bottom:0;">
-                            <label class="form-label">Reminder Istirahat (Guru)</label>
+                            <label class="form-label">Reminder Istirahat</label>
                             <input type="time" class="form-input" id="setPushJamIstirahat" value="10:00">
                         </div>
                         <div class="form-group" style="margin-bottom:0;">
-                            <label class="form-label">Mulai Reminder Pulang (Guru)</label>
+                            <label class="form-label">Reminder Pulang (Guru)</label>
                             <input type="time" class="form-input" id="setPushJamPulang" value="12:45">
                         </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">Reminder Pulang (Siswa)</label>
+                            <input type="time" class="form-input" id="setPushJamPulangSiswa" value="14:45">
+                        </div>
                     </div>
-                    <div style="margin-bottom:18px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
                         <button type="button" class="btn btn-outline" id="btnSavePushSettings" onclick="Admin.savePushSettings()">Simpan Jadwal Push</button>
+                        <small style="color:var(--text-secondary);">Auto-terkirim 1x per sesi/hari (Pagi, Istirahat, Pulang), otomatis melewati hari Minggu, libur, dan yang sudah scan.</small>
                     </div>
+                    <div id="adminPushDispatchLogs" style="margin-bottom:16px;font-size:12px;color:var(--text-secondary);"></div>
 
                     <div style="padding:14px;border-radius:12px;background:var(--bg-secondary,#f8fafc);border:1px solid var(--border-color);">
                         <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">Kirim Pengingat Absen Manual / Tes Broadcast</div>
@@ -3136,6 +3142,17 @@ const Admin = {
             if (st.push_absen_jam_masuk) $('#setPushJamMasuk').val(st.push_absen_jam_masuk);
             if (st.push_absen_jam_istirahat) $('#setPushJamIstirahat').val(st.push_absen_jam_istirahat);
             if (st.push_absen_jam_pulang) $('#setPushJamPulang').val(st.push_absen_jam_pulang);
+            if (st.push_absen_jam_pulang_siswa) $('#setPushJamPulangSiswa').val(st.push_absen_jam_pulang_siswa);
+
+            const logs = res.data.logs || [];
+            if (logs.length) {
+                const items = logs.slice(0, 6).map(l =>
+                    `<span style="display:inline-block;margin:2px 6px 2px 0;padding:3px 8px;border-radius:6px;background:#f1f5f9;border:1px solid #e2e8f0;">${App.escapeHtml(l.tanggal)} &bull; <b>${App.escapeHtml(l.portal)}</b> (${App.escapeHtml(l.reminder_key)}): ${Number(l.sent_count)} terkirim</span>`
+                ).join('');
+                $('#adminPushDispatchLogs').html(`<div style="font-weight:600;margin-bottom:4px;color:var(--text-primary);">Riwayat Auto-Kirim Terakhir:</div>${items}`);
+            } else {
+                $('#adminPushDispatchLogs').html('<span style="color:var(--text-secondary);">Belum ada riwayat auto-kirim terjadwal.</span>');
+            }
         });
     },
 
@@ -3146,7 +3163,8 @@ const Admin = {
             push_absen_enabled: $('#setPushAbsenEnabled').is(':checked') ? '1' : '0',
             push_absen_jam_masuk: $('#setPushJamMasuk').val() || '06:00',
             push_absen_jam_istirahat: $('#setPushJamIstirahat').val() || '10:00',
-            push_absen_jam_pulang: $('#setPushJamPulang').val() || '12:45'
+            push_absen_jam_pulang: $('#setPushJamPulang').val() || '12:45',
+            push_absen_jam_pulang_siswa: $('#setPushJamPulangSiswa').val() || '14:45'
         };
         App.api('api/push.php?action=save_settings', { method: 'POST', data })
             .done(res => {

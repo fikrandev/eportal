@@ -678,8 +678,10 @@ function webpush_send_attendance_reminder_for_portal(
     $filtered = $subs;
     $skipped = 0;
 
-    if ($skipAlreadyScanned && in_array($reminderKey, ['masuk', 'pulang'], true)) {
+    if ($skipAlreadyScanned && in_array($reminderKey, ['masuk', 'istirahat', 'pulang'], true)) {
         if ($portal === 'guru' || $portal === 'eportal') {
+            $waktuIstirahat = get_setting('waktu_istirahat_guru_mulai', '10:00:00') ?: '10:00:00';
+            if (strlen($waktuIstirahat) === 5) $waktuIstirahat .= ':00';
             $waktuPulang = get_setting('waktu_pulang_guru', '12:45:00') ?: '12:45:00';
             if (strlen($waktuPulang) === 5) $waktuPulang .= ':00';
 
@@ -692,22 +694,31 @@ function webpush_send_attendance_reminder_for_portal(
             $stmtLogs = $pdo->prepare("
                 SELECT TRIM(LEADING '0' FROM mesin_pin) as clean_pin,
                        MIN(TIME(waktu_absen)) as min_t,
+                       MIN(CASE WHEN TIME(waktu_absen) >= ? AND TIME(waktu_absen) < ? THEN TIME(waktu_absen) END) as ist_t,
                        MAX(TIME(waktu_absen)) as max_t
                 FROM absen_logs
                 WHERE DATE(waktu_absen) = ?
                 GROUP BY TRIM(LEADING '0' FROM mesin_pin)
             ");
-            $stmtLogs->execute([$tanggal]);
+            $stmtLogs->execute([$waktuIstirahat, $waktuPulang, $tanggal]);
             $logByPin = [];
             while ($l = $stmtLogs->fetch(PDO::FETCH_ASSOC)) {
                 $logByPin[(string)$l['clean_pin']] = $l;
             }
 
-            // Also check manual teacher absence status (S/I/H)
+            // Also check manual teacher status (H/S/I/TA/DNS) for active session or inherited from masuk
             $manualGuru = [];
             try {
-                $stmtMG = $pdo->prepare("SELECT DISTINCT user_id FROM acad_absensi_guru WHERE tanggal = ? AND status IN ('H','S','I')");
-                $stmtMG->execute([$tanggal]);
+                $stmtMG = $pdo->prepare("
+                    SELECT DISTINCT guru_id
+                    FROM acad_absensi_guru
+                    WHERE tanggal = ?
+                      AND (
+                          (sesi = ? AND status IN ('H','S','I','TA','DNS'))
+                          OR (sesi = 'masuk' AND status IN ('S','I','TA','DNS'))
+                      )
+                ");
+                $stmtMG->execute([$tanggal, $reminderKey]);
                 while ($uid = $stmtMG->fetchColumn()) {
                     $manualGuru[(int)$uid] = true;
                 }
@@ -718,11 +729,13 @@ function webpush_send_attendance_reminder_for_portal(
                 $uid = !empty($s['user_id']) ? (int)$s['user_id'] : 0;
                 $alreadyDone = false;
                 if ($uid > 0) {
-                    if ($reminderKey === 'masuk' && isset($manualGuru[$uid])) {
+                    if (isset($manualGuru[$uid])) {
                         $alreadyDone = true;
                     } elseif (isset($userToPin[$uid], $logByPin[$userToPin[$uid]])) {
                         $rowLog = $logByPin[$userToPin[$uid]];
                         if ($reminderKey === 'masuk' && !empty($rowLog['min_t'])) {
+                            $alreadyDone = true;
+                        } elseif ($reminderKey === 'istirahat' && !empty($rowLog['ist_t'])) {
                             $alreadyDone = true;
                         } elseif ($reminderKey === 'pulang' && !empty($rowLog['max_t']) && $rowLog['max_t'] >= $waktuPulang) {
                             $alreadyDone = true;
@@ -735,7 +748,7 @@ function webpush_send_attendance_reminder_for_portal(
                     $filtered[] = $s;
                 }
             }
-        } elseif ($portal === 'siswa') {
+        } elseif ($portal === 'siswa' && in_array($reminderKey, ['masuk', 'pulang'], true)) {
             $waktuPulangSiswa = get_setting('waktu_pulang_siswa_mulai', '') ?: (get_setting('waktu_pulang_siswa', '14:45:00') ?: '14:45:00');
             if (strlen($waktuPulangSiswa) === 5) $waktuPulangSiswa .= ':00';
 
@@ -840,7 +853,7 @@ function webpush_dispatch_attendance_reminders(?string $tanggal = null, ?string 
     $jamMasuk = substr((string)get_setting('push_absen_jam_masuk', '06:00') ?: '06:00', 0, 5);
     $jamIstirahat = substr((string)get_setting('push_absen_jam_istirahat', '') ?: (get_setting('waktu_istirahat_guru_mulai', '10:00') ?: '10:00'), 0, 5);
     $jamPulangGuru = substr((string)get_setting('push_absen_jam_pulang', '') ?: (get_setting('waktu_pulang_guru', '12:45') ?: '12:45'), 0, 5);
-    $jamPulangSiswa = substr((string)(get_setting('waktu_pulang_siswa_mulai', '') ?: get_setting('waktu_pulang_siswa', '14:45')), 0, 5);
+    $jamPulangSiswa = substr((string)(get_setting('push_absen_jam_pulang_siswa', '') ?: (get_setting('waktu_pulang_siswa_mulai', '') ?: get_setting('waktu_pulang_siswa', '14:45'))), 0, 5);
 
     $batasTelat = substr((string)get_setting('waktu_terlambat_guru', '06:30'), 0, 5);
 
@@ -850,7 +863,7 @@ function webpush_dispatch_attendance_reminders(?string $tanggal = null, ?string 
             'key' => 'masuk',
             'start' => $toMin($jamMasuk),
             'end' => $toMin($jamMasuk) + 150,
-            'title' => 'Pengingat Absen Masuk Guru',
+            'title' => 'Pengingat Absen Pagi Guru',
             'body' => "Selamat pagi! Jangan lupa melakukan absen masuk hari ini sebelum pukul {$batasTelat} WIB."
         ],
         [
@@ -874,15 +887,23 @@ function webpush_dispatch_attendance_reminders(?string $tanggal = null, ?string 
             'key' => 'masuk',
             'start' => $toMin($jamMasuk),
             'end' => $toMin($jamMasuk) + 120,
-            'title' => 'Pengingat Presensi Masuk',
+            'title' => 'Pengingat Presensi Pagi Siswa',
             'body' => 'Jangan lupa tap kartu / sidik jari presensi masuk di gerbang sekolah hari ini!'
+        ],
+        [
+            'portal' => 'siswa',
+            'key' => 'istirahat',
+            'start' => $toMin($jamIstirahat),
+            'end' => $toMin($jamIstirahat) + 60,
+            'title' => 'Info Jam Istirahat Sekolah',
+            'body' => 'Sudah memasuki jam istirahat. Tetap tertib dan persiapkan diri untuk jam pelajaran berikutnya.'
         ],
         [
             'portal' => 'siswa',
             'key' => 'pulang',
             'start' => $toMin($jamPulangSiswa),
             'end' => $toMin($jamPulangSiswa) + 150,
-            'title' => 'Pengingat Presensi Pulang',
+            'title' => 'Pengingat Presensi Pulang Siswa',
             'body' => 'Waktunya pulang! Jangan lupa tap presensi pulang sebelum keluar gerbang sekolah.'
         ],
         [
@@ -890,8 +911,16 @@ function webpush_dispatch_attendance_reminders(?string $tanggal = null, ?string 
             'key' => 'masuk',
             'start' => $toMin($jamMasuk),
             'end' => $toMin($jamMasuk) + 150,
-            'title' => 'Pengingat Absen Harian (E-Portal)',
+            'title' => 'Pengingat Absen Pagi (E-Portal)',
             'body' => "Selamat pagi! Jangan lupa melakukan absensi masuk hari ini sebelum pukul {$batasTelat} WIB."
+        ],
+        [
+            'portal' => 'eportal',
+            'key' => 'istirahat',
+            'start' => $toMin($jamIstirahat),
+            'end' => $toMin($jamIstirahat) + 60,
+            'title' => 'Pengingat Absen Istirahat (E-Portal)',
+            'body' => 'Sudah memasuki jam istirahat, jangan lupa scan absen istirahat sesuai jadwal.'
         ],
         [
             'portal' => 'eportal',
@@ -979,6 +1008,19 @@ function webpush_dispatch_attendance_reminders(?string $tanggal = null, ?string 
     }
 
     return ['ran' => true, 'dispatched' => $dispatched];
+}
+
+/**
+ * Throttled (60s) background dispatch helper safe to call from heartbeats/requests.
+ */
+function webpush_tick_opportunistic(): void {
+    try {
+        $lastTick = (int)get_setting('push_last_cron_tick_ts', 0);
+        if ((time() - $lastTick) >= 60) {
+            upsert_setting('push_last_cron_tick_ts', (string)time(), 'number', 'Timestamp tick terakhir push absen');
+            webpush_dispatch_attendance_reminders();
+        }
+    } catch (Exception $e) {}
 }
 
 /**

@@ -9,13 +9,7 @@ require_once __DIR__ . '/../../../api/wa_gateway_client.php';
 require_once __DIR__ . '/../../../api/webpush_helper.php';
 
 function adms_tick_background_push(): void {
-    try {
-        $lastTick = (int)get_setting('push_last_cron_tick_ts', 0);
-        if ((time() - $lastTick) >= 60) {
-            upsert_setting('push_last_cron_tick_ts', (string)time(), 'number', 'Timestamp tick terakhir push absen');
-            webpush_dispatch_attendance_reminders();
-        }
-    } catch (Exception $e) {}
+    webpush_tick_opportunistic();
 }
 
 // Bounded debug log (auto-rotates at 1MB so disk never fills up)

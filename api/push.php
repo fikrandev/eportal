@@ -49,14 +49,8 @@ function handlePushConfig(): void {
         webpush_ensure_tables();
         $vapid = webpush_get_vapid_keys();
 
-        // Opportunistic lightweight reminder check (rate-limited with 60s throttle in settings)
-        try {
-            $lastTick = (int)get_setting('push_last_cron_tick_ts', 0);
-            if ((time() - $lastTick) >= 60) {
-                upsert_setting('push_last_cron_tick_ts', (string)time(), 'number', 'Timestamp tick terakhir push absen');
-                webpush_dispatch_attendance_reminders();
-            }
-        } catch (Exception $e) {}
+        // Opportunistic lightweight reminder check (shared 60s throttled helper)
+        webpush_tick_opportunistic();
 
         $portal = isset($_GET['portal']) ? trim($_GET['portal']) : 'eportal';
         if (!in_array($portal, ['eportal', 'guru', 'siswa'], true)) $portal = 'eportal';
@@ -211,7 +205,7 @@ function handlePushStats(): void {
             'push_absen_jam_masuk' => substr((string)get_setting('push_absen_jam_masuk', '06:00') ?: '06:00', 0, 5),
             'push_absen_jam_istirahat' => substr((string)get_setting('push_absen_jam_istirahat', '10:00') ?: '10:00', 0, 5),
             'push_absen_jam_pulang' => substr((string)get_setting('push_absen_jam_pulang', '12:45') ?: '12:45', 0, 5),
-            'waktu_pulang_siswa' => substr((string)(get_setting('waktu_pulang_siswa_mulai', '') ?: get_setting('waktu_pulang_siswa', '14:45')), 0, 5)
+            'push_absen_jam_pulang_siswa' => substr((string)(get_setting('push_absen_jam_pulang_siswa', '') ?: (get_setting('waktu_pulang_siswa_mulai', '') ?: get_setting('waktu_pulang_siswa', '14:45'))), 0, 5)
         ]
     ]);
 }
@@ -226,11 +220,13 @@ function handlePushSaveSettings(): void {
     $jamMasuk = substr(trim((string)($input['push_absen_jam_masuk'] ?? '06:00')), 0, 5);
     $jamIst = substr(trim((string)($input['push_absen_jam_istirahat'] ?? '10:00')), 0, 5);
     $jamPulang = substr(trim((string)($input['push_absen_jam_pulang'] ?? '12:45')), 0, 5);
+    $jamPulangSiswa = substr(trim((string)($input['push_absen_jam_pulang_siswa'] ?? '14:45')), 0, 5);
 
     upsert_setting('push_absen_enabled', $enabled, 'text', 'Aktifkan notifikasi push pengingat absen otomatis');
     upsert_setting('push_absen_jam_masuk', $jamMasuk ?: '06:00', 'text', 'Jam mulai pengingat push absen masuk');
-    upsert_setting('push_absen_jam_istirahat', $jamIst ?: '10:00', 'text', 'Jam mulai pengingat push absen istirahat guru');
+    upsert_setting('push_absen_jam_istirahat', $jamIst ?: '10:00', 'text', 'Jam mulai pengingat push absen istirahat');
     upsert_setting('push_absen_jam_pulang', $jamPulang ?: '12:45', 'text', 'Jam mulai pengingat push absen pulang guru');
+    upsert_setting('push_absen_jam_pulang_siswa', $jamPulangSiswa ?: '14:45', 'text', 'Jam mulai pengingat push absen pulang siswa');
 
     json_response(200, true, 'Pengaturan pengingat push absen berhasil disimpan.');
 }
