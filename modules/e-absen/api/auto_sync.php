@@ -6,6 +6,7 @@
 require_once __DIR__ . '/../../../api/config.php';
 require_once __DIR__ . '/../../../api/wa_gateway_client.php';
 require_once __DIR__ . '/../../../api/ZKLibrary.php';
+require_once __DIR__ . '/absen_helper.php';
 
 // Verifikasi akses khusus robot/cron (bukan untuk user biasa)
 $cronToken = isset($_GET['cron_token']) ? $_GET['cron_token'] : '';
@@ -74,40 +75,11 @@ try {
             $newLogsCount++;
             
             // Cek apakah ini milik siswa (PIN = NIS)
-            $stmtSiswa = db()->prepare("
-                SELECT id, nama, no_hp_ortu, kelas 
-                FROM students 
-                WHERE TRIM(LEADING '0' FROM nis) = TRIM(LEADING '0' FROM ?) AND status = 1 
-                LIMIT 1
-            ");
-            $stmtSiswa->execute([$log['uid']]);
-            $siswa = $stmtSiswa->fetch();
+            $siswa = eabsen_find_active_student_by_pin((string)$log['uid'], (int)$year_id);
 
             if ($siswa) {
                 try {
-                    $stmtKelas = db()->prepare("SELECT id FROM sch_kelas WHERE nama_kelas = ? LIMIT 1");
-                    $stmtKelas->execute([$siswa['kelas']]);
-                    $kelasId = $stmtKelas->fetchColumn() ?: 0;
-                    
-                    if ($kelasId > 0 && $year_id > 0) {
-                        $ts_absen = strtotime($log['timestamp']);
-                        $tanggal_absen = date('Y-m-d', $ts_absen);
-                        $jam_full = date('H:i:s', $ts_absen);
-                        $jam_short = substr($jam_full, 0, 5);
-
-                        if ($jam_full < $waktu_istirahat_siswa_mulai) {
-                            $autoStatus = ($jam_short <= $waktu_terlambat_siswa) ? 'H' : 'T';
-                            $autoKet = ($autoStatus === 'T' ? 'Terlambat' : 'Hadir') . ' via Fingerprint';
-                            $stmtAbsensi = db()->prepare("
-                                INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, dicatat_oleh)
-                                VALUES (?, ?, ?, ?, 0, ?, ?, NULL)
-                                ON DUPLICATE KEY UPDATE
-                                    status = IF(dicatat_oleh IS NULL, VALUES(status), status),
-                                    keterangan = IF(dicatat_oleh IS NULL, VALUES(keterangan), keterangan)
-                            ");
-                            $stmtAbsensi->execute([$siswa['id'], $kelasId, $year_id, $tanggal_absen, $autoStatus, $autoKet]);
-                        }
-                    }
+                    eabsen_record_student_machine_checkin($siswa, (string)$log['timestamp'], (int)$year_id, $waktu_terlambat_siswa, $waktu_istirahat_siswa_mulai);
                 } catch (Exception $ex) {}
 
                 if ($waTemplate && !empty($siswa['no_hp_ortu'])) {

@@ -329,11 +329,21 @@ const App = {
                     html += '<h3 style="font-size: 1rem; color: var(--primary); margin-bottom: 8px;">' + hari + '</h3>';
                     html += '<div style="display:flex; flex-direction:column; gap:8px;">';
                     data[hari].forEach(j => {
+                        if (j.tipe && j.tipe !== 'Pembelajaran') {
+                            const isIst = j.tipe === 'Istirahat';
+                            html += `
+                                <div class="card" style="padding: 9px 14px; background: ${isIst ? '#fffbeb' : '#f1f5f9'}; border: 1px dashed ${isIst ? '#fcd34d' : '#cbd5e1'}; display: flex; align-items: center; justify-content: center; gap: 8px;">
+                                    <span style="font-size: 0.85rem;">${isIst ? '☕' : '🏫'}</span>
+                                    <span style="font-size: 0.78rem; font-weight: 700; letter-spacing: 0.5px; color: ${isIst ? '#b45309' : '#475569'}; text-transform: uppercase;">${j.nama_jam || j.nama_mapel}</span>
+                                </div>
+                            `;
+                            return;
+                        }
                         html += `
                             <div class="card" style="padding: 12px 14px; border-left: 4px solid var(--primary);">
-                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 8px;">
                                     <div style="font-weight: 700; font-size: 0.95rem;">${j.nama_mapel}</div>
-                                    <div style="font-size: 0.8rem; background: #e0f2fe; color: #0284c7; padding: 2px 8px; border-radius: 12px; font-weight: 600;">${j.nama_jam}</div>
+                                    <div style="font-size: 0.78rem; background: #e0f2fe; color: #0284c7; padding: 2px 9px; border-radius: 12px; font-weight: 700; white-space: nowrap;">${j.nama_jam}${j.jp ? ' (' + j.jp + ' JP)' : ''}</div>
                                 </div>
                                 <div style="font-size: 0.85rem; color: var(--text-secondary); display: flex; align-items: center; gap: 6px;">
                                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
@@ -1388,6 +1398,22 @@ const App = {
         this._updateNotifBadge(0);
     },
 
+    _parseTimeToMin(hi, fallbackMin) {
+        const p = String(hi || '').split(':');
+        if (p.length >= 2) {
+            const hh = parseInt(p[0], 10);
+            const mm = parseInt(p[1], 10);
+            if (!isNaN(hh) && !isNaN(mm)) return hh * 60 + mm;
+        }
+        return fallbackMin;
+    },
+
+    _minToHi(totalMin) {
+        const h = Math.floor(totalMin / 60) % 24;
+        const m = totalMin % 60;
+        return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+    },
+
     _buildNotifItems() {
         const now = new Date();
         const hour = now.getHours();
@@ -1396,29 +1422,46 @@ const App = {
         const dayOfWeek = now.getDay(); // 0=Sunday
         const items = [];
 
-        // Skip weekends
+        // Skip Sunday
         if (dayOfWeek === 0) return items;
 
-        // Absen Masuk reminder: show from 06:00 to 07:30
-        if (currentMinutes >= 360 && currentMinutes <= 450) {
+        const pushCfg = window.EPortalPush?.getStatus?.()?.config || {};
+        const masukStart = this._parseTimeToMin(pushCfg.jam_masuk, 360);           // 06:00
+        const istirahatStart = this._parseTimeToMin(pushCfg.jam_istirahat, 600);  // 10:00
+        const pulangStart = this._parseTimeToMin(pushCfg.jam_pulang_siswa, 885);  // 14:45
+
+        // Absen Masuk reminder
+        if (currentMinutes >= masukStart && currentMinutes <= (masukStart + 120)) {
             items.push({
                 id: 'absen_masuk_siswa',
                 icon: '🟢',
-                title: 'Presensi Masuk',
+                title: 'Presensi Pagi / Masuk',
                 message: 'Jangan lupa tap kartu/sidik jari di gerbang hari ini!',
-                time: '06:00 - 07:30',
+                time: `${this._minToHi(masukStart)} - ${this._minToHi(masukStart + 120)}`,
                 color: '#10b981'
             });
         }
 
-        // Absen Pulang reminder: show from 14:00 to 16:30
-        if (currentMinutes >= 840 && currentMinutes <= 990) {
+        // Istirahat info reminder
+        if (currentMinutes >= istirahatStart && currentMinutes <= (istirahatStart + 60)) {
+            items.push({
+                id: 'absen_istirahat_siswa',
+                icon: '🟡',
+                title: 'Info Jam Istirahat',
+                message: 'Sudah memasuki jam istirahat. Tetap tertib di lingkungan sekolah.',
+                time: `${this._minToHi(istirahatStart)} - ${this._minToHi(istirahatStart + 60)}`,
+                color: '#f59e0b'
+            });
+        }
+
+        // Absen Pulang reminder
+        if (currentMinutes >= pulangStart && currentMinutes <= (pulangStart + 150)) {
             items.push({
                 id: 'absen_pulang_siswa',
                 icon: '🔴',
                 title: 'Presensi Pulang',
                 message: 'Waktunya pulang! Jangan lupa presensi pulang sebelum keluar gerbang.',
-                time: '14:00 - 16:30',
+                time: `${this._minToHi(pulangStart)} - ${this._minToHi(pulangStart + 150)}`,
                 color: '#ef4444'
             });
         }

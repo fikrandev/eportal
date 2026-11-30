@@ -83,13 +83,17 @@ function listAbsensi($user) {
         $students = $stmtS->fetchAll();
 
         // Get existing manual absensi from acad_absensi
+        $yearFilterSql = $year_id > 0 ? " AND (academic_year_id = ? OR academic_year_id IS NULL)" : "";
         $stmtA = db()->prepare("
             SELECT student_id, jam_ke, status, keterangan, dicatat_oleh 
             FROM acad_absensi 
             WHERE tanggal = ? AND kelas_id = ? AND (jam_ke = ? " . ($jam_ke == 1 ? "OR jam_ke = 0" : "") . ")
+              AND (sumber IS NULL OR sumber <> 'jurnal'){$yearFilterSql}
             ORDER BY jam_ke DESC
         ");
-        $stmtA->execute([$tanggal, $kelas_id, $jam_ke]);
+        $paramsA = [$tanggal, $kelas_id, $jam_ke];
+        if ($year_id > 0) $paramsA[] = $year_id;
+        $stmtA->execute($paramsA);
         $existingManual = [];
         $resetToMachine = !empty($_GET['reset_to_machine']) && $_GET['reset_to_machine'] == '1';
         if (!$resetToMachine) {
@@ -112,9 +116,12 @@ function listAbsensi($user) {
                 SELECT student_id, status, keterangan 
                 FROM acad_absensi 
                 WHERE tanggal = ? AND kelas_id = ? AND jam_ke IN (0, 1) AND status IN ('S', 'I', 'A')
+                  AND (sumber IS NULL OR sumber <> 'jurnal'){$yearFilterSql}
                 ORDER BY jam_ke DESC
             ");
-            $stmtSesi1->execute([$tanggal, $kelas_id]);
+            $paramsSesi1 = [$tanggal, $kelas_id];
+            if ($year_id > 0) $paramsSesi1[] = $year_id;
+            $stmtSesi1->execute($paramsSesi1);
             while ($s1 = $stmtSesi1->fetch()) {
                 if (!isset($sesi1SakitIzin[$s1['student_id']])) {
                     $sesi1SakitIzin[$s1['student_id']] = $s1;
@@ -291,9 +298,9 @@ function saveAbsensi($user) {
             $oldStatus = $oldData ? $oldData['status'] : null;
 
             $stmt = db()->prepare("
-                INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, dicatat_oleh)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE status = VALUES(status), keterangan = VALUES(keterangan), dicatat_oleh = VALUES(dicatat_oleh)
+                INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, sumber, dicatat_oleh)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', ?)
+                ON DUPLICATE KEY UPDATE status = VALUES(status), keterangan = VALUES(keterangan), sumber = 'manual', dicatat_oleh = VALUES(dicatat_oleh)
             ");
             $stmt->execute([$student_id, $kelas_id, $year_id, $tanggal, $jam_ke, $status, $keterangan, $user['user_id']]);
             // Jika sesi 1 (Absen Masuk / Harian Utama), selaraskan juga ke jam_ke = 0 agar sistem legacy/rekap selalu sinkron
@@ -540,6 +547,7 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
             FROM acad_absensi 
             WHERE student_id IN ($placeholdersS) 
               AND tanggal BETWEEN ? AND ? 
+              AND (sumber IS NULL OR sumber <> 'jurnal')
             ORDER BY tanggal ASC, id ASC
         ");
         $paramsA = array_merge($studentIds, [$tanggal_awal, $tanggal_akhir]);

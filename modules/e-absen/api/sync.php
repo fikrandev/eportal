@@ -6,6 +6,7 @@
 require_once __DIR__ . '/../../../api/config.php';
 require_once __DIR__ . '/../../../api/wa_gateway_client.php';
 require_once __DIR__ . '/auth_helper.php';
+require_once __DIR__ . '/absen_helper.php';
 require_once __DIR__ . '/../../../api/ZKLibrary.php';
 
 $user = acad_auth();
@@ -77,41 +78,16 @@ if ($action === 'pull') {
                 if ($stmtInsert->rowCount() > 0) {
                     $newLogsCount++;
 
-                    $stmtSiswa = db()->prepare("
-                        SELECT id, nama, no_hp_ortu, kelas 
-                        FROM students 
-                        WHERE TRIM(LEADING '0' FROM nis) = TRIM(LEADING '0' FROM ?) AND status = 1 
-                        LIMIT 1
-                    ");
-                    $stmtSiswa->execute([$log['uid']]);
-                    $siswa = $stmtSiswa->fetch();
+                    $siswa = eabsen_find_active_student_by_pin((string)$log['uid'], (int)$year_id);
 
                     if ($siswa) {
-                        try {
-                            $stmtKelas = db()->prepare("SELECT id FROM sch_kelas WHERE nama_kelas = ? LIMIT 1");
-                            $stmtKelas->execute([$siswa['kelas']]);
-                            $kelasId = $stmtKelas->fetchColumn() ?: 0;
-                            
-                            if ($year_id > 0) {
-                                $ts_absen = strtotime($log['timestamp']);
-                                $tanggal_absen = date('Y-m-d', $ts_absen);
-                                $jam_full = date('H:i:s', $ts_absen);
-                                $jam_short = substr($jam_full, 0, 5);
-
-                                if ($jam_full < $waktu_istirahat_siswa_mulai) {
-                                    $autoStatus = ($jam_short <= $waktu_terlambat_siswa) ? 'H' : 'T';
-                                    $autoKet = ($autoStatus === 'T' ? 'Terlambat' : 'Hadir') . ' via Fingerprint';
-                                    $stmtAbsensi = db()->prepare("
-                                        INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, dicatat_oleh)
-                                        VALUES (?, ?, ?, ?, 0, ?, ?, NULL)
-                                        ON DUPLICATE KEY UPDATE
-                                            status = IF(dicatat_oleh IS NULL, VALUES(status), status),
-                                            keterangan = IF(dicatat_oleh IS NULL, VALUES(keterangan), keterangan)
-                                    ");
-                                    $stmtAbsensi->execute([$siswa['id'], $kelasId, $year_id, $tanggal_absen, $autoStatus, $autoKet]);
-                                }
-                            }
-                        } catch (Exception $ex) {}
+                        eabsen_record_student_machine_checkin(
+                            $siswa,
+                            (string)$log['timestamp'],
+                            (int)$year_id,
+                            $waktu_terlambat_siswa,
+                            $waktu_istirahat_siswa_mulai
+                        );
 
                         if ($waTemplate && !empty($siswa['no_hp_ortu'])) {
                             $statusText = $log['state'] == 0 ? 'Hadir (Masuk)' : 'Pulang';
@@ -156,21 +132,86 @@ if ($action === 'pull') {
 } else if ($action === 'logs') {
     try {
         $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-d');
-        
-        $stmt = db()->prepare("
-            SELECT l.*, m.nama_mesin, 
-                COALESCE(s.nama, u.nama_lengkap, l.mesin_pin) as nama_pegawai 
+        $pdo = db();
+
+        $activeYear = get_active_academic_year();
+        $activeYearId = (int)($activeYear['id'] ?? 0);
+
+        $waktuIstirahat = get_setting('waktu_istirahat_siswa_mulai', '10:00:00') ?: '10:00:00';
+        if (strlen($waktuIstirahat) === 5) $waktuIstirahat .= ':00';
+        $waktuPulangMulai = get_setting('waktu_pulang_siswa_mulai', '') ?: (get_setting('waktu_pulang_siswa', '14:45:00') ?: '14:45:00');
+        if (strlen($waktuPulangMulai) === 5) $waktuPulangMulai .= ':00';
+
+        // Fetch raw machine logs on $tanggal
+        $stmt = $pdo->prepare("
+            SELECT l.*, m.nama_mesin
             FROM absen_logs l
             LEFT JOIN absen_mesin m ON l.mesin_id = m.id
-            LEFT JOIN absen_user_map map ON l.mesin_pin = map.mesin_pin
-            LEFT JOIN users u ON map.user_id = u.id
-            LEFT JOIN students s ON TRIM(LEADING '0' FROM l.mesin_pin) COLLATE utf8mb4_unicode_ci = TRIM(LEADING '0' FROM s.nis) COLLATE utf8mb4_unicode_ci
             WHERE DATE(l.waktu_absen) = ?
             ORDER BY l.waktu_absen DESC
         ");
         $stmt->execute([$tanggal]);
-        
-        json_response(200, true, 'Log dimuat.', $stmt->fetchAll());
+        $rawLogs = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Map clean PIN -> user (guru/pegawai) and clean PIN -> active student
+        $pinToUser = [];
+        $stmtU = $pdo->query("
+            SELECT TRIM(LEADING '0' FROM map.mesin_pin) AS clean_pin, u.nama_lengkap, COALESCE(NULLIF(TRIM(u.tupoksi),''), u.jabatan, 'Pegawai') AS role_info
+            FROM absen_user_map map
+            JOIN users u ON map.user_id = u.id
+            WHERE u.status = 1
+        ");
+        while ($uRow = $stmtU->fetch(PDO::FETCH_ASSOC)) {
+            $k = (string)$uRow['clean_pin'];
+            if ($k !== '') $pinToUser[$k] = $uRow;
+        }
+
+        $pinToStudent = [];
+        $sqlStu = "
+            SELECT TRIM(LEADING '0' FROM nis) AS clean_pin, nama, kelas, academic_year_id
+            FROM students
+            WHERE status = 1
+              AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
+              AND nis IS NOT NULL AND TRIM(nis) <> ''
+            ORDER BY " . ($activeYearId > 0 ? "(academic_year_id = {$activeYearId}) DESC, " : "") . "academic_year_id DESC, id DESC
+        ";
+        $stmtS = $pdo->query($sqlStu);
+        while ($sRow = $stmtS->fetch(PDO::FETCH_ASSOC)) {
+            $k = (string)$sRow['clean_pin'];
+            if ($k !== '' && !isset($pinToStudent[$k])) {
+                $pinToStudent[$k] = $sRow;
+            }
+        }
+
+        // Partition daily logs by PIN so every row displays Jam Datang (pertama) & Jam Masuk/Pulang
+        $dailyByPin = eabsen_partition_daily_logs($tanggal, $waktuIstirahat, $waktuPulangMulai);
+
+        $rows = [];
+        foreach ($rawLogs as $r) {
+            $cleanPin = ltrim(trim((string)$r['mesin_pin']), '0');
+            if (isset($pinToStudent[$cleanPin])) {
+                $r['nama_pegawai'] = $pinToStudent[$cleanPin]['nama'];
+                $r['info_peran'] = 'Siswa (' . ($pinToStudent[$cleanPin]['kelas'] ?: '-') . ')';
+            } elseif (isset($pinToUser[$cleanPin])) {
+                $r['nama_pegawai'] = $pinToUser[$cleanPin]['nama_lengkap'];
+                $r['info_peran'] = $pinToUser[$cleanPin]['role_info'];
+            } else {
+                $r['nama_pegawai'] = '(Belum di-mapping)';
+                $r['info_peran'] = '-';
+            }
+
+            $sum = $dailyByPin[$cleanPin] ?? null;
+            $firstTap = ($sum && !empty($sum['first_tap'])) ? substr($sum['first_tap'], 0, 5) : substr((string)$r['waktu_absen'], 11, 5);
+            $jamMasuk = ($sum && !empty($sum['jam_masuk'])) ? substr($sum['jam_masuk'], 0, 5) : $firstTap;
+            $jamPulang = ($sum && !empty($sum['jam_pulang'])) ? substr($sum['jam_pulang'], 0, 5) : '-';
+
+            $r['jam_datang'] = $firstTap;
+            $r['jam_masuk'] = $jamMasuk;
+            $r['jam_pulang'] = $jamPulang;
+            $rows[] = $r;
+        }
+
+        json_response(200, true, 'Log dimuat.', $rows);
     } catch (PDOException $e) {
         json_response(500, false, 'Database error: ' . $e->getMessage());
     }

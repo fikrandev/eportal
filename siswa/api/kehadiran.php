@@ -111,7 +111,7 @@ if ($action === 'rekap') {
         $stmtManual = db()->prepare("
             SELECT jam_ke, status, keterangan 
             FROM acad_absensi 
-            WHERE (student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?)) AND tanggal = ? AND jam_ke IN (0, 1, 2, 3)
+            WHERE (student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?)) AND tanggal = ? AND jam_ke IN (0, 1, 2, 3) AND (sumber IS NULL OR sumber <> 'jurnal')
             ORDER BY jam_ke ASC
         ");
         $stmtManual->execute([(int)$siswa['id'], (string)$siswa['nis'], $today]);

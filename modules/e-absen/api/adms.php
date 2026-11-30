@@ -7,6 +7,7 @@
 require_once __DIR__ . '/../../../api/config.php';
 require_once __DIR__ . '/../../../api/wa_gateway_client.php';
 require_once __DIR__ . '/../../../api/webpush_helper.php';
+require_once __DIR__ . '/absen_helper.php';
 
 function adms_tick_background_push(): void {
     webpush_tick_opportunistic();
@@ -231,47 +232,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isCdata) {
                     $isNewLog = ($stmtInsert->rowCount() > 0);
                     if ($isNewLog) $insertedCount++;
                     
-                    // Look up student by NIS, stripping leading zeros for robust matching
-                    $stmtSiswa = db()->prepare("
-                        SELECT id, nama, no_hp_ortu, kelas 
-                        FROM students 
-                        WHERE TRIM(LEADING '0' FROM nis) = TRIM(LEADING '0' FROM ?) AND status = 1 
-                        LIMIT 1
-                    ");
-                    $stmtSiswa->execute([$pin]);
-                    $siswa = $stmtSiswa->fetch();
-                    
-                    if ($siswa) {
-                        // 1. Automatically register student attendance in acad_absensi (jam_ke = 0 for daily attendance)
-                        try {
-                            $stmtKelas = db()->prepare("SELECT id FROM sch_kelas WHERE nama_kelas = ? LIMIT 1");
-                            $stmtKelas->execute([$siswa['kelas']]);
-                            $kelasId = $stmtKelas->fetchColumn() ?: 0;
-                            
-                            if ($year_id > 0) {
-                                $ts_absen = strtotime($timestamp);
-                                $tanggal_absen = date('Y-m-d', $ts_absen);
-                                $jam_full = date('H:i:s', $ts_absen);
-                                $jam_short = substr($jam_full, 0, 5);
+                    // Look up active student by NIS, prioritizing active academic year
+                    $siswa = eabsen_find_active_student_by_pin($pin, (int)$year_id);
 
-                                // Hanya daftarkan ke jam_ke = 0 pada sesi pagi (sebelum jam istirahat), dengan status 'H' atau 'T' sesuai batas terlambat
-                                if ($jam_full < $waktu_istirahat_siswa_mulai) {
-                                    $autoStatus = ($jam_short <= $waktu_terlambat_siswa) ? 'H' : 'T';
-                                    $autoKet = ($autoStatus === 'T' ? 'Terlambat' : 'Hadir') . ' via Fingerprint';
-                                    $stmtAbsensi = db()->prepare("
-                                        INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, dicatat_oleh)
-                                        VALUES (?, ?, ?, ?, 0, ?, ?, NULL)
-                                        ON DUPLICATE KEY UPDATE
-                                            status = IF(dicatat_oleh IS NULL, VALUES(status), status),
-                                            keterangan = IF(dicatat_oleh IS NULL, VALUES(keterangan), keterangan)
-                                    ");
-                                    $stmtAbsensi->execute([$siswa['id'], $kelasId, $year_id, $tanggal_absen, $autoStatus, $autoKet]);
-                                }
-                            }
+                    if ($siswa) {
+                        // 1. Automatically register student attendance in acad_absensi (jam_ke = 0, sumber = 'mesin')
+                        try {
+                            eabsen_record_student_machine_checkin($siswa, $timestamp, (int)$year_id, $waktu_terlambat_siswa, $waktu_istirahat_siswa_mulai);
                         } catch (Exception $ex) {
                             // Don't let class attendance insertion fail the rest of the flow
                         }
-                        
+
                         // 2. Trigger WA Gateway for parents if new log & parents phone number is set
                         if ($isNewLog && $waTemplate && !empty($siswa['no_hp_ortu'])) {
                             $statusText = $state == 0 ? 'Hadir (Masuk)' : 'Pulang';

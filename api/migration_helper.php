@@ -58,7 +58,7 @@ function run_auto_migrations() {
     if ($ran) return;
     $ran = true;
 
-    $target_version = 29;
+    $target_version = 30;
     
     // 1. Get current version (default to 0 if not set or if table settings doesn't exist yet)
     $current_version = 0;
@@ -1434,6 +1434,33 @@ function run_auto_migrations() {
             ");
         } catch (Exception $e) {
             error_log('Migration v29 error: ' . $e->getMessage());
+        }
+    }
+
+    // Version 30: Separate E-Curriculum gate attendance vs Portal Guru KBM journal attendance via acad_absensi.sumber
+    if ($current_version < 30) {
+        try {
+            $cols = $pdo->query("SHOW COLUMNS FROM `acad_absensi` LIKE 'sumber'")->fetchAll();
+            if (empty($cols)) {
+                $pdo->exec("ALTER TABLE `acad_absensi` ADD COLUMN `sumber` ENUM('manual','mesin','jurnal') NOT NULL DEFAULT 'manual' AFTER `dicatat_oleh`");
+            }
+            $pdo->exec("UPDATE `acad_absensi` SET `sumber` = 'mesin' WHERE `dicatat_oleh` IS NULL");
+            $pdo->exec("UPDATE `acad_absensi` SET `sumber` = 'jurnal' WHERE `jam_ke` >= 4 AND `dicatat_oleh` IS NOT NULL");
+            $pdo->exec("
+                UPDATE `acad_absensi` a
+                JOIN `acad_jurnal` aj
+                  ON aj.guru_id = a.dicatat_oleh
+                 AND aj.kelas_id = a.kelas_id
+                 AND aj.tanggal = a.tanggal
+                 AND aj.jenis_jurnal = 'kbm'
+                SET a.sumber = 'jurnal'
+                WHERE a.jam_ke IN (1, 2, 3)
+                  AND a.dicatat_oleh IS NOT NULL
+                  AND a.status = 'H'
+                  AND COALESCE(a.keterangan, '') = ''
+            ");
+        } catch (Exception $e) {
+            error_log('Migration v30 error: ' . $e->getMessage());
         }
     }
 

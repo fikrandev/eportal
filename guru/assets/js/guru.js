@@ -806,10 +806,10 @@
                 tab.classList.toggle('active', tab.dataset.hari === hari);
             });
 
-            // Calculate total JP for this day
+            // Calculate total JP for this day (use per-slot total_jp, not weekly d.jp)
             let totalJpHari = 0;
             jadwal.forEach(j => {
-                totalJpHari += (parseInt(j.jp) || 1);
+                totalJpHari += (parseInt(j.total_jp) || parseInt(j.jp) || 1);
             });
 
             if (jadwal.length === 0) {
@@ -846,7 +846,7 @@
                             <div style="font-family:var(--font-heading); font-size:1.15rem; font-weight:800; color:#1d4ed8; line-height:1.2; white-space:nowrap;">
                                 ${escapeHtml(String(j.jam_ke))}
                             </div>
-                            ${j.jp ? `<div style="font-size:0.62rem; font-weight:700; color:#3b82f6; margin-top:2px;">${escapeHtml(String(j.jp))} JP</div>` : ''}
+                            ${(j.total_jp || j.jp) ? `<div style="font-size:0.62rem; font-weight:700; color:#3b82f6; margin-top:2px;">${escapeHtml(String(j.total_jp || j.jp))} JP</div>` : ''}
                         </div>
                         <div style="flex:1; min-width:0;">
                             <div style="font-family:var(--font-heading); font-size:0.95rem; font-weight:700; color:var(--text-primary); line-height:1.35; margin-bottom:6px; word-break:break-word;">
@@ -4477,50 +4477,70 @@
             this._updateNotifBadge(0);
         },
 
+        _parseTimeToMin(hi, fallbackMin) {
+            const p = String(hi || '').split(':');
+            if (p.length >= 2) {
+                const hh = parseInt(p[0], 10);
+                const mm = parseInt(p[1], 10);
+                if (!isNaN(hh) && !isNaN(mm)) return hh * 60 + mm;
+            }
+            return fallbackMin;
+        },
+
+        _minToHi(totalMin) {
+            const h = Math.floor(totalMin / 60) % 24;
+            const m = totalMin % 60;
+            return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+        },
+
         _buildNotifItems() {
             const now = new Date();
             const hour = now.getHours();
             const min = now.getMinutes();
             const currentMinutes = hour * 60 + min;
-            const today = getTanggalIni();
             const dayOfWeek = now.getDay(); // 0=Sunday
             const items = [];
 
-            // Skip weekends (Sunday=0, Saturday=6 optional)
+            // Skip Sunday
             if (dayOfWeek === 0) return items;
 
-            // Absen Masuk reminder: show from 06:00 to 08:30
-            if (currentMinutes >= 360 && currentMinutes <= 510) {
+            const pushCfg = window.EPortalPush?.getStatus?.()?.config || {};
+            const masukStart = this._parseTimeToMin(pushCfg.jam_masuk, 360);      // 06:00
+            const istirahatStart = this._parseTimeToMin(pushCfg.jam_istirahat, 600); // 10:00
+            const pulangStart = this._parseTimeToMin(pushCfg.jam_pulang, 765);     // 12:45
+
+            // Absen Masuk reminder (from jam_masuk to +150 min)
+            if (currentMinutes >= masukStart && currentMinutes <= (masukStart + 150)) {
                 items.push({
                     id: 'absen_masuk',
                     icon: '🟢',
-                    title: 'Absen Masuk',
-                    message: 'Jangan lupa absen masuk hari ini!',
-                    time: '06:00 - 08:30',
+                    title: 'Absen Pagi / Masuk',
+                    message: 'Jangan lupa absen masuk hari ini sesuai jadwal!',
+                    time: `${this._minToHi(masukStart)} - ${this._minToHi(masukStart + 150)}`,
                     color: '#10b981'
                 });
             }
 
-            // Absen Istirahat reminder: show from 11:30 to 13:30
-            if (currentMinutes >= 690 && currentMinutes <= 810) {
+            // Absen Istirahat reminder (from jam_istirahat to +60 min)
+            if (currentMinutes >= istirahatStart && currentMinutes <= (istirahatStart + 60)) {
                 items.push({
                     id: 'absen_istirahat',
                     icon: '🟡',
                     title: 'Absen Istirahat',
-                    message: 'Waktunya istirahat, jangan lupa absen!',
-                    time: '11:30 - 13:30',
+                    message: 'Sudah memasuki jam istirahat, jangan lupa scan absen istirahat!',
+                    time: `${this._minToHi(istirahatStart)} - ${this._minToHi(istirahatStart + 60)}`,
                     color: '#f59e0b'
                 });
             }
 
-            // Absen Pulang reminder: show from 13:00 to 17:00
-            if (currentMinutes >= 780 && currentMinutes <= 1020) {
+            // Absen Pulang reminder (from jam_pulang to +180 min)
+            if (currentMinutes >= pulangStart && currentMinutes <= (pulangStart + 180)) {
                 items.push({
                     id: 'absen_pulang',
                     icon: '🔴',
                     title: 'Absen Pulang',
                     message: 'Pastikan absen pulang sebelum meninggalkan sekolah!',
-                    time: '13:00 - 17:00',
+                    time: `${this._minToHi(pulangStart)} - ${this._minToHi(pulangStart + 180)}`,
                     color: '#ef4444'
                 });
             }

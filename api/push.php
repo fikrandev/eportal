@@ -64,7 +64,8 @@ function handlePushConfig(): void {
             'app_name' => $meta['title_prefix'],
             'jam_masuk' => substr((string)get_setting('push_absen_jam_masuk', '06:00') ?: '06:00', 0, 5),
             'jam_istirahat' => substr((string)get_setting('push_absen_jam_istirahat', '10:00') ?: '10:00', 0, 5),
-            'jam_pulang' => substr((string)get_setting('push_absen_jam_pulang', '12:45') ?: '12:45', 0, 5)
+            'jam_pulang' => substr((string)get_setting('push_absen_jam_pulang', '12:45') ?: '12:45', 0, 5),
+            'jam_pulang_siswa' => substr((string)(get_setting('push_absen_jam_pulang_siswa', '') ?: (get_setting('waktu_pulang_siswa_mulai', '') ?: get_setting('waktu_pulang_siswa', '14:45'))), 0, 5)
         ]);
     } catch (Exception $e) {
         json_response(500, false, 'Gagal memuat konfigurasi push: ' . $e->getMessage());

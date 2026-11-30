@@ -20,33 +20,35 @@ try {
         FROM acad_absensi 
         WHERE (student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?)) 
         AND MONTH(tanggal) = ? AND YEAR(tanggal) = ?
+        AND jam_ke IN (0, 1)
+        AND (sumber IS NULL OR sumber <> 'jurnal')
+        ORDER BY jam_ke DESC
     ");
     $stmtCal->execute([$studentId, $studentNis, $month, $year]);
     foreach ($stmtCal->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $calendar_data[$row['tanggal']] = $row['status'];
+        if (!isset($calendar_data[$row['tanggal']])) {
+            $calendar_data[$row['tanggal']] = $row['status'];
+        }
     }
     
-    // Fallback to absen_logs if no manual H or T
-    $hasHadir = in_array('H', $calendar_data) || in_array('T', $calendar_data);
-    if (!$hasHadir) {
-        try {
-            $stmtLogsCal = db()->prepare("
-                SELECT DATE(waktu_absen) as tgl, MIN(TIME(waktu_absen)) as waktu 
-                FROM absen_logs 
-                WHERE (mesin_pin = ? OR mesin_pin = ?) 
-                AND MONTH(waktu_absen) = ? AND YEAR(waktu_absen) = ?
-                GROUP BY DATE(waktu_absen)
-            ");
-            $stmtLogsCal->execute([$cleanPin, $studentNis, $month, $year]);
-            $waktu_terlambat = get_setting('waktu_terlambat_siswa', '06:30:00');
-            if (strlen($waktu_terlambat) === 5) $waktu_terlambat .= ':00';
-            foreach ($stmtLogsCal->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                if (!isset($calendar_data[$row['tgl']])) {
-                    $calendar_data[$row['tgl']] = ($row['waktu'] > $waktu_terlambat) ? 'T' : 'H';
-                }
+    // Fallback to absen_logs for dates not covered by manual/mesin acad_absensi
+    try {
+        $stmtLogsCal = db()->prepare("
+            SELECT DATE(waktu_absen) as tgl, MIN(TIME(waktu_absen)) as waktu 
+            FROM absen_logs 
+            WHERE (mesin_pin = ? OR mesin_pin = ?) 
+            AND MONTH(waktu_absen) = ? AND YEAR(waktu_absen) = ?
+            GROUP BY DATE(waktu_absen)
+        ");
+        $stmtLogsCal->execute([$cleanPin, $studentNis, $month, $year]);
+        $waktu_terlambat = get_setting('waktu_terlambat_siswa', '06:30:00');
+        if (strlen($waktu_terlambat) === 5) $waktu_terlambat .= ':00';
+        foreach ($stmtLogsCal->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if (!isset($calendar_data[$row['tgl']])) {
+                $calendar_data[$row['tgl']] = ($row['waktu'] > $waktu_terlambat) ? 'T' : 'H';
             }
-        } catch (Exception $e) {}
-    }
+        }
+    } catch (Exception $e) {}
     
     // Add approved Izin/Sakit from acad_izin_siswa if not in acad_absensi
     try {

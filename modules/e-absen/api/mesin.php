@@ -79,12 +79,6 @@ function saveMesin() {
             $stmt = db()->prepare("UPDATE absen_mesin SET nama_mesin=?, ip_address=?, port=?, sn=?, com_key=?, status=? WHERE id=?");
             $stmt->execute([$nama, $ip, $port, $sn, $key, $status, $id]);
         } else {
-            // Cek limit maksimal 4 mesin
-            $count = db()->query("SELECT COUNT(*) FROM absen_mesin")->fetchColumn();
-            if ($count >= 4) {
-                json_response(400, false, 'Maksimal hanya dapat mendaftarkan 4 mesin fingerprint.');
-            }
-
             $stmt = db()->prepare("INSERT INTO absen_mesin (nama_mesin, ip_address, port, sn, com_key, status) VALUES (?, ?, ?, ?, ?, ?)");
             $stmt->execute([$nama, $ip, $port, $sn, $key, $status]);
         }

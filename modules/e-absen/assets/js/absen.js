@@ -901,8 +901,10 @@ const Absen = {
             const rows = data.map(l => `
                 <tr>
                     <td>${this.escapeHtml(l.waktu_absen)}</td>
+                    <td><strong>${this.escapeHtml(l.jam_datang || '-')}</strong></td>
+                    <td><strong>${this.escapeHtml(l.jam_pulang || '-')}</strong></td>
                     <td>${this.escapeHtml(l.mesin_pin)}</td>
-                    <td><strong>${this.escapeHtml(l.nama_pegawai || '(Belum di-mapping)')}</strong></td>
+                    <td><strong>${this.escapeHtml(l.nama_pegawai || '(Belum di-mapping)')}</strong><br><small class="text-muted">${this.escapeHtml(l.info_peran || '-')}</small></td>
                     <td><span class="badge ${l.status_absen == 0 ? 'badge-success' : 'badge-warning'}">${stateLabels[l.status_absen] || l.status_absen}</span></td>
                     <td>${typeLabels[l.verify_type] || l.verify_type}</td>
                     <td>${this.escapeHtml(l.nama_mesin)}</td>
@@ -912,7 +914,7 @@ const Absen = {
             $('#logTableWrapper').html(`
                 <div class="data-table-wrapper">
                     <table class="data-table">
-                        <thead><tr><th>Waktu Tap</th><th>PIN Mesin</th><th>Nama (Mapping)</th><th>Status Mesin</th><th>Metode</th><th>Nama Mesin</th></tr></thead>
+                        <thead><tr><th>Waktu Tap</th><th>Jam Datang</th><th>Jam Pulang</th><th>PIN Mesin</th><th>Nama (Mapping)</th><th>Status Mesin</th><th>Metode</th><th>Nama Mesin</th></tr></thead>
                         <tbody>${rows}</tbody>
                     </table>
                 </div>
@@ -1043,14 +1045,15 @@ const Absen = {
                         <td>${idx + 1}</td>
                         <td><strong>${this.escapeHtml(r.nama_lengkap)}</strong></td>
                         <td><span class="badge ${badgeMap[r.status] || 'badge-info'}">${this.escapeHtml(r.status)}</span></td>
-                        <td><strong>${r.jam_masuk || '-'}</strong></td>
-                        <td><strong>${r.jam_pulang || '-'}</strong></td>
+                        <td><strong>${this.escapeHtml(r.jam_masuk || '-')}</strong></td>
+                        <td>${this.escapeHtml(r.jam_istirahat || '-')}</td>
+                        <td><strong>${this.escapeHtml(r.jam_pulang || '-')}</strong></td>
                     </tr>
                 `).join('');
                 $('#rekapTableWrapperGuru').html(`
                     <div class="data-table-wrapper">
                         <table class="data-table" id="rekapTableExportGuru">
-                            <thead><tr><th width="50">No</th><th>Nama Pegawai</th><th>Status</th><th>Jam Masuk</th><th>Jam Pulang</th></tr></thead>
+                            <thead><tr><th width="50">No</th><th>Nama Pegawai</th><th>Status</th><th>Jam Datang / Masuk</th><th>Jam Istirahat</th><th>Jam Pulang</th></tr></thead>
                             <tbody>${rowsGuru}</tbody>
                         </table>
                     </div>
@@ -1068,14 +1071,15 @@ const Absen = {
                             <td><strong>${this.escapeHtml(r.nama_lengkap)}</strong><br><small class="text-muted">NIS: ${this.escapeHtml(r.nik)}</small></td>
                             <td>${this.escapeHtml(r.jabatan)}</td>
                             <td><span class="badge ${badgeMap[r.status] || 'badge-info'}">${this.escapeHtml(r.status)}</span></td>
-                            <td><strong>${r.jam_masuk || '-'}</strong></td>
-                            <td><strong>${r.jam_pulang || '-'}</strong></td>
+                            <td><strong>${this.escapeHtml(r.jam_masuk || '-')}</strong></td>
+                            <td>${this.escapeHtml(r.jam_istirahat || '-')}</td>
+                            <td><strong>${this.escapeHtml(r.jam_pulang || '-')}</strong></td>
                         </tr>
                     `).join('');
                     $('#rekapTableWrapperSiswa').html(`
                         <div class="data-table-wrapper">
                             <table class="data-table" id="rekapTableExportSiswa">
-                                <thead><tr><th width="50">No</th><th>Nama Siswa</th><th>Kelas</th><th>Status</th><th>Jam Masuk</th><th>Jam Pulang</th></tr></thead>
+                                <thead><tr><th width="50">No</th><th>Nama Siswa</th><th>Kelas</th><th>Status</th><th>Jam Datang / Masuk</th><th>Jam Istirahat</th><th>Jam Pulang</th></tr></thead>
                                 <tbody>${rowsSiswa}</tbody>
                             </table>
                         </div>

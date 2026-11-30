@@ -21,85 +21,10 @@ switch ($action) {
 }
 
 /**
- * Helper to merge consecutive periods of the same class and subject into 1 slot
+ * Helper delegates to shared guru_merge_schedule_slots in auth_helper.php
  */
 function mergeConsecutiveScheduleSlots($rawSchedules, $filledJurnals = []) {
-    if (empty($rawSchedules)) return [];
-
-    $merged = [];
-    $current = null;
-
-    foreach ($rawSchedules as $slot) {
-        $jam = (int)$slot['jam_ke'];
-
-        if ($current === null) {
-            $current = $slot;
-            $current['jam_list'] = [$jam];
-            $current['jam_start'] = $jam;
-            $current['jam_end'] = $jam;
-            $current['total_jp'] = 1;
-        } else {
-            $isSameClass = ($current['kelas_id'] == $slot['kelas_id']);
-            $isSameMapel = ($current['mapel_id'] == $slot['mapel_id']);
-            $isConsecutive = ($jam == $current['jam_end'] + 1);
-
-            if ($isSameClass && $isSameMapel && $isConsecutive) {
-                $current['jam_list'][] = $jam;
-                $current['jam_end'] = $jam;
-                $current['total_jp'] += 1;
-            } else {
-                $merged[] = finalizeMergedScheduleSlot($current, $filledJurnals);
-                $current = $slot;
-                $current['jam_list'] = [$jam];
-                $current['jam_start'] = $jam;
-                $current['jam_end'] = $jam;
-                $current['total_jp'] = 1;
-            }
-        }
-    }
-
-    if ($current !== null) {
-        $merged[] = finalizeMergedScheduleSlot($current, $filledJurnals);
-    }
-
-    return $merged;
-}
-
-function finalizeMergedScheduleSlot($slot, $filledJurnals = []) {
-    if (count($slot['jam_list']) > 1) {
-        $slot['jam_ke'] = $slot['jam_start'] . '-' . $slot['jam_end'];
-        $slot['nama_jam'] = 'Jam ke ' . $slot['jam_start'] . ' - ' . $slot['jam_end'];
-    } else {
-        $slot['jam_ke'] = (string)$slot['jam_start'];
-        $slot['nama_jam'] = 'Jam ke ' . $slot['jam_start'];
-    }
-
-    $slot['jurnal_filled'] = false;
-    $slot['jurnal_id'] = null;
-
-    foreach ($filledJurnals as $jr) {
-        if ($jr['kelas_id'] == $slot['kelas_id'] && $jr['mapel_id'] == $slot['mapel_id']) {
-            $jrJam = trim((string)$jr['jam_ke']);
-            if ($jrJam === $slot['jam_ke'] || in_array((int)$jrJam, $slot['jam_list'])) {
-                $slot['jurnal_filled'] = true;
-                $slot['jurnal_id'] = (int)$jr['id'];
-                break;
-            }
-            if (preg_match('/(\d+)\s*-\s*(\d+)/', $jrJam, $m)) {
-                $start = (int)$m[1];
-                $end = (int)$m[2];
-                foreach ($slot['jam_list'] as $jVal) {
-                    if ($jVal >= $start && $jVal <= $end) {
-                        $slot['jurnal_filled'] = true;
-                        $slot['jurnal_id'] = (int)$jr['id'];
-                        break 2;
-                    }
-                }
-            }
-        }
-    }
-
-    return $slot;
+    return guru_merge_schedule_slots($rawSchedules, $filledJurnals);
 }
 
 /**
@@ -125,11 +50,9 @@ function getJadwalToday($user) {
             $hariIni = $dayMap[$dayOfWeek] ?? 'Senin';
         }
 
-        $stmtGuru = db()->prepare("SELECT id FROM sch_guru WHERE kode_guru = ?");
-        $stmtGuru->execute([$user['username']]);
-        $guru = $stmtGuru->fetch();
+        $schGuruId = guru_find_sch_guru_id($user);
 
-        if (!$guru) {
+        if (!$schGuruId) {
             json_response(200, true, 'Data jadwal dimuat.', [
                 'hari' => $hariIni,
                 'jadwal' => [],
@@ -152,7 +75,7 @@ function getJadwalToday($user) {
             WHERE d.guru_id = ? AND jb.hari = ?
             ORDER BY jb.jam_ke ASC
         ");
-        $stmt->execute([$guru['id'], $hariIni]);
+        $stmt->execute([$schGuruId, $hariIni]);
         $rawJadwal = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         // Check which slots already have jurnal entries for today
@@ -187,11 +110,9 @@ function getJadwalToday($user) {
  */
 function getJadwalWeekly($user) {
     try {
-        $stmtGuru = db()->prepare("SELECT id FROM sch_guru WHERE kode_guru = ?");
-        $stmtGuru->execute([$user['username']]);
-        $guru = $stmtGuru->fetch();
+        $schGuruId = guru_find_sch_guru_id($user);
 
-        if (!$guru) {
+        if (!$schGuruId) {
             json_response(200, true, 'Data jadwal dimuat.', [
                 'jadwal' => [],
                 'message' => 'Data guru belum terdaftar di modul jadwal.'
@@ -218,7 +139,7 @@ function getJadwalWeekly($user) {
                 END,
                 jb.jam_ke ASC
         ");
-        $stmt->execute([$guru['id']]);
+        $stmt->execute([$schGuruId]);
         $allJadwal = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         // Group by hari

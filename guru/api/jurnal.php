@@ -425,9 +425,13 @@ function createJurnal($user) {
                 if ($student_id > 0) {
                     foreach ($jams as $jam_int) {
                         $stmtAbs = db()->prepare("
-                            INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, dicatat_oleh)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                            ON DUPLICATE KEY UPDATE status = VALUES(status), keterangan = VALUES(keterangan), dicatat_oleh = VALUES(dicatat_oleh)
+                            INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, sumber, dicatat_oleh)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, 'jurnal', ?)
+                            ON DUPLICATE KEY UPDATE
+                                status = IF(sumber = 'jurnal' OR jam_ke >= 4, VALUES(status), status),
+                                keterangan = IF(sumber = 'jurnal' OR jam_ke >= 4, VALUES(keterangan), keterangan),
+                                dicatat_oleh = IF(sumber = 'jurnal' OR jam_ke >= 4, VALUES(dicatat_oleh), dicatat_oleh),
+                                sumber = IF(sumber = 'jurnal' OR jam_ke >= 4, 'jurnal', sumber)
                         ");
                         $stmtAbs->execute([$student_id, $kelas_id, $year_id, $tanggal, $jam_int, $status, $keterangan, $user['user_id']]);
                     }
@@ -570,9 +574,13 @@ function updateJurnal($user) {
                 if ($student_id > 0) {
                     foreach ($jams as $jam_int) {
                         $stmtAbs = db()->prepare("
-                            INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, dicatat_oleh)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                            ON DUPLICATE KEY UPDATE status = VALUES(status), keterangan = VALUES(keterangan), dicatat_oleh = VALUES(dicatat_oleh)
+                            INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, sumber, dicatat_oleh)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, 'jurnal', ?)
+                            ON DUPLICATE KEY UPDATE
+                                status = IF(sumber = 'jurnal' OR jam_ke >= 4, VALUES(status), status),
+                                keterangan = IF(sumber = 'jurnal' OR jam_ke >= 4, VALUES(keterangan), keterangan),
+                                dicatat_oleh = IF(sumber = 'jurnal' OR jam_ke >= 4, VALUES(dicatat_oleh), dicatat_oleh),
+                                sumber = IF(sumber = 'jurnal' OR jam_ke >= 4, 'jurnal', sumber)
                         ");
                         $stmtAbs->execute([$student_id, $existingJurnal['kelas_id'], $year_id, $existingJurnal['tanggal'], $jam_int, $status, $keterangan, $user['user_id']]);
                     }
@@ -941,82 +949,7 @@ function dailyAbsenWaliKelas($user) {
  * Helper to merge consecutive periods of the same class and subject into 1 slot
  */
 function mergeConsecutiveScheduleSlots($rawSchedules, $filledJurnals = []) {
-    if (empty($rawSchedules)) return [];
-
-    $merged = [];
-    $current = null;
-
-    foreach ($rawSchedules as $slot) {
-        $jam = (int)$slot['jam_ke'];
-
-        if ($current === null) {
-            $current = $slot;
-            $current['jam_list'] = [$jam];
-            $current['jam_start'] = $jam;
-            $current['jam_end'] = $jam;
-            $current['total_jp'] = 1;
-        } else {
-            $isSameClass = ($current['kelas_id'] == $slot['kelas_id']);
-            $isSameMapel = ($current['mapel_id'] == $slot['mapel_id']);
-            $isConsecutive = ($jam == $current['jam_end'] + 1);
-
-            if ($isSameClass && $isSameMapel && $isConsecutive) {
-                $current['jam_list'][] = $jam;
-                $current['jam_end'] = $jam;
-                $current['total_jp'] += 1;
-            } else {
-                $merged[] = finalizeMergedScheduleSlot($current, $filledJurnals);
-                $current = $slot;
-                $current['jam_list'] = [$jam];
-                $current['jam_start'] = $jam;
-                $current['jam_end'] = $jam;
-                $current['total_jp'] = 1;
-            }
-        }
-    }
-
-    if ($current !== null) {
-        $merged[] = finalizeMergedScheduleSlot($current, $filledJurnals);
-    }
-
-    return $merged;
-}
-
-function finalizeMergedScheduleSlot($slot, $filledJurnals = []) {
-    if (count($slot['jam_list']) > 1) {
-        $slot['jam_ke'] = $slot['jam_start'] . '-' . $slot['jam_end'];
-        $slot['nama_jam'] = 'Jam ke ' . $slot['jam_start'] . ' - ' . $slot['jam_end'];
-    } else {
-        $slot['jam_ke'] = (string)$slot['jam_start'];
-        $slot['nama_jam'] = 'Jam ke ' . $slot['jam_start'];
-    }
-
-    $slot['jurnal_filled'] = false;
-    $slot['jurnal_id'] = null;
-
-    foreach ($filledJurnals as $jr) {
-        if ($jr['kelas_id'] == $slot['kelas_id'] && $jr['mapel_id'] == $slot['mapel_id']) {
-            $jrJam = trim((string)$jr['jam_ke']);
-            if ($jrJam === $slot['jam_ke'] || in_array((int)$jrJam, $slot['jam_list'])) {
-                $slot['jurnal_filled'] = true;
-                $slot['jurnal_id'] = (int)$jr['id'];
-                break;
-            }
-            if (preg_match('/(\d+)\s*-\s*(\d+)/', $jrJam, $m)) {
-                $start = (int)$m[1];
-                $end = (int)$m[2];
-                foreach ($slot['jam_list'] as $jVal) {
-                    if ($jVal >= $start && $jVal <= $end) {
-                        $slot['jurnal_filled'] = true;
-                        $slot['jurnal_id'] = (int)$jr['id'];
-                        break 2;
-                    }
-                }
-            }
-        }
-    }
-
-    return $slot;
+    return guru_merge_schedule_slots($rawSchedules, $filledJurnals);
 }
 
 /**
@@ -1034,12 +967,10 @@ function getDashboardStats($user) {
         $hariIni = $dayMap[$dayOfWeek] ?? 'Senin';
 
         // Find sch_guru.id
-        $stmtGuru = db()->prepare("SELECT id FROM sch_guru WHERE kode_guru = ?");
-        $stmtGuru->execute([$user['username']]);
-        $guru = $stmtGuru->fetch();
+        $schGuruId = guru_find_sch_guru_id($user);
         $schedules = [];
 
-        if ($guru) {
+        if ($schGuruId) {
             $stmt = db()->prepare("
                 SELECT j.id as jadwal_id,
                        k.id as kelas_id, k.nama_kelas,
@@ -1054,7 +985,7 @@ function getDashboardStats($user) {
                 WHERE d.guru_id = ? AND jb.hari = ?
                 ORDER BY jb.jam_ke ASC
             ");
-            $stmt->execute([$guru['id'], $hariIni]);
+            $stmt->execute([$schGuruId, $hariIni]);
             $rawSchedules = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
             // Fetch today's journals
