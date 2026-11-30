@@ -455,35 +455,198 @@ function webpush_send_batch(array $subscriptions, array $payloadData, int $ttl =
 }
 
 /**
- * Build portal-specific URL & icon metadata for push payload.
+ * Resolve first existing relative asset path on disk from candidates.
+ */
+function webpush_resolve_existing_rel_path(array $candidates, string $fallback = 'assets/icons/icon-192.png'): string {
+    $rootDir = dirname(__DIR__);
+    foreach ($candidates as $cand) {
+        $rel = ltrim(str_replace('\\', '/', trim((string)$cand)), '/');
+        if ($rel !== '' && is_file($rootDir . '/' . $rel)) {
+            return $rel;
+        }
+    }
+    return $fallback;
+}
+
+/**
+ * Generate a 96x96 transparent monochrome white PNG notification badge from a school/portal logo.
+ * Android Chrome requires a transparent alpha-masked badge for the top status bar notification icon.
+ */
+function webpush_get_or_create_badge_icon(string $sourceRelPath): string {
+    $rootDir = dirname(__DIR__);
+    $cleanRel = ltrim(str_replace('\\', '/', $sourceRelPath), '/');
+    $absSrc = $rootDir . '/' . $cleanRel;
+
+    if ($cleanRel === '' || !is_file($absSrc) || !extension_loaded('gd')) {
+        return BASE_URL . ($cleanRel !== '' ? $cleanRel : 'assets/icons/icon-192.png');
+    }
+
+    $hash = substr(md5($cleanRel . '|' . @filemtime($absSrc) . '|' . @filesize($absSrc)), 0, 12);
+    $badgeDirRel = 'uploads/icons';
+    $badgeDirAbs = $rootDir . '/' . $badgeDirRel;
+    if (!is_dir($badgeDirAbs)) {
+        @mkdir($badgeDirAbs, 0755, true);
+    }
+
+    $badgeRel = $badgeDirRel . '/notif_badge_' . $hash . '.png';
+    $badgeAbs = $rootDir . '/' . $badgeRel;
+    if (is_file($badgeAbs) && filesize($badgeAbs) > 0) {
+        return BASE_URL . $badgeRel;
+    }
+
+    $info = @getimagesize($absSrc);
+    if (!$info || empty($info['mime'])) {
+        return BASE_URL . $cleanRel;
+    }
+
+    $srcImg = null;
+    switch ($info['mime']) {
+        case 'image/png':
+            $srcImg = @imagecreatefrompng($absSrc);
+            break;
+        case 'image/jpeg':
+            $srcImg = @imagecreatefromjpeg($absSrc);
+            break;
+        case 'image/webp':
+            if (function_exists('imagecreatefromwebp')) {
+                $srcImg = @imagecreatefromwebp($absSrc);
+            }
+            break;
+        case 'image/gif':
+            $srcImg = @imagecreatefromgif($absSrc);
+            break;
+    }
+
+    if (!$srcImg) {
+        return BASE_URL . $cleanRel;
+    }
+
+    $srcW = imagesx($srcImg);
+    $srcH = imagesy($srcImg);
+    if ($srcW <= 0 || $srcH <= 0) {
+        imagedestroy($srcImg);
+        return BASE_URL . $cleanRel;
+    }
+
+    // Detect if source already has meaningful transparency
+    $hasAlpha = false;
+    $stepX = max(1, (int)floor($srcW / 24));
+    $stepY = max(1, (int)floor($srcH / 24));
+    for ($y = 0; $y < $srcH && !$hasAlpha; $y += $stepY) {
+        for ($x = 0; $x < $srcW; $x += $stepX) {
+            $rgba = imagecolorat($srcImg, $x, $y);
+            $alpha = ($rgba >> 24) & 0x7F;
+            if ($alpha > 20) {
+                $hasAlpha = true;
+                break;
+            }
+        }
+    }
+
+    $size = 96;
+    $pad = 4;
+    $maxDim = $size - ($pad * 2);
+    $scale = min($maxDim / $srcW, $maxDim / $srcH);
+    $dstW = max(1, (int)round($srcW * $scale));
+    $dstH = max(1, (int)round($srcH * $scale));
+    $dstX = (int)floor(($size - $dstW) / 2);
+    $dstY = (int)floor(($size - $dstH) / 2);
+
+    $tmp = imagecreatetruecolor($size, $size);
+    imagealphablending($tmp, false);
+    imagesavealpha($tmp, true);
+    $transparent = imagecolorallocatealpha($tmp, 0, 0, 0, 127);
+    imagefill($tmp, 0, 0, $transparent);
+    imagecopyresampled($tmp, $srcImg, $dstX, $dstY, 0, 0, $dstW, $dstH, $srcW, $srcH);
+    imagedestroy($srcImg);
+
+    $out = imagecreatetruecolor($size, $size);
+    imagealphablending($out, false);
+    imagesavealpha($out, true);
+    $outTrans = imagecolorallocatealpha($out, 255, 255, 255, 127);
+    imagefill($out, 0, 0, $outTrans);
+
+    for ($y = 0; $y < $size; $y++) {
+        for ($x = 0; $x < $size; $x++) {
+            $c = imagecolorat($tmp, $x, $y);
+            $a = ($c >> 24) & 0x7F;
+            if ($hasAlpha) {
+                if ($a >= 118) {
+                    continue;
+                }
+                $col = imagecolorallocatealpha($out, 255, 255, 255, $a);
+                imagesetpixel($out, $x, $y, $col);
+            } else {
+                $r = ($c >> 16) & 0xFF;
+                $g = ($c >> 8) & 0xFF;
+                $b = $c & 0xFF;
+                if ($a >= 118 || ($r > 232 && $g > 232 && $b > 232)) {
+                    continue;
+                }
+                // Feather near-white edge slightly for smooth monochrome silhouette
+                $lum = ($r + $g + $b) / 3;
+                $newAlpha = ($lum > 205) ? min(110, (int)round((($lum - 205) / 27) * 90)) : 0;
+                $col = imagecolorallocatealpha($out, 255, 255, 255, $newAlpha);
+                imagesetpixel($out, $x, $y, $col);
+            }
+        }
+    }
+    imagedestroy($tmp);
+
+    $saved = @imagepng($out, $badgeAbs, 6);
+    imagedestroy($out);
+
+    if ($saved && is_file($badgeAbs)) {
+        // Remove outdated cached badge icons so uploads/icons stays tidy
+        foreach (glob($badgeDirAbs . '/notif_badge_*.png') ?: [] as $oldFile) {
+            if ($oldFile !== $badgeAbs) {
+                @unlink($oldFile);
+            }
+        }
+        return BASE_URL . $badgeRel;
+    }
+
+    return BASE_URL . $cleanRel;
+}
+
+/**
+ * Build portal-specific URL, logo icon, & monochrome top-bar badge metadata for push payload.
  */
 function webpush_portal_meta(string $portal): array {
     $schoolName = get_setting('nama_sekolah', 'E-Portal');
-    $schoolIcon = get_setting('icon_sekolah', '');
-    $cleanIcon = static function ($path) {
-        $p = ltrim(str_replace('\\', '/', (string)$path), '/');
-        return $p !== '' ? (BASE_URL . $p) : (BASE_URL . 'assets/icons/icon-192.png');
-    };
+    $schoolIconRaw = (string)get_setting('icon_sekolah', '');
+    $schoolIconRel = webpush_resolve_existing_rel_path([$schoolIconRaw], 'assets/icons/icon-192.png');
 
     if ($portal === 'guru') {
+        $iconRel = webpush_resolve_existing_rel_path(
+            [get_setting('app_icon_guru', ''), $schoolIconRaw],
+            'assets/icons/icon-192.png'
+        );
         return [
             'title_prefix' => get_setting('app_name_guru', 'Portal Guru'),
-            'icon' => $cleanIcon(get_setting('app_icon_guru', $schoolIcon)),
+            'icon' => BASE_URL . $iconRel,
+            'badge' => webpush_get_or_create_badge_icon($schoolIconRel),
             'url' => BASE_URL . 'guru/#/home',
             'school' => $schoolName
         ];
     }
     if ($portal === 'siswa') {
+        $iconRel = webpush_resolve_existing_rel_path(
+            [get_setting('app_icon_siswa', ''), $schoolIconRaw],
+            'assets/icons/icon-192.png'
+        );
         return [
             'title_prefix' => get_setting('app_name_siswa', 'Portal Murid'),
-            'icon' => $cleanIcon(get_setting('app_icon_siswa', $schoolIcon)),
+            'icon' => BASE_URL . $iconRel,
+            'badge' => webpush_get_or_create_badge_icon($schoolIconRel),
             'url' => BASE_URL . 'siswa/#/kehadiran',
             'school' => $schoolName
         ];
     }
     return [
-        'title_prefix' => 'E-Portal',
-        'icon' => $cleanIcon($schoolIcon),
+        'title_prefix' => $schoolName ?: 'E-Portal',
+        'icon' => BASE_URL . $schoolIconRel,
+        'badge' => webpush_get_or_create_badge_icon($schoolIconRel),
         'url' => BASE_URL . '#/dashboard',
         'school' => $schoolName
     ];
@@ -622,7 +785,7 @@ function webpush_send_attendance_reminder_for_portal(
         'title' => $title,
         'body' => $body,
         'icon' => $meta['icon'],
-        'badge' => $meta['icon'],
+        'badge' => $meta['badge'],
         'tag' => "absen_{$tanggal}_{$portal}_{$reminderKey}",
         'renotify' => true,
         'silent' => false,

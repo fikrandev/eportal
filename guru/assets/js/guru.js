@@ -4698,8 +4698,9 @@
 
         _showPushNotification(title, body) {
             if (!('Notification' in window) || Notification.permission !== 'granted') return;
-            const iconUrl = (CONFIG.school?.icon ? BASE_URL + CONFIG.school.icon : BASE_URL + 'assets/icons/icon-192.png');
-            const badgeUrl = BASE_URL + 'assets/icons/icon-192.png';
+            const pushCfg = window.EPortalPush?.getStatus?.()?.config || {};
+            const iconUrl = pushCfg.icon || (CONFIG.school?.icon ? BASE_URL + CONFIG.school.icon : BASE_URL + 'assets/icons/icon-192.png');
+            const badgeUrl = pushCfg.badge || iconUrl;
             const opts = {
                 body: body,
                 icon: iconUrl,

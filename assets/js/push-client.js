@@ -422,8 +422,13 @@
             ? 'Tekan ikon Bagikan di Safari lalu pilih "Tambah ke Layar Utama" agar notifikasi pengingat absen tetap muncul saat aplikasi ditutup.'
             : 'Dapatkan popup pengingat absen otomatis dengan suara default HP/PC Anda walau aplikasi sedang ditutup.';
 
+        const bannerIconUrl = (STATE.config && STATE.config.icon) ? STATE.config.icon : '';
+        const bannerIconHtml = bannerIconUrl
+            ? '<img src="' + escapeHtml(bannerIconUrl) + '" alt="Logo" style="width:26px;height:26px;object-fit:contain;" onerror="this.style.display=\'none\';">'
+            : '🔔';
+
         wrap.innerHTML =
-            '<div style="width:38px;height:38px;border-radius:10px;background:#dbeafe;color:#1d4ed8;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:18px;">🔔</div>' +
+            '<div style="width:38px;height:38px;border-radius:10px;background:#dbeafe;color:#1d4ed8;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:18px;overflow:hidden;">' + bannerIconHtml + '</div>' +
             '<div style="flex:1;min-width:0;">' +
                 '<div style="font-size:13.5px;font-weight:700;margin-bottom:2px;color:#0f172a;">' + title + '</div>' +
                 '<div style="font-size:12px;line-height:1.45;color:#475569;margin-bottom:10px;">' + desc + '</div>' +
@@ -556,13 +561,19 @@
             'padding:18px', 'font-family:inherit'
         ].join(';');
 
+        const logoUrl = (STATE.config && STATE.config.icon) ? STATE.config.icon : '';
+        const appTitle = (STATE.config && STATE.config.app_name) ? STATE.config.app_name : 'Pemberitahuan Admin';
+        const modalLogoHtml = logoUrl
+            ? '<img src="' + escapeHtml(logoUrl) + '" alt="Logo" style="width:26px;height:26px;object-fit:contain;" onerror="this.style.display=\'none\';">'
+            : '📢';
+
         overlay.innerHTML =
             '<div style="width:100%;max-width:460px;background:#ffffff;border-radius:18px;box-shadow:0 24px 60px rgba(15,23,42,0.28);overflow:hidden;border:1px solid #e2e8f0;animation:eportalModalIn 0.2s ease;">' +
                 '<div style="background:linear-gradient(135deg,#1d4ed8 0%,#2563eb 100%);color:#fff;padding:16px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
                     '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
-                        '<div style="width:36px;height:36px;border-radius:10px;background:rgba(255,255,255,0.2);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">📢</div>' +
+                        '<div style="width:38px;height:38px;border-radius:10px;background:rgba(255,255,255,0.92);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;overflow:hidden;">' + modalLogoHtml + '</div>' +
                         '<div style="min-width:0;">' +
-                            '<div style="font-size:11px;opacity:0.85;text-transform:uppercase;letter-spacing:0.6px;font-weight:700;">Pemberitahuan Admin</div>' +
+                            '<div style="font-size:11px;opacity:0.9;text-transform:uppercase;letter-spacing:0.6px;font-weight:700;">' + escapeHtml(appTitle) + '</div>' +
                             '<div style="font-size:12px;opacity:0.9;">' + escapeHtml(formatInboxDate(item.created_at)) + '</div>' +
                         '</div>' +
                     '</div>' +

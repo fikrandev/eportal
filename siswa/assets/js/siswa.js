@@ -1597,11 +1597,14 @@ const App = {
 
     _showPushNotification(title, body) {
         if (!('Notification' in window) || Notification.permission !== 'granted') return;
-        const iconUrl = (window.APP_CONFIG?.baseUrl ? window.APP_CONFIG.baseUrl + '../assets/icons/icon-192.png' : '/assets/icons/icon-192.png');
+        const pushCfg = window.EPortalPush?.getStatus?.()?.config || {};
+        const fallbackIcon = (window.APP_CONFIG?.baseUrl ? window.APP_CONFIG.baseUrl + '../assets/icons/icon-192.png' : '/assets/icons/icon-192.png');
+        const iconUrl = pushCfg.icon || fallbackIcon;
+        const badgeUrl = pushCfg.badge || iconUrl;
         const opts = {
             body: body,
             icon: iconUrl,
-            badge: iconUrl,
+            badge: badgeUrl,
             tag: 'siswa-notif-' + title.replace(/\s+/g, '_'),
             renotify: true,
             silent: false,

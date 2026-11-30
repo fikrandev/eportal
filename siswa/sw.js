@@ -1,7 +1,7 @@
 /**
  * Service Worker for Siswa App PWA
  */
-const CACHE_NAME = 'siswa-app-v4';
+const CACHE_NAME = 'siswa-app-v5';
 const SHELL_ASSETS = [
     './',
     './assets/css/siswa.css',

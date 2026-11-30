@@ -324,11 +324,12 @@ function notif_create_and_send(array $input, ?int $createdBy = null): array {
         if ($pushMatchedSubs > 0) {
             $meta = webpush_portal_meta($targetGroup === 'siswa' ? 'siswa' : ($targetGroup === 'guru' ? 'guru' : 'eportal'));
             $icon = $meta['icon'];
+            $badge = $meta['badge'];
             $payload = [
                 'title' => $title,
                 'body' => $message,
                 'icon' => $icon,
-                'badge' => $icon,
+                'badge' => $badge,
                 'tag' => 'admin_notif_' . $campaignId,
                 'renotify' => true,
                 'silent' => false,

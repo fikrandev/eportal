@@ -170,6 +170,12 @@ function uploadSchoolIcon() {
     // Update setting
     update_setting('icon_sekolah', $upload['path']);
 
+    // Regenerate notification badge silhouette from updated school logo
+    try {
+        require_once __DIR__ . '/webpush_helper.php';
+        webpush_get_or_create_badge_icon($upload['path']);
+    } catch (Exception $e) {}
+
     json_response(200, true, 'Icon sekolah berhasil diperbarui.', [
         'path' => $upload['path']
     ]);
