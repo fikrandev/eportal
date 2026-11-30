@@ -78,6 +78,7 @@ require_once __DIR__ . '/api/config.php';
     <script src="assets/js/app.js?v=<?php echo asset_ver('assets/js/app.js'); ?>"></script>
     <script src="assets/js/auth.js?v=<?php echo asset_ver('assets/js/auth.js'); ?>"></script>
     <script src="assets/js/dashboard.js?v=<?php echo asset_ver('assets/js/dashboard.js'); ?>"></script>
+    <script src="assets/js/push-client.js?v=<?php echo asset_ver('assets/js/push-client.js'); ?>"></script>
     <script src="assets/js/pwa.js?v=<?php echo asset_ver('assets/js/pwa.js'); ?>"></script>
 </body>
 </html>

@@ -14,10 +14,14 @@ if ($cronToken !== 'eportal_auto_sync_secret') {
 }
 
 try {
-    // 1. CRON JOB: Check WA Group Guru Absensi Batch (Runs regardless of fingerprint status)
+    // 1. CRON JOB: Check WA Group Guru Absensi Batch + Web Push Attendance Reminders
     try {
         require_once __DIR__ . '/../../e-curriculum/api/wa_group_helper.php';
         checkAndSendWaGroupGuruAbsensiBatch();
+    } catch (Exception $ex) {}
+    try {
+        require_once __DIR__ . '/../../../api/webpush_helper.php';
+        webpush_dispatch_attendance_reminders();
     } catch (Exception $ex) {}
 
     // 2. FINGERPRINT SYNC: Tarik log absen

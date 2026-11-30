@@ -156,6 +156,9 @@ const Auth = {
 
                 // Normal Login (Admin/Guru)
                 App.saveState(res.data.token, res.data.user, res.data.school, res.data.academic_year);
+                if (window.EPortalPush) {
+                    window.EPortalPush.syncSubscription(true);
+                }
 
                 const intendedModule = sessionStorage.getItem('eportal_intended_module');
                 const intendedSlug = sessionStorage.getItem('eportal_intended_slug');

@@ -58,7 +58,7 @@ function run_auto_migrations() {
     if ($ran) return;
     $ran = true;
 
-    $target_version = 27;
+    $target_version = 29;
     
     // 1. Get current version (default to 0 if not set or if table settings doesn't exist yet)
     $current_version = 0;
@@ -1329,6 +1329,111 @@ function run_auto_migrations() {
             }
         } catch (Exception $e) {
             error_log('Migration v27 error: ' . $e->getMessage());
+        }
+    }
+
+    // Version 28: Native Web Push Notification tables & default attendance reminder settings
+    if ($current_version < 28) {
+        try {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `push_subscriptions` (
+                    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    `portal` ENUM('eportal','guru','siswa') NOT NULL DEFAULT 'eportal',
+                    `user_id` INT UNSIGNED NULL DEFAULT NULL,
+                    `student_id` INT UNSIGNED NULL DEFAULT NULL,
+                    `subscriber_key` VARCHAR(100) NULL DEFAULT NULL,
+                    `user_role` VARCHAR(50) NULL DEFAULT NULL,
+                    `endpoint` TEXT NOT NULL,
+                    `endpoint_hash` CHAR(64) NOT NULL,
+                    `p256dh` VARCHAR(255) NOT NULL,
+                    `auth_token` VARCHAR(255) NOT NULL,
+                    `content_encoding` VARCHAR(30) NOT NULL DEFAULT 'aes128gcm',
+                    `user_agent` VARCHAR(255) NULL DEFAULT NULL,
+                    `last_seen_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uk_endpoint_hash` (`endpoint_hash`),
+                    KEY `idx_portal_user` (`portal`, `user_id`),
+                    KEY `idx_portal_student` (`portal`, `student_id`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `push_dispatch_logs` (
+                    `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    `tanggal` DATE NOT NULL,
+                    `reminder_key` VARCHAR(60) NOT NULL,
+                    `portal` VARCHAR(20) NOT NULL,
+                    `sent_count` INT NOT NULL DEFAULT 0,
+                    `failed_count` INT NOT NULL DEFAULT 0,
+                    `details` TEXT NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uk_tgl_key_portal` (`tanggal`, `reminder_key`, `portal`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
+            $stmtSet = $pdo->prepare("INSERT IGNORE INTO `settings` (`setting_key`, `setting_value`, `setting_type`, `keterangan`) VALUES (?, ?, ?, ?)");
+            $pushDefaults = [
+                ['push_absen_enabled', '1', 'text', 'Aktifkan notifikasi push pengingat absen otomatis'],
+                ['push_absen_jam_masuk', '06:00', 'text', 'Jam mulai pengingat push absen masuk'],
+                ['push_absen_jam_istirahat', '10:00', 'text', 'Jam mulai pengingat push absen istirahat guru'],
+                ['push_absen_jam_pulang', '12:45', 'text', 'Jam mulai pengingat push absen pulang guru'],
+            ];
+            foreach ($pushDefaults as $pd) {
+                $stmtSet->execute($pd);
+            }
+        } catch (Exception $e) {
+            error_log('Migration v28 error: ' . $e->getMessage());
+        }
+    }
+
+    // Version 29: Admin Notification Center (Popup Modal & Push Campaigns)
+    if ($current_version < 29) {
+        try {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `notification_campaigns` (
+                    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    `title` VARCHAR(200) NOT NULL,
+                    `message` TEXT NOT NULL,
+                    `link_url` VARCHAR(500) NULL DEFAULT NULL,
+                    `link_label` VARCHAR(80) NULL DEFAULT NULL,
+                    `send_modal` TINYINT(1) NOT NULL DEFAULT 1,
+                    `send_push` TINYINT(1) NOT NULL DEFAULT 0,
+                    `target_group` ENUM('all','guru','siswa') NOT NULL DEFAULT 'all',
+                    `target_mode` ENUM('all','tupoksi','kelas','individual') NOT NULL DEFAULT 'all',
+                    `target_summary` VARCHAR(255) NULL DEFAULT NULL,
+                    `total_targets` INT UNSIGNED NOT NULL DEFAULT 0,
+                    `push_sent` INT UNSIGNED NOT NULL DEFAULT 0,
+                    `push_failed` INT UNSIGNED NOT NULL DEFAULT 0,
+                    `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+                    `created_by` INT UNSIGNED NULL DEFAULT NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_created_at` (`created_at`),
+                    KEY `idx_active` (`is_active`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `notification_recipients` (
+                    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    `campaign_id` BIGINT UNSIGNED NOT NULL,
+                    `recipient_type` ENUM('guru','siswa') NOT NULL,
+                    `user_id` INT UNSIGNED NULL DEFAULT NULL,
+                    `student_id` INT UNSIGNED NULL DEFAULT NULL,
+                    `is_read` TINYINT(1) NOT NULL DEFAULT 0,
+                    `read_at` DATETIME NULL DEFAULT NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_campaign` (`campaign_id`),
+                    KEY `idx_guru_unread` (`recipient_type`, `user_id`, `is_read`, `campaign_id`),
+                    KEY `idx_siswa_unread` (`recipient_type`, `student_id`, `is_read`, `campaign_id`),
+                    CONSTRAINT `fk_notif_rec_campaign` FOREIGN KEY (`campaign_id`) REFERENCES `notification_campaigns`(`id`) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+        } catch (Exception $e) {
+            error_log('Migration v29 error: ' . $e->getMessage());
         }
     }
 

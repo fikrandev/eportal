@@ -1,7 +1,7 @@
 /**
  * Service Worker for Siswa App PWA
  */
-const CACHE_NAME = 'siswa-app-v2';
+const CACHE_NAME = 'siswa-app-v4';
 const SHELL_ASSETS = [
     './',
     './assets/css/siswa.css',
@@ -68,5 +68,98 @@ self.addEventListener('fetch', event => {
                 return response;
             })
             .catch(() => caches.match(event.request).then(res => res || caches.match('./')))
+    );
+});
+
+// Background Web Push handler (uses device default notification sound via silent: false)
+self.addEventListener('push', (event) => {
+    let data = {};
+    if (event.data) {
+        try {
+            data = event.data.json();
+        } catch (e) {
+            data = { body: event.data.text() };
+        }
+    }
+
+    const title = data.title || 'Pengingat Absen Siswa';
+    const icon = data.icon || '../assets/icons/icon-192.png';
+    const badge = data.badge || icon;
+    const tag = data.tag || ('siswa-push-' + Date.now());
+    const targetUrl = (data.data && data.data.url) ? data.data.url : (data.url || './');
+
+    const hasCustomUrl = Boolean(data.hasCustomUrl || (data.data && data.data.hasCustomUrl));
+
+    const options = {
+        body: data.body || 'Jangan lupa melakukan presensi hari ini.',
+        icon: icon,
+        badge: badge,
+        tag: tag,
+        renotify: data.renotify !== undefined ? Boolean(data.renotify) : true,
+        silent: false,
+        vibrate: Array.isArray(data.vibrate) ? data.vibrate : [150, 80, 150],
+        requireInteraction: Boolean(data.requireInteraction),
+        data: Object.assign({}, data.data || {}, { url: targetUrl, hasCustomUrl: hasCustomUrl })
+    };
+
+    event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const rawUrl = (event.notification.data && event.notification.data.url) || './';
+    const hasCustomUrl = Boolean(event.notification.data && event.notification.data.hasCustomUrl);
+    let resolvedUrl = rawUrl;
+    try {
+        if (/^https?:\/\//i.test(rawUrl) || rawUrl.startsWith('/')) {
+            resolvedUrl = new URL(rawUrl, self.location.origin).href;
+        } else if (rawUrl === './' || rawUrl === '.' || rawUrl === '') {
+            resolvedUrl = self.registration.scope;
+        } else {
+            resolvedUrl = new URL('../' + rawUrl.replace(/^\.\//, ''), self.registration.scope).href;
+        }
+    } catch (e) {}
+
+    event.waitUntil(
+        clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+            if (!hasCustomUrl) {
+                for (const client of clientList) {
+                    if ('focus' in client && client.url.indexOf('/siswa') !== -1) {
+                        return client.focus();
+                    }
+                }
+            } else {
+                for (const client of clientList) {
+                    if ('navigate' in client && resolvedUrl.indexOf(self.location.origin) === 0) {
+                        return client.navigate(resolvedUrl).then(() => client.focus()).catch(() => clients.openWindow(resolvedUrl));
+                    }
+                }
+            }
+            if (clients.openWindow) {
+                return clients.openWindow(resolvedUrl);
+            }
+        })
+    );
+});
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+    event.waitUntil(
+        (async () => {
+            try {
+                const appKey = event.oldSubscription && event.oldSubscription.options
+                    ? event.oldSubscription.options.applicationServerKey
+                    : null;
+                if (!appKey) return;
+                const newSub = await self.registration.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: appKey
+                });
+                await fetch('../api/push.php?action=subscribe', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ portal: 'siswa', subscription: newSub.toJSON() })
+                });
+            } catch (e) {}
+        })()
     );
 });

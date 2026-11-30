@@ -115,6 +115,10 @@ const Admin = {
                     <div class="sidebar-nav-group">
                         <div class="sidebar-nav-label">Sistem</div>
                         ${canSettings ? `
+                        <button class="sidebar-nav-item ${section==='notifications'?'active':''}" data-section="notifications" onclick="Admin.goTo('notifications')">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                            Pusat Notifikasi
+                        </button>
                         <button class="sidebar-nav-item ${section==='settings'?'active':''}" data-section="settings" onclick="Admin.goTo('settings')">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                             Pengaturan
@@ -188,6 +192,7 @@ const Admin = {
             'referensi': 'referensi_manage',
             'modules': 'modules_manage',
             'academic-years': 'academic_years_manage',
+            'notifications': 'settings_manage',
             'settings': 'settings_manage',
             'reset-data': 'reset_data_manage'
         };
@@ -205,7 +210,7 @@ const Admin = {
             return;
         }
 
-        const titles = { dashboard:'Dashboard', users:'Kelola User', roles:'Akses Modul & Role', gurus:'Data Guru', students:'Data Siswa', 'siswa-lulus':'Siswa Lulus (Alumni)', 'foto-siswa':'Foto Siswa', referensi: 'Data Referensi', modules:'Kelola Modul', 'academic-years':'Tahun Ajaran', settings:'Pengaturan', 'reset-data':'Reset Data' };
+        const titles = { dashboard:'Dashboard', users:'Kelola User', roles:'Akses Modul & Role', gurus:'Data Guru', students:'Data Siswa', 'siswa-lulus':'Siswa Lulus (Alumni)', 'foto-siswa':'Foto Siswa', referensi: 'Data Referensi', modules:'Kelola Modul', 'academic-years':'Tahun Ajaran', notifications:'Pusat Notifikasi', settings:'Pengaturan', 'reset-data':'Reset Data' };
         $('#adminPageTitle').text(titles[section] || 'Dashboard');
         $('.sidebar-nav-item').removeClass('active');
         $(`.sidebar-nav-item[data-section="${section}"]`).addClass('active');
@@ -221,6 +226,7 @@ const Admin = {
             case 'referensi': this.renderReferensi(); break;
             case 'modules': this.renderModules(); break;
             case 'academic-years': this.renderAcademicYears(); break;
+            case 'notifications': this.renderNotificationCenter(); break;
             case 'settings': this.renderSettings(); break;
             case 'reset-data': this.renderResetData(); break;
             default: this.renderAdminDashboard();
@@ -3025,6 +3031,78 @@ const Admin = {
                         </div>
                     </div>
                 </div>
+                <div class="settings-section" id="adminPushSection" style="margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border-color);">
+                    <h4>Push Notifikasi Web &amp; Pengingat Absen Background</h4>
+                    <p>Notifikasi dikirim ke browser/PWA walau aplikasi ditutup, memakai nada default masing-masing perangkat.</p>
+                    <div id="adminPushStatsBox" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0 16px;">
+                        <div style="padding:10px 12px;border-radius:10px;background:var(--bg-secondary,#f8fafc);border:1px solid var(--border-color);">
+                            <div style="font-size:11px;color:var(--text-secondary);">Total Perangkat</div>
+                            <div id="pushCountTotal" style="font-size:20px;font-weight:700;">-</div>
+                        </div>
+                        <div style="padding:10px 12px;border-radius:10px;background:var(--bg-secondary,#f8fafc);border:1px solid var(--border-color);">
+                            <div style="font-size:11px;color:var(--text-secondary);">Portal Guru</div>
+                            <div id="pushCountGuru" style="font-size:20px;font-weight:700;">-</div>
+                        </div>
+                        <div style="padding:10px 12px;border-radius:10px;background:var(--bg-secondary,#f8fafc);border:1px solid var(--border-color);">
+                            <div style="font-size:11px;color:var(--text-secondary);">Portal Siswa</div>
+                            <div id="pushCountSiswa" style="font-size:20px;font-weight:700;">-</div>
+                        </div>
+                        <div style="padding:10px 12px;border-radius:10px;background:var(--bg-secondary,#f8fafc);border:1px solid var(--border-color);">
+                            <div style="font-size:11px;color:var(--text-secondary);">Web E-Portal</div>
+                            <div id="pushCountEportal" style="font-size:20px;font-weight:700;">-</div>
+                        </div>
+                    </div>
+
+                    <div class="form-group" style="display:flex;align-items:center;gap:10px;">
+                        <input type="checkbox" id="setPushAbsenEnabled" checked style="width:18px;height:18px;">
+                        <label for="setPushAbsenEnabled" style="margin:0;font-weight:600;cursor:pointer;">Aktifkan Pengingat Absen Otomatis Harian (Senin–Sabtu, lewati hari libur)</label>
+                    </div>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:12px;">
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">Mulai Reminder Masuk</label>
+                            <input type="time" class="form-input" id="setPushJamMasuk" value="06:00">
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">Reminder Istirahat (Guru)</label>
+                            <input type="time" class="form-input" id="setPushJamIstirahat" value="10:00">
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">Mulai Reminder Pulang (Guru)</label>
+                            <input type="time" class="form-input" id="setPushJamPulang" value="12:45">
+                        </div>
+                    </div>
+                    <div style="margin-bottom:18px;">
+                        <button type="button" class="btn btn-outline" id="btnSavePushSettings" onclick="Admin.savePushSettings()">Simpan Jadwal Push</button>
+                    </div>
+
+                    <div style="padding:14px;border-radius:12px;background:var(--bg-secondary,#f8fafc);border:1px solid var(--border-color);">
+                        <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">Kirim Pengingat Absen Manual / Tes Broadcast</div>
+                        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:10px;">
+                            <div class="form-group" style="margin-bottom:0;">
+                                <label class="form-label">Target Portal</label>
+                                <select class="form-input" id="pushBroadcastPortal">
+                                    <option value="all">Semua Portal (Guru, Siswa, E-Portal)</option>
+                                    <option value="guru">Portal Guru</option>
+                                    <option value="siswa">Portal Siswa</option>
+                                    <option value="eportal">Web E-Portal</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin-bottom:0;">
+                                <label class="form-label">Sesi Pengingat</label>
+                                <select class="form-input" id="pushBroadcastSesi">
+                                    <option value="masuk">Pengingat Absen Masuk</option>
+                                    <option value="istirahat">Pengingat Absen Istirahat</option>
+                                    <option value="pulang">Pengingat Absen Pulang</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group" style="margin-bottom:10px;">
+                            <label class="form-label">Pesan Tambahan (Opsional)</label>
+                            <input type="text" class="form-input" id="pushBroadcastBody" placeholder="Kosongkan untuk memakai pesan pengingat absen default">
+                        </div>
+                        <button type="button" class="btn btn-primary btn-sm" id="btnBroadcastPush" onclick="Admin.broadcastPushReminder()">Kirim Pengingat Absen Sekarang</button>
+                    </div>
+                </div>
                 <div class="settings-section" style="margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border-color);">
                     <h4>Keamanan Akun</h4>
                     <p>Ubah password untuk akun superadmin Anda.</p>
@@ -3040,6 +3118,598 @@ const Admin = {
                     <button class="btn btn-primary" id="saveSettingsBtn" onclick="Admin.saveSettings()"><span class="btn-text">Simpan Pengaturan</span></button>
                 </div>
             `);
+            this.loadPushStats();
+        });
+    },
+
+    loadPushStats() {
+        App.api('api/push.php?action=stats').done(res => {
+            if (!res.success || !res.data) return;
+            const c = res.data.counts || {};
+            $('#pushCountTotal').text(c.total ?? 0);
+            $('#pushCountGuru').text(c.guru ?? 0);
+            $('#pushCountSiswa').text(c.siswa ?? 0);
+            $('#pushCountEportal').text(c.eportal ?? 0);
+
+            const st = res.data.settings || {};
+            $('#setPushAbsenEnabled').prop('checked', String(st.push_absen_enabled ?? '1') !== '0');
+            if (st.push_absen_jam_masuk) $('#setPushJamMasuk').val(st.push_absen_jam_masuk);
+            if (st.push_absen_jam_istirahat) $('#setPushJamIstirahat').val(st.push_absen_jam_istirahat);
+            if (st.push_absen_jam_pulang) $('#setPushJamPulang').val(st.push_absen_jam_pulang);
+        });
+    },
+
+    savePushSettings() {
+        const btn = document.getElementById('btnSavePushSettings');
+        EModal.btnLoading(btn, true);
+        const data = {
+            push_absen_enabled: $('#setPushAbsenEnabled').is(':checked') ? '1' : '0',
+            push_absen_jam_masuk: $('#setPushJamMasuk').val() || '06:00',
+            push_absen_jam_istirahat: $('#setPushJamIstirahat').val() || '10:00',
+            push_absen_jam_pulang: $('#setPushJamPulang').val() || '12:45'
+        };
+        App.api('api/push.php?action=save_settings', { method: 'POST', data })
+            .done(res => {
+                if (res.success) {
+                    EModal.toast({ type: 'success', title: 'Tersimpan', message: res.message || 'Jadwal push disimpan.' });
+                }
+            })
+            .fail(xhr => EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal menyimpan pengaturan push.' }))
+            .always(() => EModal.btnLoading(btn, false));
+    },
+
+    broadcastPushReminder() {
+        const btn = document.getElementById('btnBroadcastPush');
+        EModal.btnLoading(btn, true);
+        const data = {
+            portal: $('#pushBroadcastPortal').val() || 'all',
+            sesi: $('#pushBroadcastSesi').val() || 'masuk',
+            body: $('#pushBroadcastBody').val().trim()
+        };
+        App.api('api/push.php?action=broadcast_reminder', { method: 'POST', data })
+            .done(res => {
+                EModal.info({ type: 'success', title: 'Broadcast Push', message: res.message || 'Pengingat dikirim.' });
+                this.loadPushStats();
+            })
+            .fail(xhr => EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal mengirim broadcast.' }))
+            .always(() => EModal.btnLoading(btn, false));
+    },
+
+    // ==================== PUSAT NOTIFIKASI SECTION ====================
+    _notifCenter: {
+        loaded: false,
+        tupoksiList: [],
+        gurus: [],
+        kelasList: [],
+        students: [],
+        counts: { guru: 0, siswa: 0, total: 0, push_guru_users: 0, push_siswa_users: 0 },
+        targetGroup: 'all',     // 'all' | 'guru' | 'siswa'
+        targetMode: 'all',      // 'all' | 'tupoksi' | 'kelas' | 'individual'
+        selectedTupoksi: new Set(),
+        selectedGuruIds: new Set(),
+        selectedKelas: new Set(),
+        selectedStudentIds: new Set(),
+        guruQuery: '',
+        studentQuery: '',
+        studentKelasFilter: ''
+    },
+
+    renderNotificationCenter() {
+        const nc = this._notifCenter;
+        nc.targetGroup = 'all';
+        nc.targetMode = 'all';
+        nc.selectedTupoksi = new Set();
+        nc.selectedGuruIds = new Set();
+        nc.selectedKelas = new Set();
+        nc.selectedStudentIds = new Set();
+        nc.guruQuery = '';
+        nc.studentQuery = '';
+        nc.studentKelasFilter = '';
+
+        $('#adminContent').html(`
+            <div class="admin-card" style="margin-bottom:24px;">
+                <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+                    <div>
+                        <h3 class="card-title">📢 Pusat Notifikasi (Popup Modal &amp; Push Background)</h3>
+                        <p class="text-muted" style="font-size:0.86rem;margin-top:2px;">Kirim pemberitahuan berupa Popup Modal di dalam portal dan/atau Push Notifikasi perangkat beserta tautan tujuan.</p>
+                    </div>
+                    <div id="notifPushBadgeSummary" style="font-size:12px;color:var(--text-secondary);background:var(--bg-secondary,#f8fafc);border:1px solid var(--border-color);padding:6px 12px;border-radius:999px;">
+                        Memuat statistik penerima...
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px;align-items:start;">
+                        <!-- KOLOM KIRI: KONTEN & JENIS NOTIFIKASI -->
+                        <div>
+                            <div class="form-group">
+                                <label class="form-label">1. Pilih Jenis Notifikasi</label>
+                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                                    <label style="display:flex;align-items:flex-start;gap:10px;padding:12px;border:1.5px solid var(--border-color);border-radius:12px;cursor:pointer;background:var(--bg-secondary,#f8fafc);">
+                                        <input type="checkbox" id="notifSendModal" checked style="width:18px;height:18px;margin-top:2px;flex-shrink:0;">
+                                        <span>
+                                            <strong style="display:block;font-size:13.5px;color:var(--text-primary);">Popup Modal</strong>
+                                            <small style="color:var(--text-secondary);font-size:11.5px;line-height:1.35;display:block;">Muncul langsung di layar saat penerima membuka portal.</small>
+                                        </span>
+                                    </label>
+                                    <label style="display:flex;align-items:flex-start;gap:10px;padding:12px;border:1.5px solid var(--border-color);border-radius:12px;cursor:pointer;background:var(--bg-secondary,#f8fafc);">
+                                        <input type="checkbox" id="notifSendPush" checked style="width:18px;height:18px;margin-top:2px;flex-shrink:0;">
+                                        <span>
+                                            <strong style="display:block;font-size:13.5px;color:var(--text-primary);">Push Notifikasi</strong>
+                                            <small style="color:var(--text-secondary);font-size:11.5px;line-height:1.35;display:block;">Muncul walau app ditutup (nada default perangkat).</small>
+                                        </span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">2. Judul Notifikasi <span style="color:var(--danger)">*</span></label>
+                                <input type="text" class="form-input" id="notifTitle" maxlength="200" placeholder="Contoh: Undangan Rapat Dinas / Pengumuman Ujian">
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">3. Keterangan / Isi Pesan <span style="color:var(--danger)">*</span></label>
+                                <textarea class="form-input" id="notifMessage" rows="4" placeholder="Tulis keterangan lengkap notifikasi di sini..."></textarea>
+                            </div>
+
+                            <div style="display:grid;grid-template-columns:2fr 1fr;gap:12px;">
+                                <div class="form-group">
+                                    <label class="form-label">4. Masukkan Link (Opsional)</label>
+                                    <input type="text" class="form-input" id="notifLinkUrl" placeholder="https://... atau /guru/#/jurnal">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Label Tombol</label>
+                                    <input type="text" class="form-input" id="notifLinkLabel" maxlength="60" placeholder="Buka Tautan">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- KOLOM KANAN: TARGET PENERIMA -->
+                        <div>
+                            <div class="form-group">
+                                <label class="form-label">5. Target Penerima Notifikasi</label>
+                                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;" id="notifTargetGroupTabs">
+                                    <button type="button" class="btn btn-primary btn-sm" data-tgroup="all" onclick="Admin.setNotifTargetGroup('all')">Semua (Guru &amp; Siswa)</button>
+                                    <button type="button" class="btn btn-outline btn-sm" data-tgroup="guru" onclick="Admin.setNotifTargetGroup('guru')">Guru / PTK</button>
+                                    <button type="button" class="btn btn-outline btn-sm" data-tgroup="siswa" onclick="Admin.setNotifTargetGroup('siswa')">Siswa</button>
+                                </div>
+
+                                <div id="notifTargetSubModes" style="margin-bottom:12px;"></div>
+                                <div id="notifTargetDetailBox" style="border:1px solid var(--border-color);border-radius:12px;padding:12px;background:var(--bg-secondary,#f8fafc);min-height:170px;">
+                                    <div style="color:var(--text-secondary);font-size:13px;">Memuat data guru dan siswa...</div>
+                                </div>
+                            </div>
+
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:8px;">
+                                <div id="notifTargetCountPreview" style="font-size:13px;font-weight:600;color:var(--text-primary);">Target: - penerima</div>
+                                <button type="button" class="btn btn-primary" id="btnSendNotifCampaign" onclick="Admin.sendNotificationCampaign()">
+                                    <span class="btn-text">🚀 Kirim Notifikasi Sekarang</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="admin-card">
+                <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
+                    <h3 class="card-title">📋 Riwayat Pusat Notifikasi</h3>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="Admin.loadNotificationCampaigns()">Muat Ulang</button>
+                </div>
+                <div class="card-body">
+                    <div id="notifCampaignHistory"><div class="skeleton" style="height:90px;border-radius:10px;"></div></div>
+                </div>
+            </div>
+        `);
+
+        this.loadNotificationCenterData();
+        this.loadNotificationCampaigns();
+    },
+
+    loadNotificationCenterData() {
+        App.api('api/notifications.php?action=targets').done(res => {
+            if (!res.success || !res.data) return;
+            const nc = this._notifCenter;
+            nc.loaded = true;
+            nc.tupoksiList = res.data.tupoksi_list || [];
+            nc.gurus = res.data.gurus || [];
+            nc.kelasList = res.data.kelas_list || [];
+            nc.students = res.data.students || [];
+            nc.counts = res.data.counts || { guru: 0, siswa: 0, total: 0, push_guru_users: 0, push_siswa_users: 0 };
+
+            $('#notifPushBadgeSummary').html(
+                `PTK: <b>${nc.counts.guru}</b> (Push aktif: <b>${nc.counts.push_guru_users}</b>) &bull; ` +
+                `Siswa: <b>${nc.counts.siswa}</b> (Push aktif: <b>${nc.counts.push_siswa_users}</b>)`
+            );
+            this.renderNotifTargetSelector();
+        }).fail(() => {
+            $('#notifTargetDetailBox').html('<div style="color:var(--danger);font-size:13px;">Gagal memuat daftar guru &amp; siswa.</div>');
+        });
+    },
+
+    setNotifTargetGroup(group) {
+        const nc = this._notifCenter;
+        nc.targetGroup = group;
+        nc.targetMode = 'all';
+
+        $('#notifTargetGroupTabs button').each(function () {
+            const g = $(this).data('tgroup');
+            $(this).toggleClass('btn-primary', g === group).toggleClass('btn-outline', g !== group);
+        });
+        this.renderNotifTargetSelector();
+    },
+
+    setNotifTargetMode(mode) {
+        this._notifCenter.targetMode = mode;
+        this.renderNotifTargetSelector();
+    },
+
+    renderNotifTargetSelector() {
+        const nc = this._notifCenter;
+        const subEl = $('#notifTargetSubModes');
+        const boxEl = $('#notifTargetDetailBox');
+
+        if (!nc.loaded) return;
+
+        if (nc.targetGroup === 'all') {
+            subEl.html('');
+            boxEl.html(`
+                <div style="padding:18px 10px;text-align:center;">
+                    <div style="font-size:15px;font-weight:700;color:var(--text-primary);margin-bottom:4px;">Semua Guru/PTK &amp; Siswa Aktif</div>
+                    <div style="font-size:13px;color:var(--text-secondary);">Notifikasi akan dikirim ke <b>${nc.counts.guru}</b> Guru/PTK dan <b>${nc.counts.siswa}</b> Siswa aktif (Total <b>${nc.counts.total}</b> penerima).</div>
+                </div>
+            `);
+            this.updateNotifTargetCountPreview();
+            return;
+        }
+
+        if (nc.targetGroup === 'guru') {
+            subEl.html(`
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm ${nc.targetMode==='all'?'btn-primary':'btn-outline'}" onclick="Admin.setNotifTargetMode('all')">Semua Guru</button>
+                    <button type="button" class="btn btn-sm ${nc.targetMode==='tupoksi'?'btn-primary':'btn-outline'}" onclick="Admin.setNotifTargetMode('tupoksi')">Per Tupoksi</button>
+                    <button type="button" class="btn btn-sm ${nc.targetMode==='individual'?'btn-primary':'btn-outline'}" onclick="Admin.setNotifTargetMode('individual')">Per Orang</button>
+                </div>
+            `);
+
+            if (nc.targetMode === 'all') {
+                boxEl.html(`
+                    <div style="padding:18px 10px;text-align:center;">
+                        <div style="font-size:15px;font-weight:700;">Semua Guru / PTK Aktif</div>
+                        <div style="font-size:13px;color:var(--text-secondary);">Target: <b>${nc.counts.guru}</b> Guru &amp; Tendik.</div>
+                    </div>
+                `);
+            } else if (nc.targetMode === 'tupoksi') {
+                const itemsHtml = nc.tupoksiList.map(t => {
+                    const checked = nc.selectedTupoksi.has(t.tupoksi) ? 'checked' : '';
+                    return `
+                        <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--border-color);border-radius:8px;background:#fff;cursor:pointer;font-size:12.5px;">
+                            <span style="display:flex;align-items:center;gap:8px;">
+                                <input type="checkbox" class="notif-tupoksi-cb" value="${App.escapeHtml(t.tupoksi)}" ${checked} onchange="Admin.toggleNotifSelection('tupoksi', this.value, this.checked)">
+                                <span>${App.escapeHtml(t.tupoksi)}</span>
+                            </span>
+                            <span style="font-size:11px;font-weight:700;color:var(--text-secondary);background:#f1f5f9;padding:2px 7px;border-radius:999px;">${t.count}</span>
+                        </label>
+                    `;
+                }).join('');
+
+                boxEl.html(`
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                        <span style="font-size:12px;font-weight:700;">Pilih Tupoksi Guru/PTK:</span>
+                        <div style="display:flex;gap:6px;">
+                            <button type="button" class="btn btn-ghost btn-sm" onclick="Admin.bulkSelectNotif('tupoksi', true)">Pilih Semua</button>
+                            <button type="button" class="btn btn-ghost btn-sm" onclick="Admin.bulkSelectNotif('tupoksi', false)">Reset</button>
+                        </div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:8px;max-height:220px;overflow-y:auto;">${itemsHtml}</div>
+                `);
+            } else {
+                const q = (nc.guruQuery || '').toLowerCase();
+                const filtered = nc.gurus.filter(g => !q || g.nama_lengkap.toLowerCase().includes(q) || g.tupoksi.toLowerCase().includes(q) || String(g.kode_guru || '').toLowerCase().includes(q));
+                const listHtml = filtered.length ? filtered.map(g => {
+                    const checked = nc.selectedGuruIds.has(Number(g.id)) ? 'checked' : '';
+                    return `
+                        <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid #f1f5f9;background:#fff;cursor:pointer;font-size:12.5px;">
+                            <span style="display:flex;align-items:center;gap:8px;min-width:0;">
+                                <input type="checkbox" value="${Number(g.id)}" ${checked} onchange="Admin.toggleNotifSelection('guru', Number(this.value), this.checked)">
+                                <span style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${App.escapeHtml(g.nama_lengkap)}</span>
+                            </span>
+                            <span style="font-size:11px;color:var(--text-secondary);white-space:nowrap;">${App.escapeHtml(g.tupoksi)}</span>
+                        </label>
+                    `;
+                }).join('') : '<div style="padding:14px;text-align:center;font-size:12px;color:var(--text-secondary);">Guru tidak ditemukan.</div>';
+
+                boxEl.html(`
+                    <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                        <input type="text" class="form-input" id="notifGuruSearch" value="${App.escapeHtml(nc.guruQuery)}" placeholder="Cari nama / tupoksi guru..." oninput="Admin._notifCenter.guruQuery=this.value; Admin.renderNotifTargetSelector(); setTimeout(()=>{const el=document.getElementById('notifGuruSearch'); if(el){el.focus(); el.setSelectionRange(el.value.length, el.value.length);}}, 0);" style="flex:1;min-width:160px;padding:6px 10px;font-size:12.5px;">
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="Admin.bulkSelectNotif('guru', true)">Pilih Terfilter</button>
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="Admin.bulkSelectNotif('guru', false)">Reset</button>
+                    </div>
+                    <div style="border:1px solid var(--border-color);border-radius:8px;overflow-y:auto;max-height:210px;background:#fff;">${listHtml}</div>
+                `);
+            }
+            this.updateNotifTargetCountPreview();
+            return;
+        }
+
+        // targetGroup === 'siswa'
+        subEl.html(`
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm ${nc.targetMode==='all'?'btn-primary':'btn-outline'}" onclick="Admin.setNotifTargetMode('all')">Semua Siswa</button>
+                <button type="button" class="btn btn-sm ${nc.targetMode==='kelas'?'btn-primary':'btn-outline'}" onclick="Admin.setNotifTargetMode('kelas')">Per Kelas</button>
+                <button type="button" class="btn btn-sm ${nc.targetMode==='individual'?'btn-primary':'btn-outline'}" onclick="Admin.setNotifTargetMode('individual')">Per Siswa</button>
+            </div>
+        `);
+
+        if (nc.targetMode === 'all') {
+            boxEl.html(`
+                <div style="padding:18px 10px;text-align:center;">
+                    <div style="font-size:15px;font-weight:700;">Semua Siswa Aktif</div>
+                    <div style="font-size:13px;color:var(--text-secondary);">Target: <b>${nc.counts.siswa}</b> siswa aktif pada tahun ajaran aktif.</div>
+                </div>
+            `);
+        } else if (nc.targetMode === 'kelas') {
+            const kelasHtml = nc.kelasList.map(k => {
+                const checked = nc.selectedKelas.has(k.kelas) ? 'checked' : '';
+                return `
+                    <label style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 10px;border:1px solid var(--border-color);border-radius:8px;background:#fff;cursor:pointer;font-size:12.5px;">
+                        <span style="display:flex;align-items:center;gap:6px;">
+                            <input type="checkbox" value="${App.escapeHtml(k.kelas)}" ${checked} onchange="Admin.toggleNotifSelection('kelas', this.value, this.checked)">
+                            <strong>${App.escapeHtml(k.kelas)}</strong>
+                        </span>
+                        <span style="font-size:11px;color:var(--text-secondary);">${k.count}</span>
+                    </label>
+                `;
+            }).join('');
+
+            boxEl.html(`
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <span style="font-size:12px;font-weight:700;">Pilih Kelas Siswa:</span>
+                    <div style="display:flex;gap:6px;">
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="Admin.bulkSelectNotif('kelas', true)">Pilih Semua</button>
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="Admin.bulkSelectNotif('kelas', false)">Reset</button>
+                    </div>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px;max-height:220px;overflow-y:auto;">${kelasHtml}</div>
+            `);
+        } else {
+            const q = (nc.studentQuery || '').toLowerCase();
+            const kf = nc.studentKelasFilter || '';
+            const filtered = nc.students.filter(s => {
+                if (kf && s.kelas !== kf) return false;
+                return !q || s.nama.toLowerCase().includes(q) || String(s.nis || '').toLowerCase().includes(q);
+            });
+            const capped = filtered.slice(0, 150);
+            const kelasOpts = '<option value="">Semua Kelas</option>' + nc.kelasList.map(k =>
+                `<option value="${App.escapeHtml(k.kelas)}" ${kf===k.kelas?'selected':''}>${App.escapeHtml(k.kelas)} (${k.count})</option>`
+            ).join('');
+
+            const listHtml = capped.length ? capped.map(s => {
+                const checked = nc.selectedStudentIds.has(Number(s.id)) ? 'checked' : '';
+                return `
+                    <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid #f1f5f9;background:#fff;cursor:pointer;font-size:12.5px;">
+                        <span style="display:flex;align-items:center;gap:8px;min-width:0;">
+                            <input type="checkbox" value="${Number(s.id)}" ${checked} onchange="Admin.toggleNotifSelection('siswa', Number(this.value), this.checked)">
+                            <span style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${App.escapeHtml(s.nama)}</span>
+                        </span>
+                        <span style="font-size:11px;color:var(--text-secondary);white-space:nowrap;">${App.escapeHtml(s.kelas)} &bull; ${App.escapeHtml(s.nis)}</span>
+                    </label>
+                `;
+            }).join('') : '<div style="padding:14px;text-align:center;font-size:12px;color:var(--text-secondary);">Siswa tidak ditemukan.</div>';
+
+            boxEl.html(`
+                <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                    <select class="form-input" onchange="Admin._notifCenter.studentKelasFilter=this.value; Admin.renderNotifTargetSelector();" style="width:140px;padding:6px 8px;font-size:12.5px;">${kelasOpts}</select>
+                    <input type="text" class="form-input" id="notifSiswaSearch" value="${App.escapeHtml(nc.studentQuery)}" placeholder="Cari nama / NIS siswa..." oninput="Admin._notifCenter.studentQuery=this.value; Admin.renderNotifTargetSelector(); setTimeout(()=>{const el=document.getElementById('notifSiswaSearch'); if(el){el.focus(); el.setSelectionRange(el.value.length, el.value.length);}}, 0);" style="flex:1;min-width:140px;padding:6px 10px;font-size:12.5px;">
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="Admin.bulkSelectNotif('siswa', true)">Pilih Terfilter</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="Admin.bulkSelectNotif('siswa', false)">Reset</button>
+                </div>
+                <div style="border:1px solid var(--border-color);border-radius:8px;overflow-y:auto;max-height:210px;background:#fff;">${listHtml}</div>
+                ${filtered.length > 150 ? `<div style="font-size:11px;color:var(--text-secondary);margin-top:4px;">Menampilkan 150 dari ${filtered.length} siswa. Gunakan filter kelas / pencarian untuk mempersempit.</div>` : ''}
+            `);
+        }
+
+        this.updateNotifTargetCountPreview();
+    },
+
+    toggleNotifSelection(kind, value, checked) {
+        const nc = this._notifCenter;
+        const targetSet = kind === 'tupoksi' ? nc.selectedTupoksi
+            : (kind === 'guru' ? nc.selectedGuruIds
+            : (kind === 'kelas' ? nc.selectedKelas : nc.selectedStudentIds));
+        if (checked) targetSet.add(value);
+        else targetSet.delete(value);
+        this.updateNotifTargetCountPreview();
+    },
+
+    bulkSelectNotif(kind, selectAll) {
+        const nc = this._notifCenter;
+        if (kind === 'tupoksi') {
+            nc.selectedTupoksi.clear();
+            if (selectAll) nc.tupoksiList.forEach(t => nc.selectedTupoksi.add(t.tupoksi));
+        } else if (kind === 'guru') {
+            if (!selectAll) {
+                nc.selectedGuruIds.clear();
+            } else {
+                const q = (nc.guruQuery || '').toLowerCase();
+                nc.gurus.filter(g => !q || g.nama_lengkap.toLowerCase().includes(q) || g.tupoksi.toLowerCase().includes(q) || String(g.kode_guru || '').toLowerCase().includes(q))
+                    .forEach(g => nc.selectedGuruIds.add(Number(g.id)));
+            }
+        } else if (kind === 'kelas') {
+            nc.selectedKelas.clear();
+            if (selectAll) nc.kelasList.forEach(k => nc.selectedKelas.add(k.kelas));
+        } else if (kind === 'siswa') {
+            if (!selectAll) {
+                nc.selectedStudentIds.clear();
+            } else {
+                const q = (nc.studentQuery || '').toLowerCase();
+                const kf = nc.studentKelasFilter || '';
+                nc.students.filter(s => (!kf || s.kelas === kf) && (!q || s.nama.toLowerCase().includes(q) || String(s.nis || '').toLowerCase().includes(q)))
+                    .forEach(s => nc.selectedStudentIds.add(Number(s.id)));
+            }
+        }
+        this.renderNotifTargetSelector();
+    },
+
+    updateNotifTargetCountPreview() {
+        const nc = this._notifCenter;
+        let cnt = 0;
+        if (nc.targetGroup === 'all') {
+            cnt = nc.counts.total;
+        } else if (nc.targetGroup === 'guru') {
+            if (nc.targetMode === 'all') cnt = nc.counts.guru;
+            else if (nc.targetMode === 'tupoksi') cnt = nc.gurus.filter(g => nc.selectedTupoksi.has(g.tupoksi)).length;
+            else cnt = nc.selectedGuruIds.size;
+        } else {
+            if (nc.targetMode === 'all') cnt = nc.counts.siswa;
+            else if (nc.targetMode === 'kelas') cnt = nc.students.filter(s => nc.selectedKelas.has(s.kelas)).length;
+            else cnt = nc.selectedStudentIds.size;
+        }
+        $('#notifTargetCountPreview').html(`Estimasi Target: <span style="color:var(--primary);">${cnt}</span> penerima`);
+        return cnt;
+    },
+
+    sendNotificationCampaign() {
+        const sendModal = $('#notifSendModal').is(':checked') ? 1 : 0;
+        const sendPush = $('#notifSendPush').is(':checked') ? 1 : 0;
+        const title = ($('#notifTitle').val() || '').trim();
+        const message = ($('#notifMessage').val() || '').trim();
+        const linkUrl = ($('#notifLinkUrl').val() || '').trim();
+        const linkLabel = ($('#notifLinkLabel').val() || '').trim();
+
+        if (!sendModal && !sendPush) {
+            EModal.toast({ type: 'warning', title: 'Periksa Pilihan', message: 'Pilih minimal 1 jenis notifikasi (Popup Modal atau Push Notifikasi).' });
+            return;
+        }
+        if (!title || !message) {
+            EModal.toast({ type: 'warning', title: 'Data Belum Lengkap', message: 'Judul dan keterangan notifikasi wajib diisi.' });
+            return;
+        }
+
+        const nc = this._notifCenter;
+        let targetValues = [];
+        if (nc.targetGroup === 'guru') {
+            if (nc.targetMode === 'tupoksi') targetValues = Array.from(nc.selectedTupoksi);
+            else if (nc.targetMode === 'individual') targetValues = Array.from(nc.selectedGuruIds);
+        } else if (nc.targetGroup === 'siswa') {
+            if (nc.targetMode === 'kelas') targetValues = Array.from(nc.selectedKelas);
+            else if (nc.targetMode === 'individual') targetValues = Array.from(nc.selectedStudentIds);
+        }
+
+        if (nc.targetGroup !== 'all' && nc.targetMode !== 'all' && targetValues.length === 0) {
+            EModal.toast({ type: 'warning', title: 'Pilih Target', message: 'Silakan pilih minimal 1 penerima / tupoksi / kelas terlebih dahulu.' });
+            return;
+        }
+
+        const btn = document.getElementById('btnSendNotifCampaign');
+        EModal.btnLoading(btn, true);
+
+        App.api('api/notifications.php?action=send', {
+            method: 'POST',
+            data: {
+                title,
+                message,
+                link_url: linkUrl,
+                link_label: linkLabel,
+                send_modal: sendModal,
+                send_push: sendPush,
+                target_group: nc.targetGroup,
+                target_mode: nc.targetMode,
+                target_values: targetValues
+            }
+        }).done(res => {
+            if (res.success) {
+                EModal.info({ type: 'success', title: 'Notifikasi Terkirim!', message: res.message });
+                $('#notifTitle').val('');
+                $('#notifMessage').val('');
+                $('#notifLinkUrl').val('');
+                $('#notifLinkLabel').val('');
+                this.loadNotificationCampaigns();
+            }
+        }).fail(xhr => {
+            EModal.toast({ type: 'error', title: 'Gagal Mengirim', message: xhr.responseJSON?.message || 'Terjadi kesalahan saat mengirim notifikasi.' });
+        }).always(() => EModal.btnLoading(btn, false));
+    },
+
+    loadNotificationCampaigns() {
+        App.api('api/notifications.php?action=campaigns').done(res => {
+            if (!res.success || !res.data) return;
+            const list = res.data.campaigns || [];
+            if (!list.length) {
+                $('#notifCampaignHistory').html('<div style="text-align:center;padding:24px;color:var(--text-secondary);font-size:13px;">Belum ada notifikasi yang dikirim dari Pusat Notifikasi.</div>');
+                return;
+            }
+
+            const rowsHtml = list.map(c => {
+                const badges = [];
+                if (Number(c.send_modal) === 1) {
+                    badges.push(`<span class="badge ${Number(c.is_active) === 1 ? 'badge-primary' : 'badge-secondary'}">Popup Modal${Number(c.is_active) === 1 ? '' : ' (Nonaktif)'}</span>`);
+                }
+                if (Number(c.send_push) === 1) {
+                    badges.push(`<span class="badge badge-success">Push (${c.push_sent} terkirim)</span>`);
+                }
+                const linkBadge = c.link_url
+                    ? `<div style="margin-top:4px;font-size:12px;word-break:break-all;">🔗 <a href="${App.escapeHtml(c.link_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary);text-decoration:underline;">${App.escapeHtml(c.link_url)}</a></div>`
+                    : '';
+
+                return `
+                    <div style="border:1px solid var(--border-color);border-radius:12px;padding:14px 16px;margin-bottom:10px;background:#fff;display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;">
+                        <div style="flex:1;min-width:240px;">
+                            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+                                ${badges.join('')}
+                                <span style="font-size:11.5px;color:var(--text-secondary);">${App.escapeHtml(c.created_at)}</span>
+                            </div>
+                            <div style="font-size:15px;font-weight:700;color:var(--text-primary);">${App.escapeHtml(c.title)}</div>
+                            <div style="font-size:13px;color:var(--text-secondary);margin-top:3px;white-space:pre-line;">${App.escapeHtml(c.message)}</div>
+                            ${linkBadge}
+                            <div style="margin-top:8px;font-size:12px;color:var(--text-secondary);">
+                                🎯 <strong>${App.escapeHtml(c.target_summary || '-')}</strong> &bull;
+                                Dibaca: <strong>${c.read_count || 0}/${c.total_targets || 0}</strong>
+                            </div>
+                        </div>
+                        <div style="display:flex;gap:6px;flex-shrink:0;">
+                            ${Number(c.send_modal) === 1 ? `
+                                <button type="button" class="btn btn-outline btn-sm" onclick="Admin.toggleNotifCampaignActive(${Number(c.id)}, ${Number(c.is_active) === 1 ? 0 : 1})">
+                                    ${Number(c.is_active) === 1 ? 'Matikan Popup' : 'Aktifkan Popup'}
+                                </button>` : ''}
+                            <button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="Admin.deleteNotifCampaign(${Number(c.id)})">Hapus</button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            $('#notifCampaignHistory').html(rowsHtml);
+        });
+    },
+
+    toggleNotifCampaignActive(campaignId, active) {
+        App.api('api/notifications.php?action=toggle_active', {
+            method: 'POST',
+            data: { campaign_id: campaignId, is_active: active }
+        }).done(res => {
+            if (res.success) {
+                EModal.toast({ type: 'success', title: 'Berhasil', message: res.message });
+                this.loadNotificationCampaigns();
+            }
+        });
+    },
+
+    deleteNotifCampaign(campaignId) {
+        EModal.confirm({
+            title: 'Hapus Riwayat Notifikasi?',
+            message: 'Popup modal yang terkait juga tidak akan muncul lagi bagi penerima.',
+            confirmText: 'Hapus',
+            confirmClass: 'btn-danger',
+            onConfirm: () => {
+                App.api('api/notifications.php?action=delete_campaign', {
+                    method: 'POST',
+                    data: { campaign_id: campaignId }
+                }).done(res => {
+                    if (res.success) {
+                        EModal.toast({ type: 'success', title: 'Terhapus', message: res.message });
+                        this.loadNotificationCampaigns();
+                    }
+                });
+            }
         });
     },
 

@@ -74,6 +74,12 @@ try {
         require_once __DIR__ . '/../modules/e-curriculum/api/wa_group_helper.php';
         checkAndSendWaGroupGuruAbsensiBatch();
     } catch (Exception $ex) {}
+
+    // Dispatch automatic Web Push attendance reminders across Guru, Siswa, and Web E-Portal
+    try {
+        require_once __DIR__ . '/../api/webpush_helper.php';
+        webpush_dispatch_attendance_reminders();
+    } catch (Exception $ex) {}
 } catch (Exception $e) {
     if (db()->inTransaction()) db()->rollBack();
     echo "ERROR: " . $e->getMessage() . "\n";

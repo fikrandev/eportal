@@ -36,6 +36,17 @@ const App = {
         // Setup AJAX defaults
         this.setupAjax();
 
+        // Initialize shared Web Push client
+        if (window.EPortalPush) {
+            window.EPortalPush.init({
+                portal: 'eportal',
+                apiBase: this.baseUrl,
+                swPath: this.baseUrl + 'sw.js',
+                swScope: this.baseUrl,
+                getToken: () => this.state.token
+            });
+        }
+
         // Router listener
         window.addEventListener('hashchange', () => this.handleRoute());
 

@@ -78,6 +78,9 @@
             localStorage.setItem('guru_user', JSON.stringify(data.user));
             localStorage.setItem('guru_school', JSON.stringify(data.school || {}));
             localStorage.setItem('guru_academic_year', JSON.stringify(data.academic_year || {}));
+            if (window.EPortalPush) {
+                window.EPortalPush.syncSubscription(true);
+            }
         },
 
         clear() {
@@ -432,11 +435,12 @@
                         </div>
 
                         <!-- Notification Panel -->
-                        <div id="notifPanel" style="display:none; background:white; border-radius:14px; margin-top:14px; padding:0; box-shadow:0 10px 30px rgba(0,0,0,0.15); max-height:300px; overflow-y:auto;">
+                        <div id="notifPanel" style="display:none; background:white; border-radius:14px; margin-top:14px; padding:0; box-shadow:0 10px 30px rgba(0,0,0,0.15); max-height:340px; overflow-y:auto;">
                             <div style="padding:12px 16px; border-bottom:1px solid #f1f5f9; display:flex; justify-content:space-between; align-items:center;">
                                 <div style="font-size:0.85rem; font-weight:800; color:#1e293b;">🔔 Notifikasi</div>
                                 <div style="font-size:0.7rem; color:#94a3b8; cursor:pointer;" onclick="GuruApp.clearNotifs()">Tandai Dibaca</div>
                             </div>
+                            <div id="guruNotifPushBar" style="padding:10px 16px; border-bottom:1px solid #f1f5f9; background:#f8fafc;"></div>
                             <div id="notifList" style="padding:4px 0;"></div>
                         </div>
 
@@ -2268,6 +2272,16 @@
                         </div>
                     </div>
 
+                    <div class="guru-card" style="margin-top: 15px;">
+                        <div class="guru-card-body">
+                            <h3 style="font-size: 1rem; margin-bottom: 10px; color: var(--text-dark); display:flex; align-items:center; gap:8px;">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                                Notifikasi Push Background
+                            </h3>
+                            <div id="guruProfilePushBody" style="font-size: 0.84rem; color: var(--text-secondary);">Memuat status notifikasi...</div>
+                        </div>
+                    </div>
+
                     <div class="logout-section">
                         <button class="btn btn-danger btn-block" onclick="GuruApp.confirmLogout()">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
@@ -2276,6 +2290,7 @@
                     </div>
                 </div>
             `;
+            setTimeout(() => window.GuruApp?.refreshPushStatusUI?.(), 10);
         },
 
         // --- VIEW JURNAL DETAIL ---
@@ -4106,10 +4121,23 @@
             // Init router
             Router.init();
 
-            // Register service worker
+            // Register service worker & background Web Push client
             if ('serviceWorker' in navigator) {
                 navigator.serviceWorker.register('sw.js').catch(err => {
                     console.warn('SW registration failed:', err);
+                });
+            }
+            if (window.EPortalPush) {
+                window.EPortalPush.init({
+                    portal: 'guru',
+                    apiBase: BASE_URL,
+                    swPath: 'sw.js',
+                    getToken: () => Auth.token || localStorage.getItem('guru_token'),
+                    onStateChange: () => {
+                        if (window.GuruApp && window.GuruApp.refreshPushStatusUI) {
+                            window.GuruApp.refreshPushStatusUI();
+                        }
+                    }
                 });
             }
         },
@@ -4442,6 +4470,9 @@
                 this._notifDismissed[today + '_' + n.id] = true;
             });
             localStorage.setItem('guru_notif_dismissed', JSON.stringify(this._notifDismissed));
+            if (window.EPortalPush && window.EPortalPush.markReadAll) {
+                window.EPortalPush.markReadAll();
+            }
             this.renderNotifPanel();
             this._updateNotifBadge(0);
         },
@@ -4517,8 +4548,14 @@
             const today = getTanggalIni();
             const items = this._buildNotifItems();
             const activeItems = items.filter(n => !this._notifDismissed[today + '_' + n.id]);
+            const adminHtml = (window.EPortalPush && window.EPortalPush.renderInboxRowsHtml)
+                ? window.EPortalPush.renderInboxRowsHtml()
+                : '';
+            const adminUnread = (window.EPortalPush && window.EPortalPush.getInboxUnreadCount)
+                ? window.EPortalPush.getInboxUnreadCount()
+                : 0;
 
-            if (activeItems.length === 0) {
+            if (activeItems.length === 0 && !adminHtml) {
                 list.innerHTML = `
                     <div style="text-align:center; padding:24px 16px; color:#94a3b8;">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="32" height="32" style="opacity:0.4; margin-bottom:6px;"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -4526,7 +4563,7 @@
                     </div>
                 `;
             } else {
-                list.innerHTML = activeItems.map(n => `
+                const localHtml = activeItems.map(n => `
                     <div style="display:flex; align-items:flex-start; gap:10px; padding:10px 16px; border-bottom:1px solid #f8fafc; transition:background 0.2s;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='transparent'">
                         <div style="width:32px; height:32px; border-radius:10px; background:${n.color}15; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:1rem;">${n.icon}</div>
                         <div style="flex:1; min-width:0;">
@@ -4536,9 +4573,82 @@
                         </div>
                     </div>
                 `).join('');
+                list.innerHTML = adminHtml + localHtml;
             }
 
-            this._updateNotifBadge(activeItems.length);
+            this._updateNotifBadge(activeItems.length + adminUnread);
+            this.refreshPushStatusUI();
+        },
+
+        async enablePushNotification() {
+            if (!window.EPortalPush) return;
+            const res = await window.EPortalPush.enable();
+            Toast.show(res.message, res.ok ? 'success' : 'warning');
+            this.refreshPushStatusUI();
+        },
+
+        async testPushNotification() {
+            if (!window.EPortalPush) return;
+            Toast.show('Mengirim tes push notifikasi...', 'info');
+            const res = await window.EPortalPush.sendTestSelf();
+            Toast.show(res.message, res.ok ? 'success' : 'error');
+            this.refreshPushStatusUI();
+        },
+
+        async disablePushNotification() {
+            if (!window.EPortalPush) return;
+            const res = await window.EPortalPush.disable();
+            Toast.show(res.message, res.ok ? 'info' : 'error');
+            this.refreshPushStatusUI();
+        },
+
+        refreshPushStatusUI() {
+            const bar = document.getElementById('guruNotifPushBar');
+            const prof = document.getElementById('guruProfilePushBody');
+            if (!bar && !prof) return;
+            if (!window.EPortalPush) return;
+
+            const st = window.EPortalPush.getStatus();
+            let barHtml = '';
+            let profHtml = '';
+
+            if (st.iosNeedsHomeScreen) {
+                const iosMsg = 'Untuk iPhone/iPad, tekan <b>Share &rarr; Tambah ke Layar Utama</b> lalu buka aplikasi dari ikon tersebut agar popup absen muncul saat aplikasi ditutup.';
+                barHtml = `<div style="font-size:0.74rem; color:#1e40af; line-height:1.4;">📱 ${iosMsg}</div>`;
+                profHtml = `<div style="font-size:0.82rem; color:#1e40af; background:#eff6ff; padding:10px 12px; border-radius:10px; line-height:1.45;">📱 ${iosMsg}</div>`;
+            } else if (!st.supported) {
+                barHtml = `<div style="font-size:0.74rem; color:#64748b;">Browser ini belum mendukung background Web Push.</div>`;
+                profHtml = `<div style="font-size:0.82rem; color:#64748b;">Browser ini belum mendukung background Web Push.</div>`;
+            } else if (st.permission === 'denied') {
+                const blockedMsg = 'Izin notifikasi diblokir browser. Buka pengaturan situs browser dan izinkan Notifikasi.';
+                barHtml = `<div style="font-size:0.74rem; color:#dc2626;">🔕 ${blockedMsg}</div>`;
+                profHtml = `<div style="font-size:0.82rem; color:#dc2626;">🔕 ${blockedMsg}</div>`;
+            } else if (st.subscribed) {
+                barHtml = `
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                        <div style="font-size:0.73rem; color:#15803d; font-weight:700;">✅ Aktif di latar belakang (suara default HP/PC)</div>
+                        <button type="button" onclick="GuruApp.testPushNotification()" style="border:none; background:#1d4ed8; color:#fff; font-size:0.7rem; font-weight:700; padding:5px 10px; border-radius:8px; cursor:pointer; white-space:nowrap;">Tes Push</button>
+                    </div>`;
+                profHtml = `
+                    <div style="font-size:0.82rem; color:#15803d; font-weight:700; margin-bottom:6px;">✅ Notifikasi Background Aktif</div>
+                    <div style="font-size:0.78rem; color:#64748b; line-height:1.45; margin-bottom:12px;">Pengingat absen akan muncul sebagai popup sistem walau aplikasi ditutup, memakai nada notifikasi default perangkat Anda.</div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-primary btn-sm" onclick="GuruApp.testPushNotification()">Tes Kirim Push</button>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="GuruApp.disablePushNotification()">Nonaktifkan</button>
+                    </div>`;
+            } else {
+                barHtml = `
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                        <div style="font-size:0.73rem; color:#334155;">Aktifkan popup pengingat absen saat app ditutup</div>
+                        <button type="button" onclick="GuruApp.enablePushNotification()" style="border:none; background:#1d4ed8; color:#fff; font-size:0.7rem; font-weight:700; padding:5px 10px; border-radius:8px; cursor:pointer; white-space:nowrap;">Aktifkan</button>
+                    </div>`;
+                profHtml = `
+                    <div style="font-size:0.8rem; color:#475569; line-height:1.45; margin-bottom:12px;">Aktifkan agar pengingat absen otomatis muncul walau aplikasi ditutup, menggunakan nada notifikasi default perangkat Anda.</div>
+                    <button type="button" class="btn btn-primary btn-block" onclick="GuruApp.enablePushNotification()">🔔 Aktifkan Notifikasi Background</button>`;
+            }
+
+            if (bar) bar.innerHTML = barHtml;
+            if (prof) prof.innerHTML = profHtml;
         },
 
         _updateNotifBadge(count) {
@@ -4587,44 +4697,34 @@
         },
 
         _showPushNotification(title, body) {
-            if (!('Notification' in window)) return;
-            if (Notification.permission === 'granted') {
-                try {
-                    new Notification(title, {
-                        body: body,
-                        icon: (CONFIG.school?.icon ? BASE_URL + CONFIG.school.icon : BASE_URL + 'assets/icons/icon-192.png'),
-                        badge: BASE_URL + 'assets/icons/icon-192.png',
-                        tag: title.replace(/\s/g, '_'),
-                        requireInteraction: false
-                    });
-                } catch (e) {
-                    // Fallback: use service worker registration
-                    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
-                        navigator.serviceWorker.ready.then(reg => {
-                            reg.showNotification(title, {
-                                body: body,
-                                icon: BASE_URL + 'assets/icons/icon-192.png',
-                                tag: title.replace(/\s/g, '_')
-                            });
-                        });
-                    }
-                }
-            } else if (Notification.permission !== 'denied') {
-                Notification.requestPermission().then(perm => {
-                    if (perm === 'granted') {
-                        this._showPushNotification(title, body);
-                    }
+            if (!('Notification' in window) || Notification.permission !== 'granted') return;
+            const iconUrl = (CONFIG.school?.icon ? BASE_URL + CONFIG.school.icon : BASE_URL + 'assets/icons/icon-192.png');
+            const badgeUrl = BASE_URL + 'assets/icons/icon-192.png';
+            const opts = {
+                body: body,
+                icon: iconUrl,
+                badge: badgeUrl,
+                tag: 'guru-notif-' + title.replace(/\s+/g, '_'),
+                renotify: true,
+                silent: false,
+                vibrate: [150, 80, 150],
+                requireInteraction: false
+            };
+
+            if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+                navigator.serviceWorker.ready.then(reg => {
+                    return reg.showNotification(title, opts);
+                }).catch(() => {
+                    try { new Notification(title, opts); } catch (e) {}
                 });
+            } else {
+                try { new Notification(title, opts); } catch (e) {}
             }
         },
 
         initNotifications() {
-            // Request push permission on first load
-            if ('Notification' in window && Notification.permission === 'default') {
-                setTimeout(() => {
-                    Notification.requestPermission();
-                }, 3000);
-            }
+            if (this._notifInitialized) return;
+            this._notifInitialized = true;
 
             // Clean old dismissed entries (older than today)
             const today = getTanggalIni();
@@ -4651,6 +4751,17 @@
             setInterval(() => {
                 this.checkAndPushNotifications();
             }, 5 * 60 * 1000);
+
+            window.addEventListener('eportal:inbox-updated', () => {
+                const items = this._buildNotifItems();
+                const todayStr = getTanggalIni();
+                const localCnt = items.filter(n => !this._notifDismissed[todayStr + '_' + n.id]).length;
+                const adminCnt = (window.EPortalPush && window.EPortalPush.getInboxUnreadCount)
+                    ? window.EPortalPush.getInboxUnreadCount()
+                    : 0;
+                this._updateNotifBadge(localCnt + adminCnt);
+                if (this._notifPanelOpen) this.renderNotifPanel();
+            });
 
             // Close panel when clicking outside
             document.addEventListener('click', (e) => {

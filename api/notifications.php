@@ -1,0 +1,587 @@
+<?php
+/**
+ * Admin Notification Center & Multi-Portal Inbox API
+ * Supports Popup Modal & Background Web Push delivery targeting Guru (all/tupoksi/individual) & Siswa (all/kelas/individual).
+ */
+require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/webpush_helper.php';
+
+$action = isset($_GET['action']) ? trim($_GET['action']) : '';
+
+function notif_ensure_tables(): void {
+    static $checked = false;
+    if ($checked) return;
+    $checked = true;
+
+    $pdo = db();
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS `notification_campaigns` (
+            `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            `title` VARCHAR(200) NOT NULL,
+            `message` TEXT NOT NULL,
+            `link_url` VARCHAR(500) NULL DEFAULT NULL,
+            `link_label` VARCHAR(80) NULL DEFAULT NULL,
+            `send_modal` TINYINT(1) NOT NULL DEFAULT 1,
+            `send_push` TINYINT(1) NOT NULL DEFAULT 0,
+            `target_group` ENUM('all','guru','siswa') NOT NULL DEFAULT 'all',
+            `target_mode` ENUM('all','tupoksi','kelas','individual') NOT NULL DEFAULT 'all',
+            `target_summary` VARCHAR(255) NULL DEFAULT NULL,
+            `total_targets` INT UNSIGNED NOT NULL DEFAULT 0,
+            `push_sent` INT UNSIGNED NOT NULL DEFAULT 0,
+            `push_failed` INT UNSIGNED NOT NULL DEFAULT 0,
+            `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+            `created_by` INT UNSIGNED NULL DEFAULT NULL,
+            `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            KEY `idx_created_at` (`created_at`),
+            KEY `idx_active` (`is_active`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS `notification_recipients` (
+            `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            `campaign_id` BIGINT UNSIGNED NOT NULL,
+            `recipient_type` ENUM('guru','siswa') NOT NULL,
+            `user_id` INT UNSIGNED NULL DEFAULT NULL,
+            `student_id` INT UNSIGNED NULL DEFAULT NULL,
+            `is_read` TINYINT(1) NOT NULL DEFAULT 0,
+            `read_at` DATETIME NULL DEFAULT NULL,
+            `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            KEY `idx_campaign` (`campaign_id`),
+            KEY `idx_guru_unread` (`recipient_type`, `user_id`, `is_read`, `campaign_id`),
+            KEY `idx_siswa_unread` (`recipient_type`, `student_id`, `is_read`, `campaign_id`),
+            CONSTRAINT `fk_notif_rec_campaign` FOREIGN KEY (`campaign_id`) REFERENCES `notification_campaigns`(`id`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+}
+
+function notif_sanitize_link(string $raw): string {
+    $link = trim($raw);
+    if ($link === '') return '';
+    if (preg_match('/^(javascript|data|vbscript):/i', $link)) {
+        throw new Exception('Skema link tidak diizinkan. Gunakan link http://, https://, atau path portal (misal /guru/).');
+    }
+    return substr($link, 0, 500);
+}
+
+/**
+ * Fetch active gurus & active students (in active academic year) cleanly.
+ */
+function notif_fetch_directory(): array {
+    $pdo = db();
+    $gurus = $pdo->query("
+        SELECT id, nama_lengkap, COALESCE(NULLIF(TRIM(kode_guru), ''), username) AS kode_guru,
+               COALESCE(NULLIF(TRIM(tupoksi), ''), 'Lainnya') AS tupoksi
+        FROM users
+        WHERE role = 'guru' AND status = 1
+        ORDER BY nama_lengkap ASC
+    ")->fetchAll(PDO::FETCH_ASSOC);
+
+    $activeYear = get_active_academic_year();
+    $activeYearId = (int)($activeYear['id'] ?? 0);
+    $sqlS = "
+        SELECT id, nis, nama, COALESCE(NULLIF(TRIM(kelas), ''), 'Tanpa Kelas') AS kelas
+        FROM students
+        WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
+    ";
+    $params = [];
+    if ($activeYearId > 0) {
+        $sqlS .= " AND academic_year_id = ?";
+        $params[] = $activeYearId;
+    }
+    $sqlS .= " ORDER BY kelas ASC, nama ASC";
+    $stmtS = $pdo->prepare($sqlS);
+    $stmtS->execute($params);
+    $students = $stmtS->fetchAll(PDO::FETCH_ASSOC);
+
+    return [
+        'gurus' => $gurus,
+        'students' => $students,
+        'active_year' => $activeYear
+    ];
+}
+
+/**
+ * Resolve exact guru user IDs & student IDs for the requested target filters.
+ */
+function notif_resolve_targets(string $targetGroup, string $targetMode, array $targetValues): array {
+    $dir = notif_fetch_directory();
+    $guruIds = [];
+    $studentIds = [];
+    $summary = '';
+
+    if ($targetGroup === 'all') {
+        $guruIds = array_map(static function ($g) { return (int)$g['id']; }, $dir['gurus']);
+        $studentIds = array_map(static function ($s) { return (int)$s['id']; }, $dir['students']);
+        $summary = 'Semua Guru & Siswa (' . count($guruIds) . ' PTK, ' . count($studentIds) . ' Siswa)';
+    } elseif ($targetGroup === 'guru') {
+        if ($targetMode === 'all') {
+            $guruIds = array_map(static function ($g) { return (int)$g['id']; }, $dir['gurus']);
+            $summary = 'Semua Guru / PTK (' . count($guruIds) . ' orang)';
+        } elseif ($targetMode === 'tupoksi') {
+            $wanted = array_values(array_unique(array_filter(array_map('trim', array_map('strval', $targetValues)), static function ($v) {
+                return $v !== '';
+            })));
+            $wantedSet = array_flip($wanted);
+            foreach ($dir['gurus'] as $g) {
+                if (isset($wantedSet[$g['tupoksi']])) {
+                    $guruIds[] = (int)$g['id'];
+                }
+            }
+            $labelList = count($wanted) > 3
+                ? implode(', ', array_slice($wanted, 0, 3)) . ' (+' . (count($wanted) - 3) . ' lainnya)'
+                : implode(', ', $wanted);
+            $summary = 'Guru Tupoksi: ' . ($labelList ?: '-') . ' (' . count($guruIds) . ' orang)';
+        } elseif ($targetMode === 'individual') {
+            $wantedIds = array_flip(array_filter(array_map('intval', $targetValues), static function ($id) {
+                return $id > 0;
+            }));
+            $names = [];
+            foreach ($dir['gurus'] as $g) {
+                $gid = (int)$g['id'];
+                if (isset($wantedIds[$gid])) {
+                    $guruIds[] = $gid;
+                    if (count($names) < 2) $names[] = $g['nama_lengkap'];
+                }
+            }
+            $summary = count($guruIds) === 1
+                ? 'Guru: ' . $names[0]
+                : 'Guru Terpilih (' . count($guruIds) . ' orang)';
+        }
+    } elseif ($targetGroup === 'siswa') {
+        if ($targetMode === 'all') {
+            $studentIds = array_map(static function ($s) { return (int)$s['id']; }, $dir['students']);
+            $summary = 'Semua Siswa Aktif (' . count($studentIds) . ' siswa)';
+        } elseif ($targetMode === 'kelas') {
+            $wanted = array_values(array_unique(array_filter(array_map('trim', array_map('strval', $targetValues)), static function ($v) {
+                return $v !== '';
+            })));
+            $wantedSet = array_flip($wanted);
+            foreach ($dir['students'] as $s) {
+                if (isset($wantedSet[$s['kelas']])) {
+                    $studentIds[] = (int)$s['id'];
+                }
+            }
+            $labelList = count($wanted) > 4
+                ? implode(', ', array_slice($wanted, 0, 4)) . ' (+' . (count($wanted) - 4) . ' kelas)'
+                : implode(', ', $wanted);
+            $summary = 'Siswa Kelas: ' . ($labelList ?: '-') . ' (' . count($studentIds) . ' siswa)';
+        } elseif ($targetMode === 'individual') {
+            $wantedIds = array_flip(array_filter(array_map('intval', $targetValues), static function ($id) {
+                return $id > 0;
+            }));
+            $names = [];
+            foreach ($dir['students'] as $s) {
+                $sid = (int)$s['id'];
+                if (isset($wantedIds[$sid])) {
+                    $studentIds[] = $sid;
+                    if (count($names) < 2) $names[] = $s['nama'] . ' (' . $s['kelas'] . ')';
+                }
+            }
+            $summary = count($studentIds) === 1
+                ? 'Siswa: ' . $names[0]
+                : 'Siswa Terpilih (' . count($studentIds) . ' siswa)';
+        }
+    }
+
+    return [
+        'guru_ids' => array_values(array_unique($guruIds)),
+        'student_ids' => array_values(array_unique($studentIds)),
+        'summary' => substr($summary, 0, 250)
+    ];
+}
+
+/**
+ * Core dispatch handler usable both via HTTP and programmatic integration tests.
+ */
+function notif_create_and_send(array $input, ?int $createdBy = null): array {
+    notif_ensure_tables();
+    webpush_ensure_tables();
+
+    $title = trim((string)($input['title'] ?? ''));
+    $message = trim((string)($input['message'] ?? ''));
+    $linkUrl = notif_sanitize_link((string)($input['link_url'] ?? ''));
+    $linkLabel = trim((string)($input['link_label'] ?? ''));
+    if ($linkLabel === '' && $linkUrl !== '') {
+        $linkLabel = 'Buka Tautan';
+    }
+    $sendModal = !empty($input['send_modal']) && $input['send_modal'] !== '0' ? 1 : 0;
+    $sendPush = !empty($input['send_push']) && $input['send_push'] !== '0' ? 1 : 0;
+
+    if (!$sendModal && !$sendPush) {
+        throw new Exception('Pilih minimal 1 jenis notifikasi (Popup Modal atau Push Notifikasi).');
+    }
+    if ($title === '') {
+        throw new Exception('Judul notifikasi wajib diisi.');
+    }
+    if ($message === '') {
+        throw new Exception('Keterangan / isi notifikasi wajib diisi.');
+    }
+
+    $targetGroup = trim((string)($input['target_group'] ?? 'all'));
+    if (!in_array($targetGroup, ['all', 'guru', 'siswa'], true)) {
+        throw new Exception('Target penerima tidak valid.');
+    }
+    $targetMode = trim((string)($input['target_mode'] ?? 'all'));
+    if (!in_array($targetMode, ['all', 'tupoksi', 'kelas', 'individual'], true)) {
+        $targetMode = 'all';
+    }
+    if ($targetGroup === 'all') {
+        $targetMode = 'all';
+    }
+
+    $targetValues = isset($input['target_values']) && is_array($input['target_values'])
+        ? $input['target_values']
+        : [];
+
+    $resolved = notif_resolve_targets($targetGroup, $targetMode, $targetValues);
+    $guruIds = $resolved['guru_ids'];
+    $studentIds = $resolved['student_ids'];
+    $totalTargets = count($guruIds) + count($studentIds);
+
+    if ($totalTargets === 0) {
+        throw new Exception('Tidak ada penerima yang sesuai dengan target yang dipilih.');
+    }
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $stmtC = $pdo->prepare("
+            INSERT INTO notification_campaigns
+                (title, message, link_url, link_label, send_modal, send_push, target_group, target_mode, target_summary, total_targets, created_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ");
+        $stmtC->execute([
+            substr($title, 0, 200),
+            $message,
+            $linkUrl !== '' ? $linkUrl : null,
+            $linkLabel !== '' ? substr($linkLabel, 0, 80) : null,
+            $sendModal,
+            $sendPush,
+            $targetGroup,
+            $targetMode,
+            $resolved['summary'],
+            $totalTargets,
+            $createdBy
+        ]);
+        $campaignId = (int)$pdo->lastInsertId();
+
+        // Bulk insert recipients in batches of 300
+        $rows = [];
+        foreach ($guruIds as $gid) {
+            $rows[] = [$campaignId, 'guru', $gid, null];
+        }
+        foreach ($studentIds as $sid) {
+            $rows[] = [$campaignId, 'siswa', null, $sid];
+        }
+
+        foreach (array_chunk($rows, 300) as $chunk) {
+            $placeholders = implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?)'));
+            $flat = [];
+            foreach ($chunk as $r) {
+                $flat[] = $r[0];
+                $flat[] = $r[1];
+                $flat[] = $r[2];
+                $flat[] = $r[3];
+            }
+            $stmtIns = $pdo->prepare("INSERT INTO notification_recipients (campaign_id, recipient_type, user_id, student_id) VALUES {$placeholders}");
+            $stmtIns->execute($flat);
+        }
+
+        $pdo->commit();
+    } catch (Exception $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+
+    $pushSent = 0;
+    $pushFailed = 0;
+    $pushMatchedSubs = 0;
+
+    if ($sendPush) {
+        $subsByHash = [];
+        if (!empty($guruIds)) {
+            $ph = implode(',', array_fill(0, count($guruIds), '?'));
+            $stmtSubG = $pdo->prepare("SELECT * FROM push_subscriptions WHERE user_id IN ({$ph})");
+            $stmtSubG->execute($guruIds);
+            while ($s = $stmtSubG->fetch(PDO::FETCH_ASSOC)) {
+                $subsByHash[$s['endpoint_hash']] = $s;
+            }
+        }
+        if (!empty($studentIds)) {
+            $ph = implode(',', array_fill(0, count($studentIds), '?'));
+            $stmtSubS = $pdo->prepare("SELECT * FROM push_subscriptions WHERE student_id IN ({$ph})");
+            $stmtSubS->execute($studentIds);
+            while ($s = $stmtSubS->fetch(PDO::FETCH_ASSOC)) {
+                $subsByHash[$s['endpoint_hash']] = $s;
+            }
+        }
+
+        $subs = array_values($subsByHash);
+        $pushMatchedSubs = count($subs);
+        if ($pushMatchedSubs > 0) {
+            $meta = webpush_portal_meta($targetGroup === 'siswa' ? 'siswa' : ($targetGroup === 'guru' ? 'guru' : 'eportal'));
+            $icon = $meta['icon'];
+            $payload = [
+                'title' => $title,
+                'body' => $message,
+                'icon' => $icon,
+                'badge' => $icon,
+                'tag' => 'admin_notif_' . $campaignId,
+                'renotify' => true,
+                'silent' => false,
+                'vibrate' => [150, 80, 150],
+                'requireInteraction' => false,
+                'url' => $linkUrl !== '' ? $linkUrl : './',
+                'hasCustomUrl' => ($linkUrl !== ''),
+                'campaign_id' => $campaignId,
+                'timestamp' => time() * 1000
+            ];
+
+            $batchRes = webpush_send_batch($subs, $payload, 3600);
+            $pushSent = (int)$batchRes['sent'];
+            $pushFailed = (int)$batchRes['failed'];
+
+            $pdo->prepare("UPDATE notification_campaigns SET push_sent = ?, push_failed = ? WHERE id = ?")
+                ->execute([$pushSent, $pushFailed, $campaignId]);
+        }
+    }
+
+    return [
+        'campaign_id' => $campaignId,
+        'total_targets' => $totalTargets,
+        'guru_count' => count($guruIds),
+        'student_count' => count($studentIds),
+        'target_summary' => $resolved['summary'],
+        'send_modal' => $sendModal,
+        'send_push' => $sendPush,
+        'push_matched_subs' => $pushMatchedSubs,
+        'push_sent' => $pushSent,
+        'push_failed' => $pushFailed
+    ];
+}
+
+switch ($action) {
+    case 'targets':
+        portal_require_permission('settings_manage');
+        notif_ensure_tables();
+        webpush_ensure_tables();
+
+        $dir = notif_fetch_directory();
+        $tupoksiCounts = [];
+        foreach ($dir['gurus'] as $g) {
+            $t = $g['tupoksi'];
+            $tupoksiCounts[$t] = ($tupoksiCounts[$t] ?? 0) + 1;
+        }
+        ksort($tupoksiCounts);
+        $tupoksiList = [];
+        foreach ($tupoksiCounts as $name => $cnt) {
+            $tupoksiList[] = ['tupoksi' => $name, 'count' => $cnt];
+        }
+
+        $kelasCounts = [];
+        foreach ($dir['students'] as $s) {
+            $k = $s['kelas'];
+            $kelasCounts[$k] = ($kelasCounts[$k] ?? 0) + 1;
+        }
+        uksort($kelasCounts, 'strnatcasecmp');
+        $kelasList = [];
+        foreach ($kelasCounts as $name => $cnt) {
+            $kelasList[] = ['kelas' => $name, 'count' => $cnt];
+        }
+
+        $pdo = db();
+        $pushGuruUsers = (int)$pdo->query("SELECT COUNT(DISTINCT user_id) FROM push_subscriptions WHERE user_id IS NOT NULL")->fetchColumn();
+        $pushSiswaUsers = (int)$pdo->query("SELECT COUNT(DISTINCT student_id) FROM push_subscriptions WHERE student_id IS NOT NULL")->fetchColumn();
+
+        json_response(200, true, 'Data target notifikasi', [
+            'tupoksi_list' => $tupoksiList,
+            'gurus' => $dir['gurus'],
+            'kelas_list' => $kelasList,
+            'students' => $dir['students'],
+            'counts' => [
+                'guru' => count($dir['gurus']),
+                'siswa' => count($dir['students']),
+                'total' => count($dir['gurus']) + count($dir['students']),
+                'push_guru_users' => $pushGuruUsers,
+                'push_siswa_users' => $pushSiswaUsers
+            ]
+        ]);
+        break;
+
+    case 'campaigns':
+        portal_require_permission('settings_manage');
+        notif_ensure_tables();
+        $pdo = db();
+        $rows = $pdo->query("
+            SELECT c.*, u.nama_lengkap AS creator_name
+            FROM notification_campaigns c
+            LEFT JOIN users u ON c.created_by = u.id
+            ORDER BY c.id DESC
+            LIMIT 30
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
+        if (!empty($rows)) {
+            $ids = array_map(static function ($r) { return (int)$r['id']; }, $rows);
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $stmtR = $pdo->prepare("
+                SELECT campaign_id, SUM(is_read = 1) AS read_count
+                FROM notification_recipients
+                WHERE campaign_id IN ({$ph})
+                GROUP BY campaign_id
+            ");
+            $stmtR->execute($ids);
+            $readMap = [];
+            while ($rr = $stmtR->fetch(PDO::FETCH_ASSOC)) {
+                $readMap[(int)$rr['campaign_id']] = (int)$rr['read_count'];
+            }
+            foreach ($rows as &$row) {
+                $row['read_count'] = $readMap[(int)$row['id']] ?? 0;
+            }
+            unset($row);
+        }
+
+        json_response(200, true, 'Riwayat Pusat Notifikasi', ['campaigns' => $rows]);
+        break;
+
+    case 'send':
+        $adminUser = portal_require_permission('settings_manage');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            json_response(405, false, 'Method not allowed.');
+        }
+        $input = get_input();
+        try {
+            $res = notif_create_and_send($input, (int)($adminUser['id'] ?? 0));
+            $parts = ["Notifikasi berhasil dibuat untuk {$res['total_targets']} penerima."];
+            if ($res['send_modal']) {
+                $parts[] = "Popup modal aktif untuk portal penerima.";
+            }
+            if ($res['send_push']) {
+                $parts[] = "Push background terkirim ke {$res['push_sent']} perangkat" . ($res['push_matched_subs'] === 0 ? " (belum ada perangkat penerima yang aktifkan izin push)" : ($res['push_failed'] > 0 ? " ({$res['push_failed']} gagal)" : ".")) ;
+            }
+            json_response(200, true, implode(' ', $parts), $res);
+        } catch (Exception $e) {
+            json_response(400, false, $e->getMessage());
+        }
+        break;
+
+    case 'toggle_active':
+        portal_require_permission('settings_manage');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            json_response(405, false, 'Method not allowed.');
+        }
+        notif_ensure_tables();
+        $input = get_input();
+        $cid = (int)($input['campaign_id'] ?? 0);
+        $active = !empty($input['is_active']) ? 1 : 0;
+        if ($cid <= 0) json_response(400, false, 'ID kampanye tidak valid.');
+        db()->prepare("UPDATE notification_campaigns SET is_active = ? WHERE id = ?")->execute([$active, $cid]);
+        json_response(200, true, $active ? 'Popup notifikasi diaktifkan kembali.' : 'Popup notifikasi dinonaktifkan.');
+        break;
+
+    case 'delete_campaign':
+        portal_require_permission('settings_manage');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            json_response(405, false, 'Method not allowed.');
+        }
+        notif_ensure_tables();
+        $input = get_input();
+        $cid = (int)($input['campaign_id'] ?? 0);
+        if ($cid <= 0) json_response(400, false, 'ID kampanye tidak valid.');
+        db()->prepare("DELETE FROM notification_campaigns WHERE id = ?")->execute([$cid]);
+        json_response(200, true, 'Riwayat notifikasi dihapus.');
+        break;
+
+    case 'inbox':
+        notif_ensure_tables();
+        $actor = webpush_resolve_actor();
+        if (!$actor['user_id'] && !$actor['student_id']) {
+            json_response(200, true, 'Inbox kosong', [
+                'unread_modals' => [],
+                'recent_items' => [],
+                'unread_count' => 0
+            ]);
+        }
+
+        $recType = $actor['student_id'] ? 'siswa' : 'guru';
+        $idCol = $actor['student_id'] ? 'student_id' : 'user_id';
+        $actorDbId = $actor['student_id'] ? (int)$actor['student_id'] : (int)$actor['user_id'];
+        $pdo = db();
+
+        $stmtModals = $pdo->prepare("
+            SELECT c.id AS campaign_id, r.id AS recipient_id, c.title, c.message, c.link_url, c.link_label, c.created_at
+            FROM notification_recipients r
+            JOIN notification_campaigns c ON r.campaign_id = c.id
+            WHERE r.recipient_type = ? AND r.{$idCol} = ? AND r.is_read = 0 AND c.is_active = 1 AND c.send_modal = 1
+            ORDER BY c.id ASC
+            LIMIT 10
+        ");
+        $stmtModals->execute([$recType, $actorDbId]);
+        $unreadModals = $stmtModals->fetchAll(PDO::FETCH_ASSOC);
+
+        $stmtRecent = $pdo->prepare("
+            SELECT c.id AS campaign_id, r.id AS recipient_id, c.title, c.message, c.link_url, c.link_label,
+                   c.send_modal, c.send_push, r.is_read, c.created_at
+            FROM notification_recipients r
+            JOIN notification_campaigns c ON r.campaign_id = c.id
+            WHERE r.recipient_type = ? AND r.{$idCol} = ? AND c.is_active = 1
+            ORDER BY c.id DESC
+            LIMIT 15
+        ");
+        $stmtRecent->execute([$recType, $actorDbId]);
+        $recentItems = $stmtRecent->fetchAll(PDO::FETCH_ASSOC);
+
+        $unreadCount = 0;
+        foreach ($recentItems as $ri) {
+            if ((int)$ri['is_read'] === 0) $unreadCount++;
+        }
+
+        json_response(200, true, 'Inbox notifikasi', [
+            'unread_modals' => $unreadModals,
+            'recent_items' => $recentItems,
+            'unread_count' => $unreadCount
+        ]);
+        break;
+
+    case 'mark_read':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            json_response(405, false, 'Method not allowed.');
+        }
+        notif_ensure_tables();
+        $actor = webpush_resolve_actor();
+        if (!$actor['user_id'] && !$actor['student_id']) {
+            json_response(401, false, 'Sesi tidak valid.');
+        }
+
+        $input = get_input();
+        $recType = $actor['student_id'] ? 'siswa' : 'guru';
+        $idCol = $actor['student_id'] ? 'student_id' : 'user_id';
+        $actorDbId = $actor['student_id'] ? (int)$actor['student_id'] : (int)$actor['user_id'];
+        $pdo = db();
+
+        if (!empty($input['all'])) {
+            $stmt = $pdo->prepare("
+                UPDATE notification_recipients
+                SET is_read = 1, read_at = COALESCE(read_at, NOW())
+                WHERE recipient_type = ? AND {$idCol} = ? AND is_read = 0
+            ");
+            $stmt->execute([$recType, $actorDbId]);
+        } else {
+            $cid = (int)($input['campaign_id'] ?? 0);
+            if ($cid <= 0) json_response(400, false, 'campaign_id wajib diisi.');
+            $stmt = $pdo->prepare("
+                UPDATE notification_recipients
+                SET is_read = 1, read_at = COALESCE(read_at, NOW())
+                WHERE campaign_id = ? AND recipient_type = ? AND {$idCol} = ?
+            ");
+            $stmt->execute([$cid, $recType, $actorDbId]);
+        }
+
+        json_response(200, true, 'Notifikasi ditandai sudah dibaca.');
+        break;
+
+    default:
+        json_response(400, false, 'Action tidak valid.');
+}

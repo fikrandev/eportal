@@ -187,6 +187,7 @@ $app_icon = get_setting('app_icon_guru', $school_icon);
 
     <!-- Guru App Script -->
     <script src="<?php echo BASE_URL; ?>assets/js/core-utils.js?v=<?php echo asset_ver('assets/js/core-utils.js'); ?>"></script>
+    <script src="<?php echo BASE_URL; ?>assets/js/push-client.js?v=<?php echo asset_ver('assets/js/push-client.js'); ?>"></script>
     <script src="assets/js/guru.js?v=<?php echo asset_ver('guru/assets/js/guru.js'); ?>"></script>
 </body>
 </html>

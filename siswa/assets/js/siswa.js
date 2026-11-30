@@ -16,6 +16,19 @@ const App = {
         this.checkAuth();
         this.setupRouter();
         this.bindEvents();
+
+        if (window.EPortalPush) {
+            const root = (window.APP_CONFIG && window.APP_CONFIG.rootUrl)
+                ? window.APP_CONFIG.rootUrl
+                : (window.APP_CONFIG?.baseUrl || '/').replace(/siswa\/?$/, '');
+            window.EPortalPush.init({
+                portal: 'siswa',
+                apiBase: root,
+                swPath: './sw.js',
+                getToken: () => this.state.token || localStorage.getItem('siswa_token') || this.getCookie('siswa_token'),
+                onStateChange: () => this.refreshPushStatusUI()
+            });
+        }
     },
 
     getStudentPhotoUrl(student = null) {
@@ -142,6 +155,9 @@ const App = {
                 localStorage.setItem('siswa_token', data.data.token);
                 localStorage.setItem('siswa_data', JSON.stringify(data.data.student));
                 this.setCookie('siswa_token', data.data.token, 365);
+                if (window.EPortalPush) {
+                    window.EPortalPush.syncSubscription(true);
+                }
                 this.showToast('Login berhasil. Selamat datang!', 'success');
                 this.checkAuth();
             } else {
@@ -384,6 +400,7 @@ const App = {
         dashboard(data) {
             const student = App.state.student || {};
             const photoUrl = App.getStudentPhotoUrl(student);
+            setTimeout(() => App.refreshPushStatusUI(), 30);
             return `
                 <div class="page-enter">
                     <!-- Welcome Hero Header -->
@@ -453,6 +470,9 @@ const App = {
                             <div style="font-size: 0.75rem; color: var(--text-secondary); font-weight: 600;">Telat</div>
                         </button>
                     </div>
+
+                    <!-- Background Web Push Status Card -->
+                    <div id="siswaDashboardPushCard" style="margin-bottom: 12px;"></div>
 
                     <!-- Kartu Ujian Banner -->
                     ${data.global_cbt_active ? `
@@ -1361,6 +1381,9 @@ const App = {
             this._notifDismissed[today + '_' + n.id] = true;
         });
         localStorage.setItem('siswa_notif_dismissed', JSON.stringify(this._notifDismissed));
+        if (window.EPortalPush && window.EPortalPush.markReadAll) {
+            window.EPortalPush.markReadAll();
+        }
         this.renderNotifPanel();
         this._updateNotifBadge(0);
     },
@@ -1415,8 +1438,14 @@ const App = {
         
         const items = this._buildNotifItems();
         const activeItems = items.filter(n => !this._notifDismissed[today + '_' + n.id]);
+        const adminHtml = (window.EPortalPush && window.EPortalPush.renderInboxRowsHtml)
+            ? window.EPortalPush.renderInboxRowsHtml()
+            : '';
+        const adminUnread = (window.EPortalPush && window.EPortalPush.getInboxUnreadCount)
+            ? window.EPortalPush.getInboxUnreadCount()
+            : 0;
 
-        if (activeItems.length === 0) {
+        if (activeItems.length === 0 && !adminHtml) {
             list.innerHTML = `
                 <div style="text-align:center; padding:24px 16px; color:#94a3b8;">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="32" height="32" style="opacity:0.4; margin-bottom:6px;"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -1424,7 +1453,7 @@ const App = {
                 </div>
             `;
         } else {
-            list.innerHTML = activeItems.map(n => `
+            const localHtml = activeItems.map(n => `
                 <div style="display:flex; align-items:flex-start; gap:10px; padding:10px 16px; border-bottom:1px solid #f8fafc; transition:background 0.2s;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='transparent'">
                     <div style="width:32px; height:32px; border-radius:10px; background:${n.color}15; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:1rem;">${n.icon}</div>
                     <div style="flex:1; min-width:0;">
@@ -1434,9 +1463,97 @@ const App = {
                     </div>
                 </div>
             `).join('');
+            list.innerHTML = adminHtml + localHtml;
         }
 
-        this._updateNotifBadge(activeItems.length);
+        this._updateNotifBadge(activeItems.length + adminUnread);
+        this.refreshPushStatusUI();
+    },
+
+    async enablePushNotification() {
+        if (!window.EPortalPush) return;
+        const res = await window.EPortalPush.enable();
+        this.showToast(res.message, res.ok ? 'success' : 'error');
+        this.refreshPushStatusUI();
+    },
+
+    async testPushNotification() {
+        if (!window.EPortalPush) return;
+        this.showToast('Mengirim tes push notifikasi...', 'info');
+        const res = await window.EPortalPush.sendTestSelf();
+        this.showToast(res.message, res.ok ? 'success' : 'error');
+        this.refreshPushStatusUI();
+    },
+
+    async disablePushNotification() {
+        if (!window.EPortalPush) return;
+        const res = await window.EPortalPush.disable();
+        this.showToast(res.message, res.ok ? 'info' : 'error');
+        this.refreshPushStatusUI();
+    },
+
+    refreshPushStatusUI() {
+        const bar = document.getElementById('siswaNotifPushBar');
+        const card = document.getElementById('siswaDashboardPushCard');
+        if ((!bar && !card) || !window.EPortalPush) return;
+
+        const st = window.EPortalPush.getStatus();
+        let barHtml = '';
+        let cardHtml = '';
+
+        if (st.iosNeedsHomeScreen) {
+            const iosMsg = 'Untuk iPhone/iPad, tekan <b>Share &rarr; Tambah ke Layar Utama</b> agar pengingat absen tetap muncul saat aplikasi ditutup.';
+            barHtml = `<div style="font-size:0.74rem; color:#1e40af; line-height:1.4;">📱 ${iosMsg}</div>`;
+            cardHtml = `
+                <div class="card" style="padding:14px 16px; border-radius:16px; background:#eff6ff; border:1px solid #bfdbfe;">
+                    <div style="font-size:0.82rem; font-weight:700; color:#1e40af; margin-bottom:2px;">📱 Pasang di Layar Utama (iOS)</div>
+                    <div style="font-size:0.75rem; color:#1e3a8a; line-height:1.4;">${iosMsg}</div>
+                </div>`;
+        } else if (!st.supported) {
+            barHtml = `<div style="font-size:0.74rem; color:#64748b;">Browser ini belum mendukung background Web Push.</div>`;
+            cardHtml = '';
+        } else if (st.permission === 'denied') {
+            const blockedMsg = 'Izin notifikasi diblokir browser. Buka pengaturan situs browser Anda lalu izinkan Notifikasi.';
+            barHtml = `<div style="font-size:0.74rem; color:#dc2626;">🔕 ${blockedMsg}</div>`;
+            cardHtml = `
+                <div class="card" style="padding:12px 16px; border-radius:16px; background:#fef2f2; border:1px solid #fecaca; font-size:0.78rem; color:#b91c1c;">
+                    🔕 ${blockedMsg}
+                </div>`;
+        } else if (st.subscribed) {
+            barHtml = `
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <div style="font-size:0.73rem; color:#15803d; font-weight:700;">✅ Aktif (suara default perangkat)</div>
+                    <button type="button" onclick="App.testPushNotification()" style="border:none; background:#1d4ed8; color:#fff; font-size:0.7rem; font-weight:700; padding:5px 10px; border-radius:8px; cursor:pointer;">Tes Push</button>
+                </div>`;
+            cardHtml = `
+                <div class="card" style="padding:12px 16px; border-radius:16px; background:#f0fdf4; border:1px solid #bbf7d0; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                    <div style="min-width:0; flex:1;">
+                        <div style="font-size:0.83rem; font-weight:700; color:#166534;">🔔 Pengingat Absen Background Aktif</div>
+                        <div style="font-size:0.72rem; color:#15803d;">Muncul walau app ditutup • Suara default perangkat</div>
+                    </div>
+                    <div style="display:flex; gap:6px;">
+                        <button type="button" onclick="App.testPushNotification()" class="btn btn-sm" style="background:#15803d; color:#fff; border:none; border-radius:10px; padding:6px 11px; font-size:0.75rem; font-weight:700; cursor:pointer;">Tes</button>
+                        <button type="button" onclick="App.disablePushNotification()" class="btn btn-sm" style="background:#fff; color:#475569; border:1px solid #cbd5e1; border-radius:10px; padding:6px 10px; font-size:0.75rem; cursor:pointer;">Matikan</button>
+                    </div>
+                </div>`;
+        } else {
+            barHtml = `
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <div style="font-size:0.73rem; color:#334155;">Aktifkan popup pengingat absen</div>
+                    <button type="button" onclick="App.enablePushNotification()" style="border:none; background:#1d4ed8; color:#fff; font-size:0.7rem; font-weight:700; padding:5px 10px; border-radius:8px; cursor:pointer;">Aktifkan</button>
+                </div>`;
+            cardHtml = `
+                <div class="card" style="padding:14px 16px; border-radius:16px; background:#eff6ff; border:1px solid #bfdbfe; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+                    <div style="min-width:0; flex:1;">
+                        <div style="font-size:0.85rem; font-weight:700; color:#1e3a8a;">🔔 Pengingat Absen Background</div>
+                        <div style="font-size:0.74rem; color:#475569;">Popup tetap muncul walau aplikasi ditutup (nada default HP/PC).</div>
+                    </div>
+                    <button type="button" onclick="App.enablePushNotification()" class="btn btn-primary btn-sm" style="border-radius:10px; padding:7px 14px; font-size:0.78rem; font-weight:700; white-space:nowrap;">Aktifkan</button>
+                </div>`;
+        }
+
+        if (bar) bar.innerHTML = barHtml;
+        if (card) card.innerHTML = cardHtml;
     },
 
     _updateNotifBadge(count) {
@@ -1479,44 +1596,33 @@ const App = {
     },
 
     _showPushNotification(title, body) {
-        if (!('Notification' in window)) return;
-        if (Notification.permission === 'granted') {
-            try {
-                new Notification(title, {
-                    body: body,
-                    icon: (window.APP_CONFIG?.baseUrl ? window.APP_CONFIG.baseUrl + '../assets/icons/icon-192.png' : '/assets/icons/icon-192.png'),
-                    badge: (window.APP_CONFIG?.baseUrl ? window.APP_CONFIG.baseUrl + '../assets/icons/icon-192.png' : '/assets/icons/icon-192.png'),
-                    tag: title.replace(/\s/g, '_'),
-                    requireInteraction: false
-                });
-            } catch (e) {
-                // Fallback: use service worker registration
-                if (navigator.serviceWorker && navigator.serviceWorker.ready) {
-                    navigator.serviceWorker.ready.then(reg => {
-                        reg.showNotification(title, {
-                            body: body,
-                            icon: (window.APP_CONFIG?.baseUrl ? window.APP_CONFIG.baseUrl + '../assets/icons/icon-192.png' : '/assets/icons/icon-192.png'),
-                            tag: title.replace(/\s/g, '_')
-                        });
-                    });
-                }
-            }
-        } else if (Notification.permission !== 'denied') {
-            Notification.requestPermission().then(perm => {
-                if (perm === 'granted') {
-                    this._showPushNotification(title, body);
-                }
+        if (!('Notification' in window) || Notification.permission !== 'granted') return;
+        const iconUrl = (window.APP_CONFIG?.baseUrl ? window.APP_CONFIG.baseUrl + '../assets/icons/icon-192.png' : '/assets/icons/icon-192.png');
+        const opts = {
+            body: body,
+            icon: iconUrl,
+            badge: iconUrl,
+            tag: 'siswa-notif-' + title.replace(/\s+/g, '_'),
+            renotify: true,
+            silent: false,
+            vibrate: [150, 80, 150],
+            requireInteraction: false
+        };
+
+        if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+            navigator.serviceWorker.ready.then(reg => {
+                return reg.showNotification(title, opts);
+            }).catch(() => {
+                try { new Notification(title, opts); } catch (e) {}
             });
+        } else {
+            try { new Notification(title, opts); } catch (e) {}
         }
     },
 
     initNotifications() {
-        // Request push permission on first load
-        if ('Notification' in window && Notification.permission === 'default') {
-            setTimeout(() => {
-                Notification.requestPermission();
-            }, 3000);
-        }
+        if (this._notifInitialized) return;
+        this._notifInitialized = true;
 
         const now = new Date();
         const year = now.getFullYear();
@@ -1548,6 +1654,18 @@ const App = {
         setInterval(() => {
             this.checkAndPushNotifications();
         }, 5 * 60 * 1000);
+
+        window.addEventListener('eportal:inbox-updated', () => {
+            const items = this._buildNotifItems();
+            const nowDt = new Date();
+            const td = `${nowDt.getFullYear()}-${String(nowDt.getMonth() + 1).padStart(2, '0')}-${String(nowDt.getDate()).padStart(2, '0')}`;
+            const localCnt = items.filter(n => !this._notifDismissed[td + '_' + n.id]).length;
+            const adminCnt = (window.EPortalPush && window.EPortalPush.getInboxUnreadCount)
+                ? window.EPortalPush.getInboxUnreadCount()
+                : 0;
+            this._updateNotifBadge(localCnt + adminCnt);
+            if (this._notifPanelOpen) this.renderNotifPanel();
+        });
 
         // Close panel when clicking outside
         document.addEventListener('click', (e) => {

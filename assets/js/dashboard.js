@@ -28,7 +28,8 @@ const Dashboard = {
                 <!-- Welcome Section -->
                 <div class="fade-in" style="text-align: center; padding: 20px 0 40px; color: #1565C0; margin-bottom: 20px;">
                     <h2 style="font-family: 'Times New Roman', Times, serif; font-size: 42px; margin-bottom: 4px; font-weight: 700; letter-spacing: 6px; text-transform: uppercase;">PORTAL DIGITAL</h2>
-                    <p style="font-size: 18px; opacity: 0.9; margin-bottom: 0; font-weight: 500; letter-spacing: 0.5px;">Pusat Aplikasi & Layanan Terpadu SMA Wachid Hasyim 1 Surabaya</p>
+                    <p style="font-size: 18px; opacity: 0.9; margin-bottom: 14px; font-weight: 500; letter-spacing: 0.5px;">Pusat Aplikasi & Layanan Terpadu SMA Wachid Hasyim 1 Surabaya</p>
+                    <div id="eportalPushBar" style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;background:#ffffff;border:1px solid #bfdbfe;border-radius:999px;padding:6px 14px;box-shadow:0 4px 12px rgba(21,101,192,0.08);font-size:12.5px;color:#1e293b;"></div>
                 </div>
                 <!-- Title Removed -->
                 <div class="module-grid" id="moduleGrid">
@@ -47,6 +48,76 @@ const Dashboard = {
 
         // Load data
         this.loadModules();
+        this.initPushBar();
+    },
+
+    initPushBar() {
+        const renderBar = () => {
+            const bar = document.getElementById('eportalPushBar');
+            if (!bar) return;
+            if (!window.EPortalPush) {
+                bar.style.display = 'none';
+                return;
+            }
+            const st = window.EPortalPush.getStatus();
+            bar.style.display = 'inline-flex';
+            if (st.iosNeedsHomeScreen) {
+                bar.innerHTML = '<span>🔔 Pengingat Absen iOS: Tap <b>Share → Tambah ke Layar Utama</b> untuk notifikasi background</span>';
+                return;
+            }
+            if (!st.supported) {
+                bar.style.display = 'none';
+                return;
+            }
+            if (st.permission === 'denied') {
+                bar.innerHTML = '<span style="color:#b91c1c;">🔕 Notifikasi diblokir browser — aktifkan izin di pengaturan situs</span>';
+                return;
+            }
+            if (st.subscribed) {
+                bar.innerHTML =
+                    '<span style="color:#15803d;font-weight:600;">🔔 Notifikasi Absen Aktif</span>' +
+                    '<span style="color:#64748b;">(Suara default perangkat)</span>' +
+                    '<button type="button" id="eportalPushTestBtn" style="border:none;background:#1d4ed8;color:#fff;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;">Tes Notifikasi</button>';
+                const btn = document.getElementById('eportalPushTestBtn');
+                if (btn) {
+                    btn.onclick = async () => {
+                        btn.disabled = true;
+                        btn.textContent = 'Mengirim...';
+                        const res = await window.EPortalPush.sendTestSelf();
+                        btn.disabled = false;
+                        btn.textContent = 'Tes Notifikasi';
+                        if (window.EModal) {
+                            EModal.toast({ type: res.ok ? 'success' : 'error', title: res.ok ? 'Berhasil' : 'Info', message: res.message });
+                        } else {
+                            alert(res.message);
+                        }
+                    };
+                }
+            } else {
+                bar.innerHTML =
+                    '<span style="color:#334155;">🔔 Pengingat Absen Background</span>' +
+                    '<button type="button" id="eportalPushEnableBtn" style="border:none;background:#1d4ed8;color:#fff;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;">Aktifkan</button>';
+                const btn = document.getElementById('eportalPushEnableBtn');
+                if (btn) {
+                    btn.onclick = async () => {
+                        btn.disabled = true;
+                        btn.textContent = 'Memproses...';
+                        const res = await window.EPortalPush.enable();
+                        renderBar();
+                        if (window.EModal) {
+                            EModal.toast({ type: res.ok ? 'success' : 'error', title: res.ok ? 'Berhasil' : 'Info', message: res.message });
+                        } else if (!res.ok) {
+                            alert(res.message);
+                        }
+                    };
+                }
+            }
+        };
+
+        renderBar();
+        window.removeEventListener('eportal:push-state', this._onPushStateBound);
+        this._onPushStateBound = () => renderBar();
+        window.addEventListener('eportal:push-state', this._onPushStateBound);
     },
 
     /**

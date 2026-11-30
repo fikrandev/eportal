@@ -7,6 +7,72 @@ require_once __DIR__ . '/../../../api/config.php';
 require_once __DIR__ . '/../../../api/wa_gateway_client.php';
 
 /**
+ * Resolve teaching/attendance availability days per active PTK (users.id) from sch_kesediaan x sch_jam_belajar.
+ * Returns [user_id => ['Senin' => true, ...]] for teachers present in sch_kesediaan, or null for non-KBM PTK / unset.
+ */
+function wa_get_guru_kesediaan_days_map() {
+    $map = [];
+    try {
+        $users = db()->query("SELECT id, username, kode_guru, nama_lengkap FROM users WHERE role = 'guru' AND status = 1")->fetchAll(PDO::FETCH_ASSOC);
+        $schGurus = db()->query("SELECT id, kode_guru, singkatan, nama_guru FROM sch_guru")->fetchAll(PDO::FETCH_ASSOC);
+
+        $byKode = [];
+        $bySingkatan = [];
+        $byNama = [];
+        foreach ($schGurus as $sg) {
+            $sgId = (int)$sg['id'];
+            $k = strtolower(trim((string)($sg['kode_guru'] ?? '')));
+            $s = strtolower(trim((string)($sg['singkatan'] ?? '')));
+            $n = strtolower(trim((string)($sg['nama_guru'] ?? '')));
+            if ($k !== '') $byKode[$k] = $sgId;
+            if ($s !== '') $bySingkatan[$s] = $sgId;
+            if ($n !== '') $byNama[$n] = $sgId;
+        }
+
+        $kesediaanDays = [];
+        $stmtK = db()->query("
+            SELECT DISTINCT ks.guru_id, jb.hari
+            FROM sch_kesediaan ks
+            JOIN sch_jam_belajar jb ON ks.jam_belajar_id = jb.id
+        ");
+        while ($row = $stmtK->fetch(PDO::FETCH_ASSOC)) {
+            $gid = (int)$row['guru_id'];
+            $h = ucfirst(strtolower(trim((string)$row['hari'])));
+            if ($gid > 0 && $h !== '') {
+                $kesediaanDays[$gid][$h] = true;
+            }
+        }
+
+        foreach ($users as $u) {
+            $uid = (int)$u['id'];
+            $uName = strtolower(trim((string)($u['username'] ?? '')));
+            $uKode = strtolower(trim((string)($u['kode_guru'] ?? '')));
+            $uNama = strtolower(trim((string)($u['nama_lengkap'] ?? '')));
+
+            $schGuruId = null;
+            if ($uName !== '' && isset($byKode[$uName])) {
+                $schGuruId = $byKode[$uName];
+            } elseif ($uKode !== '' && isset($bySingkatan[$uKode])) {
+                $schGuruId = $bySingkatan[$uKode];
+            } elseif ($uKode !== '' && isset($byKode[$uKode])) {
+                $schGuruId = $byKode[$uKode];
+            } elseif ($uNama !== '' && isset($byNama[$uNama])) {
+                $schGuruId = $byNama[$uNama];
+            }
+
+            if ($schGuruId !== null && !empty($kesediaanDays[$schGuruId])) {
+                $map[$uid] = $kesediaanDays[$schGuruId];
+            } else {
+                $map[$uid] = null;
+            }
+        }
+    } catch (Exception $e) {
+        // Non-blocking fallback: include all active PTK if E-Jadwal tables are unavailable
+    }
+    return $map;
+}
+
+/**
  * Direct function to generate & send Teacher Attendance Report to configured WA Group
  */
 function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
@@ -117,6 +183,7 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
         $manualMap[$row['guru_id']] = $row;
     }
 
+    $kesediaanMap = wa_get_guru_kesediaan_days_map();
     $lines = [];
     $no = 1;
     $countHadir = 0;
@@ -125,10 +192,9 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
     $countAlpha = 0;
     $countIstirahat = 0;
     $countPulang = 0;
-    $countIstirahat = 0;
 
     foreach ($teachers as $t) {
-        $tid = $t['id'];
+        $tid = (int)$t['id'];
         $nama = strtoupper(trim($t['nama']));
         $cleanPin = $t['clean_pin'];
         $displayNo = (!empty($cleanPin)) ? $cleanPin : $no;
@@ -139,6 +205,21 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
         $jamPulang = ($cleanPin && isset($eAbsenLogs[$cleanPin]) && !empty($eAbsenLogs[$cleanPin]['jam_pulang'])) ? substr($eAbsenLogs[$cleanPin]['jam_pulang'], 0, 5) : null;
 
         $manualStatus = isset($manualMap[$tid]) ? $manualMap[$tid]['status'] : null;
+
+        // Filter berdasarkan kesediaan hadir pada hari ini:
+        // Guru mapel yang tidak memiliki jam kesediaan pada hari ini tidak dimasukkan ke daftar laporan WA.
+        $kesediaanDays = array_key_exists($tid, $kesediaanMap) ? $kesediaanMap[$tid] : null;
+        $hasJamHariIni = ($kesediaanDays === null) ? true : isset($kesediaanDays[$dayName]);
+
+        if ($tipe === 'masuk') {
+            if (!$hasJamHariIni || $manualStatus === 'TA') {
+                continue;
+            }
+        } else {
+            if ((!$hasJamHariIni || $manualStatus === 'TA') && !$jamMasuk && !$jamIstirahat && !$jamPulang && $manualStatus !== 'S' && $manualStatus !== 'I') {
+                continue;
+            }
+        }
 
         if ($tipe === 'masuk') {
             if ($jamMasuk && $manualStatus !== 'A' && $manualStatus !== 'S' && $manualStatus !== 'I') {
@@ -222,9 +303,9 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk') {
             . "⏰ *Waktu Update:* {$currentTime}\n"
             . "━━━━━━━━━━━━━━━━━━━━\n\n";
 
-    $body = implode("\n\n", $lines);
+    $body = !empty($lines) ? implode("\n\n", $lines) : "_Tidak ada guru yang memiliki jam kesediaan hadir pada hari ini._";
 
-    $totalGuru = count($teachers);
+    $totalGuru = count($lines);
     $footer = "\n\n━━━━━━━━━━━━━━━━━━━━\n";
 
     if ($tipe === 'masuk') {

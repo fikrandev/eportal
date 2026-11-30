@@ -158,6 +158,7 @@ $app_icon = get_setting('app_icon_siswa', $school_icon);
                 <h3 style="margin:0; font-size:0.95rem; font-weight:700; color:#1e293b;">Notifikasi Siswa</h3>
                 <button onclick="App.clearNotifs()" style="background:none; border:none; font-size:0.75rem; color:#3b82f6; font-weight:600; cursor:pointer;">Tandai Dibaca</button>
             </div>
+            <div id="siswaNotifPushBar" style="padding:10px 16px; border-bottom:1px solid #f1f5f9; background:#f8fafc;"></div>
             <div id="notifListSiswa" style="max-height:350px; overflow-y:auto; padding:0;">
                 <!-- Notif items go here -->
             </div>
@@ -206,6 +207,7 @@ $app_icon = get_setting('app_icon_siswa', $school_icon);
 
     <!-- Scripts -->
     <script src="<?php echo BASE_URL; ?>assets/js/core-utils.js?v=<?php echo asset_ver('assets/js/core-utils.js'); ?>"></script>
+    <script src="<?php echo BASE_URL; ?>assets/js/push-client.js?v=<?php echo asset_ver('assets/js/push-client.js'); ?>"></script>
     <script src="assets/js/siswa.js?v=<?php echo asset_ver('siswa/assets/js/siswa.js'); ?>"></script>
 
     <!-- Register PWA Service Worker -->
