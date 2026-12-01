@@ -10,15 +10,27 @@ if (file_exists(__DIR__ . '/config.local.php')) {
 }
 
 // --- DEFAULT LOCAL CONFIGURATION (OVERRIDE VIA api/config.local.php) ---
-if (!defined('DB_HOST')) define('DB_HOST', 'localhost');
-if (!defined('DB_NAME')) define('DB_NAME', 'eportal_db');
-if (!defined('DB_USER')) define('DB_USER', 'root');
-if (!defined('DB_PASS')) define('DB_PASS', '');
-if (!defined('DB_CHARSET')) define('DB_CHARSET', 'utf8mb4');
+if (!defined('DB_HOST'))
+    define('DB_HOST', 'localhost');
+if (!defined('DB_NAME'))
+    define('DB_NAME', 'db_eportal');
+if (!defined('DB_USER'))
+    define('DB_USER', 'db_eportal');
+if (!defined('DB_PASS'))
+    define('DB_PASS', 'F55117002@akun');
+if (!defined('DB_CHARSET'))
+    define('DB_CHARSET', 'utf8mb4');
+
+// if (!defined('DB_HOST')) define('DB_HOST', 'localhost');
+// if (!defined('DB_NAME')) define('DB_NAME', 'eportal_db');
+// if (!defined('DB_USER')) define('DB_USER', 'root');
+// if (!defined('DB_PASS')) define('DB_PASS', '');
+// if (!defined('DB_CHARSET')) define('DB_CHARSET', 'utf8mb4');
 
 // Set to your full URL if automatic detection fails (e.g., 'https://myschool.com/')
 // Leave empty for automatic detection
-if (!defined('BASE_URL_OVERRIDE')) define('BASE_URL_OVERRIDE', '');
+if (!defined('BASE_URL_OVERRIDE'))
+    define('BASE_URL_OVERRIDE', '');
 // ------------------------------------------------
 
 // Error reporting (optimized for production)
@@ -52,7 +64,8 @@ if (defined('BASE_URL_OVERRIDE') && BASE_URL_OVERRIDE !== '') {
     }
 
     $base_dir = rtrim($base_dir, '/') . '/';
-    if ($base_dir === '//') $base_dir = '/';
+    if ($base_dir === '//')
+        $base_dir = '/';
     define('BASE_URL', $base_dir);
 }
 
@@ -150,7 +163,7 @@ function sanitize($input)
     if (is_array($input)) {
         return array_map('sanitize', $input);
     }
-    return htmlspecialchars(strip_tags(trim((string)$input)), ENT_QUOTES, 'UTF-8');
+    return htmlspecialchars(strip_tags(trim((string) $input)), ENT_QUOTES, 'UTF-8');
 }
 
 /**
@@ -190,10 +203,10 @@ function get_bearer_token($allowQueryParam = true)
     }
 
     if (trim($token) === '' && $allowQueryParam && isset($_GET['token'])) {
-        $token = (string)$_GET['token'];
+        $token = (string) $_GET['token'];
     }
 
-    return trim((string)$token);
+    return trim((string) $token);
 }
 
 /**
@@ -206,7 +219,7 @@ function asset_ver($relativePath)
         return $verCache[$relativePath];
     }
     $full = dirname(__DIR__) . '/' . ltrim(str_replace('\\', '/', $relativePath), '/');
-    $ver = @is_file($full) ? (string)@filemtime($full) : APP_VERSION;
+    $ver = @is_file($full) ? (string) @filemtime($full) : APP_VERSION;
     $verCache[$relativePath] = $ver;
     return $ver;
 }
@@ -218,13 +231,13 @@ function app_secret($purpose = 'default')
 {
     static $masterKey = null;
     if ($masterKey === null) {
-        $masterKey = (string)get_setting('app_secret_key', '');
+        $masterKey = (string) get_setting('app_secret_key', '');
         if (strlen($masterKey) < 32) {
             $masterKey = bin2hex(random_bytes(32));
             upsert_setting('app_secret_key', $masterKey, 'text', 'Server signing secret');
         }
     }
-    return hash_hmac('sha256', (string)$purpose, $masterKey);
+    return hash_hmac('sha256', (string) $purpose, $masterKey);
 }
 
 /**
@@ -232,7 +245,7 @@ function app_secret($purpose = 'default')
  */
 function safe_unlink_in_dir($relativePath, $allowedSubdir = 'uploads')
 {
-    $relativePath = str_replace("\0", '', trim((string)$relativePath));
+    $relativePath = str_replace("\0", '', trim((string) $relativePath));
     if ($relativePath === '' || strpos($relativePath, '..') !== false) {
         return false;
     }
@@ -262,12 +275,16 @@ function safe_unlink_in_dir($relativePath, $allowedSubdir = 'uploads')
  */
 function csv_safe_cell($value)
 {
-    if ($value === null) return '';
-    if (is_int($value) || is_float($value)) return $value;
-    $str = (string)$value;
-    if ($str === '') return '';
+    if ($value === null)
+        return '';
+    if (is_int($value) || is_float($value))
+        return $value;
+    $str = (string) $value;
+    if ($str === '')
+        return '';
     // Preserve genuine numeric strings (e.g., "-5" or "+10" or "08123")
-    if (is_numeric($str)) return $str;
+    if (is_numeric($str))
+        return $str;
     if (in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
         return "'" . $str;
     }
@@ -327,7 +344,8 @@ function auth_check()
 /**
  * Get current user if token exists and is valid, without failing or exiting if no token
  */
-function auth_get_optional_user() {
+function auth_get_optional_user()
+{
     $token = get_bearer_token(true);
     if (empty($token)) {
         return null;
@@ -344,7 +362,8 @@ function auth_get_optional_user() {
         ");
         $stmt->execute([$token]);
         $session = $stmt->fetch();
-        if (!$session) return null;
+        if (!$session)
+            return null;
 
         $permissions = portal_get_user_permissions($session['user_id']);
         if ($session['role'] === 'superadmin') {
@@ -370,11 +389,14 @@ function auth_get_optional_user() {
 /**
  * Get user permissions array (cached per-request)
  */
-function portal_get_user_permissions($userId) {
+function portal_get_user_permissions($userId)
+{
     static $permCache = [];
-    $uid = (int)$userId;
-    if ($uid <= 0) return [];
-    if (isset($permCache[$uid])) return $permCache[$uid];
+    $uid = (int) $userId;
+    if ($uid <= 0)
+        return [];
+    if (isset($permCache[$uid]))
+        return $permCache[$uid];
     try {
         $stmt = db()->prepare("
             SELECT prp.permission_key 
@@ -393,13 +415,17 @@ function portal_get_user_permissions($userId) {
 /**
  * Check if user has a permission
  */
-function portal_has_permission($user, $permissionKey) {
-    if (!$user) return false;
-    if (($user['role'] ?? '') === 'superadmin') return true;
-    
-    $userId = (int)($user['id'] ?? ($user['user_id'] ?? 0));
-    if (!$userId) return false;
-    
+function portal_has_permission($user, $permissionKey)
+{
+    if (!$user)
+        return false;
+    if (($user['role'] ?? '') === 'superadmin')
+        return true;
+
+    $userId = (int) ($user['id'] ?? ($user['user_id'] ?? 0));
+    if (!$userId)
+        return false;
+
     $perms = $user['permissions'] ?? portal_get_user_permissions($userId);
     if (in_array('*', $perms, true) || in_array($permissionKey, $perms, true)) {
         return true;
@@ -410,7 +436,8 @@ function portal_has_permission($user, $permissionKey) {
 /**
  * Require permission or 403
  */
-function portal_require_permission($permissionKey) {
+function portal_require_permission($permissionKey)
+{
     $user = auth_check();
     if (!portal_has_permission($user, $permissionKey)) {
         json_response(403, false, 'Akses ditolak. Anda tidak memiliki izin untuk fitur ini.');
@@ -421,7 +448,8 @@ function portal_require_permission($permissionKey) {
 /**
  * Require any of the given permissions or 403
  */
-function portal_require_any_permission(array $permissionKeys) {
+function portal_require_any_permission(array $permissionKeys)
+{
     $user = auth_check();
     foreach ($permissionKeys as $pk) {
         if (portal_has_permission($user, $pk)) {
@@ -434,7 +462,8 @@ function portal_require_any_permission(array $permissionKeys) {
 /**
  * Check strict superadmin role
  */
-function require_strict_superadmin() {
+function require_strict_superadmin()
+{
     $user = auth_check();
     if (($user['role'] ?? '') !== 'superadmin') {
         json_response(403, false, 'Akses ditolak. Hanya Super Administrator yang dapat mengakses.');
@@ -497,21 +526,23 @@ function get_setting($key, $default = null)
 /**
  * Darken a hex color (e.g. for generating gradients)
  */
-function darken_hex($hex, $percent = 20) {
+function darken_hex($hex, $percent = 20)
+{
     $hex = ltrim($hex, '#');
     if (strlen($hex) == 3) {
-        $hex = $hex[0].$hex[0].$hex[1].$hex[1].$hex[2].$hex[2];
+        $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
     }
-    if (strlen($hex) != 6) return '#0D47A1'; // Fallback
-    
+    if (strlen($hex) != 6)
+        return '#0D47A1'; // Fallback
+
     $r = hexdec(substr($hex, 0, 2));
     $g = hexdec(substr($hex, 2, 2));
     $b = hexdec(substr($hex, 4, 2));
-    
+
     $r = max(0, $r - ($r * ($percent / 100)));
     $g = max(0, $g - ($g * ($percent / 100)));
     $b = max(0, $b - ($b * ($percent / 100)));
-    
+
     return sprintf("#%02x%02x%02x", $r, $g, $b);
 }
 
@@ -621,24 +652,25 @@ function handle_upload($file, $directory, $allowed_types = ['jpg', 'jpeg', 'png'
     }
 
     $mimeMap = [
-        'jpg'  => ['image/jpeg', 'image/pjpeg'],
+        'jpg' => ['image/jpeg', 'image/pjpeg'],
         'jpeg' => ['image/jpeg', 'image/pjpeg'],
-        'png'  => ['image/png'],
-        'gif'  => ['image/gif'],
+        'png' => ['image/png'],
+        'gif' => ['image/gif'],
         'webp' => ['image/webp'],
-        'pdf'  => ['application/pdf'],
-        'doc'  => ['application/msword', 'application/octet-stream'],
+        'pdf' => ['application/pdf'],
+        'doc' => ['application/msword', 'application/octet-stream'],
         'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'],
-        'xls'  => ['application/vnd.ms-excel', 'application/octet-stream'],
+        'xls' => ['application/vnd.ms-excel', 'application/octet-stream'],
         'xlsx' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip'],
-        'ppt'  => ['application/vnd.ms-powerpoint'],
+        'ppt' => ['application/vnd.ms-powerpoint'],
         'pptx' => ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/zip'],
     ];
 
     if (function_exists('finfo_open')) {
         $finfo = finfo_open(FILEINFO_MIME_TYPE);
         $detectedMime = $finfo ? finfo_file($finfo, $file['tmp_name']) : '';
-        if ($finfo) finfo_close($finfo);
+        if ($finfo)
+            finfo_close($finfo);
         if (isset($mimeMap[$ext]) && $detectedMime && !in_array($detectedMime, $mimeMap[$ext], true)) {
             return ['success' => false, 'message' => 'Isi file tidak sesuai dengan ekstensi (.' . $ext . ').'];
         }
@@ -681,8 +713,8 @@ function compress_image($source, $destination, $target_size_kb = 500)
         return false;
 
     $mime = $info['mime'];
-    $width = (int)$info[0];
-    $height = (int)$info[1];
+    $width = (int) $info[0];
+    $height = (int) $info[1];
     if ($width <= 0 || $height <= 0)
         return false;
 
@@ -720,7 +752,7 @@ function compress_image($source, $destination, $target_size_kb = 500)
         $iterations++;
         ob_start();
         if ($mime == 'image/png') {
-            $pngComp = min(9, max(0, (int)round((100 - $quality) / 10)));
+            $pngComp = min(9, max(0, (int) round((100 - $quality) / 10)));
             imagepng($image, null, $pngComp);
         } elseif ($mime == 'image/webp') {
             imagewebp($image, null, $quality);
@@ -737,8 +769,8 @@ function compress_image($source, $destination, $target_size_kb = 500)
 
         // If quality is too low and still too big, resize down (keeping minimum dimension >= 200px)
         if ($quality < 30) {
-            $new_width = max(1, (int)round($width * 0.8));
-            $new_height = max(1, (int)round($height * 0.8));
+            $new_width = max(1, (int) round($width * 0.8));
+            $new_height = max(1, (int) round($height * 0.8));
             if (min($new_width, $new_height) < 200) {
                 $quality = 30;
                 break;
@@ -762,7 +794,7 @@ function compress_image($source, $destination, $target_size_kb = 500)
 
     // Save final image
     if ($mime == 'image/png') {
-        $pngComp = min(9, max(0, (int)round((100 - $quality) / 10)));
+        $pngComp = min(9, max(0, (int) round((100 - $quality) / 10)));
         $result = imagepng($image, $destination, $pngComp);
     } elseif ($mime == 'image/webp') {
         $result = imagewebp($image, $destination, $quality);
@@ -788,7 +820,7 @@ function paginate($query, $params = [], $page = 1, $perPage = 10, $maxPerPage = 
     $countQuery = "SELECT COUNT(*) as total FROM (" . $query . ") as counted";
     $stmt = db()->prepare($countQuery);
     $stmt->execute($params);
-    $total = (int)($stmt->fetch()['total'] ?? 0);
+    $total = (int) ($stmt->fetch()['total'] ?? 0);
 
     // Get paginated data
     $dataQuery = $query . " LIMIT {$perPage} OFFSET {$offset}";
@@ -801,13 +833,13 @@ function paginate($query, $params = [], $page = 1, $perPage = 10, $maxPerPage = 
         'total' => $total,
         'page' => $page,
         'per_page' => $perPage,
-        'total_pages' => (int)ceil($total / $perPage)
+        'total_pages' => (int) ceil($total / $perPage)
     ];
 }
 
 // Only load & run migrations when DB version is behind target
 define('EPORTAL_TARGET_DB_VERSION', 26);
-if ((int)get_setting('db_migration_version', 0) < EPORTAL_TARGET_DB_VERSION) {
+if ((int) get_setting('db_migration_version', 0) < EPORTAL_TARGET_DB_VERSION) {
     require_once __DIR__ . '/migration_helper.php';
     run_auto_migrations();
 }
