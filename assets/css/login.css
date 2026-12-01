@@ -195,6 +195,10 @@
     border: 2px solid transparent;
 }
 
+.login-form #loginPassword {
+    padding-right: 48px;
+}
+
 .login-form .form-input:focus {
     background: var(--bg-white);
     border-color: var(--primary);

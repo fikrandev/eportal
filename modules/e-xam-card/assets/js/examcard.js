@@ -197,9 +197,12 @@ const ExamCard = {
     },
 
     resolveRoute() {
-        const hash = (location.hash || "#/dashboard").replace("#/", "");
-        const route = hash.split("/")[0] || "dashboard";
-        this.state.route = ["dashboard", "exams", "settings", "status", "reports", "access"].includes(route) ? route : "dashboard";
+        const rawHash = (location.hash || "").replace(/^#\/?/, "").trim();
+        const defaultRoute = this.state.user?.is_teacher ? "status" : "dashboard";
+        const route = rawHash.split("/")[0] || defaultRoute;
+        const allowedTeacher = ["dashboard", "status", "reports"];
+        const resolved = ["dashboard", "exams", "settings", "status", "reports", "access"].includes(route) ? route : defaultRoute;
+        this.state.route = (this.state.user?.is_teacher && !allowedTeacher.includes(resolved)) ? "status" : resolved;
         this.renderSidebar();
 
         const [title, subtitle] = this.routeTitle(this.state.route);
@@ -240,6 +243,7 @@ const ExamCard = {
                     </div>
                 </div>
             </div>
+            ${isTeacher ? `<div class="sp-dashboard-grid" id="waliDashboardExamWrap"><div class="sp-card full"><div class="sp-card-body" style="padding:16px;color:#64748b;">Memuat daftar ujian untuk kelas ${this.escapeHtml(managedClass)}...</div></div></div>` : ''}
 
             <div class="sp-stats-grid">
                 <div class="sp-stat-card">
@@ -335,6 +339,31 @@ const ExamCard = {
             navigator.clipboard.writeText(link.value);
             EModal.toast({ type: "success", title: "Disalin", message: "Link login siswa berhasil disalin ke clipboard." });
         });
+
+        if (isTeacher && managedClass) {
+            this.api("exams.php", "list").done((res) => {
+                const exams = res?.data || [];
+                if (!exams.length) {
+                    $("#waliDashboardExamWrap").html(`<div class="sp-card full"><div class="sp-card-body" style="padding:16px;color:#64748b;">Belum ada ujian yang mengikutsertakan kelas <strong>${this.escapeHtml(managedClass)}</strong>.</div></div>`);
+                    return;
+                }
+                const cards = exams.map(ex => `
+                    <div style="border:1px solid #e2e8f0; border-radius:12px; padding:14px 16px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; background:#fff;">
+                        <div>
+                            <div style="font-weight:700; color:#0f172a; font-size:0.95rem;">${this.escapeHtml(ex.exam_name)}</div>
+                            <div style="font-size:0.8rem; color:#64748b; margin-top:2px;">Kelas: <strong>${this.escapeHtml(managedClass)}</strong> • ${this.formatDate(ex.exam_start_date)} s/d ${this.formatDate(ex.exam_end_date)}</div>
+                        </div>
+                        <button class="btn btn-primary btn-sm" onclick="location.hash='#/status'" style="border-radius:8px;">Buka Data Kelas</button>
+                    </div>
+                `).join('');
+                $("#waliDashboardExamWrap").html(`
+                    <div class="sp-card full">
+                        <div class="sp-card-header"><h3>Jenis Ujian & Kelas Binaan Anda (${this.escapeHtml(managedClass)})</h3></div>
+                        <div class="sp-card-body" style="display:grid; gap:10px;">${cards}</div>
+                    </div>
+                `);
+            });
+        }
     },
 
     renderExamMaster() {
@@ -835,9 +864,11 @@ const ExamCard = {
             const isTeacher = !!this.state.user.is_teacher;
             const managedClass = String(this.state.user.managed_class || "").trim();
             
-            let options = `<option value="">Pilih Kelas</option>`;
+            let options = "";
             if (!isTeacher) {
-                options += `<option value="SEMUA">-- SEMUA KELAS --</option>`;
+                options = `<option value="">Pilih Kelas</option><option value="SEMUA">-- SEMUA KELAS --</option>`;
+            } else if (!this.state.statusClasses.length) {
+                options = `<option value="">Belum ada kelas</option>`;
             }
             
             options += this.state.statusClasses.map((row) => `<option value="${this.escapeAttr(row.kelas)}">${this.escapeHtml(row.kelas)} (${row.total_siswa || 0} siswa)</option>`).join("");

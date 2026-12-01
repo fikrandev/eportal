@@ -9,11 +9,11 @@ const Auth = {
     renderLogin(container) {
         const schoolName = App.state.school.nama || 'E-Portal Sekolah';
         const schoolIcon = App.state.school.icon ? String(App.state.school.icon).replace(/^[\\\/]+/, '').replace(/\\/g, '/') : '';
-        const fallbackSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h20"/><path d="M5 20V8.5L12 4l7 4.5V20"/><path d="M9 20v-4h6v4"/><path d="M9 12h1"/><path d="M14 12h1"/></svg>`;
+        const schoolLogoSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h20"/><path d="M5 20V8.5L12 4l7 4.5V20"/><path d="M9 20v-4h6v4"/><path d="M9 12h1"/><path d="M14 12h1"/></svg>`;
 
         const logoContent = schoolIcon 
-            ? `<img src="${App.baseUrl}${schoolIcon}" alt="Logo" onerror="this.onerror=null;this.parentElement.innerHTML='${fallbackSvg}';">`
-            : fallbackSvg;
+            ? `<img src="${App.baseUrl}${App.escapeHtml(schoolIcon)}" alt="Logo" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span style="display:none;align-items:center;justify-content:center;">${schoolLogoSvg}</span>`
+            : schoolLogoSvg;
 
         container.innerHTML = `
         <div class="login-wrapper">
@@ -44,7 +44,7 @@ const Auth = {
                             <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                             </svg>
-                            <input type="password" class="form-input" id="loginPassword" placeholder="Password / Tgl Lahir (DDMMYYYY)" required autocomplete="current-password">
+                            <input type="password" class="form-input" id="loginPassword" placeholder="Password / Tgl Lahir" required autocomplete="current-password">
                             <button type="button" class="password-toggle" onclick="Auth.togglePassword()">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" id="eyeIcon">
                                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>

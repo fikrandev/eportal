@@ -46,9 +46,16 @@ function listModules() {
         if ($user && ($user['role'] ?? '') !== 'superadmin') {
             $userPerms = $user['permissions'] ?? [];
             if (!in_array('*', $userPerms, true) && !empty($user['portal_role_id'])) {
+                $hasXamAccess = false;
+                try {
+                    $stmtXa = db()->prepare("SELECT 1 FROM xam_teacher_access WHERE user_id = ? AND status = 1 LIMIT 1");
+                    $stmtXa->execute([(int) $user['user_id']]);
+                    $hasXamAccess = (bool) $stmtXa->fetchColumn();
+                } catch (Exception $e) {}
+
                 $filtered = [];
                 foreach ($modules as $m) {
-                    if (in_array('module_' . $m['slug'], $userPerms, true)) {
+                    if (in_array('module_' . $m['slug'], $userPerms, true) || ($m['slug'] === 'e-xam-card' && $hasXamAccess)) {
                         $filtered[] = $m;
                     }
                 }

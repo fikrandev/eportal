@@ -43,6 +43,30 @@ function examClasses()
         json_response(200, true, 'Belum ada kelas terpilih untuk ujian ini.', []);
     }
 
+    // Backfill exam students on the fly if checked classes in xam_exam_classes don't yet have student rows
+    $stmtExam = db()->prepare("SELECT id, academic_year_id FROM xam_exams WHERE id = ? LIMIT 1");
+    $stmtExam->execute([$examId]);
+    $examRow = $stmtExam->fetch();
+    $examYearId = (int) ($examRow['academic_year_id'] ?? 0);
+    if ($examYearId <= 0) {
+        $examYearId = xam_active_year_id();
+    }
+
+    if ($user['is_teacher']) {
+        if (!$user['managed_class']) {
+            json_response(403, false, 'Akses ditolak. Anda tidak memiliki kelas yang dikelola.');
+        }
+        $managedClass = trim((string) $user['managed_class']);
+        if (!in_array($managedClass, $classes, true)) {
+            json_response(200, true, 'Kelas Anda belum dicentang untuk ujian ini.', []);
+        }
+        $stmtChkCnt = db()->prepare("SELECT COUNT(*) FROM xam_exam_students xs JOIN students s ON s.id = xs.student_id WHERE xs.exam_id = ? AND TRIM(s.kelas) = TRIM(?)");
+        $stmtChkCnt->execute([$examId, $managedClass]);
+        if ((int) $stmtChkCnt->fetchColumn() === 0) {
+            xam_sync_exam_students($examId, $examYearId, [$managedClass], false);
+        }
+    }
+
     $sql = "
         SELECT TRIM(s.kelas) as kelas,
                COUNT(*) as total_siswa,
@@ -55,9 +79,6 @@ function examClasses()
     $params = [$examId];
 
     if ($user['is_teacher']) {
-        if (!$user['managed_class']) {
-            json_response(403, false, 'Akses ditolak. Anda tidak memiliki kelas yang dikelola.');
-        }
         $sql .= " AND TRIM(s.kelas) = TRIM(?)";
         $params[] = $user['managed_class'];
     }
@@ -66,7 +87,18 @@ function examClasses()
 
     $stmt = db()->prepare($sql);
     $stmt->execute($params);
-    json_response(200, true, 'Data kelas ujian berhasil dimuat.', $stmt->fetchAll());
+    $rows = $stmt->fetchAll();
+
+    if ($user['is_teacher'] && empty($rows) && in_array(trim((string) $user['managed_class']), $classes, true)) {
+        $rows = [[
+            'kelas' => trim((string) $user['managed_class']),
+            'total_siswa' => 0,
+            'total_oke' => 0,
+            'total_tangguh' => 0
+        ]];
+    }
+
+    json_response(200, true, 'Data kelas ujian berhasil dimuat.', $rows);
 }
 
 function classStudents()

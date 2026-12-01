@@ -5,7 +5,7 @@
 require_once __DIR__ . '/../../../api/config.php';
 require_once __DIR__ . '/xam_helper.php';
 
-xam_auth();
+$authUser = xam_auth();
 $action = $_GET['action'] ?? '';
 
 switch ($action) {
@@ -119,16 +119,34 @@ function meta()
 
 function listExams()
 {
+    global $authUser;
     $yearId = xam_active_year_id();
-    $stmt = db()->prepare("
-        SELECT e.*,
-               (SELECT COUNT(*) FROM xam_exam_classes c WHERE c.exam_id = e.id) as total_kelas,
-               (SELECT COUNT(*) FROM xam_exam_students xs WHERE xs.exam_id = e.id) as total_siswa
-        FROM xam_exams e
-        WHERE e.academic_year_id = ?
-        ORDER BY e.exam_start_date DESC, e.id DESC
-    ");
-    $stmt->execute([$yearId]);
+
+    if (!empty($authUser['is_teacher']) && !empty($authUser['managed_class'])) {
+        $managedClass = trim((string) $authUser['managed_class']);
+        $stmt = db()->prepare("
+            SELECT e.*,
+                   (SELECT COUNT(*) FROM xam_exam_classes c WHERE c.exam_id = e.id) as total_kelas,
+                   (SELECT COUNT(*) FROM xam_exam_students xs WHERE xs.exam_id = e.id) as total_siswa
+            FROM xam_exams e
+            WHERE EXISTS (
+                SELECT 1 FROM xam_exam_classes ec
+                WHERE ec.exam_id = e.id AND TRIM(ec.kelas) = TRIM(?)
+            )
+            ORDER BY (e.academic_year_id = ?) DESC, e.exam_start_date DESC, e.id DESC
+        ");
+        $stmt->execute([$managedClass, $yearId]);
+    } else {
+        $stmt = db()->prepare("
+            SELECT e.*,
+                   (SELECT COUNT(*) FROM xam_exam_classes c WHERE c.exam_id = e.id) as total_kelas,
+                   (SELECT COUNT(*) FROM xam_exam_students xs WHERE xs.exam_id = e.id) as total_siswa
+            FROM xam_exams e
+            WHERE e.academic_year_id = ?
+            ORDER BY e.exam_start_date DESC, e.id DESC
+        ");
+        $stmt->execute([$yearId]);
+    }
     $exams = $stmt->fetchAll();
 
     foreach ($exams as &$e) {

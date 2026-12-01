@@ -32,11 +32,12 @@ function xam_resolve_user_from_token($token)
     $user['managed_class'] = null;
     $user['has_access'] = $user['is_admin'];
 
-    if ($user['is_teacher']) {
+    if (!$user['is_admin']) {
         $stmt = db()->prepare("SELECT kelas FROM xam_teacher_access WHERE user_id = ? AND status = 1 LIMIT 1");
         $stmt->execute([$user['user_id']]);
         $access = $stmt->fetch();
         if ($access && trim((string) $access['kelas']) !== '') {
+            $user['is_teacher'] = true;
             $user['managed_class'] = trim((string) $access['kelas']);
             $user['has_access'] = true;
         } elseif ($hasModulePerm) {
@@ -114,6 +115,106 @@ function xam_exam_classes($examId)
     $stmt = db()->prepare("SELECT kelas FROM xam_exam_classes WHERE exam_id = ? ORDER BY kelas ASC");
     $stmt->execute([(int) $examId]);
     return array_values(array_unique(array_filter(array_map('trim', $stmt->fetchAll(PDO::FETCH_COLUMN)))));
+}
+
+/**
+ * Sync xam_exam_students from active students for given exam, academic year, and classes.
+ */
+function xam_sync_exam_students($examId, $yearId, array $classes, bool $pruneUnselected = true)
+{
+    $classes = array_values(array_unique(array_filter(array_map('trim', $classes))));
+    if (!$classes) return;
+
+    @set_time_limit(300);
+    @ini_set('max_execution_time', '300');
+    @ini_set('memory_limit', '256M');
+
+    $placeholders = implode(',', array_fill(0, count($classes), '?'));
+    $params = array_merge([(int) $yearId], $classes);
+
+    $stmt = db()->prepare("
+        SELECT id, nis, nisn
+        FROM students
+        WHERE academic_year_id = ? AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') AND status = 1 AND TRIM(kelas) IN ($placeholders)
+    ");
+    $stmt->execute($params);
+    $students = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $existingStmt = db()->prepare("SELECT student_id, username FROM xam_exam_students WHERE exam_id = ?");
+    $existingStmt->execute([(int) $examId]);
+    $existingRows = $existingStmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $existingMap = [];
+    $usedUsernames = [];
+    foreach ($existingRows as $r) {
+        $existingMap[(int) $r['student_id']] = true;
+        if (!empty($r['username'])) {
+            $usedUsernames[$r['username']] = true;
+        }
+    }
+
+    $newRows = [];
+    $studentIds = [];
+    $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+    foreach ($students as $student) {
+        $sid = (int) $student['id'];
+        $studentIds[] = $sid;
+
+        if (!isset($existingMap[$sid])) {
+            do {
+                $username = (string) random_int(100000, 999999);
+            } while (isset($usedUsernames[$username]));
+            $usedUsernames[$username] = true;
+
+            $newRows[] = [
+                'exam_id' => (int) $examId,
+                'student_id' => $sid,
+                'username' => $username,
+                'password_hash' => null,
+                'password_plain' => substr(str_shuffle($chars), 0, 4),
+                'status' => 'DITANGGUHKAN'
+            ];
+        }
+    }
+
+    $ownTx = !db()->inTransaction();
+    if ($ownTx) db()->beginTransaction();
+    try {
+        if (!empty($newRows)) {
+            foreach (array_chunk($newRows, 100) as $chunk) {
+                $valPlaceholders = [];
+                $insertParams = [];
+                foreach ($chunk as $row) {
+                    $valPlaceholders[] = "(?, ?, ?, ?, ?, ?)";
+                    $insertParams[] = $row['exam_id'];
+                    $insertParams[] = $row['student_id'];
+                    $insertParams[] = $row['username'];
+                    $insertParams[] = $row['password_hash'];
+                    $insertParams[] = $row['password_plain'];
+                    $insertParams[] = $row['status'];
+                }
+                $sql = "INSERT INTO xam_exam_students (exam_id, student_id, username, password_hash, password_plain, status) VALUES " . implode(',', $valPlaceholders) . " ON DUPLICATE KEY UPDATE username = VALUES(username)";
+                db()->prepare($sql)->execute($insertParams);
+            }
+        }
+
+        if ($pruneUnselected) {
+            if ($studentIds) {
+                $idList = implode(',', array_map('intval', $studentIds));
+                db()->exec("DELETE FROM xam_exam_students WHERE exam_id = " . (int) $examId . " AND student_id NOT IN ($idList)");
+            } else {
+                db()->prepare("DELETE FROM xam_exam_students WHERE exam_id = ?")->execute([(int) $examId]);
+            }
+        }
+
+        if ($ownTx) db()->commit();
+    } catch (PDOException $e) {
+        if ($ownTx && db()->inTransaction()) {
+            db()->rollBack();
+        }
+        throw $e;
+    }
 }
 
 function xam_all_classes($yearId)

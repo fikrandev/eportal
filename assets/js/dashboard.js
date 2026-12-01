@@ -16,7 +16,7 @@ const Dashboard = {
         const fallbackSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="width: 36px; height: 36px; color: var(--primary);"><path d="M2 20h20"/><path d="M5 20V8.5L12 4l7 4.5V20"/><path d="M9 20v-4h6v4"/></svg>`;
 
         const schoolIcon = cleanIcon 
-            ? `<img src="${App.baseUrl}${cleanIcon}" alt="Logo" style="width: 100%; height: 100%; object-fit: contain; border-radius: 50%;" onerror="this.onerror=null;this.parentElement.innerHTML='${fallbackSvg}';">`
+            ? `<img src="${App.baseUrl}${App.escapeHtml(cleanIcon)}" alt="Logo" style="width: 100%; height: 100%; object-fit: contain; border-radius: 50%;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span style="display:none;align-items:center;justify-content:center;width:100%;height:100%;">${fallbackSvg}</span>`
             : fallbackSvg;
 
         container.innerHTML = `
