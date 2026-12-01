@@ -33,7 +33,7 @@ switch ($action) {
 
 function examClasses()
 {
-    $user = xam_auth();
+    $user = xam_require_manage();
     $examId = (int) ($_GET['exam_id'] ?? 0);
     if ($examId <= 0) {
         json_response(400, false, 'Pilih ujian terlebih dahulu.');
@@ -44,7 +44,7 @@ function examClasses()
     }
 
     $sql = "
-        SELECT s.kelas,
+        SELECT TRIM(s.kelas) as kelas,
                COUNT(*) as total_siswa,
                SUM(CASE WHEN xs.status = 'OKE' THEN 1 ELSE 0 END) as total_oke,
                SUM(CASE WHEN xs.status = 'DITANGGUHKAN' THEN 1 ELSE 0 END) as total_tangguh
@@ -54,12 +54,15 @@ function examClasses()
     ";
     $params = [$examId];
 
-    if ($user['is_teacher'] && $user['managed_class']) {
-        $sql .= " AND s.kelas = ?";
+    if ($user['is_teacher']) {
+        if (!$user['managed_class']) {
+            json_response(403, false, 'Akses ditolak. Anda tidak memiliki kelas yang dikelola.');
+        }
+        $sql .= " AND TRIM(s.kelas) = TRIM(?)";
         $params[] = $user['managed_class'];
     }
 
-    $sql .= " GROUP BY s.kelas ORDER BY s.kelas ASC";
+    $sql .= " GROUP BY TRIM(s.kelas) ORDER BY TRIM(s.kelas) ASC";
 
     $stmt = db()->prepare($sql);
     $stmt->execute($params);
@@ -68,15 +71,11 @@ function examClasses()
 
 function classStudents()
 {
-    $user = xam_auth();
+    $user = xam_require_manage();
     $examId = (int) ($_GET['exam_id'] ?? 0);
-    $kelas = sanitize($_GET['kelas'] ?? '');
-    
-    if ($examId <= 0 || $kelas === '') {
-        json_response(400, false, 'Exam dan kelas wajib dipilih.');
-    }
+    $kelas = trim((string) sanitize($_GET['kelas'] ?? ''));
 
-    // Force teacher to their managed class
+    // Force teacher to their managed class even if kelas param was omitted
     if ($user['is_teacher']) {
         if (!$user['managed_class']) {
             json_response(403, false, 'Akses ditolak. Anda tidak memiliki kelas yang dikelola.');
@@ -84,9 +83,13 @@ function classStudents()
         $kelas = $user['managed_class'];
     }
 
+    if ($examId <= 0 || $kelas === '') {
+        json_response(400, false, 'Exam dan kelas wajib dipilih.');
+    }
+
     $sql = "
         SELECT xs.id as exam_student_id, xs.exam_id, xs.student_id, xs.ruang_ujian, xs.username, xs.password_plain, xs.status, xs.suspension_note,
-               s.nis, s.nisn, s.nama, s.kelas, s.no_urut
+               s.nis, s.nisn, s.nama, TRIM(s.kelas) as kelas, s.no_urut
         FROM xam_exam_students xs
         JOIN students s ON s.id = xs.student_id
         WHERE xs.exam_id = ?
@@ -94,7 +97,7 @@ function classStudents()
     
     $params = [$examId];
     if ($kelas !== 'SEMUA') {
-        $sql .= " AND s.kelas = ?";
+        $sql .= " AND TRIM(s.kelas) = TRIM(?)";
         $params[] = $kelas;
     }
     
@@ -147,7 +150,7 @@ function saveStudentStatus()
         $stmtChk = db()->prepare("SELECT s.kelas FROM xam_exam_students xs JOIN students s ON s.id = xs.student_id WHERE xs.id = ?");
         $stmtChk->execute([$id]);
         $rowKelas = $stmtChk->fetchColumn();
-        if ($rowKelas !== $user['managed_class']) {
+        if (trim((string)$rowKelas) !== trim((string)$user['managed_class'])) {
             json_response(403, false, 'Akses ditolak. Siswa ini bukan dari kelas yang Anda kelola.');
         }
     }

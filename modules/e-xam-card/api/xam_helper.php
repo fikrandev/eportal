@@ -3,12 +3,11 @@
  * E-Xam Card helper utilities.
  */
 
-function xam_auth()
+function xam_resolve_user_from_token($token)
 {
-    $token = get_bearer_token(true);
-
+    $token = trim((string) $token);
     if ($token === '') {
-        json_response(401, false, 'Token required');
+        return null;
     }
 
     $stmt = db()->prepare("
@@ -20,12 +19,13 @@ function xam_auth()
     $stmt->execute([$token]);
     $user = $stmt->fetch();
     if (!$user) {
-        json_response(401, false, 'Session expired or invalid.');
+        return null;
     }
 
-    $roleLower = strtolower($user['role']);
+    $roleLower = strtolower((string) $user['role']);
     $isSuperadmin = ($roleLower === 'superadmin');
-    $hasModulePerm = $isSuperadmin || portal_user_has_permission($user['user_id'], $user['role'], 'module_e-xam-card');
+    $permUser = ['id' => (int) $user['user_id'], 'role' => $user['role']];
+    $hasModulePerm = $isSuperadmin || portal_has_permission($permUser, 'module_e-xam-card');
 
     $user['is_admin'] = $isSuperadmin || ($roleLower === 'user' && $hasModulePerm);
     $user['is_teacher'] = ($roleLower === 'guru');
@@ -33,18 +33,37 @@ function xam_auth()
     $user['has_access'] = $user['is_admin'];
 
     if ($user['is_teacher']) {
-        $stmt = db()->prepare("SELECT kelas FROM xam_teacher_access WHERE user_id = ? AND status = 1");
+        $stmt = db()->prepare("SELECT kelas FROM xam_teacher_access WHERE user_id = ? AND status = 1 LIMIT 1");
         $stmt->execute([$user['user_id']]);
         $access = $stmt->fetch();
-        if ($access) {
-            $user['managed_class'] = $access['kelas'];
+        if ($access && trim((string) $access['kelas']) !== '') {
+            $user['managed_class'] = trim((string) $access['kelas']);
             $user['has_access'] = true;
         } elseif ($hasModulePerm) {
+            // Teachers granted full module permission via portal roles act as module managers
+            $user['is_admin'] = true;
+            $user['is_teacher'] = false;
             $user['has_access'] = true;
         }
     }
 
     $user['can_manage_xam'] = $user['has_access']; // Alias for legacy support
+    return $user;
+}
+
+function xam_auth()
+{
+    $token = get_bearer_token(true);
+
+    if ($token === '') {
+        json_response(401, false, 'Token required');
+    }
+
+    $user = xam_resolve_user_from_token($token);
+    if (!$user) {
+        json_response(401, false, 'Session expired or invalid.');
+    }
+
     return $user;
 }
 

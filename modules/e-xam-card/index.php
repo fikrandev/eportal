@@ -20,39 +20,10 @@ $active_academic_year = get_active_academic_year();
 
 function xam_auth_from_token($token)
 {
-    $token = trim((string) $token);
-    if ($token === '') return null;
-    $stmt = db()->prepare("
-        SELECT u.id as user_id, u.username, u.nama_lengkap, u.role, u.avatar
-        FROM sessions s
-        JOIN users u ON s.user_id = u.id
-        WHERE s.token = ? AND s.expired_at > NOW() AND u.status = 1
-    ");
-    $stmt->execute([$token]);
-    $user = $stmt->fetch();
-    if (!$user) return null;
-
-    $user['is_admin'] = ($user['role'] === 'superadmin');
-    if ($user['role'] === 'user') {
-        $perms = portal_get_user_permissions($user['user_id']);
-        $user['is_admin'] = in_array('*', $perms, true) || in_array('module_e-xam-card', $perms, true);
+    $user = xam_resolve_user_from_token($token);
+    if (!$user || empty($user['has_access'])) {
+        return null;
     }
-    $user['is_teacher'] = ($user['role'] === 'guru');
-    $user['managed_class'] = null;
-    $user['has_access'] = $user['is_admin'];
-
-    if ($user['is_teacher']) {
-        $stmt = db()->prepare("SELECT kelas FROM xam_teacher_access WHERE user_id = ? AND status = 1");
-        $stmt->execute([$user['user_id']]);
-        $access = $stmt->fetch();
-        if ($access) {
-            $user['managed_class'] = $access['kelas'];
-            $user['has_access'] = true;
-        }
-    }
-
-    if (!$user['has_access']) return null;
-
     return $user;
 }
 

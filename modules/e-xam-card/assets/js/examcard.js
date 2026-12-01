@@ -216,15 +216,27 @@ const ExamCard = {
 
     renderDashboard() {
         const ay = this.state.academicYear || {};
+        const isTeacher = !!this.state.user?.is_teacher;
+        const managedClass = String(this.state.user?.managed_class || '').trim();
+        const heroTitle = isTeacher
+            ? `Portal Wali Kelas — ${this.escapeHtml(managedClass || '-')}`
+            : 'Fondasi Modul E-Xam Card Siap Digunakan';
+        const heroDesc = isTeacher
+            ? 'Pantau status kelayakan kartu ujian (OKE/DITANGGUHKAN) dan unduh kartu ujian siswa kelas binaan Anda.'
+            : 'Semua data tahun ajaran, siswa, dan guru tersinkron dari master E-Portal.';
+        const heroAction = isTeacher
+            ? `<button class="btn btn-primary btn-sm" onclick="location.hash='#/status'" style="border-radius: 10px; white-space: nowrap;">Lihat Data Kelas ${this.escapeHtml(managedClass)}</button>`
+            : `<div class="badge badge-info" style="background: #def2ef; color: #196f64; padding: 8px 14px; font-size: 0.75rem;">${this.escapeHtml(ay.tahun_ajaran || "-")} Semester ${this.escapeHtml(ay.semester || "-")}</div>`;
+
         $("#mainContent").html(`
             <div class="sp-dashboard-grid">
                 <div class="sp-card full" style="background: linear-gradient(135deg, #ecf2ff 0%, #f7faff 52%, #f0f9f7 100%); border: 1px solid #d7e2ff;">
-                    <div class="sp-card-body" style="display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 20px 24px;">
+                    <div class="sp-card-body" style="display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 20px 24px; flex-wrap: wrap;">
                         <div>
-                            <h3 style="margin: 0; font-size: 1.1rem; color: #102243; font-weight: 800; font-family: var(--font-heading);">Fondasi Modul E-Xam Card Siap Digunakan</h3>
-                            <div style="font-size: 0.8rem; color: #50607f; margin-top: 4px;">Semua data tahun ajaran, siswa, dan guru tersinkron dari master E-Portal.</div>
+                            <h3 style="margin: 0; font-size: 1.1rem; color: #102243; font-weight: 800; font-family: var(--font-heading);">${heroTitle}</h3>
+                            <div style="font-size: 0.8rem; color: #50607f; margin-top: 4px;">${heroDesc}</div>
                         </div>
-                        <div class="badge badge-info" style="background: #def2ef; color: #196f64; padding: 8px 14px; font-size: 0.75rem;">${this.escapeHtml(ay.tahun_ajaran || "-")} Semester ${this.escapeHtml(ay.semester || "-")}</div>
+                        ${heroAction}
                     </div>
                 </div>
             </div>
@@ -800,9 +812,14 @@ const ExamCard = {
 
     loadExamOptionsTo(selector) {
         this.api("exams.php", "list").done((res) => {
-            if (!res.success) return;
+            if (!res.success) return EModal.toast({ type: "error", title: "Gagal", message: res.message || "Gagal memuat daftar ujian." });
             const exams = res.data || [];
             $(selector).html(`<option value="">Pilih Ujian</option>${exams.map((exam) => `<option value="${exam.id}">${this.escapeHtml(exam.exam_name)}</option>`).join("")}`);
+            if (this.state.user?.is_teacher && exams.length > 0) {
+                $(selector).val(String(exams[0].id)).trigger("change");
+            }
+        }).fail((xhr) => {
+            EModal.toast({ type: "error", title: "Gagal Memuat Ujian", message: xhr.responseJSON?.message || "Gagal memuat daftar ujian." });
         });
     },
 
@@ -815,22 +832,30 @@ const ExamCard = {
             if (!res.success) return EModal.toast({ type: "error", title: "Gagal", message: res.message || "Gagal memuat kelas." });
             this.state.statusClasses = res.data || [];
             
-            const isTeacher = this.state.user.is_teacher;
-            const managedClass = this.state.user.managed_class;
+            const isTeacher = !!this.state.user.is_teacher;
+            const managedClass = String(this.state.user.managed_class || "").trim();
             
             let options = `<option value="">Pilih Kelas</option>`;
             if (!isTeacher) {
                 options += `<option value="SEMUA">-- SEMUA KELAS --</option>`;
             }
             
-            options += this.state.statusClasses.map((row) => `<option value="${this.escapeHtml(row.kelas)}">${this.escapeHtml(row.kelas)} (${row.total_siswa || 0} siswa)</option>`).join("");
+            options += this.state.statusClasses.map((row) => `<option value="${this.escapeAttr(row.kelas)}">${this.escapeHtml(row.kelas)} (${row.total_siswa || 0} siswa)</option>`).join("");
             
             $("#statusClassSelect").html(options);
             
             if (isTeacher && managedClass) {
-                $("#statusClassSelect").val(managedClass);
-                this.loadStatusStudents();
+                if (this.state.statusClasses.length > 0) {
+                    const matched = this.state.statusClasses.find(r => String(r.kelas || "").trim() === managedClass) || this.state.statusClasses[0];
+                    $("#statusClassSelect").val(String(matched.kelas));
+                    this.loadStatusStudents();
+                } else {
+                    $("#statusTableWrap").html(`<div style="padding:14px;color:#8090ad">Belum ada data siswa kelas <strong>${this.escapeHtml(managedClass)}</strong> pada ujian ini.</div>`);
+                }
             }
+        }).fail((xhr) => {
+            const msg = xhr.responseJSON?.message || "Gagal memuat daftar kelas.";
+            $("#statusTableWrap").html(`<div style="padding:12px;color:#b91c1c">${this.escapeHtml(msg)}</div>`);
         });
     },
 
@@ -945,7 +970,7 @@ const ExamCard = {
                             <button class="btn btn-outline" id="btnLoadRecap">Muat Rekap</button>
                             <button class="btn btn-primary" id="btnDownloadStudent">Download Per Siswa</button>
                             <button class="btn btn-primary" id="btnDownloadClass">Download Per Kelas</button>
-                            <button class="btn btn-danger" id="btnDownloadAll">Download Semua Kelas</button>
+                            ${this.state.user?.is_teacher ? '' : '<button class="btn btn-danger" id="btnDownloadAll">Download Semua Kelas</button>'}
                         </div>
                         <div id="recapWrap" class="sp-table-wrapper" style="border: 1px solid var(--bg-dark); border-radius: var(--radius-md);"></div>
                     </div>
@@ -969,7 +994,14 @@ const ExamCard = {
         this.api("status.php", "classes", { query: { exam_id: examId } }).done((res) => {
             if (!res.success) return;
             const validClasses = res.data || [];
-            $("#reportClassSelect").html(`<option value="">Pilih Kelas</option>${validClasses.map((row) => `<option value="${this.escapeHtml(row.kelas)}">${this.escapeHtml(row.kelas)}</option>`).join("")}`);
+            $("#reportClassSelect").html(`<option value="">Pilih Kelas</option>${validClasses.map((row) => `<option value="${this.escapeAttr(row.kelas)}">${this.escapeHtml(row.kelas)}</option>`).join("")}`);
+
+            if (this.state.user?.is_teacher && validClasses.length > 0) {
+                const managedClass = String(this.state.user.managed_class || "").trim();
+                const matched = validClasses.find(r => String(r.kelas || "").trim() === managedClass) || validClasses[0];
+                $("#reportClassSelect").val(String(matched.kelas));
+                this.loadRecap();
+            }
 
             if (!validClasses.length) return;
             const requests = validClasses.map((row) => this.api("status.php", "list", { query: { exam_id: examId, kelas: row.kelas } }));

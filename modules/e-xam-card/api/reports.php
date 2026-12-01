@@ -55,8 +55,9 @@ if ($studentToken !== '') {
     }
 }
 
+$authUser = null;
 if (!$isStudent) {
-    xam_auth();
+    $authUser = xam_auth();
 }
 
 $action = $_GET['action'] ?? '';
@@ -74,7 +75,7 @@ switch ($action) {
 
 function recap()
 {
-    $user = xam_auth();
+    $user = xam_require_manage();
     $examId = (int) ($_GET['exam_id'] ?? 0);
     if ($examId <= 0) {
         json_response(400, false, 'Pilih ujian terlebih dahulu.');
@@ -86,7 +87,7 @@ function recap()
     }
 
     $sql = "
-        SELECT s.kelas,
+        SELECT TRIM(s.kelas) as kelas,
                COUNT(*) as total_siswa,
                SUM(CASE WHEN xs.status = 'OKE' THEN 1 ELSE 0 END) as total_oke,
                SUM(CASE WHEN xs.status = 'DITANGGUHKAN' THEN 1 ELSE 0 END) as total_ditangguhkan
@@ -101,11 +102,11 @@ function recap()
         if (!$user['managed_class']) {
             json_response(403, false, 'Akses ditolak. Anda tidak memiliki kelas yang dikelola.');
         }
-        $sql .= " AND s.kelas = ?";
+        $sql .= " AND TRIM(s.kelas) = TRIM(?)";
         $params[] = $user['managed_class'];
     }
 
-    $sql .= " GROUP BY s.kelas ORDER BY s.kelas ASC";
+    $sql .= " GROUP BY TRIM(s.kelas) ORDER BY TRIM(s.kelas) ASC";
 
     $stmt = db()->prepare($sql);
     $stmt->execute($params);
@@ -124,10 +125,25 @@ function recap()
 
 function downloadCard()
 {
+    global $isStudent, $authUser;
     $examId = (int) ($_GET['exam_id'] ?? 0);
     $scope = sanitize($_GET['scope'] ?? 'student');
-    $kelas = sanitize($_GET['kelas'] ?? '');
+    $kelas = trim((string) sanitize($_GET['kelas'] ?? ''));
     $studentId = (int) ($_GET['student_id'] ?? 0);
+
+    $teacherManagedClass = '';
+    if (!$isStudent && $authUser && !empty($authUser['is_teacher'])) {
+        if (empty($authUser['managed_class'])) {
+            http_response_code(403);
+            echo 'Akses ditolak. Anda tidak memiliki kelas yang dikelola.';
+            exit;
+        }
+        $teacherManagedClass = trim((string) $authUser['managed_class']);
+        if ($scope === 'all' || $scope === 'class') {
+            $scope = 'class';
+            $kelas = $teacherManagedClass;
+        }
+    }
 
     if ($examId <= 0) {
         http_response_code(400);
@@ -142,7 +158,7 @@ function downloadCard()
         exit;
     }
 
-    $students = reportStudents($examId, $scope, $kelas, $studentId);
+    $students = reportStudents($examId, $scope, $kelas, $studentId, $teacherManagedClass);
     if (!$students) {
         http_response_code(404);
         echo 'Data siswa untuk kartu ujian tidak ditemukan.';
@@ -370,7 +386,7 @@ function examDetail($examId)
     return $stmt->fetch();
 }
 
-function reportStudents($examId, $scope, $kelas, $studentId)
+function reportStudents($examId, $scope, $kelas, $studentId, $managedClass = '')
 {
     $params = [$examId];
     $where = 'WHERE xs.exam_id = ?';
@@ -382,8 +398,13 @@ function reportStudents($examId, $scope, $kelas, $studentId)
         $params[] = $studentId;
     } elseif ($scope === 'class') {
         if ($kelas === '') return [];
-        $where .= ' AND s.kelas = ?';
+        $where .= ' AND TRIM(s.kelas) = TRIM(?)';
         $params[] = $kelas;
+    }
+
+    if ($managedClass !== '') {
+        $where .= ' AND TRIM(s.kelas) = TRIM(?)';
+        $params[] = $managedClass;
     }
 
     $stmt = db()->prepare("
