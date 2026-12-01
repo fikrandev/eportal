@@ -129,13 +129,15 @@ function listExams()
                    (SELECT COUNT(*) FROM xam_exam_classes c WHERE c.exam_id = e.id) as total_kelas,
                    (SELECT COUNT(*) FROM xam_exam_students xs WHERE xs.exam_id = e.id) as total_siswa
             FROM xam_exams e
-            WHERE EXISTS (
+            WHERE e.academic_year_id = ?
+              AND e.status = 1
+              AND EXISTS (
                 SELECT 1 FROM xam_exam_classes ec
                 WHERE ec.exam_id = e.id AND TRIM(ec.kelas) = TRIM(?)
             )
-            ORDER BY (e.academic_year_id = ?) DESC, e.exam_start_date DESC, e.id DESC
+            ORDER BY e.exam_start_date DESC, e.id DESC
         ");
-        $stmt->execute([$managedClass, $yearId]);
+        $stmt->execute([$yearId, $managedClass]);
     } else {
         $stmt = db()->prepare("
             SELECT e.*,
