@@ -504,9 +504,18 @@ if (!function_exists('perfGetInstrumenForTarget')) {
             }
         }
 
-        // 2. Base-role inheritance: Wakil Kepala Sekolah, Kepala TU, Kepala Perpus, dan Kepala Lab
-        // wajib mewarisi instrumen kompetensi pokok ("Sebagai Guru" / "Sebagai Staf") apabila belum diset langsung
-        $needsBaseInheritance = ($is_waka || $is_ka_tu || $is_ka_perpus || $is_ka_lab);
+        // 2. Base-role inheritance: Wakil Kepala Sekolah, Kepala TU, Kepala Perpus, Kepala Lab,
+        // serta varian alias Guru/Staf (mis. 'guru', 'tu', 'it', 'pustakawan') mewarisi instrumen
+        // kompetensi pokok ("Sebagai Guru" / "Sebagai Staf") apabila belum diset langsung
+        $rawJenisLower = strtolower(trim($ptk_jenis));
+        $isNonTeachingSupport = (
+            strpos($rawJenisLower, 'kebersihan') !== false ||
+            strpos($rawJenisLower, 'keamanan') !== false ||
+            strpos($rawJenisLower, 'satpam') !== false ||
+            strpos($rawJenisLower, 'kepala sekolah') !== false ||
+            strpos($rawJenisLower, 'kepsek') !== false
+        );
+        $needsBaseInheritance = ($is_waka || $is_ka_tu || $is_ka_perpus || $is_ka_lab || !$isNonTeachingSupport);
         if ($needsBaseInheritance) {
             $reqMainKats = $is_staff
                 ? ['Kepribadian', 'Sosial', 'Teknis']
@@ -616,15 +625,283 @@ if (!function_exists('perfIsSiswaOpenStaffRole')) {
     }
 }
 
+if (!function_exists('perfNormalizePersonName')) {
+    function perfNormalizePersonName($name): string {
+        return strtolower(trim((string)preg_replace('/\s+/', ' ', (string)$name)));
+    }
+}
+
+if (!function_exists('perfBuildPtkResolverLookups')) {
+    /**
+     * Build in-memory lookup maps for active perf_ptk and portal users
+     * to reliably match sch_guru records without collation mismatches.
+     */
+    function perfBuildPtkResolverLookups($db): array {
+        $ptkByNiy = [];
+        $ptkByName = [];
+        $ptkById = [];
+        $stmtP = $db->query("SELECT id, niy, nama FROM perf_ptk WHERE status = 1");
+        while ($p = $stmtP->fetch(PDO::FETCH_ASSOC)) {
+            $pid = (int)$p['id'];
+            $ptkById[$pid] = $p;
+            $niyKey = strtolower(trim((string)($p['niy'] ?? '')));
+            if ($niyKey !== '' && !isset($ptkByNiy[$niyKey])) {
+                $ptkByNiy[$niyKey] = $pid;
+            }
+            $nameKey = perfNormalizePersonName($p['nama'] ?? '');
+            if ($nameKey !== '' && !isset($ptkByName[$nameKey])) {
+                $ptkByName[$nameKey] = $pid;
+            }
+        }
+
+        $userByKode = [];
+        $userByUsername = [];
+        try {
+            $stmtU = $db->query("SELECT username, kode_guru, nama_lengkap FROM users WHERE status = 1");
+            while ($u = $stmtU->fetch(PDO::FETCH_ASSOC)) {
+                $uKey = strtolower(trim((string)($u['username'] ?? '')));
+                $kKey = strtolower(trim((string)($u['kode_guru'] ?? '')));
+                if ($uKey !== '' && !isset($userByUsername[$uKey])) {
+                    $userByUsername[$uKey] = $u;
+                }
+                if ($kKey !== '' && !isset($userByKode[$kKey])) {
+                    $userByKode[$kKey] = $u;
+                }
+            }
+        } catch (Exception $e) {
+            // users table may not be available in isolated setups
+        }
+
+        return [
+            'ptk_by_id' => $ptkById,
+            'ptk_by_niy' => $ptkByNiy,
+            'ptk_by_name' => $ptkByName,
+            'user_by_kode' => $userByKode,
+            'user_by_username' => $userByUsername,
+        ];
+    }
+}
+
+if (!function_exists('perfResolveJadwalPtkId')) {
+    /**
+     * Resolve a sch_guru row (kode_guru, singkatan, nama_guru) to active perf_ptk.id.
+     */
+    function perfResolveJadwalPtkId(array $sgRow, array $lookups): ?int {
+        $ptkByNiy = $lookups['ptk_by_niy'] ?? [];
+        $ptkByName = $lookups['ptk_by_name'] ?? [];
+        $userByKode = $lookups['user_by_kode'] ?? [];
+        $userByUsername = $lookups['user_by_username'] ?? [];
+
+        $kode = strtolower(trim((string)($sgRow['kode_guru'] ?? '')));
+        $singkatan = strtolower(trim((string)($sgRow['singkatan'] ?? '')));
+        $nama = perfNormalizePersonName($sgRow['nama_guru'] ?? '');
+
+        if ($kode !== '' && isset($ptkByNiy[$kode])) {
+            return (int)$ptkByNiy[$kode];
+        }
+        if ($singkatan !== '' && isset($ptkByNiy[$singkatan])) {
+            return (int)$ptkByNiy[$singkatan];
+        }
+
+        // Bridge via portal users table (users.kode_guru <-> sch_guru.singkatan / users.username <-> sch_guru.kode_guru)
+        foreach ([$singkatan => $userByKode, $kode => $userByUsername] as $key => $uMap) {
+            if ($key !== '' && isset($uMap[$key])) {
+                $u = $uMap[$key];
+                $uNiy = strtolower(trim((string)($u['username'] ?? '')));
+                $uName = perfNormalizePersonName($u['nama_lengkap'] ?? '');
+                if ($uNiy !== '' && isset($ptkByNiy[$uNiy])) {
+                    return (int)$ptkByNiy[$uNiy];
+                }
+                if ($uName !== '' && isset($ptkByName[$uName])) {
+                    return (int)$ptkByName[$uName];
+                }
+            }
+        }
+
+        if ($nama !== '' && isset($ptkByName[$nama])) {
+            return (int)$ptkByName[$nama];
+        }
+        return null;
+    }
+}
+
+if (!function_exists('perfResolveSiswaKelas')) {
+    function perfResolveSiswaKelas($db, int $siswaId, string $siswaKelas = ''): string {
+        $kelas = trim($siswaKelas);
+        if ($kelas !== '' || $siswaId <= 0) {
+            return $kelas;
+        }
+        $stmtK = $db->prepare("SELECT kelas, username FROM perf_siswa WHERE id = ? LIMIT 1");
+        $stmtK->execute([$siswaId]);
+        $row = $stmtK->fetch(PDO::FETCH_ASSOC);
+        if (!$row) return '';
+        $kelas = trim((string)($row['kelas'] ?? ''));
+        if ($kelas === '' && !empty($row['username'])) {
+            try {
+                $stmtSt = $db->prepare("SELECT kelas FROM students WHERE nis = ? LIMIT 1");
+                $stmtSt->execute([$row['username']]);
+                $kelas = trim((string)$stmtSt->fetchColumn());
+                if ($kelas !== '') {
+                    $db->prepare("UPDATE perf_siswa SET kelas = ? WHERE id = ?")->execute([$kelas, $siswaId]);
+                }
+            } catch (Exception $e) {
+                // ignore if portal students table unavailable
+            }
+        }
+        return $kelas;
+    }
+}
+
+if (!function_exists('perf_sync_ptk_siswa_from_jadwal')) {
+    /**
+     * Re-map all active students in classes taught by $ptkId in sch_jadwal
+     * into perf_siswa_guru for active/draft evaluation periods (safe on PTK re-creation).
+     */
+    function perf_sync_ptk_siswa_from_jadwal($db, int $ptkId, ?int $periodeId = null): int {
+        if ($ptkId <= 0) return 0;
+
+        $lookups = perfBuildPtkResolverLookups($db);
+        if (!isset($lookups['ptk_by_id'][$ptkId])) {
+            return 0;
+        }
+
+        try {
+            $sqlJ = "
+                SELECT DISTINCT TRIM(sk.nama_kelas) AS nama_kelas, sg.kode_guru, sg.singkatan, sg.nama_guru
+                FROM sch_jadwal sj
+                JOIN sch_distribusi sd ON sj.distribusi_id = sd.id
+                JOIN sch_kelas sk ON sj.kelas_id = sk.id
+                JOIN sch_guru sg ON sd.guru_id = sg.id
+                WHERE sk.nama_kelas != ''
+            ";
+            $stmtJ = $db->query($sqlJ);
+            $matchedClasses = [];
+            while ($row = $stmtJ->fetch(PDO::FETCH_ASSOC)) {
+                if (perfResolveJadwalPtkId($row, $lookups) === $ptkId) {
+                    $cls = trim((string)$row['nama_kelas']);
+                    if ($cls !== '') {
+                        $matchedClasses[$cls] = true;
+                    }
+                }
+            }
+        } catch (Exception $e) {
+            return 0;
+        }
+
+        if (empty($matchedClasses)) {
+            return 0;
+        }
+
+        $periodIds = [];
+        if ($periodeId !== null && $periodeId > 0) {
+            $periodIds[] = $periodeId;
+        } else {
+            $stmtPer = $db->query("SELECT id FROM perf_periode WHERE status IN ('aktif', 'draft')");
+            $periodIds = array_map('intval', $stmtPer->fetchAll(PDO::FETCH_COLUMN));
+        }
+        if (empty($periodIds)) {
+            return 0;
+        }
+
+        $classList = array_keys($matchedClasses);
+        $ph = implode(',', array_fill(0, count($classList), '?'));
+        $stmtSiswa = $db->prepare("SELECT id FROM perf_siswa WHERE status = 1 AND TRIM(kelas) IN ($ph)");
+        $stmtSiswa->execute($classList);
+        $siswaIds = array_map('intval', $stmtSiswa->fetchAll(PDO::FETCH_COLUMN));
+        if (empty($siswaIds)) {
+            return 0;
+        }
+
+        $inserted = 0;
+        $stmtIns = $db->prepare("INSERT IGNORE INTO perf_siswa_guru (periode_id, perf_siswa_id, perf_ptk_id) VALUES (?, ?, ?)");
+        foreach ($periodIds as $pid) {
+            foreach ($siswaIds as $sid) {
+                $stmtIns->execute([$pid, $sid, $ptkId]);
+                $inserted += $stmtIns->rowCount();
+            }
+        }
+        return $inserted;
+    }
+}
+
+if (!function_exists('perf_reconcile_all_jadwal_siswa')) {
+    /**
+     * Ensure every active perf_siswa in a period has all active sch_jadwal teachers
+     * for their class synced into perf_siswa_guru (catches re-added PTKs before student login).
+     */
+    function perf_reconcile_all_jadwal_siswa($db, int $periodeId): int {
+        if ($periodeId <= 0) return 0;
+
+        $lookups = perfBuildPtkResolverLookups($db);
+        if (empty($lookups['ptk_by_id'])) return 0;
+
+        try {
+            $stmtJ = $db->query("
+                SELECT DISTINCT TRIM(sk.nama_kelas) AS nama_kelas, sg.kode_guru, sg.singkatan, sg.nama_guru
+                FROM sch_jadwal sj
+                JOIN sch_distribusi sd ON sj.distribusi_id = sd.id
+                JOIN sch_kelas sk ON sj.kelas_id = sk.id
+                JOIN sch_guru sg ON sd.guru_id = sg.id
+                WHERE sk.nama_kelas != ''
+            ");
+            $ptksByClass = [];
+            while ($row = $stmtJ->fetch(PDO::FETCH_ASSOC)) {
+                $resolvedId = perfResolveJadwalPtkId($row, $lookups);
+                $cls = strtolower(trim((string)$row['nama_kelas']));
+                if ($resolvedId && $cls !== '') {
+                    $ptksByClass[$cls][$resolvedId] = true;
+                }
+            }
+        } catch (Exception $e) {
+            return 0;
+        }
+
+        if (empty($ptksByClass)) return 0;
+
+        $stmtS = $db->query("SELECT id, TRIM(kelas) AS kelas FROM perf_siswa WHERE status = 1 AND kelas != ''");
+        $students = $stmtS->fetchAll(PDO::FETCH_ASSOC);
+        if (empty($students)) return 0;
+
+        $existing = [];
+        $stmtEx = $db->prepare("SELECT perf_siswa_id, perf_ptk_id FROM perf_siswa_guru WHERE periode_id = ?");
+        $stmtEx->execute([$periodeId]);
+        while ($ex = $stmtEx->fetch(PDO::FETCH_ASSOC)) {
+            $existing[(int)$ex['perf_siswa_id']][(int)$ex['perf_ptk_id']] = true;
+        }
+
+        $missingValues = [];
+        foreach ($students as $s) {
+            $sid = (int)$s['id'];
+            $clsKey = strtolower(trim((string)$s['kelas']));
+            if (empty($ptksByClass[$clsKey])) continue;
+            foreach (array_keys($ptksByClass[$clsKey]) as $pid) {
+                if (empty($existing[$sid][$pid])) {
+                    $missingValues[] = "($periodeId, $sid, $pid)";
+                }
+            }
+        }
+
+        if (empty($missingValues)) return 0;
+
+        $inserted = 0;
+        foreach (array_chunk($missingValues, 500) as $chunk) {
+            $inserted += (int)$db->exec("INSERT IGNORE INTO perf_siswa_guru (periode_id, perf_siswa_id, perf_ptk_id) VALUES " . implode(',', $chunk));
+        }
+        return $inserted;
+    }
+}
+
 if (!function_exists('perfGetSiswaTargets')) {
     /**
      * Resolve all active PTK targets that a student should evaluate in a period:
-     * assigned class teachers (perf_siswa_guru with sch_jadwal fallback) + all active TU, IT-Support, and Pustakawan.
+     * assigned class teachers (perf_siswa_guru reconciled against sch_jadwal) + all active TU, IT-Support, and Pustakawan.
      */
     function perfGetSiswaTargets($db, int $siswaId, int $periodeId, string $siswaKelas = ''): array {
         $byId = [];
 
         if ($siswaId > 0) {
+            $siswaKelas = perfResolveSiswaKelas($db, $siswaId, $siswaKelas);
+
             $stmt = $db->prepare("
                 SELECT p.id, p.nama, p.jenis_ptk, p.jabatan, p.mata_pelajaran
                 FROM perf_ptk p
@@ -635,28 +912,47 @@ if (!function_exists('perfGetSiswaTargets')) {
             $stmt->execute([$siswaId, $periodeId]);
             $assignedPtks = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-            if (empty($assignedPtks) && $siswaKelas !== '') {
-                $sqlJadwalSiswa = "
-                    SELECT DISTINCT COALESCE(pp.id, pp_by_name.id) as perf_ptk_id
-                    FROM sch_jadwal sj
-                    JOIN sch_distribusi sd ON sj.distribusi_id = sd.id
-                    JOIN sch_kelas sk ON sj.kelas_id = sk.id
-                    JOIN sch_guru sg ON sd.guru_id = sg.id
-                    LEFT JOIN perf_ptk pp ON (sg.kode_guru = pp.niy AND pp.niy != '' AND pp.status = 1)
-                    LEFT JOIN perf_ptk pp_by_name ON (LOWER(TRIM(sg.nama_guru)) = LOWER(TRIM(pp_by_name.nama)) AND pp_by_name.status = 1)
-                    WHERE sk.nama_kelas = ? AND COALESCE(pp.id, pp_by_name.id) IS NOT NULL
-                ";
-                $stmtJS = $db->prepare($sqlJadwalSiswa);
-                $stmtJS->execute([$siswaKelas]);
-                $guruIds = $stmtJS->fetchAll(PDO::FETCH_COLUMN);
+            if ($siswaKelas !== '') {
+                try {
+                    $stmtJS = $db->prepare("
+                        SELECT DISTINCT sg.kode_guru, sg.singkatan, sg.nama_guru
+                        FROM sch_jadwal sj
+                        JOIN sch_distribusi sd ON sj.distribusi_id = sd.id
+                        JOIN sch_kelas sk ON sj.kelas_id = sk.id
+                        JOIN sch_guru sg ON sd.guru_id = sg.id
+                        WHERE LOWER(TRIM(sk.nama_kelas)) = LOWER(TRIM(?))
+                    ");
+                    $stmtJS->execute([$siswaKelas]);
+                    $sgRows = $stmtJS->fetchAll(PDO::FETCH_ASSOC);
 
-                if (!empty($guruIds)) {
-                    $stmtIns = $db->prepare("INSERT IGNORE INTO perf_siswa_guru (periode_id, perf_siswa_id, perf_ptk_id) VALUES (?, ?, ?)");
-                    foreach ($guruIds as $gid) {
-                        $stmtIns->execute([$periodeId, $siswaId, (int)$gid]);
+                    if (!empty($sgRows)) {
+                        $lookups = perfBuildPtkResolverLookups($db);
+                        $scheduledIds = [];
+                        foreach ($sgRows as $sg) {
+                            $resolvedId = perfResolveJadwalPtkId($sg, $lookups);
+                            if ($resolvedId) {
+                                $scheduledIds[$resolvedId] = true;
+                            }
+                        }
+
+                        if (!empty($scheduledIds)) {
+                            $existingIds = [];
+                            foreach ($assignedPtks as $ap) {
+                                $existingIds[(int)$ap['id']] = true;
+                            }
+                            $missingIds = array_diff(array_keys($scheduledIds), array_keys($existingIds));
+                            if (!empty($missingIds)) {
+                                $stmtIns = $db->prepare("INSERT IGNORE INTO perf_siswa_guru (periode_id, perf_siswa_id, perf_ptk_id) VALUES (?, ?, ?)");
+                                foreach ($missingIds as $gid) {
+                                    $stmtIns->execute([$periodeId, $siswaId, (int)$gid]);
+                                }
+                                $stmt->execute([$siswaId, $periodeId]);
+                                $assignedPtks = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                            }
+                        }
                     }
-                    $stmt->execute([$siswaId, $periodeId]);
-                    $assignedPtks = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                } catch (Exception $e) {
+                    // Fallback to existing perf_siswa_guru if sch_jadwal is unavailable
                 }
             }
 

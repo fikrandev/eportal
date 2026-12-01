@@ -238,6 +238,8 @@ try {
                 $total_questions = (int)$stmtQ->fetchColumn();
                 
                 if (strtolower($role) === 'siswa') {
+                    // Reconcile any newly added/re-added scheduled PTK into perf_siswa_guru before computing progress
+                    perf_reconcile_all_jadwal_siswa($db, (int)$periode_id);
                     // Cache open staff (TU, IT-Support, Pustakawan) question counts once per request
                     $allPeriodInstrumenSiswa = perfLoadPeriodInstrumen($db, (int)$periode_id);
                     $stmtAllPtkS = $db->query("SELECT id, jenis_ptk, jabatan FROM perf_ptk WHERE status = 1");

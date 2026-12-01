@@ -4,6 +4,7 @@
  * CRUD for Pendidik & Tenaga Kependidikan
  */
 require_once __DIR__ . '/config_perf.php';
+require_once __DIR__ . '/scoring_helper.php';
 
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
@@ -126,6 +127,9 @@ function createPtk()
         ");
         $stmt->execute([$niy, $hashedPw, $ptkId, $nama, $userRole]);
 
+        // Auto-sync scheduled classes from sch_jadwal into perf_siswa_guru
+        perf_sync_ptk_siswa_from_jadwal(db(), (int)$ptkId);
+
         json_response(201, true, 'PTK berhasil ditambahkan.', ['id' => $ptkId]);
     } catch (PDOException $e) {
         json_response(500, false, 'Error: ' . $e->getMessage());
@@ -165,6 +169,9 @@ function updatePtk()
         $stmt = db()->prepare("UPDATE perf_users SET nama_lengkap=?, role=? WHERE perf_ptk_id=?");
         $stmt->execute([sanitize($input['nama'] ?? ''), $userRole, $id]);
 
+        // Re-sync scheduled classes from sch_jadwal if NIY/nama changed
+        perf_sync_ptk_siswa_from_jadwal(db(), $id);
+
         json_response(200, true, 'PTK berhasil diperbarui.');
     } catch (PDOException $e) {
         json_response(500, false, 'Error: ' . $e->getMessage());
@@ -181,6 +188,9 @@ function deletePtk()
     $id = (int) ($input['id'] ?? 0);
 
     try {
+        // Cleanup stale assignment links for this PTK
+        db()->prepare("DELETE FROM perf_siswa_guru WHERE perf_ptk_id = ?")->execute([$id]);
+        db()->prepare("DELETE FROM perf_penugasan_sejawat WHERE penilai_ptk_id = ? OR dinilai_ptk_id = ?")->execute([$id, $id]);
         // Delete related perf_user
         $stmt = db()->prepare("DELETE FROM perf_users WHERE perf_ptk_id = ?");
         $stmt->execute([$id]);
@@ -207,6 +217,10 @@ function bulkDeletePtk()
     try {
         db()->beginTransaction();
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
+
+        // Cleanup stale assignment links
+        db()->prepare("DELETE FROM perf_siswa_guru WHERE perf_ptk_id IN ($placeholders)")->execute($ids);
+        db()->prepare("DELETE FROM perf_penugasan_sejawat WHERE penilai_ptk_id IN ($placeholders) OR dinilai_ptk_id IN ($placeholders)")->execute(array_merge($ids, $ids));
 
         // Delete related users
         db()->prepare("DELETE FROM perf_users WHERE perf_ptk_id IN ($placeholders)")->execute($ids);
@@ -236,6 +250,7 @@ function importPtk()
 
     $inserted = 0;
     $skipped = 0;
+    $importedIds = [];
 
     try {
         db()->beginTransaction();
@@ -284,10 +299,14 @@ function importPtk()
             $stmt2 = db()->prepare("INSERT INTO perf_users (username, password, perf_ptk_id, nama_lengkap, role) VALUES (?, ?, ?, ?, ?)");
             $stmt2->execute([$niy, $hashedPw, $ptkId, $nama, $userRole]);
 
+            $importedIds[] = (int)$ptkId;
             $inserted++;
         }
 
         db()->commit();
+        foreach ($importedIds as $impId) {
+            perf_sync_ptk_siswa_from_jadwal(db(), $impId);
+        }
         json_response(200, true, "Import selesai. $inserted data ditambahkan, $skipped dilewati.");
     } catch (PDOException $e) {
         db()->rollBack();
@@ -353,6 +372,7 @@ function importPortalPtk()
 
         $inserted = 0;
         $skipped = 0;
+        $importedIds = [];
 
         db()->beginTransaction();
         foreach ($teachers as $t) {
@@ -392,9 +412,14 @@ function importPortalPtk()
             $stmt2 = db()->prepare("INSERT INTO perf_users (username, password, perf_ptk_id, nama_lengkap, role) VALUES (?, ?, ?, ?, ?)");
             $stmt2->execute([$t['username'], $hashedPw, $ptkId, $t['nama_lengkap'], $userRole]);
 
+            $importedIds[] = (int)$ptkId;
             $inserted++;
         }
         db()->commit();
+
+        foreach ($importedIds as $impId) {
+            perf_sync_ptk_siswa_from_jadwal(db(), $impId);
+        }
 
         json_response(200, true, "$inserted guru berhasil diimport. $skipped data dilewati karena sudah ada.");
     } catch (PDOException $e) {

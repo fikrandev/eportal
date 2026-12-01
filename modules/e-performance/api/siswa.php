@@ -4,6 +4,7 @@
  * CRUD + Sampling + Generate Login
  */
 require_once __DIR__ . '/config_perf.php';
+require_once __DIR__ . '/scoring_helper.php';
 
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
@@ -954,23 +955,22 @@ function syncFromJadwal() {
             }
         }
         
-        // 2. Query jadwal pelajaran portal
+        // 2. Query jadwal pelajaran portal (match NIY, singkatan, users bridge, dan nama guru ternormalisasi)
         $sqlJadwal = "
             SELECT DISTINCT 
                 sk.nama_kelas,
-                COALESCE(pp.id, pp_by_name.id) as perf_ptk_id,
+                sg.kode_guru,
+                sg.singkatan,
                 sg.nama_guru
             FROM sch_jadwal sj
             JOIN sch_distribusi sd ON sj.distribusi_id = sd.id
             JOIN sch_kelas sk ON sj.kelas_id = sk.id
             JOIN sch_guru sg ON sd.guru_id = sg.id
-            LEFT JOIN perf_ptk pp ON (sg.kode_guru = pp.niy AND pp.niy != '' AND pp.status = 1)
-            LEFT JOIN perf_ptk pp_by_name ON (LOWER(TRIM(sg.nama_guru)) = LOWER(TRIM(pp_by_name.nama)) AND pp_by_name.status = 1)
-            WHERE COALESCE(pp.id, pp_by_name.id) IS NOT NULL
+            WHERE sk.nama_kelas != ''
         ";
         $paramsJadwal = [];
         if ($kelasTarget !== 'all' && $kelasTarget !== '') {
-            $sqlJadwal .= " AND sk.nama_kelas = ?";
+            $sqlJadwal .= " AND LOWER(TRIM(sk.nama_kelas)) = LOWER(TRIM(?))";
             $paramsJadwal[] = $kelasTarget;
         }
         $sqlJadwal .= " ORDER BY sk.nama_kelas ASC, sg.nama_guru ASC";
@@ -978,24 +978,28 @@ function syncFromJadwal() {
         $stmtJ = $db->prepare($sqlJadwal);
         $stmtJ->execute($paramsJadwal);
         $jadwalRows = $stmtJ->fetchAll(PDO::FETCH_ASSOC);
-        
-        if (empty($jadwalRows)) {
-            $db->rollBack();
-            json_response(400, false, 'Tidak ditemukan data jadwal pelajaran untuk kelas yang dipilih.');
-        }
-        
+
+        $lookups = perfBuildPtkResolverLookups($db);
         $classTeachers = [];
         foreach ($jadwalRows as $jr) {
+            $resolvedPtkId = perfResolveJadwalPtkId($jr, $lookups);
+            if (!$resolvedPtkId) continue;
             $c = trim($jr['nama_kelas']);
             if (!isset($classTeachers[$c])) $classTeachers[$c] = [];
-            $classTeachers[$c][] = (int)$jr['perf_ptk_id'];
+            $classTeachers[$c][$resolvedPtkId] = true;
+        }
+
+        if (empty($classTeachers)) {
+            $db->rollBack();
+            json_response(400, false, 'Tidak ditemukan data jadwal pelajaran yang cocok dengan PTK aktif untuk kelas yang dipilih.');
         }
         
         $totalSiswaSynced = 0;
         $totalClassesSynced = 0;
         $totalPairsInserted = 0;
         
-        foreach ($classTeachers as $kelasName => $ptkIds) {
+        foreach ($classTeachers as $kelasName => $ptkIdMap) {
+            $ptkIds = array_keys($ptkIdMap);
             if (empty($ptkIds)) continue;
             
             // Ambil semua siswa aktif di kelas ini dari tabel portal 'students'
