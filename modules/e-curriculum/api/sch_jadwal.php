@@ -5,13 +5,28 @@
  */
 require_once __DIR__ . '/../../../api/config.php';
 
+function sch_trigger_perf_sync(PDO $pdo): void {
+    try {
+        $helperPath = __DIR__ . '/../../e-performance/api/scoring_helper.php';
+        if (file_exists($helperPath)) {
+            require_once $helperPath;
+            if (function_exists('perfSyncAllDownstreamFromPortalMaster')) {
+                perfSyncAllDownstreamFromPortalMaster($pdo);
+            }
+        }
+    } catch (Throwable $e) {
+        // Never interrupt schedule response if optional E-Performance sync fails
+    }
+}
+
 $user = (PHP_SAPI === 'cli') ? ['id' => 1, 'role' => 'admin'] : auth_check();
 $action = isset($_GET['action']) ? $_GET['action'] : (PHP_SAPI === 'cli' ? 'cli_noop' : 'list');
 
 /**
  * Bangun konteks data penjadwalan dari DB beserta pre-validasi dan diagnosa kapasitas run.
  */
-function sch_build_problem_context(PDO $pdo): array {
+function sch_build_problem_context(PDO $pdo): array
+{
     $allJamRows = $pdo->query("
         SELECT * FROM sch_jam_belajar
         ORDER BY CASE hari WHEN 'Senin' THEN 1 WHEN 'Selasa' THEN 2 WHEN 'Rabu' THEN 3 WHEN 'Kamis' THEN 4 WHEN 'Jumat' THEN 5 WHEN 'Sabtu' THEN 6 ELSE 7 END, jam_ke ASC
@@ -43,8 +58,8 @@ function sch_build_problem_context(PDO $pdo): array {
         $i = count($jams);
         $jams[] = $j;
         $h = $j['hari'];
-        $jk = (int)$j['jam_ke'];
-        $jId = (int)$j['id'];
+        $jk = (int) $j['jam_ke'];
+        $jId = (int) $j['id'];
 
         if (!isset($hariIdxMap[$h])) {
             $hariIdxMap[$h] = count($hariList);
@@ -102,24 +117,31 @@ function sch_build_problem_context(PDO $pdo): array {
 
     $rawGuruKes = [];
     foreach ($kesRows as $kr) {
-        $jId = (int)$kr['jam_belajar_id'];
+        $jId = (int) $kr['jam_belajar_id'];
         if (isset($jamIdToSlot[$jId])) {
-            $rawGuruKes[(int)$kr['guru_id']][$jamIdToSlot[$jId]] = true;
+            $rawGuruKes[(int) $kr['guru_id']][$jamIdToSlot[$jId]] = true;
         }
     }
 
     $distMeta = [
         0 => [
-            'id' => 0, 'guru_id' => 0, 'kelas_id' => 0, 'mapel_id' => 0,
-            'jp' => 0, 'is_pjok' => false, 'kode' => '', 'nama_mapel' => '',
-            'nama_guru' => '', 'nama_kelas' => ''
+            'id' => 0,
+            'guru_id' => 0,
+            'kelas_id' => 0,
+            'mapel_id' => 0,
+            'jp' => 0,
+            'is_pjok' => false,
+            'kode' => '',
+            'nama_mapel' => '',
+            'nama_guru' => '',
+            'nama_kelas' => ''
         ]
     ];
     $kelasDists = [];
     $kelasMeta = [];
     $kelasJpSum = [];
     foreach ($kelasRows as $kr) {
-        $kId = (int)$kr['id'];
+        $kId = (int) $kr['id'];
         $kelasDists[$kId] = [];
         $kelasMeta[$kId] = $kr['nama_kelas'];
         $kelasJpSum[$kId] = 0;
@@ -131,14 +153,15 @@ function sch_build_problem_context(PDO $pdo): array {
     $totalRequiredJp = 0;
 
     foreach ($distRows as $dr) {
-        $dId = (int)$dr['id'];
-        $gId = (int)$dr['guru_id'];
-        $kId = (int)$dr['kelas_id'];
-        $jp = (int)$dr['jp'];
-        if (!isset($kelasDists[$kId])) continue;
+        $dId = (int) $dr['id'];
+        $gId = (int) $dr['guru_id'];
+        $kId = (int) $dr['kelas_id'];
+        $jp = (int) $dr['jp'];
+        if (!isset($kelasDists[$kId]))
+            continue;
 
-        $kode = (string)($dr['kode_mapel'] ?? '');
-        $namaMapel = (string)($dr['nama_mapel'] ?? '');
+        $kode = (string) ($dr['kode_mapel'] ?? '');
+        $namaMapel = (string) ($dr['nama_mapel'] ?? '');
         $isPjok = (
             stripos($kode, 'PJOK') !== false ||
             stripos($namaMapel, 'PJOK') !== false ||
@@ -157,19 +180,19 @@ function sch_build_problem_context(PDO $pdo): array {
             'id' => $dId,
             'guru_id' => $gId,
             'kelas_id' => $kId,
-            'mapel_id' => (int)$dr['mapel_id'],
+            'mapel_id' => (int) $dr['mapel_id'],
             'jp' => $jp,
             'is_pjok' => $isPjok,
             'is_tik' => $isTik,
             'kode' => $kode,
             'nama_mapel' => $namaMapel,
-            'nama_guru' => (string)$dr['nama_guru'],
-            'nama_kelas' => (string)$dr['nama_kelas']
+            'nama_guru' => (string) $dr['nama_guru'],
+            'nama_kelas' => (string) $dr['nama_kelas']
         ];
         $kelasDists[$kId][] = $dId;
         $kelasJpSum[$kId] += $jp;
         $guruTotalJp[$gId] = ($guruTotalJp[$gId] ?? 0) + $jp;
-        $guruNames[$gId] = (string)$dr['nama_guru'];
+        $guruNames[$gId] = (string) $dr['nama_guru'];
         $guruJps[$gId][$jp] = true;
         $totalRequiredJp += $jp;
     }
@@ -252,14 +275,16 @@ function sch_build_problem_context(PDO $pdo): array {
             foreach ($run['slots'] as $s) {
                 $cnt = 0;
                 foreach ($guruTotalJp as $gId => $_) {
-                    if (isset($guruKes[$gId][$s])) $cnt++;
+                    if (isset($guruKes[$gId][$s]))
+                        $cnt++;
                 }
-                if ($cnt < $minSlotTeachers) $minSlotTeachers = $cnt;
+                if ($cnt < $minSlotTeachers)
+                    $minSlotTeachers = $cnt;
             }
             if ($minSlotTeachers < $nKelas) {
                 $jkRange = count($run['jam_ke']) > 1
                     ? $run['jam_ke'][0] . '-' . end($run['jam_ke'])
-                    : (string)$run['jam_ke'][0];
+                    : (string) $run['jam_ke'][0];
                 $errors[] = "Slot {$run['hari']} jam_ke {$jkRange} hanya memiliki {$minSlotTeachers} guru aktif yang bersedia untuk {$nKelas} kelas.";
                 continue;
             }
@@ -275,7 +300,8 @@ function sch_build_problem_context(PDO $pdo): array {
                         $presentCount++;
                         $subLen++;
                     } else {
-                        if ($only2) $usable += intdiv($subLen, 2) * 2;
+                        if ($only2)
+                            $usable += intdiv($subLen, 2) * 2;
                         $subLen = 0;
                     }
                 }
@@ -290,8 +316,8 @@ function sch_build_problem_context(PDO $pdo): array {
             if ($strict2Cap < $req) {
                 $jkRange = count($run['jam_ke']) > 1
                     ? $run['jam_ke'][0] . '-' . end($run['jam_ke'])
-                    : (string)$run['jam_ke'][0];
-                $minBroken = (int)ceil(($req - $strict2Cap) / 2);
+                    : (string) $run['jam_ke'][0];
+                $minBroken = (int) ceil(($req - $strict2Cap) / 2);
                 $diagnostics['run_bottlenecks'][] = "{$run['hari']} jam {$jkRange} (blok {$len} jam): kapasitas blok 2-JP utuh hanya {$strict2Cap}/{$req} slot kelas (minimal guru aktif {$minSlotTeachers}), sehingga minimal {$minBroken} distribusi tidak dapat terhindar dari pemecahan blok tanpa tambahan kesediaan guru.";
             }
         }
@@ -307,25 +333,30 @@ function sch_build_problem_context(PDO $pdo): array {
         $guruKesList[$gid] = array_keys($smap);
         $guruPairs[$gid] = [];
         foreach ($allPairs as $p) {
-            if (isset($smap[$p[0]]) && isset($smap[$p[1]])) $guruPairs[$gid][] = $p;
+            if (isset($smap[$p[0]]) && isset($smap[$p[1]]))
+                $guruPairs[$gid][] = $p;
         }
         $guruTriples[$gid] = [];
         foreach ($allTriples as $t) {
-            if (isset($smap[$t[0]]) && isset($smap[$t[1]]) && isset($smap[$t[2]])) $guruTriples[$gid][] = $t;
+            if (isset($smap[$t[0]]) && isset($smap[$t[1]]) && isset($smap[$t[2]]))
+                $guruTriples[$gid][] = $t;
         }
 
         $hmap = $guruHariKes[$gid] ?? $allHariSet;
         $guruDaySlots[$gid] = [];
         for ($s = 0; $s < $nSlots; $s++) {
-            if (isset($hmap[$slotHari[$s]])) $guruDaySlots[$gid][] = $s;
+            if (isset($hmap[$slotHari[$s]]))
+                $guruDaySlots[$gid][] = $s;
         }
         $guruDayPairs[$gid] = [];
         foreach ($allPairs as $p) {
-            if (isset($hmap[$slotHari[$p[0]]])) $guruDayPairs[$gid][] = $p;
+            if (isset($hmap[$slotHari[$p[0]]]))
+                $guruDayPairs[$gid][] = $p;
         }
         $guruDayTriples[$gid] = [];
         foreach ($allTriples as $t) {
-            if (isset($hmap[$slotHari[$t[0]]])) $guruDayTriples[$gid][] = $t;
+            if (isset($hmap[$slotHari[$t[0]]]))
+                $guruDayTriples[$gid][] = $t;
         }
     }
 
@@ -375,7 +406,8 @@ function sch_build_problem_context(PDO $pdo): array {
  *   PJOK = [jp] (wajib 1 blok utuh kontinu dalam run yang sama, tidak boleh dipisah istirahat/hari)
  *   TIK = [3] atau [2, 1] (jika 3 JP)
  */
-function sch_get_allowed_partitions(int $jp, bool $isPjok = false, bool $isTik = false): array {
+function sch_get_allowed_partitions(int $jp, bool $isPjok = false, bool $isTik = false): array
+{
     if ($isPjok) {
         return [[$jp]];
     }
@@ -391,7 +423,8 @@ function sch_get_allowed_partitions(int $jp, bool $isPjok = false, bool $isTik =
         case 5:
             return [[3, 2], [2, 2, 1]];
         default:
-            if ($jp === 6) return [[3, 3], [2, 2, 2]];
+            if ($jp === 6)
+                return [[3, 3], [2, 2, 2]];
             return [[3, 2, 2]];
     }
 }
@@ -400,11 +433,14 @@ function sch_get_allowed_partitions(int $jp, bool $isPjok = false, bool $isTik =
  * Evaluasi pelanggaran aturan blok JP & pemecahan di hari yang sama untuk satu distribusi.
  * Return: [blkViol, pjokViol, sameDayViol]
  */
-function sch_eval_dist_slots(int $d, array $sl, array &$distMeta, array &$slotRun, array &$slotHari): array {
-    if ($d === 0 || empty($sl)) return [0, 0, 0];
+function sch_eval_dist_slots(int $d, array $sl, array &$distMeta, array &$slotRun, array &$slotHari): array
+{
+    if ($d === 0 || empty($sl))
+        return [0, 0, 0];
     $m = $distMeta[$d];
     $jp = $m['jp'];
-    if ($jp <= 1) return [0, 0, 0];
+    if ($jp <= 1)
+        return [0, 0, 0];
 
     sort($sl);
     $n = count($sl);
@@ -440,8 +476,10 @@ function sch_eval_dist_slots(int $d, array $sl, array &$distMeta, array &$slotRu
 
     // Rule Khusus TIK = wajib 2+1, atau 3 sekaligus
     if ($m['is_tik'] && $jp === 3) {
-        if ($parts === [1, 1, 1]) return [3, 0, $sd];
-        if ($parts !== [3] && $parts !== [2, 1]) return [2, 0, $sd];
+        if ($parts === [1, 1, 1])
+            return [3, 0, $sd];
+        if ($parts !== [3] && $parts !== [2, 1])
+            return [2, 0, $sd];
         return [0, 0, $sd];
     }
 
@@ -453,22 +491,33 @@ function sch_eval_dist_slots(int $d, array $sl, array &$distMeta, array &$slotRu
     // TIK = wajib 2+1, atau 3 sekaligus
     $blkViol = 0;
     if ($jp === 2) {
-        if ($parts !== [2]) $blkViol = 2; // 1+1 not allowed
+        if ($parts !== [2])
+            $blkViol = 2; // 1+1 not allowed
     } elseif ($jp === 3) {
-        if ($parts === [1, 1, 1]) $blkViol = 3; // 1+1+1 not allowed
-        elseif ($parts !== [3] && $parts !== [2, 1]) $blkViol = 2;
+        if ($parts === [1, 1, 1])
+            $blkViol = 3; // 1+1+1 not allowed
+        elseif ($parts !== [3] && $parts !== [2, 1])
+            $blkViol = 2;
     } elseif ($jp === 4) {
-        if ($parts === [4]) $blkViol = 3; // 4 sekaligus not allowed
-        elseif ($parts === [1, 1, 1, 1]) $blkViol = 4; // 1+1+1+1 not allowed
-        elseif ($parts !== [2, 2] && $parts !== [3, 1]) $blkViol = 2; // e.g. [2, 1, 1]
+        if ($parts === [4])
+            $blkViol = 3; // 4 sekaligus not allowed
+        elseif ($parts === [1, 1, 1, 1])
+            $blkViol = 4; // 1+1+1+1 not allowed
+        elseif ($parts !== [2, 2] && $parts !== [3, 1])
+            $blkViol = 2; // e.g. [2, 1, 1]
     } elseif ($jp === 5) {
-        if ($parts === [5]) $blkViol = 4; // 5 sekaligus not allowed
-        elseif ($parts === [4, 1]) $blkViol = 3; // 4 block not allowed
-        elseif ($parts === [1, 1, 1, 1, 1]) $blkViol = 5;
-        elseif ($parts !== [3, 2] && $parts !== [2, 2, 1]) $blkViol = 2; // e.g. [3, 1, 1]
+        if ($parts === [5])
+            $blkViol = 4; // 5 sekaligus not allowed
+        elseif ($parts === [4, 1])
+            $blkViol = 3; // 4 block not allowed
+        elseif ($parts === [1, 1, 1, 1, 1])
+            $blkViol = 5;
+        elseif ($parts !== [3, 2] && $parts !== [2, 2, 1])
+            $blkViol = 2; // e.g. [3, 1, 1]
     } else {
         foreach ($parts as $len) {
-            if ($len > 3) $blkViol += ($len - 3) * 2;
+            if ($len > 3)
+                $blkViol += ($len - 3) * 2;
         }
     }
 
@@ -479,11 +528,14 @@ function sch_eval_dist_slots(int $d, array $sl, array &$distMeta, array &$slotRu
  * Cek apakah seluruh slice dalam $slList dapat dicocokkan 1-ke-1 ke blok dalam $bList
  * tanpa melanggar kesediaan hari ($guruHariKes) dan tanpa menempatkan 2 slice distribusi yang sama pada run yang sama.
  */
-function sch_can_match_slices_by_day(array $slList, array $bList, array &$distMeta, array &$guruHariKes, array &$slotHari): bool {
+function sch_can_match_slices_by_day(array $slList, array $bList, array &$distMeta, array &$guruHariKes, array &$slotHari): bool
+{
     $nSl = count($slList);
     $nB = count($bList);
-    if ($nSl !== $nB) return false;
-    if ($nSl === 0) return true;
+    if ($nSl !== $nB)
+        return false;
+    if ($nSl === 0)
+        return true;
 
     $adj = [];
     for ($i = 0; $i < $nSl; $i++) {
@@ -495,7 +547,8 @@ function sch_can_match_slices_by_day(array $slList, array $bList, array &$distMe
                 $adj[$i][] = $j;
             }
         }
-        if (empty($adj[$i])) return false;
+        if (empty($adj[$i]))
+            return false;
     }
 
     $bToSl = array_fill(0, $nB, -1);
@@ -504,7 +557,8 @@ function sch_can_match_slices_by_day(array $slList, array $bList, array &$distMe
         $dfs = static function (int $u) use (&$dfs, &$adj, &$bToSl, &$visited, &$bList, &$slList): bool {
             $uDist = $slList[$u];
             foreach ($adj[$u] as $v) {
-                if (isset($visited[$v])) continue;
+                if (isset($visited[$v]))
+                    continue;
                 $visited[$v] = true;
                 $vRun = $bList[$v]['run'];
                 $conflict = false;
@@ -516,7 +570,8 @@ function sch_can_match_slices_by_day(array $slList, array $bList, array &$distMe
                         }
                     }
                 }
-                if ($conflict) continue;
+                if ($conflict)
+                    continue;
                 if ($bToSl[$v] === -1 || $dfs($bToSl[$v])) {
                     $bToSl[$v] = $u;
                     return true;
@@ -524,7 +579,8 @@ function sch_can_match_slices_by_day(array $slList, array $bList, array &$distMe
             }
             return false;
         };
-        if (!$dfs($i)) return false;
+        if (!$dfs($i))
+            return false;
     }
     return true;
 }
@@ -532,7 +588,8 @@ function sch_can_match_slices_by_day(array $slList, array $bList, array &$distMe
 /**
  * Analisis kapasitas run dan guru ketat lintas kelas sebelum membentuk template blok per kelas.
  */
-function sch_prepare_init_plan(array &$ctx): array {
+function sch_prepare_init_plan(array &$ctx): array
+{
     $runs = &$ctx['runs'];
     $distMeta = &$ctx['distMeta'];
     $guruKes = &$ctx['guruKes'];
@@ -547,25 +604,31 @@ function sch_prepare_init_plan(array &$ctx): array {
     $len2Runs = [];
     foreach ($runs as $rIdx => $r) {
         $l = count($r['slots']);
-        if ($l === 4) $len4Runs[] = $rIdx;
-        elseif ($l === 3) $len3Runs[] = $rIdx;
-        elseif ($l === 2) $len2Runs[] = $rIdx;
+        if ($l === 4)
+            $len4Runs[] = $rIdx;
+        elseif ($l === 3)
+            $len3Runs[] = $rIdx;
+        elseif ($l === 2)
+            $len2Runs[] = $rIdx;
     }
 
     $guruLoad = [];
     $guruDists = [];
     $guruNeed3Dists = [];
     foreach ($distMeta as $d => $m) {
-        if ($d === 0) continue;
+        if ($d === 0)
+            continue;
         $g = $m['guru_id'];
         $guruLoad[$g] = ($guruLoad[$g] ?? 0) + $m['jp'];
         $guruDists[$g][] = $d;
-        if ($m['jp'] === 3 || $m['jp'] === 5) $guruNeed3Dists[$g][] = $d;
+        if ($m['jp'] === 3 || $m['jp'] === 5)
+            $guruNeed3Dists[$g][] = $d;
     }
 
     // Deteksi run len-2 yang harus dipecah [1,1] untuk guru slack <= 1 yang hanya punya 1 slot di run tersebut
     $classForceLen2Split = [];
-    foreach ($kelasIds as $kId) $classForceLen2Split[$kId] = [];
+    foreach ($kelasIds as $kId)
+        $classForceLen2Split[$kId] = [];
     foreach ($len2Runs as $rIdx) {
         $sl = $runs[$rIdx]['slots'];
         $sA = $sl[0];
@@ -573,14 +636,16 @@ function sch_prepare_init_plan(array &$ctx): array {
         $rHari = $slotHari[$sA];
         foreach ($guruLoad as $g => $load) {
             $avail = count($guruKesList[$g] ?? []);
-            if ($avail - $load > 1) continue;
+            if ($avail - $load > 1)
+                continue;
             $hasA = isset($guruKes[$g][$sA]);
             $hasB = isset($guruKes[$g][$sB]);
             if ($hasA !== $hasB) {
                 $candClasses = [];
                 foreach ($guruDists[$g] ?? [] as $d) {
                     $mD = $distMeta[$d];
-                    if ($mD['is_pjok'] || !in_array($mD['jp'], [1, 3, 4, 5], true)) continue;
+                    if ($mD['is_pjok'] || !in_array($mD['jp'], [1, 3, 4, 5], true))
+                        continue;
                     $kId = $mD['kelas_id'];
                     $blocked = false;
                     $other1Cap = 0;
@@ -590,14 +655,16 @@ function sch_prepare_init_plan(array &$ctx): array {
                         if ($d2 !== $d && !$m2['is_pjok'] && in_array($m2['jp'], [1, 3, 5], true) && isset($guruHariKes[$g2][$rHari])) {
                             $other1Cap++;
                         }
-                        if ($g2 === $g) continue;
+                        if ($g2 === $g)
+                            continue;
                         $av2 = count($guruKesList[$g2] ?? []);
                         if ($av2 - ($guruLoad[$g2] ?? 0) === 0 && isset($guruKes[$g2][$sA]) && isset($guruKes[$g2][$sB])) {
                             $blocked = true;
                             break;
                         }
                     }
-                    if (!$blocked && $other1Cap >= 1) $candClasses[] = $kId;
+                    if (!$blocked && $other1Cap >= 1)
+                        $candClasses[] = $kId;
                 }
                 if (!empty($candClasses)) {
                     $pickK = $candClasses[array_rand($candClasses)];
@@ -621,18 +688,26 @@ function sch_prepare_init_plan(array &$ctx): array {
             $a0 = isset($guruKes[$g][$sl[0]]);
             $a1 = isset($guruKes[$g][$sl[1]]);
             $a2 = isset($guruKes[$g][$sl[2]]);
-            if ($a2) $availEnd++;
+            if ($a2)
+                $availEnd++;
             $hasGe3 = false;
             foreach ($guruDists[$g] ?? [] as $d) {
-                if ($distMeta[$d]['jp'] >= 3) { $hasGe3 = true; break; }
+                if ($distMeta[$d]['jp'] >= 3) {
+                    $hasGe3 = true;
+                    break;
+                }
             }
             if ($a0 && $a1 && $a2 && $hasGe3) {
                 $cap3++;
             } else {
-                if (!$hasGe3 && $a1 && $a2) $only2AtEnd++;
-                if ($a2 && $a1 && !$a0) $only2AtEnd++;
-                if ($a0 && !$a1 && !$a2) $only1AtStart++;
-                if (!$hasGe3 && $a0 && $a1) $only2AtStart++;
+                if (!$hasGe3 && $a1 && $a2)
+                    $only2AtEnd++;
+                if ($a2 && $a1 && !$a0)
+                    $only2AtEnd++;
+                if ($a0 && !$a1 && !$a2)
+                    $only1AtStart++;
+                if (!$hasGe3 && $a0 && $a1)
+                    $only2AtStart++;
             }
         }
         $neededSplits = max(0, $nClasses - $cap3);
@@ -646,7 +721,8 @@ function sch_prepare_init_plan(array &$ctx): array {
     }
 
     $classForceSplitRun = [];
-    foreach ($kelasIds as $kId) $classForceSplitRun[$kId] = [];
+    foreach ($kelasIds as $kId)
+        $classForceSplitRun[$kId] = [];
     foreach ($splitRunCounts as $rIdx => $needSplits) {
         $sl = $runs[$rIdx]['slots'];
         $rHari = $slotHari[$sl[0]];
@@ -658,7 +734,8 @@ function sch_prepare_init_plan(array &$ctx): array {
             foreach ($ctx['kelasDists'][$kId] as $d) {
                 $m = $distMeta[$d];
                 $g = $m['guru_id'];
-                if ($m['jp'] === 3 && !$m['is_pjok']) $extra3++;
+                if ($m['jp'] === 3 && !$m['is_pjok'])
+                    $extra3++;
                 if (!$m['is_pjok'] && in_array($m['jp'], [1, 3, 5], true) && isset($guruHariKes[$g][$rHari])) {
                     $day1Cap++;
                 }
@@ -667,11 +744,13 @@ function sch_prepare_init_plan(array &$ctx): array {
                     $a0 = isset($guruKes[$g][$sl[0]]);
                     $a1 = isset($guruKes[$g][$sl[1]]);
                     $a2 = isset($guruKes[$g][$sl[2]]);
-                    if (($a0 && !$a1 && !$a2) || (!$a0 && $a1 && $a2)) $score += 100;
+                    if (($a0 && !$a1 && !$a2) || (!$a0 && $a1 && $a2))
+                        $score += 100;
                 }
             }
             // Hanya pecah run len-3 di kelas yang memiliki guru 1-JP / 3-JP / 5-JP aktif pada hari tersebut
-            if ($day1Cap === 0) continue;
+            if ($day1Cap === 0)
+                continue;
             $score += $day1Cap * 10 + $extra3 * 2 + mt_rand(0, 3);
             $scored[] = ['k' => $kId, 'score' => $score];
         }
@@ -697,7 +776,8 @@ function sch_prepare_init_plan(array &$ctx): array {
  * Bentuk template pemecahan slice & target blok slot untuk satu kelas
  * dengan jaminan kecocokan kesediaan hari (guruHariKes) 100%.
  */
-function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan = null): array {
+function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan = null): array
+{
     if ($plan === null) {
         $plan = sch_prepare_init_plan($ctx);
     }
@@ -720,25 +800,42 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
     $forceSplitLen3 = $plan['classForceSplitRun'][$kId] ?? [];
     $forceSplitLen2 = $plan['classForceLen2Split'][$kId] ?? [];
 
-    $j1 = []; $j2 = []; $j3 = []; $j4 = []; $j5 = []; $pjok = null;
+    $j1 = [];
+    $j2 = [];
+    $j3 = [];
+    $j4 = [];
+    $j5 = [];
+    $pjok = null;
     foreach ($dists as $d) {
         $m = $distMeta[$d];
-        if ($m['is_pjok']) $pjok = $d;
-        elseif ($m['jp'] === 1) $j1[] = $d;
-        elseif ($m['jp'] === 2) $j2[] = $d;
-        elseif ($m['jp'] === 3) $j3[] = $d;
-        elseif ($m['jp'] === 4) $j4[] = $d;
-        elseif ($m['jp'] === 5) $j5[] = $d;
+        if ($m['is_pjok'])
+            $pjok = $d;
+        elseif ($m['jp'] === 1)
+            $j1[] = $d;
+        elseif ($m['jp'] === 2)
+            $j2[] = $d;
+        elseif ($m['jp'] === 3)
+            $j3[] = $d;
+        elseif ($m['jp'] === 4)
+            $j4[] = $d;
+        elseif ($m['jp'] === 5)
+            $j5[] = $d;
     }
 
-    $s3 = []; $s2 = []; $s1 = [];
+    $s3 = [];
+    $s2 = [];
+    $s1 = [];
     if ($pjok !== null) {
         $jp = $distMeta[$pjok]['jp'];
-        if ($jp === 2) $s2[] = $pjok;
-        else $s3[] = $pjok;
+        if ($jp === 2)
+            $s2[] = $pjok;
+        else
+            $s3[] = $pjok;
     }
-    foreach ($j1 as $d) $s1[] = $d;
-    foreach ($j2 as $d) $s2[] = $d;
+    foreach ($j1 as $d)
+        $s1[] = $d;
+    foreach ($j2 as $d)
+        $s2[] = $d;
 
     // Guru tanpa kesediaan 3-blok berurutan wajib dipecah ke [2, 1] / [2, 2, 1] sejak awal
     $forcedSplits35 = [];
@@ -749,19 +846,34 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
         }
     }
     foreach ($j3 as $d) {
-        if (isset($forcedSplits35[$d])) { $s2[] = $d; $s1[] = $d; }
-        else $s3[] = $d;
+        if (isset($forcedSplits35[$d])) {
+            $s2[] = $d;
+            $s1[] = $d;
+        } else
+            $s3[] = $d;
     }
-    foreach ($j4 as $d) { $s2[] = $d; $s2[] = $d; }
+    foreach ($j4 as $d) {
+        $s2[] = $d;
+        $s2[] = $d;
+    }
     foreach ($j5 as $d) {
-        if (isset($forcedSplits35[$d])) { $s2[] = $d; $s2[] = $d; $s1[] = $d; }
-        else { $s3[] = $d; $s2[] = $d; }
+        if (isset($forcedSplits35[$d])) {
+            $s2[] = $d;
+            $s2[] = $d;
+            $s1[] = $d;
+        } else {
+            $s3[] = $d;
+            $s2[] = $d;
+        }
     }
 
     usort($s3, static function ($da, $db) use (&$distMeta, &$guruTriples, &$guruNeed3Dists) {
-        $ma = $distMeta[$da]; $mb = $distMeta[$db];
-        if ($ma['is_pjok'] !== $mb['is_pjok']) return $ma['is_pjok'] ? -1 : 1;
-        $ga = $ma['guru_id']; $gb = $mb['guru_id'];
+        $ma = $distMeta[$da];
+        $mb = $distMeta[$db];
+        if ($ma['is_pjok'] !== $mb['is_pjok'])
+            return $ma['is_pjok'] ? -1 : 1;
+        $ga = $ma['guru_id'];
+        $gb = $mb['guru_id'];
         $ra = count($guruTriples[$ga] ?? []) - count($guruNeed3Dists[$ga] ?? []);
         $rb = count($guruTriples[$gb] ?? []) - count($guruNeed3Dists[$gb] ?? []);
         return $rb <=> $ra;
@@ -799,7 +911,8 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
         foreach ([3, 5] as $prefJp) {
             for ($i = count($s3) - 1; $i >= 0; $i--) {
                 $d = $s3[$i];
-                if ($distMeta[$d]['jp'] !== $prefJp || $distMeta[$d]['is_pjok']) continue;
+                if ($distMeta[$d]['jp'] !== $prefJp || $distMeta[$d]['is_pjok'])
+                    continue;
                 $g = $distMeta[$d]['guru_id'];
                 foreach ($needDay1 as $h => $cnt) {
                     if ($cnt > 0 && isset($guruHariKes[$g][$h])) {
@@ -822,7 +935,8 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
                 }
             }
         }
-        if ($pickedIdx === -1) break;
+        if ($pickedIdx === -1)
+            break;
         $dPick = $s3[$pickedIdx];
         array_splice($s3, $pickedIdx, 1);
         $s2[] = $dPick;
@@ -854,7 +968,8 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
                 $s3[$swapS3Idx] = $dToMerge;
                 array_splice($s1, $mergeS1Idx, 1);
                 $s2Idx = array_search($dToMerge, $s2, true);
-                if ($s2Idx !== false) array_splice($s2, $s2Idx, 1);
+                if ($s2Idx !== false)
+                    array_splice($s2, $s2Idx, 1);
                 $s2[] = $dToSplit;
                 $s1[] = $dToSplit;
                 $remNeed--;
@@ -875,37 +990,44 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
     $c3 = count($s3);
     $c1 = count($s1);
     $k2 = count($forceSplitLen2);
-    $k3 = max(0, (int)floor(($nLen3 - 2 * $k2 - ($c3 - $c1)) / 2));
+    $k3 = max(0, (int) floor(($nLen3 - 2 * $k2 - ($c3 - $c1)) / 2));
     $k4 = max(0, $c1 - $k3 - 2 * $k2);
 
     $len4Scored = [];
     foreach ($len4Runs as $rIdx) {
         $sl = $runs[$rIdx]['slots'];
         $rHari = $slotHari[$sl[0]];
-        $want22 = 0; $want31 = 0;
+        $want22 = 0;
+        $want31 = 0;
         $s1DayCompat = 0;
         foreach ($s1 as $d1) {
-            if (isset($guruHariKes[$distMeta[$d1]['guru_id']][$rHari])) $s1DayCompat++;
+            if (isset($guruHariKes[$distMeta[$d1]['guru_id']][$rHari]))
+                $s1DayCompat++;
         }
         foreach ($dists as $d) {
             $g = $distMeta[$d]['guru_id'];
             $slack = count($guruKesList[$g] ?? []) - ($guruLoad[$g] ?? 0);
-            if ($slack > 5) continue;
-            $a0 = isset($guruKes[$g][$sl[0]]); $a1 = isset($guruKes[$g][$sl[1]]);
-            $a2 = isset($guruKes[$g][$sl[2]]); $a3 = isset($guruKes[$g][$sl[3]]);
-            $cnt = ($a0?1:0) + ($a1?1:0) + ($a2?1:0) + ($a3?1:0);
-            if ($cnt === 2 && (($a0 && $a1) || ($a2 && $a3))) $want22 += (6 - $slack);
-            if ($cnt === 3) $want31 += (6 - $slack);
+            if ($slack > 5)
+                continue;
+            $a0 = isset($guruKes[$g][$sl[0]]);
+            $a1 = isset($guruKes[$g][$sl[1]]);
+            $a2 = isset($guruKes[$g][$sl[2]]);
+            $a3 = isset($guruKes[$g][$sl[3]]);
+            $cnt = ($a0 ? 1 : 0) + ($a1 ? 1 : 0) + ($a2 ? 1 : 0) + ($a3 ? 1 : 0);
+            if ($cnt === 2 && (($a0 && $a1) || ($a2 && $a3)))
+                $want22 += (6 - $slack);
+            if ($cnt === 3)
+                $want31 += (6 - $slack);
         }
         $dayBonus = ($s1DayCompat > 0) ? ($s1DayCompat * 20) : -5000;
         $len4Scored[] = ['rIdx' => $rIdx, 'pref31' => ($want31 - $want22) + $dayBonus];
     }
     usort($len4Scored, static fn($a, $b) => $b['pref31'] <=> $a['pref31']);
 
-    $buildBlocksFromSplits = static function (array $split4Set, array $split3Set, array $split2Set) use (
-        &$runs, &$len4Runs, &$len3Runs, &$len2Runs, &$dists, &$distMeta, &$guruKes, &$guruKesList, &$guruLoad, &$splitRunOrient
-    ): array {
-        $blocks3 = []; $blocks2 = []; $blocks1 = [];
+    $buildBlocksFromSplits = static function (array $split4Set, array $split3Set, array $split2Set) use (&$runs, &$len4Runs, &$len3Runs, &$len2Runs, &$dists, &$distMeta, &$guruKes, &$guruKesList, &$guruLoad, &$splitRunOrient): array {
+        $blocks3 = [];
+        $blocks2 = [];
+        $blocks1 = [];
         foreach ($len4Runs as $rIdx) {
             $sl = $runs[$rIdx]['slots'];
             if (isset($split4Set[$rIdx])) {
@@ -936,8 +1058,10 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
                     $g = $distMeta[$d]['guru_id'];
                     $slack = count($guruKesList[$g] ?? []) - ($guruLoad[$g] ?? 0);
                     if ($slack <= 3) {
-                        if (isset($guruKes[$g][$sl[1]]) && isset($guruKes[$g][$sl[2]]) && !isset($guruKes[$g][$sl[0]])) $use12 = true;
-                        if (isset($guruKes[$g][$sl[0]]) && !isset($guruKes[$g][$sl[1]]) && !isset($guruKes[$g][$sl[2]])) $use12 = true;
+                        if (isset($guruKes[$g][$sl[1]]) && isset($guruKes[$g][$sl[2]]) && !isset($guruKes[$g][$sl[0]]))
+                            $use12 = true;
+                        if (isset($guruKes[$g][$sl[0]]) && !isset($guruKes[$g][$sl[1]]) && !isset($guruKes[$g][$sl[2]]))
+                            $use12 = true;
                     }
                 }
                 if ($use12) {
@@ -976,7 +1100,8 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
         }
     }
     foreach ($len3Runs as $rIdx) {
-        if ($remK3 <= 0) break;
+        if ($remK3 <= 0)
+            break;
         if (!isset($split3Set[$rIdx])) {
             $split3Set[$rIdx] = true;
             $remK3--;
@@ -996,7 +1121,8 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
     if (!$allDayMatchOk($s3, $s2, $s1, $blocks3, $blocks2, $blocks1) && !empty($split4Set)) {
         foreach (array_keys($split4Set) as $rOld) {
             foreach ($len4Runs as $rNew) {
-                if (isset($split4Set[$rNew])) continue;
+                if (isset($split4Set[$rNew]))
+                    continue;
                 $try4 = $split4Set;
                 unset($try4[$rOld]);
                 $try4[$rNew] = true;
@@ -1014,7 +1140,8 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
     if (!$allDayMatchOk($s3, $s2, $s1, $blocks3, $blocks2, $blocks1) && !empty($split3Set)) {
         foreach (array_keys($split3Set) as $rOld) {
             foreach ($len3Runs as $rNew) {
-                if (isset($split3Set[$rNew])) continue;
+                if (isset($split3Set[$rNew]))
+                    continue;
                 $try3 = $split3Set;
                 unset($try3[$rOld]);
                 $try3[$rNew] = true;
@@ -1033,18 +1160,24 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
         foreach (array_keys($split3Set) as $rOld) {
             for ($i = count($s1) - 1; $i >= 0; $i--) {
                 $dMerge = $s1[$i];
-                if ($distMeta[$dMerge]['is_pjok'] || !in_array($distMeta[$dMerge]['jp'], [3, 5], true) || empty($guruDayTriples[$distMeta[$dMerge]['guru_id']])) continue;
-                $tryS3 = $s3; $tryS3[] = $dMerge;
-                $tryS1 = $s1; array_splice($tryS1, $i, 1);
+                if ($distMeta[$dMerge]['is_pjok'] || !in_array($distMeta[$dMerge]['jp'], [3, 5], true) || empty($guruDayTriples[$distMeta[$dMerge]['guru_id']]))
+                    continue;
+                $tryS3 = $s3;
+                $tryS3[] = $dMerge;
+                $tryS1 = $s1;
+                array_splice($tryS1, $i, 1);
                 $tryS2 = $s2;
                 $idx2 = array_search($dMerge, $tryS2, true);
-                if ($idx2 === false) continue;
+                if ($idx2 === false)
+                    continue;
                 array_splice($tryS2, $idx2, 1);
                 $try3 = $split3Set;
                 unset($try3[$rOld]);
                 [$tb3, $tb2, $tb1] = $buildBlocksFromSplits($split4Set, $try3, $split2Set);
                 if ($allDayMatchOk($tryS3, $tryS2, $tryS1, $tb3, $tb2, $tb1)) {
-                    $s3 = $tryS3; $s2 = $tryS2; $s1 = $tryS1;
+                    $s3 = $tryS3;
+                    $s2 = $tryS2;
+                    $s1 = $tryS1;
                     $split3Set = $try3;
                     [$blocks3, $blocks2, $blocks1] = [$tb3, $tb2, $tb1];
                     break 2;
@@ -1057,18 +1190,25 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
     for ($repStep = 0; $repStep < 2 && !$allDayMatchOk($s3, $s2, $s1, $blocks3, $blocks2, $blocks1); $repStep++) {
         $repaired = false;
         foreach ($len3Runs as $rNew) {
-            if (isset($split3Set[$rNew])) continue;
+            if (isset($split3Set[$rNew]))
+                continue;
             for ($i = count($s3) - 1; $i >= 0; $i--) {
                 $dSplit = $s3[$i];
-                if ($distMeta[$dSplit]['is_pjok'] || !in_array($distMeta[$dSplit]['jp'], [3, 5], true)) continue;
-                $tryS3 = $s3; array_splice($tryS3, $i, 1);
-                $tryS2 = $s2; $tryS2[] = $dSplit;
-                $tryS1 = $s1; $tryS1[] = $dSplit;
+                if ($distMeta[$dSplit]['is_pjok'] || !in_array($distMeta[$dSplit]['jp'], [3, 5], true))
+                    continue;
+                $tryS3 = $s3;
+                array_splice($tryS3, $i, 1);
+                $tryS2 = $s2;
+                $tryS2[] = $dSplit;
+                $tryS1 = $s1;
+                $tryS1[] = $dSplit;
                 $try3 = $split3Set;
                 $try3[$rNew] = true;
                 [$tb3, $tb2, $tb1] = $buildBlocksFromSplits($split4Set, $try3, $split2Set);
                 if ($allDayMatchOk($tryS3, $tryS2, $tryS1, $tb3, $tb2, $tb1)) {
-                    $s3 = $tryS3; $s2 = $tryS2; $s1 = $tryS1;
+                    $s3 = $tryS3;
+                    $s2 = $tryS2;
+                    $s1 = $tryS1;
                     $split3Set = $try3;
                     [$blocks3, $blocks2, $blocks1] = [$tb3, $tb2, $tb1];
                     $repaired = true;
@@ -1076,7 +1216,8 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
                 }
             }
         }
-        if (!$repaired) break;
+        if (!$repaired)
+            break;
     }
 
     return [
@@ -1093,7 +1234,8 @@ function sch_generate_class_block_template(array &$ctx, int $kId, ?array $plan =
  * Inisialisasi grid awal berbasis pencocokan blok JP kontinu (MRV Block-Matching Bipartite).
  * Jika $existingGrid diberikan (untuk auto_fill_gaps), slot valid dipertahankan dan sisanya dicocokkan.
  */
-function sch_init_grid(array &$ctx, ?array $existingGrid = null): array {
+function sch_init_grid(array &$ctx, ?array $existingGrid = null): array
+{
     $nSlots = $ctx['nSlots'];
     $distMeta = &$ctx['distMeta'];
     $guruKes = &$ctx['guruKes'];
@@ -1112,7 +1254,8 @@ function sch_init_grid(array &$ctx, ?array $existingGrid = null): array {
         // Proses kelas dengan guru paling ketat (slack terendah) terlebih dahulu
         $orderedKelas = $ctx['kelasIds'];
         usort($orderedKelas, static function ($ka, $kb) use (&$ctx, &$distMeta, &$guruLoad, &$guruKesList) {
-            $sa = 0; $sb = 0;
+            $sa = 0;
+            $sb = 0;
             foreach ($ctx['kelasDists'][$ka] as $d) {
                 $g = $distMeta[$d]['guru_id'];
                 $sa += max(0, 10 - (count($guruKesList[$g] ?? []) - ($guruLoad[$g] ?? 0)));
@@ -1146,19 +1289,26 @@ function sch_init_grid(array &$ctx, ?array $existingGrid = null): array {
                     $dayBusyList = [];
                     for ($j = 0; $j < $nB; $j++) {
                         $bHari = $slotHari[$bList[$j]['slots'][0]];
-                        if (!isset($guruHariKes[$g][$bHari])) continue;
+                        if (!isset($guruHariKes[$g][$bHari]))
+                            continue;
                         $ok = true;
                         $clash = false;
                         foreach ($bList[$j]['slots'] as $s) {
-                            if (!isset($guruKes[$g][$s])) $ok = false;
-                            if (!empty($globalGuruUsed[$g][$s])) $clash = true;
+                            if (!isset($guruKes[$g][$s]))
+                                $ok = false;
+                            if (!empty($globalGuruUsed[$g][$s]))
+                                $clash = true;
                         }
                         if ($ok) {
-                            if ($clash) $busyList[] = $j;
-                            else $freeList[] = $j;
+                            if ($clash)
+                                $busyList[] = $j;
+                            else
+                                $freeList[] = $j;
                         } else {
-                            if ($clash) $dayBusyList[] = $j;
-                            else $dayFreeList[] = $j;
+                            if ($clash)
+                                $dayBusyList[] = $j;
+                            else
+                                $dayFreeList[] = $j;
                         }
                     }
                     shuffle($freeList);
@@ -1177,21 +1327,30 @@ function sch_init_grid(array &$ctx, ?array $existingGrid = null): array {
                     $dfs = function ($u) use (&$dfs, &$adj, &$bToSl, &$visited, &$bList, &$slList): bool {
                         $uDist = $slList[$u];
                         foreach ($adj[$u] as $v) {
-                            if (isset($visited[$v])) continue;
+                            if (isset($visited[$v]))
+                                continue;
                             $visited[$v] = true;
                             $vRun = $bList[$v]['run'];
                             $conflict = false;
                             for ($otherB = 0; $otherB < count($bList); $otherB++) {
                                 if ($otherB !== $v && $bList[$otherB]['run'] === $vRun && $bToSl[$otherB] !== -1) {
-                                    if ($slList[$bToSl[$otherB]] === $uDist) { $conflict = true; break; }
+                                    if ($slList[$bToSl[$otherB]] === $uDist) {
+                                        $conflict = true;
+                                        break;
+                                    }
                                 }
                             }
-                            if ($conflict) continue;
-                            if ($bToSl[$v] === -1 || $dfs($bToSl[$v])) { $bToSl[$v] = $u; return true; }
+                            if ($conflict)
+                                continue;
+                            if ($bToSl[$v] === -1 || $dfs($bToSl[$v])) {
+                                $bToSl[$v] = $u;
+                                return true;
+                            }
                         }
                         return false;
                     };
-                    if (!$dfs($i)) $unmatched[] = $i;
+                    if (!$dfs($i))
+                        $unmatched[] = $i;
                 }
 
                 // Pass 2: Penempatan ketat berbasis kesediaan HARI (guru TIDAK BOLEH ditaruh pada hari libur/tanpa kesediaan)
@@ -1203,28 +1362,40 @@ function sch_init_grid(array &$ctx, ?array $existingGrid = null): array {
                         $dfsDay = function ($u) use (&$dfsDay, &$adjDay, &$bToSl, &$visited, &$bList, &$slList): bool {
                             $uDist = $slList[$u];
                             foreach ($adjDay[$u] as $v) {
-                                if (isset($visited[$v])) continue;
+                                if (isset($visited[$v]))
+                                    continue;
                                 $visited[$v] = true;
                                 $vRun = $bList[$v]['run'];
                                 $conflict = false;
                                 for ($otherB = 0; $otherB < count($bList); $otherB++) {
                                     if ($otherB !== $v && $bList[$otherB]['run'] === $vRun && $bToSl[$otherB] !== -1) {
-                                        if ($slList[$bToSl[$otherB]] === $uDist) { $conflict = true; break; }
+                                        if ($slList[$bToSl[$otherB]] === $uDist) {
+                                            $conflict = true;
+                                            break;
+                                        }
                                     }
                                 }
-                                if ($conflict) continue;
-                                if ($bToSl[$v] === -1 || $dfsDay($bToSl[$v])) { $bToSl[$v] = $u; return true; }
+                                if ($conflict)
+                                    continue;
+                                if ($bToSl[$v] === -1 || $dfsDay($bToSl[$v])) {
+                                    $bToSl[$v] = $u;
+                                    return true;
+                                }
                             }
                             return false;
                         };
-                        if (!$dfsDay($i)) $stillUnmatched[] = $i;
+                        if (!$dfsDay($i))
+                            $stillUnmatched[] = $i;
                     }
                     if (!empty($stillUnmatched)) {
                         $freeB = [];
-                        for ($j = 0; $j < $nB; $j++) if ($bToSl[$j] === -1) $freeB[] = $j;
+                        for ($j = 0; $j < $nB; $j++)
+                            if ($bToSl[$j] === -1)
+                                $freeB[] = $j;
                         shuffle($freeB);
                         foreach ($stillUnmatched as $idx => $u) {
-                            if (isset($freeB[$idx])) $bToSl[$freeB[$idx]] = $u;
+                            if (isset($freeB[$idx]))
+                                $bToSl[$freeB[$idx]] = $u;
                         }
                     }
                 }
@@ -1307,7 +1478,8 @@ function sch_init_grid(array &$ctx, ?array $existingGrid = null): array {
 
         $tokens = [];
         foreach ($remCounts as $d => $cnt) {
-            for ($i = 0; $i < $cnt; $i++) $tokens[] = $d;
+            for ($i = 0; $i < $cnt; $i++)
+                $tokens[] = $d;
         }
         $nFree = count($freeSlots);
         while (count($tokens) < $nFree) {
@@ -1327,14 +1499,16 @@ function sch_init_grid(array &$ctx, ?array $existingGrid = null): array {
             $g = $distMeta[$d]['guru_id'];
             $adj = [];
             foreach ($guruKesList[$g] ?? [] as $s) {
-                if (isset($freeSlotSet[$s])) $adj[] = $s;
+                if (isset($freeSlotSet[$s]))
+                    $adj[] = $s;
             }
             shuffle($adj);
             $tokAdj[$ti] = $adj;
 
             $dAdj = [];
             foreach ($guruDaySlots[$g] ?? [] as $s) {
-                if (isset($freeSlotSet[$s]) && !isset($guruKes[$g][$s])) $dAdj[] = $s;
+                if (isset($freeSlotSet[$s]) && !isset($guruKes[$g][$s]))
+                    $dAdj[] = $s;
             }
             shuffle($dAdj);
             $tokDayAdj[$ti] = array_merge($adj, $dAdj);
@@ -1345,7 +1519,8 @@ function sch_init_grid(array &$ctx, ?array $existingGrid = null): array {
             $visited = [];
             $dfs = function ($u) use (&$dfs, &$tokAdj, &$slotToTok, &$visited): bool {
                 foreach ($tokAdj[$u] as $s) {
-                    if (isset($visited[$s])) continue;
+                    if (isset($visited[$s]))
+                        continue;
                     $visited[$s] = true;
                     if ($slotToTok[$s] === -1 || $dfs($slotToTok[$s])) {
                         $slotToTok[$s] = $u;
@@ -1366,7 +1541,8 @@ function sch_init_grid(array &$ctx, ?array $existingGrid = null): array {
                 $visited = [];
                 $dfsDay = function ($u) use (&$dfsDay, &$tokDayAdj, &$slotToTok, &$visited): bool {
                     foreach ($tokDayAdj[$u] as $s) {
-                        if (isset($visited[$s])) continue;
+                        if (isset($visited[$s]))
+                            continue;
                         $visited[$s] = true;
                         if ($slotToTok[$s] === -1 || $dfsDay($slotToTok[$s])) {
                             $slotToTok[$s] = $u;
@@ -1382,7 +1558,8 @@ function sch_init_grid(array &$ctx, ?array $existingGrid = null): array {
             if (!empty($stillUnmatched)) {
                 $remFree = [];
                 foreach ($slotToTok as $s => $ti) {
-                    if ($ti === -1) $remFree[] = $s;
+                    if ($ti === -1)
+                        $remFree[] = $s;
                 }
                 shuffle($remFree);
                 foreach ($stillUnmatched as $idx => $ti) {
@@ -1409,7 +1586,8 @@ function sch_init_grid(array &$ctx, ?array $existingGrid = null): array {
  *   Fase 2: Resolusi bentrok guru menuju 0 sambil mengunci ketat rules JP (blk=0, pjok=0)
  *   Fase 3: Strict Polish (menjaga cl=0, blk=0, pjok=0 sambil menekan pelanggaran kesediaan & pemecahan hari)
  */
-function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $stage1Budget = 6.5, float $stage2Budget = 3.0): array {
+function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $stage1Budget = 6.5, float $stage2Budget = 3.0): array
+{
     $t0 = microtime(true);
     $totalBudget = max(2.0, $stage1Budget + $stage2Budget);
     $nSlots = $ctx['nSlots'];
@@ -1438,25 +1616,30 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
     $guruCnt = [];
     $distSlots = [];
     foreach ($distMeta as $d => $m) {
-        if ($d > 0) $distSlots[$d] = [];
+        if ($d > 0)
+            $distSlots[$d] = [];
         $g = $m['guru_id'];
-        if (!isset($guruCnt[$g])) $guruCnt[$g] = array_fill(0, $nSlots, 0);
+        if (!isset($guruCnt[$g]))
+            $guruCnt[$g] = array_fill(0, $nSlots, 0);
     }
 
     $distBlk = [0 => 0];
     $distPjok = [0 => 0];
     $distSd = [0 => 0];
-    $totDayViol = 0; $totKes = 0; $totCl = 0; $totBlk = 0; $totPjok = 0; $totSd = 0;
+    $totDayViol = 0;
+    $totKes = 0;
+    $totCl = 0;
+    $totBlk = 0;
+    $totPjok = 0;
+    $totSd = 0;
 
-    $computeGridState = static function (array $sourceGrid) use (
-        &$grid, &$guruCnt, &$distSlots, &$kelasIds, &$distMeta,
-        &$distBlk, &$distPjok, &$distSd, &$totDayViol, &$totKes, &$totCl, &$totBlk, &$totPjok, &$totSd,
-        &$guruKes, &$guruHariKes, &$slotRun, &$slotHari, $nSlots
-    ): void {
+    $computeGridState = static function (array $sourceGrid) use (&$grid, &$guruCnt, &$distSlots, &$kelasIds, &$distMeta, &$distBlk, &$distPjok, &$distSd, &$totDayViol, &$totKes, &$totCl, &$totBlk, &$totPjok, &$totSd, &$guruKes, &$guruHariKes, &$slotRun, &$slotHari, $nSlots): void {
         $grid = $sourceGrid;
-        foreach ($guruCnt as &$arr) $arr = array_fill(0, $nSlots, 0);
+        foreach ($guruCnt as &$arr)
+            $arr = array_fill(0, $nSlots, 0);
         unset($arr);
-        foreach ($distSlots as &$arr) $arr = [];
+        foreach ($distSlots as &$arr)
+            $arr = [];
         unset($arr);
 
         $totDayViol = 0;
@@ -1468,21 +1651,27 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
                     $distSlots[$d][] = $s;
                     $g = $distMeta[$d]['guru_id'];
                     $guruCnt[$g][$s]++;
-                    if (!isset($guruKes[$g][$s])) $totKes++;
-                    if (!isset($guruHariKes[$g][$slotHari[$s]])) $totDayViol++;
+                    if (!isset($guruKes[$g][$s]))
+                        $totKes++;
+                    if (!isset($guruHariKes[$g][$slotHari[$s]]))
+                        $totDayViol++;
                 }
             }
         }
 
         $totCl = 0;
         foreach ($guruCnt as $g => $arr) {
-            if ($g === 0) continue;
+            if ($g === 0)
+                continue;
             for ($s = 0; $s < $nSlots; $s++) {
-                if ($arr[$s] > 1) $totCl += ($arr[$s] - 1);
+                if ($arr[$s] > 1)
+                    $totCl += ($arr[$s] - 1);
             }
         }
 
-        $totBlk = 0; $totPjok = 0; $totSd = 0;
+        $totBlk = 0;
+        $totPjok = 0;
+        $totSd = 0;
         foreach ($distSlots as $d => $sl) {
             [$b, $pv, $sd] = sch_eval_dist_slots($d, $sl, $distMeta, $slotRun, $slotHari);
             $distBlk[$d] = $b;
@@ -1502,18 +1691,14 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
     $bestGrid = $grid;
     $isBetter = static fn(array $a, array $b): bool => ($a < $b);
 
-    $W_DAY  = 12000;
+    $W_DAY = 12000;
     $W_PJOK = 2500;
-    $W_BLK  = 1100;
-    $W_CL   = 360;
-    $W_KES  = 650;
-    $W_SD   = 8;
+    $W_BLK = 1100;
+    $W_CL = 360;
+    $W_KES = 650;
+    $W_SD = 8;
 
-    $applyPerm = function (int $k, array $srcSlots, array $dstSlots, float $T, int $mode) use (
-        &$grid, &$distMeta, &$guruKes, &$guruHariKes, &$guruCnt, &$distSlots, &$distBlk, &$distPjok, &$distSd,
-        &$totDayViol, &$totKes, &$totCl, &$totBlk, &$totPjok, &$totSd, &$slotRun, &$slotHari,
-        &$W_DAY, &$W_KES, &$W_CL, &$W_PJOK, &$W_BLK, &$W_SD, &$bestScore, &$bestGrid, $isBetter
-    ): bool {
+    $applyPerm = function (int $k, array $srcSlots, array $dstSlots, float $T, int $mode) use (&$grid, &$distMeta, &$guruKes, &$guruHariKes, &$guruCnt, &$distSlots, &$distBlk, &$distPjok, &$distSd, &$totDayViol, &$totKes, &$totCl, &$totBlk, &$totPjok, &$totSd, &$slotRun, &$slotHari, &$W_DAY, &$W_KES, &$W_CL, &$W_PJOK, &$W_BLK, &$W_SD, &$bestScore, &$bestGrid, $isBetter): bool {
         $len = count($srcSlots);
         $dArr = [];
         $changed = false;
@@ -1523,7 +1708,8 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
         for ($i = 0; $i < $len; $i++) {
             $d = $grid[$k][$srcSlots[$i]];
             $dArr[$i] = $d;
-            if ($d !== $grid[$k][$dstSlots[$i]]) $changed = true;
+            if ($d !== $grid[$k][$dstSlots[$i]])
+                $changed = true;
             $g = $distMeta[$d]['guru_id'];
             if ($d > 0) {
                 $okDaySrc = isset($guruHariKes[$g][$slotHari[$srcSlots[$i]]]) ? 1 : 0;
@@ -1535,9 +1721,11 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
                 $dKes += ($okSrc - $okDst);
             }
         }
-        if (!$changed) return false;
+        if (!$changed)
+            return false;
         // Kunci mutlak: jangan pernah menaruh guru pada hari tanpa kesediaan/distribusi!
-        if ($dDayViol > 0 && ($totDayViol === 0 || $mode >= 1)) return false;
+        if ($dDayViol > 0 && ($totDayViol === 0 || $mode >= 1))
+            return false;
 
         $touchedG = [];
         for ($i = 0; $i < $len; $i++) {
@@ -1550,25 +1738,32 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
         $dCl = 0;
         foreach ($touchedG as $g => $sDeltas) {
             foreach ($sDeltas as $s => $chg) {
-                if ($chg === 0) continue;
+                if ($chg === 0)
+                    continue;
                 $old = $guruCnt[$g][$s];
                 $new = $old + $chg;
                 $dCl += ($new > 1 ? $new - 1 : 0) - ($old > 1 ? $old - 1 : 0);
             }
         }
-        if ($mode === 2 && $dCl > 0) return false;
+        if ($mode === 2 && $dCl > 0)
+            return false;
 
         $aff = [];
         for ($i = 0; $i < $len; $i++) {
-            if ($dArr[$i] > 0) $aff[$dArr[$i]] = true;
+            if ($dArr[$i] > 0)
+                $aff[$dArr[$i]] = true;
         }
         $newSlotsMap = [];
-        foreach ($aff as $d => $_) $newSlotsMap[$d] = $distSlots[$d];
+        foreach ($aff as $d => $_)
+            $newSlotsMap[$d] = $distSlots[$d];
         for ($i = 0; $i < $len; $i++) {
             $d = $dArr[$i];
             if ($d > 0) {
                 foreach ($newSlotsMap[$d] as $idx => $v) {
-                    if ($v === $srcSlots[$i]) { $newSlotsMap[$d][$idx] = -1000 - $i; break; }
+                    if ($v === $srcSlots[$i]) {
+                        $newSlotsMap[$d][$idx] = -1000 - $i;
+                        break;
+                    }
                 }
             }
         }
@@ -1576,12 +1771,18 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
             $d = $dArr[$i];
             if ($d > 0) {
                 foreach ($newSlotsMap[$d] as $idx => $v) {
-                    if ($v === -1000 - $i) { $newSlotsMap[$d][$idx] = $dstSlots[$i]; break; }
+                    if ($v === -1000 - $i) {
+                        $newSlotsMap[$d][$idx] = $dstSlots[$i];
+                        break;
+                    }
                 }
             }
         }
 
-        $dBlk = 0; $dPjok = 0; $dSd = 0; $newEval = [];
+        $dBlk = 0;
+        $dPjok = 0;
+        $dSd = 0;
+        $newEval = [];
         foreach ($aff as $d => $_) {
             [$nb, $npv, $nsd] = sch_eval_dist_slots($d, $newSlotsMap[$d], $distMeta, $slotRun, $slotHari);
             $newEval[$d] = [$nb, $npv, $nsd];
@@ -1589,16 +1790,19 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
             $dPjok += ($npv - $distPjok[$d]);
             $dSd += ($nsd - $distSd[$d]);
         }
-        if (($mode === 1 || $mode === 2) && ($dPjok > 0 || $dBlk > 0)) return false;
+        if (($mode === 1 || $mode === 2) && ($dPjok > 0 || $dBlk > 0))
+            return false;
 
         $delta = ($mode === 2)
             ? ($dDayViol * $W_DAY + $dKes * $W_KES + $dSd * $W_SD)
             : ($dDayViol * $W_DAY + $dKes * $W_KES + $dCl * $W_CL + $dPjok * $W_PJOK + $dBlk * $W_BLK + $dSd * $W_SD);
 
         if ($delta <= 0 || ($T > 0.01 && (mt_rand() / mt_getrandmax()) < exp(-$delta / $T))) {
-            for ($i = 0; $i < $len; $i++) $grid[$k][$dstSlots[$i]] = $dArr[$i];
+            for ($i = 0; $i < $len; $i++)
+                $grid[$k][$dstSlots[$i]] = $dArr[$i];
             foreach ($touchedG as $g => $sDeltas) {
-                foreach ($sDeltas as $s => $chg) $guruCnt[$g][$s] += $chg;
+                foreach ($sDeltas as $s => $chg)
+                    $guruCnt[$g][$s] += $chg;
             }
             foreach ($aff as $d => $_) {
                 $distSlots[$d] = $newSlotsMap[$d];
@@ -1627,10 +1831,13 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
 
     $swapPair = static fn(int $k, array $A, array $B, float $T, int $m): bool =>
         ($A[0] !== $A[1] && $B[0] !== $B[1] && $A[0] !== $B[0] && $A[0] !== $B[1] && $A[1] !== $B[0] && $A[1] !== $B[1])
-            && $applyPerm($k, [$A[0], $A[1], $B[0], $B[1]], [$B[0], $B[1], $A[0], $A[1]], $T, $m);
+        && $applyPerm($k, [$A[0], $A[1], $B[0], $B[1]], [$B[0], $B[1], $A[0], $A[1]], $T, $m);
 
     $swapTriple = static function (int $k, array $A, array $B, float $T, int $m) use ($applyPerm): bool {
-        foreach ($A as $sa) foreach ($B as $sb) if ($sa === $sb) return false;
+        foreach ($A as $sa)
+            foreach ($B as $sb)
+                if ($sa === $sb)
+                    return false;
         return $applyPerm($k, [$A[0], $A[1], $A[2], $B[0], $B[1], $B[2]], [$B[0], $B[1], $B[2], $A[0], $A[1], $A[2]], $T, $m);
     };
 
@@ -1639,7 +1846,8 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
 
     $getBlockAt = static function (int $k, int $s) use (&$grid, &$slotPrev, &$slotNext): array {
         $d = $grid[$k][$s];
-        if ($d === 0) return [$s];
+        if ($d === 0)
+            return [$s];
         $slots = [$s];
         $cur = $s;
         while ($slotPrev[$cur] !== -1 && $grid[$k][$slotPrev[$cur]] === $d) {
@@ -1680,14 +1888,20 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
         $blks = $getClassBlocks($k);
         $bA = null;
         foreach ($blks as $b) {
-            if (in_array($sTarget, $b['slots'], true)) { $bA = $b; break; }
+            if (in_array($sTarget, $b['slots'], true)) {
+                $bA = $b;
+                break;
+            }
         }
-        if ($bA === null) return false;
+        if ($bA === null)
+            return false;
         $sameLen = [];
         foreach ($blks as $b) {
-            if ($b['len'] === $bA['len'] && $b['d'] !== $bA['d']) $sameLen[] = $b;
+            if ($b['len'] === $bA['len'] && $b['d'] !== $bA['d'])
+                $sameLen[] = $b;
         }
-        if (empty($sameLen)) return false;
+        if (empty($sameLen))
+            return false;
         $bB = $sameLen[mt_rand(0, count($sameLen) - 1)];
         if (count($sameLen) >= 2 && mt_rand(0, 3) === 0) {
             $bC = $sameLen[mt_rand(0, count($sameLen) - 1)];
@@ -1707,18 +1921,23 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
     $tryRandomSameLenBlockSwap = static function (int $k, float $T, int $mode) use ($getClassBlocks, $applyPerm): bool {
         $blks = $getClassBlocks($k);
         $byLen = [];
-        foreach ($blks as $b) $byLen[$b['len']][] = $b;
+        foreach ($blks as $b)
+            $byLen[$b['len']][] = $b;
         $szPool = [];
         foreach ([2, 3, 1] as $sz) {
-            if (!empty($byLen[$sz]) && count($byLen[$sz]) >= 2) $szPool[] = $sz;
+            if (!empty($byLen[$sz]) && count($byLen[$sz]) >= 2)
+                $szPool[] = $sz;
         }
-        if (empty($szPool)) return false;
+        if (empty($szPool))
+            return false;
         $list = $byLen[$szPool[mt_rand(0, count($szPool) - 1)]];
         $cnt = count($list);
         $i1 = mt_rand(0, $cnt - 1);
         $i2 = mt_rand(0, $cnt - 2);
-        if ($i2 >= $i1) $i2++;
-        if ($list[$i1]['d'] === $list[$i2]['d']) return false;
+        if ($i2 >= $i1)
+            $i2++;
+        if ($list[$i1]['d'] === $list[$i2]['d'])
+            return false;
         if ($cnt >= 3 && mt_rand(0, 3) === 0) {
             $i3 = mt_rand(0, $cnt - 1);
             if ($i3 !== $i1 && $i3 !== $i2 && $list[$i3]['d'] !== $list[$i1]['d'] && $list[$i3]['d'] !== $list[$i2]['d']) {
@@ -1739,23 +1958,33 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
         $blks = $getClassBlocks($k);
         $byDist = [];
         foreach ($blks as $b) {
-            if ($b['d'] > 0) $byDist[$b['d']][] = $b;
+            if ($b['d'] > 0)
+                $byDist[$b['d']][] = $b;
         }
         $cand3 = [];
         $cand21 = [];
         foreach ($byDist as $d => $dBlks) {
             $m = $distMeta[$d];
-            if ($m['is_pjok'] || !in_array($m['jp'], [3, 5], true)) continue;
-            $has3 = null; $b2 = null; $b1 = null;
+            if ($m['is_pjok'] || !in_array($m['jp'], [3, 5], true))
+                continue;
+            $has3 = null;
+            $b2 = null;
+            $b1 = null;
             foreach ($dBlks as $b) {
-                if ($b['len'] === 3) $has3 = $b;
-                elseif ($b['len'] === 2 && $b2 === null) $b2 = $b;
-                elseif ($b['len'] === 1 && $b1 === null) $b1 = $b;
+                if ($b['len'] === 3)
+                    $has3 = $b;
+                elseif ($b['len'] === 2 && $b2 === null)
+                    $b2 = $b;
+                elseif ($b['len'] === 1 && $b1 === null)
+                    $b1 = $b;
             }
-            if ($has3 !== null) $cand3[] = ['d' => $d, 'b3' => $has3];
-            elseif ($b2 !== null && $b1 !== null) $cand21[] = ['d' => $d, 'b2' => $b2, 'b1' => $b1];
+            if ($has3 !== null)
+                $cand3[] = ['d' => $d, 'b3' => $has3];
+            elseif ($b2 !== null && $b1 !== null)
+                $cand21[] = ['d' => $d, 'b2' => $b2, 'b1' => $b1];
         }
-        if (empty($cand3) || empty($cand21)) return false;
+        if (empty($cand3) || empty($cand21))
+            return false;
         $cA = $cand3[mt_rand(0, count($cand3) - 1)];
         $cB = $cand21[mt_rand(0, count($cand21) - 1)];
         $sA = $cA['b3']['slots'];
@@ -1770,10 +1999,12 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
         }
         $lens = array_keys($runsByLen);
         $rLen = $lens[mt_rand(0, count($lens) - 1)];
-        if (count($runsByLen[$rLen]) < 2) return false;
+        if (count($runsByLen[$rLen]) < 2)
+            return false;
         $i1 = mt_rand(0, count($runsByLen[$rLen]) - 1);
         $i2 = mt_rand(0, count($runsByLen[$rLen]) - 2);
-        if ($i2 >= $i1) $i2++;
+        if ($i2 >= $i1)
+            $i2++;
         $r1 = $runsByLen[$rLen][$i1];
         $r2 = $runsByLen[$rLen][$i2];
         return $applyPerm($k, array_merge($runs[$r1]['slots'], $runs[$r2]['slots']), array_merge($runs[$r2]['slots'], $runs[$r1]['slots']), $T, $mode);
@@ -1781,24 +2012,34 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
 
     $pickCand = static function (int $g) use (&$guruKesList, $nSlots): int {
         $list = $guruKesList[$g] ?? [];
-        if (empty($list)) return mt_rand(0, $nSlots - 1);
+        if (empty($list))
+            return mt_rand(0, $nSlots - 1);
         return $list[mt_rand(0, count($list) - 1)];
     };
 
-    $refreshActiveLists = static function (array &$dayViolCells, array &$badDists, array &$clashCells, array &$kesCells, array &$sdDists) use (
-        &$distBlk, &$distSd, &$kelasIds, &$grid, &$distMeta, &$guruCnt, &$guruKes, &$guruHariKes, &$slotHari, $nSlots
-    ): void {
-        $dayViolCells = []; $badDists = []; $sdDists = []; $clashCells = []; $kesCells = [];
-        foreach ($distBlk as $d => $b) if ($b > 0) $badDists[] = $d;
-        foreach ($distSd as $d => $v) if ($v > 0) $sdDists[] = $d;
+    $refreshActiveLists = static function (array &$dayViolCells, array &$badDists, array &$clashCells, array &$kesCells, array &$sdDists) use (&$distBlk, &$distSd, &$kelasIds, &$grid, &$distMeta, &$guruCnt, &$guruKes, &$guruHariKes, &$slotHari, $nSlots): void {
+        $dayViolCells = [];
+        $badDists = [];
+        $sdDists = [];
+        $clashCells = [];
+        $kesCells = [];
+        foreach ($distBlk as $d => $b)
+            if ($b > 0)
+                $badDists[] = $d;
+        foreach ($distSd as $d => $v)
+            if ($v > 0)
+                $sdDists[] = $d;
         foreach ($kelasIds as $k) {
             for ($s = 0; $s < $nSlots; $s++) {
                 $d = $grid[$k][$s];
                 if ($d > 0) {
                     $g = $distMeta[$d]['guru_id'];
-                    if (!isset($guruHariKes[$g][$slotHari[$s]])) $dayViolCells[] = [$k, $s];
-                    if ($guruCnt[$g][$s] > 1) $clashCells[] = [$k, $s];
-                    if (!isset($guruKes[$g][$s])) $kesCells[] = [$k, $s];
+                    if (!isset($guruHariKes[$g][$slotHari[$s]]))
+                        $dayViolCells[] = [$k, $s];
+                    if ($guruCnt[$g][$s] > 1)
+                        $clashCells[] = [$k, $s];
+                    if (!isset($guruKes[$g][$s]))
+                        $kesCells[] = [$k, $s];
                 }
             }
         }
@@ -1808,47 +2049,59 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
     $p1End = $t0 + $totalBudget * 0.55;
     $itersPerCycle = 85000;
     for ($cycle = 0; $cycle < 8; $cycle++) {
-        if (microtime(true) > $p1End) break;
-        if ($bestScore === [0, 0, 0, 0, 0, 0]) break;
-        if ($cycle > 0) $computeGridState($bestGrid);
+        if (microtime(true) > $p1End)
+            break;
+        if ($bestScore === [0, 0, 0, 0, 0, 0])
+            break;
+        if ($cycle > 0)
+            $computeGridState($bestGrid);
 
-        $W_DAY  = 12000;
+        $W_DAY = 12000;
         $W_PJOK = 3200;
-        $W_KES  = ($cycle >= 3 && $bestScore[3] > 0) ? 280 : 580;
-        $W_BLK  = ($cycle >= 2) ? 2000 : 1400;
-        $W_CL   = ($cycle >= 3 && $bestScore[3] > 0) ? 780 : (($cycle >= 2 && $bestScore[3] > 0) ? 520 : 340);
+        $W_KES = ($cycle >= 3 && $bestScore[3] > 0) ? 280 : 580;
+        $W_BLK = ($cycle >= 2) ? 2000 : 1400;
+        $W_CL = ($cycle >= 3 && $bestScore[3] > 0) ? 780 : (($cycle >= 2 && $bestScore[3] > 0) ? 520 : 340);
         $Tstart = ($cycle === 0) ? 55.0 : 30.0;
         $Tend = 1.2;
         $cool = pow($Tend / $Tstart, 1.0 / $itersPerCycle);
         $T = $Tstart;
 
-        $dayViolCells = []; $badDists = []; $clashCells = []; $kesCells = []; $sdDists = [];
+        $dayViolCells = [];
+        $badDists = [];
+        $clashCells = [];
+        $kesCells = [];
+        $sdDists = [];
         $refreshActiveLists($dayViolCells, $badDists, $clashCells, $kesCells, $sdDists);
 
         for ($it = 0; $it < $itersPerCycle; $it++) {
             if (($it & 511) === 0) {
-                if (microtime(true) > $p1End) break;
+                if (microtime(true) > $p1End)
+                    break;
                 $refreshActiveLists($dayViolCells, $badDists, $clashCells, $kesCells, $sdDists);
-                if (empty($dayViolCells) && empty($clashCells) && empty($badDists) && empty($kesCells) && empty($sdDists)) break;
+                if (empty($dayViolCells) && empty($clashCells) && empty($badDists) && empty($kesCells) && empty($sdDists))
+                    break;
             }
             $r = mt_rand(0, 99);
             if (!empty($dayViolCells) && $r < 45) {
                 $dc = $dayViolCells[mt_rand(0, count($dayViolCells) - 1)];
-                $k = $dc[0]; $s1s = $dc[1];
+                $k = $dc[0];
+                $s1s = $dc[1];
                 $g1 = $distMeta[$grid[$k][$s1s]]['guru_id'];
                 if (!$trySwapSameLenBlockAt($k, $s1s, $T, 0)) {
                     $swap1($k, $s1s, $pickCand($g1), $T, 0);
                 }
             } elseif ($r < 36 && !empty($clashCells)) {
                 $cc = $clashCells[mt_rand(0, count($clashCells) - 1)];
-                $k = $cc[0]; $s1s = $cc[1];
+                $k = $cc[0];
+                $s1s = $cc[1];
                 $g1 = $distMeta[$grid[$k][$s1s]]['guru_id'];
                 $blk1 = $getBlockAt($k, $s1s);
                 $len1 = count($blk1);
                 if ($len1 === 2 && (!empty($guruPairs[$g1]) || !empty($guruDayPairs[$g1])) && mt_rand(0, 9) < 8) {
                     $pool = (!empty($guruPairs[$g1]) && mt_rand(0, 9) < 8) ? $guruPairs[$g1] : $guruDayPairs[$g1];
                     $pB = $pool[mt_rand(0, count($pool) - 1)];
-                    if (mt_rand(0, 1)) $pB = [$pB[1], $pB[0]];
+                    if (mt_rand(0, 1))
+                        $pB = [$pB[1], $pB[0]];
                     $swapPair($k, $blk1, $pB, $T, 0);
                 } elseif ($len1 === 3 && (!empty($guruTriples[$g1]) || !empty($guruDayTriples[$g1])) && mt_rand(0, 9) < 8) {
                     $pool = (!empty($guruTriples[$g1]) && mt_rand(0, 9) < 8) ? $guruTriples[$g1] : $guruDayTriples[$g1];
@@ -1866,11 +2119,15 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
                 if ($cnt >= 2) {
                     $i1 = mt_rand(0, $cnt - 1);
                     $i2 = mt_rand(0, $cnt - 2);
-                    if ($i2 >= $i1) $i2++;
-                    $sA = $sl[$i1]; $sB = $sl[$i2];
+                    if ($i2 >= $i1)
+                        $i2++;
+                    $sA = $sl[$i1];
+                    $sB = $sl[$i2];
                     $candN = [];
-                    if ($slotPrev[$sA] !== -1 && $grid[$k][$slotPrev[$sA]] !== $d) $candN[] = $slotPrev[$sA];
-                    if ($slotNext[$sA] !== -1 && $grid[$k][$slotNext[$sA]] !== $d) $candN[] = $slotNext[$sA];
+                    if ($slotPrev[$sA] !== -1 && $grid[$k][$slotPrev[$sA]] !== $d)
+                        $candN[] = $slotPrev[$sA];
+                    if ($slotNext[$sA] !== -1 && $grid[$k][$slotNext[$sA]] !== $d)
+                        $candN[] = $slotNext[$sA];
                     if (!empty($candN)) {
                         $sN = $candN[mt_rand(0, count($candN) - 1)];
                         if (!$swap1($k, $sB, $sN, $T, 0)) {
@@ -1886,7 +2143,8 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
                 $blk = $getBlockAt($k, $s1s);
                 if (count($blk) === 2 && !empty($guruPairs[$g1])) {
                     $pB = $guruPairs[$g1][mt_rand(0, count($guruPairs[$g1]) - 1)];
-                    if (mt_rand(0, 1)) $pB = [$pB[1], $pB[0]];
+                    if (mt_rand(0, 1))
+                        $pB = [$pB[1], $pB[0]];
                     $swapPair($k, $blk, $pB, $T, 0);
                 } elseif (count($blk) === 3 && !empty($guruTriples[$g1])) {
                     $swapTriple($k, $blk, $guruTriples[$g1][mt_rand(0, count($guruTriples[$g1]) - 1)], $T, 0);
@@ -1902,7 +2160,8 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
                 $s1s = mt_rand(0, $nSlots - 1);
                 $g1 = $distMeta[$grid[$k][$s1s]]['guru_id'];
                 $s2s = $pickCand($g1);
-                if (mt_rand(0, 1)) $swap1($k, $s1s, $s2s, $T, 0);
+                if (mt_rand(0, 1))
+                    $swap1($k, $s1s, $s2s, $T, 0);
                 else {
                     $g2 = $distMeta[$grid[$k][$s2s]]['guru_id'];
                     $rot3($k, $s1s, $s2s, $pickCand($g2), $T, 0);
@@ -1934,13 +2193,19 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
         $p2Iters = 150000;
         $T = 35.0;
         $cool = pow(0.3 / 35.0, 1.0 / $p2Iters);
-        $dayViolCells = []; $badDists = []; $clashCells = []; $kesCells = []; $sdDists = [];
+        $dayViolCells = [];
+        $badDists = [];
+        $clashCells = [];
+        $kesCells = [];
+        $sdDists = [];
         $refreshActiveLists($dayViolCells, $badDists, $clashCells, $kesCells, $sdDists);
 
         for ($it = 0; $it < $p2Iters; $it++) {
-            if ($bestScore[0] === 0 && $bestScore[1] === 0 && $bestScore[2] === 0 && $bestScore[3] === 0) break;
+            if ($bestScore[0] === 0 && $bestScore[1] === 0 && $bestScore[2] === 0 && $bestScore[3] === 0)
+                break;
             if (($it & 255) === 0) {
-                if (microtime(true) > $p2End) break;
+                if (microtime(true) > $p2End)
+                    break;
                 $refreshActiveLists($dayViolCells, $badDists, $clashCells, $kesCells, $sdDists);
             }
             $r = mt_rand(0, 99);
@@ -1973,14 +2238,20 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
     $p3Iters = 110000;
     $T = 16.0;
     $cool = pow(0.2 / 16.0, 1.0 / $p3Iters);
-    $dayViolCells = []; $badDists = []; $clashCells = []; $kesCells = []; $sdDists = [];
+    $dayViolCells = [];
+    $badDists = [];
+    $clashCells = [];
+    $kesCells = [];
+    $sdDists = [];
     $refreshActiveLists($dayViolCells, $badDists, $clashCells, $kesCells, $sdDists);
 
     for ($it = 0; $it < $p3Iters; $it++) {
         if (($it & 511) === 0) {
-            if (microtime(true) > $p3End) break;
+            if (microtime(true) > $p3End)
+                break;
             $refreshActiveLists($dayViolCells, $badDists, $clashCells, $kesCells, $sdDists);
-            if (empty($kesCells) && empty($sdDists)) break;
+            if (empty($kesCells) && empty($sdDists))
+                break;
         }
         $r = mt_rand(0, 99);
         if ($r < 36 && !empty($kesCells)) {
@@ -1997,7 +2268,8 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
         } else {
             $k = $kelasIds[mt_rand(0, $nKelas - 1)];
             $sl = $runs[mt_rand(0, count($runs) - 1)]['slots'];
-            if (count($sl) >= 2) $applyPerm($k, $sl, array_reverse($sl), $T, 2);
+            if (count($sl) >= 2)
+                $applyPerm($k, $sl, array_reverse($sl), $T, 2);
         }
         $T *= $cool;
     }
@@ -2011,7 +2283,8 @@ function sch_solve_sa(array &$ctx, array $initGrid, bool $hasSoftKes, float $sta
 /**
  * Audit independen terhadap grid jadwal hasil optimasi.
  */
-function sch_audit_grid(array &$ctx, array $grid): array {
+function sch_audit_grid(array &$ctx, array $grid): array
+{
     $nSlots = $ctx['nSlots'];
     $nKelas = count($ctx['kelasIds']);
     $distMeta = &$ctx['distMeta'];
@@ -2031,7 +2304,8 @@ function sch_audit_grid(array &$ctx, array $grid): array {
     foreach ($ctx['kelasIds'] as $k) {
         for ($s = 0; $s < $nSlots; $s++) {
             $d = $grid[$k][$s] ?? 0;
-            if ($d === 0) continue;
+            if ($d === 0)
+                continue;
             $totalPlaced++;
             $g = $distMeta[$d]['guru_id'];
             if (!isset($guruHariKes[$g][$slotHari[$s]])) {
@@ -2056,7 +2330,8 @@ function sch_audit_grid(array &$ctx, array $grid): array {
     $clashes = 0;
     foreach ($gCheck as $map) {
         foreach ($map as $cnt) {
-            if ($cnt > 1) $clashes += ($cnt - 1);
+            if ($cnt > 1)
+                $clashes += ($cnt - 1);
         }
     }
 
@@ -2100,7 +2375,8 @@ function sch_audit_grid(array &$ctx, array $grid): array {
 /**
  * Simpan grid jadwal ke tabel sch_jadwal secara atomik dalam transaksi DB.
  */
-function sch_persist_grid(PDO $pdo, array &$ctx, array $grid): void {
+function sch_persist_grid(PDO $pdo, array &$ctx, array $grid): void
+{
     $nSlots = $ctx['nSlots'];
     $slotJamId = $ctx['slotJamId'];
 
@@ -2118,7 +2394,8 @@ function sch_persist_grid(PDO $pdo, array &$ctx, array $grid): void {
         }
         $pdo->commit();
     } catch (Exception $e) {
-        if ($pdo->inTransaction()) $pdo->rollBack();
+        if ($pdo->inTransaction())
+            $pdo->rollBack();
         throw $e;
     }
 }
@@ -2127,7 +2404,8 @@ function sch_persist_grid(PDO $pdo, array &$ctx, array $grid): void {
  * Jalankan multi-start solver agar 100% patuh hari kesediaan guru, aturan blok JP, PJOK, TIK, dan 0 bentrok guru,
  * serta memilih kandidat dengan penyesuaian jam kesediaan dan pecah hari paling minimum.
  */
-function sch_run_best_solver(array &$ctx, ?array $existingGrid = null, bool $isFillMode = false): array {
+function sch_run_best_solver(array &$ctx, ?array $existingGrid = null, bool $isFillMode = false): array
+{
     $tAll = microtime(true);
     $rankOf = static fn(array $a): array => [
         $a['day_kesediaan_violations'],
@@ -2192,7 +2470,8 @@ function sch_run_best_solver(array &$ctx, ?array $existingGrid = null, bool $isF
 /**
  * Bentuk pesan & payload respon standar untuk aksi generate dan auto_fill_gaps.
  */
-function sch_build_solver_response(array &$ctx, array $audit, float $elapsed, string $verbLabel = 'di-generate'): array {
+function sch_build_solver_response(array &$ctx, array $audit, float $elapsed, string $verbLabel = 'di-generate'): array
+{
     $placed = $audit['total_placed'];
     $reqJp = $audit['total_required_jp'];
     $emptySlots = $audit['empty_slots'];
@@ -2268,10 +2547,11 @@ switch ($action) {
 
     case 'list':
         $kelas_id = $_GET['kelas_id'] ?? null;
-        
+
         $where = "";
-        if ($kelas_id) $where = "WHERE j.kelas_id = " . (int)$kelas_id;
-        
+        if ($kelas_id)
+            $where = "WHERE j.kelas_id = " . (int) $kelas_id;
+
         $query = "
             SELECT j.*, 
                    k.nama_kelas,
@@ -2302,22 +2582,22 @@ switch ($action) {
         $tDist = db()->query("SELECT COUNT(*) FROM sch_distribusi")->fetchColumn();
         $tJam = db()->query("SELECT COUNT(*) FROM sch_jam_belajar WHERE tipe='Pembelajaran'")->fetchColumn();
         $dist = db()->query("SELECT SUM(jp) as total_jp FROM sch_distribusi")->fetchColumn();
-        
-        $isLocked = (int)get_setting('sch_jadwal_locked', 0) === 1;
+
+        $isLocked = (int) get_setting('sch_jadwal_locked', 0) === 1;
 
         json_response(200, true, 'Info Stats', [
-            'total_kelas' => (int)$tKelas,
-            'total_guru' => (int)$tGuru,
-            'total_distribusi' => (int)$tDist,
-            'slot_belajar_minimum_per_kelas' => (int)$tJam,
-            'total_kebutuhan_jp_sekolah' => (int)($dist ?: 0),
+            'total_kelas' => (int) $tKelas,
+            'total_guru' => (int) $tGuru,
+            'total_distribusi' => (int) $tDist,
+            'slot_belajar_minimum_per_kelas' => (int) $tJam,
+            'total_kebutuhan_jp_sekolah' => (int) ($dist ?: 0),
             'is_locked' => $isLocked
         ]);
         break;
 
     case 'get_lock':
     case 'get_lock_status':
-        $isLocked = (int)get_setting('sch_jadwal_locked', 0) === 1;
+        $isLocked = (int) get_setting('sch_jadwal_locked', 0) === 1;
         $lockedAt = get_setting('sch_jadwal_locked_at', '');
         $lockedBy = get_setting('sch_jadwal_locked_by', '');
         $canUnlock = (($user['role'] ?? '') === 'superadmin');
@@ -2333,7 +2613,7 @@ switch ($action) {
         break;
 
     case 'toggle_lock':
-        $isLocked = (int)get_setting('sch_jadwal_locked', 0) === 1;
+        $isLocked = (int) get_setting('sch_jadwal_locked', 0) === 1;
         if ($isLocked) {
             if (($user['role'] ?? '') !== 'superadmin') {
                 json_response(403, false, 'Akses ditolak. Hanya Superadmin yang berhak membuka kunci (UNLOCK) jadwal.');
@@ -2347,7 +2627,7 @@ switch ($action) {
             if (!portal_has_permission($user, 'jadwal_manage') && ($user['role'] ?? '') !== 'superadmin') {
                 json_response(403, false, 'Akses ditolak. Anda tidak memiliki izin mengunci jadwal.');
             }
-            $totalJadwal = (int)db()->query("SELECT COUNT(*) FROM sch_jadwal")->fetchColumn();
+            $totalJadwal = (int) db()->query("SELECT COUNT(*) FROM sch_jadwal")->fetchColumn();
             if ($totalJadwal === 0) {
                 json_response(400, false, 'Jadwal masih kosong, tidak dapat mengunci jadwal.');
             }
@@ -2370,7 +2650,7 @@ switch ($action) {
             json_response(403, false, 'Akses ditolak. Anda tidak memiliki izin mengunci jadwal.');
         }
 
-        $totalJadwal = (int)db()->query("SELECT COUNT(*) FROM sch_jadwal")->fetchColumn();
+        $totalJadwal = (int) db()->query("SELECT COUNT(*) FROM sch_jadwal")->fetchColumn();
         if ($totalJadwal === 0) {
             json_response(400, false, 'Jadwal masih kosong, tidak dapat mengunci jadwal.');
         }
@@ -2404,10 +2684,15 @@ switch ($action) {
 
     case 'daily_distribution':
         $dayMap = [
-            1 => 'Senin', 2 => 'Selasa', 3 => 'Rabu',
-            4 => 'Kamis', 5 => 'Jumat', 6 => 'Sabtu', 7 => 'Minggu'
+            1 => 'Senin',
+            2 => 'Selasa',
+            3 => 'Rabu',
+            4 => 'Kamis',
+            5 => 'Jumat',
+            6 => 'Sabtu',
+            7 => 'Minggu'
         ];
-        $currentHari = $dayMap[(int)date('N')] ?? 'Senin';
+        $currentHari = $dayMap[(int) date('N')] ?? 'Senin';
         $selectedHari = isset($_GET['hari']) && !empty($_GET['hari']) ? sanitize($_GET['hari']) : $currentHari;
 
         $stmt = db()->prepare("
@@ -2441,7 +2726,7 @@ switch ($action) {
         $totalJp = count($rows);
 
         foreach ($rows as $r) {
-            $gId = (int)$r['guru_id'];
+            $gId = (int) $r['guru_id'];
             $activeClasses[$r['kelas_id']] = true;
 
             if (!isset($guruList[$gId])) {
@@ -2466,8 +2751,8 @@ switch ($action) {
                 ];
             }
             $guruList[$gId]['classes'][$kKey]['slots'][] = [
-                'jam_ke' => (int)$r['jam_ke'],
-                'nama_jam' => (string)($r['nama_jam'] ?? '')
+                'jam_ke' => (int) $r['jam_ke'],
+                'nama_jam' => (string) ($r['nama_jam'] ?? '')
             ];
         }
 
@@ -2486,7 +2771,7 @@ switch ($action) {
                     $jk = $slot['jam_ke'];
                     $lbl = preg_replace('/^jam\s+/i', '', trim($slot['nama_jam']));
                     if ($lbl === '') {
-                        $lbl = (string)$jk;
+                        $lbl = (string) $jk;
                     }
                     if ($startLabel === null) {
                         $startLabel = $lbl;
@@ -2526,7 +2811,7 @@ switch ($action) {
             ORDER BY CASE hari WHEN 'Senin' THEN 1 WHEN 'Selasa' THEN 2 WHEN 'Rabu' THEN 3 WHEN 'Kamis' THEN 4 WHEN 'Jumat' THEN 5 WHEN 'Sabtu' THEN 6 ELSE 7 END
         ")->fetchAll(PDO::FETCH_COLUMN);
 
-        $isLocked = (int)get_setting('sch_jadwal_locked', 0) === 1;
+        $isLocked = (int) get_setting('sch_jadwal_locked', 0) === 1;
 
         json_response(200, true, 'Rekapitulasi Distribusi Harian', [
             'hari' => $selectedHari,
@@ -2542,15 +2827,15 @@ switch ($action) {
         break;
 
     case 'move_slot':
-        $isLocked = (int)get_setting('sch_jadwal_locked', 0) === 1;
+        $isLocked = (int) get_setting('sch_jadwal_locked', 0) === 1;
         if ($isLocked) {
             json_response(403, false, 'Jadwal saat ini dalam status TERKUNCI (LOCKED). Hanya Superadmin yang dapat membuka kunci jadwal.');
         }
 
         $input = get_input();
-        $source_id = (int)($input['source_id'] ?? $_POST['source_id'] ?? $_GET['source_id'] ?? 0);
-        $target_jam_id = (int)($input['target_jam_id'] ?? $_POST['target_jam_id'] ?? $_GET['target_jam_id'] ?? 0);
-        $target_kelas_id = (int)($input['target_kelas_id'] ?? $_POST['target_kelas_id'] ?? $_GET['target_kelas_id'] ?? 0);
+        $source_id = (int) ($input['source_id'] ?? $_POST['source_id'] ?? $_GET['source_id'] ?? 0);
+        $target_jam_id = (int) ($input['target_jam_id'] ?? $_POST['target_jam_id'] ?? $_GET['target_jam_id'] ?? 0);
+        $target_kelas_id = (int) ($input['target_kelas_id'] ?? $_POST['target_kelas_id'] ?? $_GET['target_kelas_id'] ?? 0);
 
         if (!$source_id || !$target_jam_id) {
             json_response(400, false, 'Data pemindahan jadwal tidak lengkap.');
@@ -2568,7 +2853,7 @@ switch ($action) {
                 json_response(404, false, 'Jadwal sumber tidak ditemukan.');
             }
 
-            $source_kelas_id = (int)$source['kelas_id'];
+            $source_kelas_id = (int) $source['kelas_id'];
             if ($target_kelas_id > 0 && $target_kelas_id !== $source_kelas_id) {
                 db()->rollBack();
                 json_response(400, false, 'Pemindahan jadwal hanya diperbolehkan di dalam kelas yang sama.');
@@ -2592,9 +2877,9 @@ switch ($action) {
             db()->exec("SET FOREIGN_KEY_CHECKS = 0;");
 
             if ($targetSlot) {
-                $targetId = (int)$targetSlot['id'];
-                $sourceDistId = (int)$source['distribusi_id'];
-                $targetDistId = (int)$targetSlot['distribusi_id'];
+                $targetId = (int) $targetSlot['id'];
+                $sourceDistId = (int) $source['distribusi_id'];
+                $targetDistId = (int) $targetSlot['distribusi_id'];
 
                 $stmtSwap = db()->prepare("UPDATE sch_jadwal SET distribusi_id = ? WHERE id = ?");
                 $stmtSwap->execute([$targetDistId, $source_id]);
@@ -2609,6 +2894,7 @@ switch ($action) {
 
             db()->exec("SET FOREIGN_KEY_CHECKS = 1;");
             db()->commit();
+            sch_trigger_perf_sync(db());
 
             // Cek bentrok guru
             $clashes = db()->query("
@@ -2630,7 +2916,8 @@ switch ($action) {
 
             // Cek apakah slot yang dipindahkan/ditukar menempatkan guru pada hari tanpa kesediaan mengajar
             $movedIds = [$source_id];
-            if ($targetSlot) $movedIds[] = (int)$targetSlot['id'];
+            if ($targetSlot)
+                $movedIds[] = (int) $targetSlot['id'];
             $inPh = implode(',', array_map('intval', $movedIds));
             $offDayRows = db()->query("
                 SELECT DISTINCT g.nama_guru, jb.hari,
@@ -2669,7 +2956,7 @@ switch ($action) {
     case 'auto_fill_gaps':
     case 'generate':
         $isFillMode = ($action === 'auto_fill_gaps');
-        $isLocked = (int)get_setting('sch_jadwal_locked', 0) === 1;
+        $isLocked = (int) get_setting('sch_jadwal_locked', 0) === 1;
         if ($isLocked) {
             json_response(403, false, 'Jadwal saat ini dalam status TERKUNCI (LOCKED). Hanya Superadmin yang dapat membuka kunci jadwal.');
         }
@@ -2691,9 +2978,9 @@ switch ($action) {
                 $existingRows = db()->query("SELECT kelas_id, jam_belajar_id, distribusi_id FROM sch_jadwal")->fetchAll(PDO::FETCH_ASSOC);
                 $existingGrid = [];
                 foreach ($existingRows as $er) {
-                    $jId = (int)$er['jam_belajar_id'];
+                    $jId = (int) $er['jam_belajar_id'];
                     if (isset($ctx['jamIdToSlot'][$jId])) {
-                        $existingGrid[(int)$er['kelas_id']][$ctx['jamIdToSlot'][$jId]] = (int)$er['distribusi_id'];
+                        $existingGrid[(int) $er['kelas_id']][$ctx['jamIdToSlot'][$jId]] = (int) $er['distribusi_id'];
                     }
                 }
             }
@@ -2704,6 +2991,7 @@ switch ($action) {
 
             // Simpan atomik ke database hanya setelah solusi lengkap selesai & teraudit
             sch_persist_grid(db(), $ctx, $result['grid']);
+            sch_trigger_perf_sync(db());
 
             $verbLabel = $isFillMode ? 'dipadatkan' : 'di-generate';
             $payload = sch_build_solver_response($ctx, $audit, $result['elapsed_seconds'], $verbLabel);

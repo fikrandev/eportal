@@ -5,6 +5,20 @@
  */
 require_once __DIR__ . '/config.php';
 
+function portal_users_sync_downstream(): void {
+    try {
+        $helperPath = __DIR__ . '/../modules/e-performance/api/scoring_helper.php';
+        if (file_exists($helperPath)) {
+            require_once $helperPath;
+            if (function_exists('perfSyncAllDownstreamFromPortalMaster')) {
+                perfSyncAllDownstreamFromPortalMaster(db());
+            }
+        }
+    } catch (Throwable $e) {
+        // Optional downstream sync should not block core user CRUD
+    }
+}
+
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
 switch ($action) {
@@ -102,6 +116,7 @@ function updateKodeGuru() {
     try {
         $stmt = db()->prepare("UPDATE users SET kode_guru = ? WHERE id = ? AND role = 'guru'");
         $stmt->execute([strtoupper($kode), $id]);
+        portal_users_sync_downstream();
         json_response(200, true, 'Kode Guru berhasil diperbarui.');
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
@@ -224,9 +239,13 @@ function createUser() {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
         $stmt->execute([$username, $kode_guru, $hashedPassword, $namaLengkap, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $jabatan, $mapel, $statusGuru, $tpg, $tmt, $role, $avatarPath]);
+        $newId = db()->lastInsertId();
+        if ($role === 'guru') {
+            portal_users_sync_downstream();
+        }
 
         json_response(201, true, 'User berhasil ditambahkan.', [
-            'id' => db()->lastInsertId()
+            'id' => $newId
         ]);
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
@@ -338,6 +357,10 @@ function updateUser() {
             }
         }
 
+        if ($role === 'guru' || ($targetUser['role'] ?? '') === 'guru') {
+            portal_users_sync_downstream();
+        }
+
         json_response(200, true, 'User berhasil diperbarui.');
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
@@ -407,6 +430,9 @@ function deleteUser() {
         if (!empty($target['avatar'])) {
             safe_unlink_in_dir($target['avatar'], 'uploads');
         }
+        if (($target['role'] ?? '') === 'guru') {
+            portal_users_sync_downstream();
+        }
 
         json_response(200, true, 'User berhasil dihapus.');
     } catch (PDOException $e) {
@@ -455,6 +481,7 @@ function deleteBulkUsers() {
                 safe_unlink_in_dir($t['avatar'], 'uploads');
             }
         }
+        portal_users_sync_downstream();
 
         json_response(200, true, count($ids) . ' user berhasil dihapus.');
     } catch (PDOException $e) {

@@ -134,6 +134,18 @@ function importUsers() {
 
         db()->commit();
 
+        if ($success > 0) {
+            try {
+                $helperPath = __DIR__ . '/../modules/e-performance/api/scoring_helper.php';
+                if (file_exists($helperPath)) {
+                    require_once $helperPath;
+                    if (function_exists('perfSyncAllDownstreamFromPortalMaster')) {
+                        perfSyncAllDownstreamFromPortalMaster(db());
+                    }
+                }
+            } catch (Throwable $e) {}
+        }
+
         $message = "Import selesai. Berhasil: {$success}, Gagal: {$failed}.";
         json_response(200, true, $message, [
             'success_count' => $success,

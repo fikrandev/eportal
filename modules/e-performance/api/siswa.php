@@ -926,34 +926,13 @@ function syncFromJadwal() {
     
     try {
         $db->beginTransaction();
-        
-        // 1. Pastikan semua guru di sch_guru terdaftar di perf_ptk
-        $stmtG = $db->query("
-            SELECT sg.id, sg.kode_guru, sg.singkatan, sg.nama_guru 
-            FROM sch_guru sg
-            LEFT JOIN perf_ptk pp ON (sg.kode_guru = pp.niy AND pp.niy != '')
-            WHERE pp.id IS NULL
-        ");
-        $missingGurus = $stmtG->fetchAll(PDO::FETCH_ASSOC);
-        foreach ($missingGurus as $mg) {
-            $stmtU = $db->prepare("SELECT tupoksi FROM users WHERE username = ? OR nama_lengkap = ? LIMIT 1");
-            $stmtU->execute([$mg['kode_guru'], $mg['nama_guru']]);
-            $uData = $stmtU->fetch(PDO::FETCH_ASSOC);
-            $jenis_ptk = !empty($uData['tupoksi']) ? $uData['tupoksi'] : 'Guru Mata Pelajaran';
-            
-            $stmtInsPTK = $db->prepare("INSERT INTO perf_ptk (niy, nama, jenis_ptk, status) VALUES (?, ?, ?, 1)");
-            $stmtInsPTK->execute([$mg['kode_guru'], $mg['nama_guru'], $jenis_ptk]);
-            $newPtkId = $db->lastInsertId();
-            
-            $stmtChkU = $db->prepare("SELECT id FROM perf_users WHERE username = ?");
-            $stmtChkU->execute([$mg['kode_guru']]);
-            if (!$stmtChkU->fetch()) {
-                $rawPw = $mg['kode_guru'];
-                $hashPw = password_hash($rawPw, PASSWORD_DEFAULT);
-                $stmtInsPU = $db->prepare("INSERT INTO perf_users (username, password, nama_lengkap, role, perf_ptk_id, status) VALUES (?, ?, ?, 'guru', ?, 1)");
-                $stmtInsPU->execute([$mg['kode_guru'], $hashPw, $mg['nama_guru'], $newPtkId]);
-            }
-        }
+
+        // 1. Sinkronkan PTK dari Data Guru portal & guru yang ada pada sch_jadwal
+        perfSyncPtkFromPortalMaster($db, true);
+
+        // Ambil Tahun Pelajaran aktif agar tidak mencampur kelas siswa tahun ajaran sebelumnya
+        $activeAy = function_exists('get_active_academic_year') ? get_active_academic_year() : null;
+        $ayId = (int)($activeAy['id'] ?? 0);
         
         // 2. Query jadwal pelajaran portal (match NIY, singkatan, users bridge, dan nama guru ternormalisasi)
         $sqlJadwal = "
@@ -1002,14 +981,24 @@ function syncFromJadwal() {
             $ptkIds = array_keys($ptkIdMap);
             if (empty($ptkIds)) continue;
             
-            // Ambil semua siswa aktif di kelas ini dari tabel portal 'students'
-            $stmtStudents = $db->prepare("
-                SELECT id, nis, nama, kelas, tanggal_lahir 
-                FROM students 
-                WHERE kelas = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
-                ORDER BY nama ASC
-            ");
-            $stmtStudents->execute([$kelasName]);
+            // Ambil semua siswa aktif di kelas ini dari tabel portal 'students' pada tahun pelajaran aktif
+            if ($ayId > 0) {
+                $stmtStudents = $db->prepare("
+                    SELECT id, nis, nama, kelas, tanggal_lahir 
+                    FROM students 
+                    WHERE LOWER(TRIM(kelas)) = LOWER(TRIM(?)) AND academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
+                    ORDER BY nama ASC
+                ");
+                $stmtStudents->execute([$kelasName, $ayId]);
+            } else {
+                $stmtStudents = $db->prepare("
+                    SELECT id, nis, nama, kelas, tanggal_lahir 
+                    FROM students 
+                    WHERE LOWER(TRIM(kelas)) = LOWER(TRIM(?)) AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
+                    ORDER BY nama ASC
+                ");
+                $stmtStudents->execute([$kelasName]);
+            }
             $portalStudents = $stmtStudents->fetchAll(PDO::FETCH_ASSOC);
             
             if (empty($portalStudents)) continue;

@@ -4,6 +4,20 @@
  */
 require_once __DIR__ . '/../../../api/config.php';
 
+function sch_guru_trigger_perf_sync(PDO $pdo): void {
+    try {
+        $helperPath = __DIR__ . '/../../e-performance/api/scoring_helper.php';
+        if (file_exists($helperPath)) {
+            require_once $helperPath;
+            if (function_exists('perfSyncAllDownstreamFromPortalMaster')) {
+                perfSyncAllDownstreamFromPortalMaster($pdo);
+            }
+        }
+    } catch (Throwable $e) {
+        // ignore optional sync error
+    }
+}
+
 $user = auth_check();
 $action = isset($_GET['action']) ? $_GET['action'] : 'list';
 
@@ -35,7 +49,9 @@ switch ($action) {
         try {
             $stmt = db()->prepare("INSERT INTO sch_guru (kode_guru, nama_guru) VALUES (?, ?)");
             $stmt->execute([$input['kode_guru'], $input['nama_guru']]);
-            json_response(200, true, 'Data guru berhasil ditambahkan', ['id' => db()->lastInsertId()]);
+            $newId = db()->lastInsertId();
+            sch_guru_trigger_perf_sync(db());
+            json_response(200, true, 'Data guru berhasil ditambahkan', ['id' => $newId]);
         } catch (PDOException $e) {
             json_response(500, false, 'Gagal: ' . $e->getMessage());
         }
@@ -46,6 +62,7 @@ switch ($action) {
         try {
             $stmt = db()->prepare("UPDATE sch_guru SET kode_guru=?, nama_guru=? WHERE id=?");
             $stmt->execute([strtoupper($input['kode_guru']), $input['nama_guru'], $input['id']]);
+            sch_guru_trigger_perf_sync(db());
             json_response(200, true, 'Data guru berhasil diupdate');
         } catch (PDOException $e) {
             json_response(500, false, 'Gagal: ' . $e->getMessage());
@@ -95,6 +112,7 @@ switch ($action) {
                 }
             }
             db()->commit();
+            sch_guru_trigger_perf_sync(db());
             json_response(200, true, 'Import data guru berhasil. Data sebelumnya telah dihapus.');
         } catch(PDOException $e) {
             db()->rollBack();
@@ -151,6 +169,7 @@ switch ($action) {
             }
 
             if ($insertedCount > 0 || $updatedCount > 0) {
+                sch_guru_trigger_perf_sync(db());
                 json_response(200, true, "Sinkronisasi selesai. $insertedCount data baru ditambahkan, $updatedCount data diupdate.");
             } else {
                 json_response(200, true, 'Tidak ada data guru untuk disinkronkan.');

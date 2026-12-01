@@ -47,6 +47,7 @@ function listPtk()
 {
     perf_auth_check();
     try {
+        perfSyncPtkFromPortalMaster(db(), false);
         $jenis = isset($_GET['jenis']) ? $_GET['jenis'] : '';
         $sql = "SELECT * FROM perf_ptk WHERE status = 1";
         $params = [];

@@ -42,6 +42,47 @@ function resolve_perf_ids($auth, $db) {
     return ['perf_user_id' => $perf_user_id, 'ptk_id' => $ptk_id];
 }
 
+function perf_resolve_siswa_context($db, $perf_user_id, string $username = ''): array {
+    $stmtSiswa = $db->prepare("SELECT id, kelas, username FROM perf_siswa WHERE perf_user_id = ? LIMIT 1");
+    $stmtSiswa->execute([$perf_user_id]);
+    $siswa = $stmtSiswa->fetch(PDO::FETCH_ASSOC);
+    if (!$siswa && $username !== '') {
+        $stmtSiswaU = $db->prepare("SELECT id, kelas, username FROM perf_siswa WHERE username = ? LIMIT 1");
+        $stmtSiswaU->execute([$username]);
+        $siswa = $stmtSiswaU->fetch(PDO::FETCH_ASSOC);
+    }
+
+    if (!$siswa && $username !== '') {
+        try {
+            $stmtSt = $db->prepare("
+                SELECT st.nis, st.nama, st.kelas, st.tanggal_lahir
+                FROM students st
+                LEFT JOIN academic_years ay ON st.academic_year_id = ay.id
+                WHERE st.nis = ? AND st.status = 1
+                ORDER BY COALESCE(ay.is_active, 0) DESC, st.academic_year_id DESC, st.id DESC
+                LIMIT 1
+            ");
+            $stmtSt->execute([$username]);
+            $portalSt = $stmtSt->fetch(PDO::FETCH_ASSOC);
+            if ($portalSt && !empty($portalSt['kelas'])) {
+                $rawPw = !empty($portalSt['tanggal_lahir']) ? date('dmY', strtotime($portalSt['tanggal_lahir'])) : $portalSt['nis'];
+                $db->prepare("INSERT IGNORE INTO perf_siswa (nama_siswa, kelas, username, password_plain, perf_user_id, status) VALUES (?, ?, ?, ?, ?, 1)")
+                   ->execute([$portalSt['nama'], trim($portalSt['kelas']), $portalSt['nis'], $rawPw, $perf_user_id ?: null]);
+                $newSid = (int)$db->lastInsertId();
+                if ($newSid > 0) {
+                    $siswa = ['id' => $newSid, 'kelas' => trim($portalSt['kelas']), 'username' => $portalSt['nis']];
+                }
+            }
+        } catch (Exception $e) {
+            // ignore
+        }
+    }
+
+    $siswa_id = $siswa ? (int)$siswa['id'] : 0;
+    $siswa_kelas = $siswa_id > 0 ? perfResolveSiswaKelas($db, $siswa_id, (string)($siswa['kelas'] ?? '')) : '';
+    return ['siswa_id' => $siswa_id, 'siswa_kelas' => $siswa_kelas];
+}
+
 function check_periode_active($db, $strict = true) {
     $stmt = $db->query("SELECT id, tgl_mulai, tgl_selesai FROM perf_periode WHERE status = 'aktif' LIMIT 1");
     $aktif = $stmt->fetch();
@@ -114,29 +155,8 @@ function listTarget() {
     $targets = [];
 
     if ($role === 'siswa') {
-        // Ambil ID siswa dari tabel perf_siswa berdasarkan user login (fallback username/NIS)
-        $stmtSiswa = $db->prepare("SELECT id, kelas, username FROM perf_siswa WHERE perf_user_id = ? LIMIT 1");
-        $stmtSiswa->execute([$perf_user_id]);
-        $siswa = $stmtSiswa->fetch(PDO::FETCH_ASSOC);
-        if (!$siswa && !empty($auth['username'])) {
-            $stmtSiswaU = $db->prepare("SELECT id, kelas, username FROM perf_siswa WHERE username = ? LIMIT 1");
-            $stmtSiswaU->execute([$auth['username']]);
-            $siswa = $stmtSiswaU->fetch(PDO::FETCH_ASSOC);
-        }
-        $siswa_id = $siswa ? (int)$siswa['id'] : 0;
-        $siswa_kelas = $siswa ? trim((string)$siswa['kelas']) : '';
-
-        // Jika kelas di perf_siswa kosong, coba cari dari tabel students
-        if (!$siswa_kelas && $siswa && !empty($siswa['username'])) {
-            $stmtClass = $db->prepare("SELECT kelas FROM students WHERE nis = ? LIMIT 1");
-            $stmtClass->execute([$siswa['username']]);
-            $siswa_kelas = trim((string)$stmtClass->fetchColumn());
-            if ($siswa_kelas) {
-                $db->prepare("UPDATE perf_siswa SET kelas = ? WHERE id = ?")->execute([$siswa_kelas, $siswa_id]);
-            }
-        }
-
-        $ptks = perfGetSiswaTargets($db, $siswa_id, (int)$periode_id, $siswa_kelas);
+        $siswaCtx = perf_resolve_siswa_context($db, $perf_user_id, (string)($auth['username'] ?? ''));
+        $ptks = perfGetSiswaTargets($db, $siswaCtx['siswa_id'], (int)$periode_id, $siswaCtx['siswa_kelas']);
 
         foreach ($ptks as $p) {
             $targets[] = [
@@ -149,6 +169,7 @@ function listTarget() {
             ];
         }
     } else if ($isKepsekRater) {
+        perfSyncPtkFromPortalMaster($db, false);
         // Kepala Sekolah menilai SEMUA PTK (selain Kepala Sekolah sendiri)
         $stmt = $db->prepare("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE status = 1 AND jenis_ptk != 'Kepala Sekolah' ORDER BY nama ASC");
         $stmt->execute();
@@ -520,18 +541,9 @@ function dashboardStats() {
     
     $targets = [];
     if ($role === 'siswa') {
-        $stmtSiswa = $db->prepare("SELECT id, kelas FROM perf_siswa WHERE perf_user_id = ? LIMIT 1");
-        $stmtSiswa->execute([$perf_user_id]);
-        $siswa = $stmtSiswa->fetch(PDO::FETCH_ASSOC);
-        if (!$siswa && !empty($auth['username'])) {
-            $stmtSiswaU = $db->prepare("SELECT id, kelas FROM perf_siswa WHERE username = ? LIMIT 1");
-            $stmtSiswaU->execute([$auth['username']]);
-            $siswa = $stmtSiswaU->fetch(PDO::FETCH_ASSOC);
-        }
-        $siswa_id = $siswa ? (int)$siswa['id'] : 0;
-        $siswa_kelas = $siswa ? trim((string)($siswa['kelas'] ?? '')) : '';
+        $siswaCtx = perf_resolve_siswa_context($db, $perf_user_id, (string)($auth['username'] ?? ''));
 
-        foreach (perfGetSiswaTargets($db, $siswa_id, (int)$periode_id, $siswa_kelas) as $sp) {
+        foreach (perfGetSiswaTargets($db, $siswaCtx['siswa_id'], (int)$periode_id, $siswaCtx['siswa_kelas']) as $sp) {
             $targets[] = [
                 'target_id' => $sp['id'],
                 'jenis_ptk' => $sp['jenis_ptk'],
