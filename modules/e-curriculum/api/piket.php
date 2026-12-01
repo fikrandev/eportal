@@ -3,6 +3,10 @@
  * E-Curriculum Piket Guru API
  */
 require_once __DIR__ . '/auth_helper.php';
+if (!defined('NOTIF_LIB_ONLY')) {
+    define('NOTIF_LIB_ONLY', true);
+}
+require_once __DIR__ . '/../../../api/notifications.php';
 
 $user = acad_auth();
 $action = isset($_GET['action']) ? $_GET['action'] : '';
@@ -13,6 +17,9 @@ switch ($action) {
         break;
     case 'save':
         savePiket($user);
+        break;
+    case 'notify':
+        notifyPiket($user);
         break;
     case 'delete':
         deletePiket($user);
@@ -63,29 +70,148 @@ function listPiket($user) {
     }
 }
 
+function piket_format_tanggal_id(string $tanggal): string {
+    $days = [
+        'Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa',
+        'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'
+    ];
+    $months = [
+        1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+        5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+        9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'
+    ];
+    $ts = strtotime($tanggal);
+    if (!$ts) return $tanggal;
+    $hari = $days[date('l', $ts)] ?? '';
+    $bulan = $months[(int)date('n', $ts)] ?? date('M', $ts);
+    return "{$hari}, " . date('j', $ts) . " {$bulan} " . date('Y', $ts);
+}
+
+/**
+ * Send notification (Portal Guru Modal + Inbox + Background Web Push) for a piket assignment.
+ */
+function piket_send_guru_notification(int $piketId, int $senderUserId = 0): array {
+    $stmt = db()->prepare("
+        SELECT p.*, u1.nama_lengkap AS guru_piket_nama, u2.nama_lengkap AS guru_diganti_nama, k.nama_kelas
+        FROM acad_piket p
+        JOIN users u1 ON p.guru_id = u1.id
+        LEFT JOIN users u2 ON p.guru_diganti_id = u2.id
+        LEFT JOIN sch_kelas k ON p.kelas_id = k.id
+        WHERE p.id = ?
+        LIMIT 1
+    ");
+    $stmt->execute([$piketId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) {
+        return ['sent' => false, 'error' => 'Data piket tidak ditemukan.'];
+    }
+
+    $tglFormatted = piket_format_tanggal_id((string)$row['tanggal']);
+    $jamText = trim((string)($row['jam_ke'] ?? '')) !== '' ? ('Jam ke-' . trim((string)$row['jam_ke'])) : 'Seharian / Sesuai Penugasan';
+    $kelasText = !empty($row['nama_kelas']) ? ('Kelas ' . $row['nama_kelas']) : 'Semua Kelas';
+
+    $lines = [
+        "Anda ditugaskan sebagai Guru Piket pada {$tglFormatted}.",
+        "• Jam: {$jamText}",
+        "• Kelas: {$kelasText}",
+    ];
+    if (!empty($row['guru_diganti_nama'])) {
+        $lines[] = "• Menggantikan: {$row['guru_diganti_nama']}";
+    }
+    if (trim((string)($row['catatan'] ?? '')) !== '') {
+        $lines[] = "• Catatan: " . trim((string)$row['catatan']);
+    }
+
+    $portalLink = (defined('BASE_URL') ? BASE_URL : '/') . 'guru/#/jadwal';
+    try {
+        $notifRes = notif_create_and_send([
+            'title' => '📌 Tugas Piket Guru',
+            'message' => implode("\n", $lines),
+            'link_url' => $portalLink,
+            'link_label' => 'Lihat Jam Piket',
+            'send_modal' => 1,
+            'send_push' => 1,
+            'target_group' => 'guru',
+            'target_mode' => 'individual',
+            'target_values' => [(int)$row['guru_id']],
+        ], $senderUserId ?: null);
+        return ['sent' => true, 'detail' => $notifRes];
+    } catch (Exception $e) {
+        return ['sent' => false, 'error' => $e->getMessage()];
+    }
+}
+
 function savePiket($user) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
     acad_require_admin($user);
 
     $input = get_input();
-    $tanggal = isset($input['tanggal']) ? $input['tanggal'] : date('Y-m-d');
+    $id = isset($input['id']) ? (int)$input['id'] : 0;
+    $tanggal = isset($input['tanggal']) ? trim((string)$input['tanggal']) : date('Y-m-d');
     $guru_id = isset($input['guru_id']) ? (int)$input['guru_id'] : 0;
-    $guru_diganti_id = isset($input['guru_diganti_id']) ? (int)$input['guru_diganti_id'] : null;
-    $kelas_id = isset($input['kelas_id']) ? (int)$input['kelas_id'] : null;
-    $jam_ke = isset($input['jam_ke']) ? trim($input['jam_ke']) : null;
-    $catatan = isset($input['catatan']) ? trim($input['catatan']) : '';
+    $guru_diganti_id = !empty($input['guru_diganti_id']) ? (int)$input['guru_diganti_id'] : null;
+    $kelas_id = !empty($input['kelas_id']) ? (int)$input['kelas_id'] : null;
+    $jam_ke = isset($input['jam_ke']) ? trim((string)$input['jam_ke']) : '';
+    $catatan = isset($input['catatan']) ? trim((string)$input['catatan']) : '';
+    $sendNotif = !isset($input['send_notif']) || !empty($input['send_notif']);
 
     if ($guru_id <= 0) json_response(400, false, 'Guru piket wajib dipilih.');
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) {
+        json_response(400, false, 'Format tanggal tidak valid.');
+    }
 
     try {
-        $stmt = db()->prepare("
-            INSERT INTO acad_piket (tanggal, guru_id, guru_diganti_id, kelas_id, jam_ke, catatan)
-            VALUES (?, ?, ?, ?, ?, ?)
-        ");
-        $stmt->execute([$tanggal, $guru_id, $guru_diganti_id ?: null, $kelas_id ?: null, $jam_ke, $catatan]);
-        json_response(201, true, 'Piket berhasil ditambahkan.');
+        if ($id > 0) {
+            $stmt = db()->prepare("
+                UPDATE acad_piket
+                SET tanggal = ?, guru_id = ?, guru_diganti_id = ?, kelas_id = ?, jam_ke = ?, catatan = ?
+                WHERE id = ?
+            ");
+            $stmt->execute([$tanggal, $guru_id, $guru_diganti_id, $kelas_id, $jam_ke !== '' ? $jam_ke : null, $catatan, $id]);
+            $piketId = $id;
+            $baseMsg = 'Piket berhasil diperbarui.';
+        } else {
+            $stmt = db()->prepare("
+                INSERT INTO acad_piket (tanggal, guru_id, guru_diganti_id, kelas_id, jam_ke, catatan)
+                VALUES (?, ?, ?, ?, ?, ?)
+            ");
+            $stmt->execute([$tanggal, $guru_id, $guru_diganti_id, $kelas_id, $jam_ke !== '' ? $jam_ke : null, $catatan]);
+            $piketId = (int)db()->lastInsertId();
+            $baseMsg = 'Piket berhasil ditambahkan.';
+        }
+
+        $notifStatus = null;
+        if ($sendNotif && $piketId > 0) {
+            $notifStatus = piket_send_guru_notification($piketId, (int)($user['user_id'] ?? 0));
+            if (!empty($notifStatus['sent'])) {
+                $baseMsg = ($id > 0 ? 'Piket diperbarui' : 'Piket ditambahkan') . ' & notifikasi terkirim ke Portal Guru!';
+            }
+        }
+
+        json_response($id > 0 ? 200 : 201, true, $baseMsg, [
+            'id' => $piketId,
+            'notif' => $notifStatus
+        ]);
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
+    }
+}
+
+function notifyPiket($user) {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+    acad_require_admin($user);
+
+    $input = get_input();
+    $id = isset($input['id']) ? (int)$input['id'] : 0;
+    if ($id <= 0) json_response(400, false, 'ID piket tidak valid.');
+
+    $res = piket_send_guru_notification($id, (int)($user['user_id'] ?? 0));
+    if (!empty($res['sent'])) {
+        $d = $res['detail'] ?? [];
+        $pushTxt = !empty($d['push_sent']) ? " (Push terkirim ke {$d['push_sent']} perangkat)" : ' (Tersimpan di Inbox & Modal Portal Guru)';
+        json_response(200, true, 'Notifikasi piket terkirim ke akun guru!' . $pushTxt, $d);
+    } else {
+        json_response(400, false, $res['error'] ?? 'Gagal mengirim notifikasi piket.');
     }
 }
 
@@ -192,7 +318,7 @@ function availableGuru($user) {
                 JOIN sch_guru sg ON d.guru_id = sg.id
                 JOIN sch_kelas k ON j.kelas_id = k.id
                 JOIN sch_mapel m ON d.mapel_id = m.id
-                WHERE jb.hari = ?
+                WHERE jb.hari = ? AND (jb.tipe = 'Pembelajaran' OR jb.tipe IS NULL OR jb.tipe = '')
                 ORDER BY sg.nama_guru, k.nama_kelas, jb.jam_ke ASC
             ");
             $stmtJadwal->execute([$hariIni]);
@@ -251,7 +377,9 @@ function availableGuru($user) {
                         'jam_list' => []
                     ];
                 }
-                $teacherClasses[$matchedUserId][$kId]['jam_list'][] = $row['jam_ke'];
+                $namaJamStr = trim((string)($row['nama_jam'] ?? ''));
+                $dispJam = ctype_digit($namaJamStr) ? (int)$namaJamStr : (int)$row['jam_ke'];
+                $teacherClasses[$matchedUserId][$kId]['jam_list'][] = $dispJam;
             }
         }
 

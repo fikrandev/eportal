@@ -364,6 +364,7 @@ function notif_create_and_send(array $input, ?int $createdBy = null): array {
     ];
 }
 
+if (!defined('NOTIF_LIB_ONLY')) {
 switch ($action) {
     case 'targets':
         portal_require_permission('settings_manage');
@@ -585,4 +586,5 @@ switch ($action) {
 
     default:
         json_response(400, false, 'Action tidak valid.');
+}
 }

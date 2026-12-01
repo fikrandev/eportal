@@ -5151,29 +5151,62 @@ const Curriculum = {
         const tgl = $('#piketTgl').val() || new Date().toISOString().split('T')[0];
         this.api(`piket.php?action=list&tanggal=${tgl}`).done(res => {
             const data = res.data || [];
+            this._piketRowsMap = {};
             if (!data.length) {
                 $('#piketTableWrapper').html(`<div class="acad-empty"><h3>Belum Ada Piket</h3><p>Belum ada data piket untuk tanggal ini.</p></div>`);
                 return;
             }
-            const rows = data.map((p, idx) => `
+            const rows = data.map((p, idx) => {
+                this._piketRowsMap[p.id] = p;
+                const jamLabel = p.jam_ke ? `Jam ${this.escapeHtml(p.jam_ke)}` : '<span style="color:#64748b;">Seharian</span>';
+                const catHtml = p.catatan ? `<div style="font-size:0.75rem;color:#64748b;margin-top:2px;">📝 ${this.escapeHtml(p.catatan)}</div>` : '';
+                return `
                 <tr class="fade-in" style="animation-delay:${idx*0.03}s">
                     <td>${this.escapeHtml(p.tanggal)}</td>
-                    <td><strong>${this.escapeHtml(p.guru_piket_nama)}</strong></td>
+                    <td><strong>${this.escapeHtml(p.guru_piket_nama)}</strong>${catHtml}</td>
                     <td>${p.guru_diganti_nama ? this.escapeHtml(p.guru_diganti_nama) : '-'}</td>
-                    <td>${p.nama_kelas ? this.escapeHtml(p.nama_kelas) : '-'}</td>
-                    <td>${p.jam_ke ? `Jam ${this.escapeHtml(p.jam_ke)}` : '-'}</td>
-                    <td><button class="btn-icon danger" onclick="Curriculum.deletePiket(${p.id})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button></td>
+                    <td>${p.nama_kelas ? this.escapeHtml(p.nama_kelas) : '<span style="color:#64748b;">Semua</span>'}</td>
+                    <td><span class="acad-badge-jam" style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:8px;font-weight:700;font-size:0.78rem;">${jamLabel}</span></td>
+                    <td>
+                        <div style="display:flex;gap:6px;align-items:center;">
+                            <button class="btn-icon" title="Kirim Ulang Notifikasi ke Portal Guru" onclick="Curriculum.notifyPiket(${p.id})" style="color:#2563eb;background:#eff6ff;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></button>
+                            <button class="btn-icon" title="Edit Piket" onclick="Curriculum.editPiket(${p.id})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+                            <button class="btn-icon danger" title="Hapus Piket" onclick="Curriculum.deletePiket(${p.id})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+                        </div>
+                    </td>
                 </tr>
-            `).join('');
-            $('#piketTableWrapper').html(`<div class="data-table-wrapper"><table class="data-table"><thead><tr><th>Tanggal</th><th>Guru Piket</th><th>Menggantikan</th><th>Kelas</th><th>Jam</th><th style="width:80px;">Aksi</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+            `;
+            }).join('');
+            $('#piketTableWrapper').html(`<div class="data-table-wrapper"><table class="data-table"><thead><tr><th>Tanggal</th><th>Guru Piket</th><th>Menggantikan</th><th>Kelas</th><th>Jam</th><th style="width:130px;">Aksi</th></tr></thead><tbody>${rows}</tbody></table></div>`);
         });
     },
 
-    showPiketForm() {
-        const today = new Date().toISOString().split('T')[0];
+    editPiket(id) {
+        const row = this._piketRowsMap ? this._piketRowsMap[id] : null;
+        if (!row) {
+            EModal.toast({ type: 'error', title: 'Gagal', message: 'Data piket tidak ditemukan.' });
+            return;
+        }
+        this.showPiketForm(row);
+    },
+
+    notifyPiket(id) {
+        const loader = EModal.loading('Mengirim notifikasi piket ke Portal Guru...');
+        this.api('piket.php?action=notify', { method: 'POST', data: { id } }).done(res => {
+            EModal.close(loader);
+            EModal.toast({ type: 'success', title: 'Terkirim', message: res.message || 'Notifikasi piket terkirim!' });
+        }).fail(xhr => {
+            EModal.close(loader);
+            EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal mengirim notifikasi.' });
+        });
+    },
+
+    showPiketForm(existing = null) {
+        const isEdit = !!(existing && existing.id);
+        const initDate = (existing && existing.tanggal) ? existing.tanggal : ($('#piketTgl').val() || new Date().toISOString().split('T')[0]);
         const loader = EModal.loading('Memuat data jadwal guru...');
 
-        this.api(`piket.php?action=available_guru&tanggal=${today}`).done(res => {
+        this.api(`piket.php?action=available_guru&tanggal=${initDate}`).done(res => {
             EModal.close(loader);
             if (!res.success) {
                 EModal.toast({ type: 'error', title: 'Gagal', message: res.message || 'Gagal memuat data.' });
@@ -5224,7 +5257,7 @@ const Curriculum = {
                         <label class="form-label-acad" style="margin:0;">Tanggal Piket</label>
                         <span id="piketDayBadge" style="font-size:12px; background:#ede9fe; color:#6d28d9; padding:2px 10px; border-radius:12px; font-weight:700;">Hari: ${this.escapeHtml(piketData.hari || '')}</span>
                     </div>
-                    <input type="date" class="form-input-acad" id="fPiketTgl" value="${today}">
+                    <input type="date" class="form-input-acad" id="fPiketTgl" value="${this.escapeHtml(initDate)}">
                 </div>
 
                 <!-- 1. Guru Piket (Pengganti) -->
@@ -5232,7 +5265,7 @@ const Curriculum = {
                     <label class="form-label-acad">Guru Piket (Pengganti) <span style="color:#ef4444">*</span></label>
                     <div class="acad-cs-container" id="csPiketGuruContainer">
                         <div class="acad-cs-btn" id="csPiketGuruBtn">
-                            <span class="acad-cs-btn-text" style="color:#64748b;">Pilih Guru Piket...</span>
+                            <span class="acad-cs-btn-text" style="color:${existing && existing.guru_piket_nama ? '#1e293b' : '#64748b'};">${existing && existing.guru_piket_nama ? this.escapeHtml(existing.guru_piket_nama) : 'Pilih Guru Piket...'}</span>
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
                         </div>
                         <div class="acad-cs-dropdown" id="csPiketGuruDropdown">
@@ -5241,7 +5274,7 @@ const Curriculum = {
                             </div>
                             <div class="acad-cs-list" id="csPiketGuruList"></div>
                         </div>
-                        <input type="hidden" id="fPiketGuru" value="">
+                        <input type="hidden" id="fPiketGuru" value="${existing && existing.guru_id ? existing.guru_id : ''}">
                     </div>
                 </div>
 
@@ -5250,7 +5283,7 @@ const Curriculum = {
                     <label class="form-label-acad">Menggantikan Guru (opsional)</label>
                     <div class="acad-cs-container" id="csPiketDigantiContainer">
                         <div class="acad-cs-btn" id="csPiketDigantiBtn">
-                            <span class="acad-cs-btn-text" style="color:#1e293b;">- Tidak ada (Piket Mandiri / Umum) -</span>
+                            <span class="acad-cs-btn-text" style="color:#1e293b;">${existing && existing.guru_diganti_nama ? this.escapeHtml(existing.guru_diganti_nama) : '- Tidak ada (Piket Mandiri / Umum) -'}</span>
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
                         </div>
                         <div class="acad-cs-dropdown" id="csPiketDigantiDropdown">
@@ -5259,7 +5292,7 @@ const Curriculum = {
                             </div>
                             <div class="acad-cs-list" id="csPiketDigantiList"></div>
                         </div>
-                        <input type="hidden" id="fPiketDiganti" value="">
+                        <input type="hidden" id="fPiketDiganti" value="${existing && existing.guru_diganti_id ? existing.guru_diganti_id : ''}">
                     </div>
                 </div>
 
@@ -5268,7 +5301,7 @@ const Curriculum = {
                     <label class="form-label-acad">Kelas (opsional)</label>
                     <div class="acad-cs-container" id="csPiketKelasContainer">
                         <div class="acad-cs-btn" id="csPiketKelasBtn">
-                            <span class="acad-cs-btn-text" style="color:#1e293b;">- Semua -</span>
+                            <span class="acad-cs-btn-text" style="color:#1e293b;">${existing && existing.nama_kelas ? this.escapeHtml(existing.nama_kelas) : '- Semua -'}</span>
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
                         </div>
                         <div class="acad-cs-dropdown" id="csPiketKelasDropdown">
@@ -5277,19 +5310,31 @@ const Curriculum = {
                             </div>
                             <div class="acad-cs-list" id="csPiketKelasList"></div>
                         </div>
-                        <input type="hidden" id="fPiketKelas" value="">
+                        <input type="hidden" id="fPiketKelas" value="${existing && existing.kelas_id ? existing.kelas_id : ''}">
                     </div>
                 </div>
 
                 <!-- 4. Jam Ke (opsional) -->
-                <div class="form-group-acad">
+                <div class="form-group-acad" style="margin-bottom:14px;">
                     <label class="form-label-acad">Jam Ke (opsional)</label>
-                    <input class="form-input-acad" id="fPiketJam" placeholder="contoh: 1-2">
+                    <input class="form-input-acad" id="fPiketJam" value="${existing && existing.jam_ke ? this.escapeHtml(existing.jam_ke) : ''}" placeholder="contoh: 1-2 atau 1, 3, 4">
+                    <div style="font-size:11.5px;color:#64748b;margin-top:4px;">Daftar jam ini akan tampil langsung di Portal Guru yang ditugaskan. Kosongkan jika piket seharian.</div>
                 </div>
+
+                <!-- 5. Catatan (opsional) -->
+                <div class="form-group-acad" style="margin-bottom:14px;">
+                    <label class="form-label-acad">Catatan / Tugas Piket (opsional)</label>
+                    <textarea class="form-input-acad" id="fPiketCatatan" rows="2" placeholder="Contoh: Berikan tugas LKS halaman 12 atau jaga gerbang pagi">${existing && existing.catatan ? this.escapeHtml(existing.catatan) : ''}</textarea>
+                </div>
+
+                <label style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;cursor:pointer;font-size:0.84rem;color:#1e40af;font-weight:600;">
+                    <input type="checkbox" id="fPiketSendNotif" checked style="width:16px;height:16px;accent-color:#2563eb;">
+                    <span>🔔 Kirim notifikasi &amp; push ke Portal Guru saat disimpan</span>
+                </label>
             `;
 
             EModal.form({
-                title: 'Tambah Piket Guru',
+                title: isEdit ? 'Edit Piket Guru' : 'Tambah Piket Guru',
                 size: 'md',
                 form: formHtml,
                 confirmText: 'Simpan',
@@ -5384,7 +5429,7 @@ const Curriculum = {
                     }
 
                     // Populate Dropdown 3: Kelas
-                    function buildPiketKelasOptions(selectedGuruDigantiId) {
+                    function buildPiketKelasOptions(selectedGuruDigantiId, autoSelectFirst = true) {
                         const allK = piketData.all_classes || [];
                         const teacherClasses = (selectedGuruDigantiId && piketData.teacher_classes) ? (piketData.teacher_classes[selectedGuruDigantiId] || []) : [];
                         
@@ -5419,23 +5464,25 @@ const Curriculum = {
                         $('#csPiketKelasList').html(html);
 
                         // If the replaced teacher has schedules today, automatically pre-select their first class
-                        if (teacherClasses.length > 0) {
-                            const first = teacherClasses[0];
-                            $('#fPiketKelas').val(first.kelas_id);
-                            $('#csPiketKelasBtn .acad-cs-btn-text').text(first.nama_kelas).css('color', '#1e293b');
-                            if (first.jam_ke) {
-                                $('#fPiketJam').val(first.jam_ke);
+                        if (autoSelectFirst) {
+                            if (teacherClasses.length > 0) {
+                                const first = teacherClasses[0];
+                                $('#fPiketKelas').val(first.kelas_id);
+                                $('#csPiketKelasBtn .acad-cs-btn-text').text(first.nama_kelas).css('color', '#1e293b');
+                                if (first.jam_ke) {
+                                    $('#fPiketJam').val(first.jam_ke);
+                                }
+                            } else {
+                                $('#fPiketKelas').val('');
+                                $('#csPiketKelasBtn .acad-cs-btn-text').text('- Semua -').css('color', '#1e293b');
                             }
-                        } else {
-                            $('#fPiketKelas').val('');
-                            $('#csPiketKelasBtn .acad-cs-btn-text').text('- Semua -').css('color', '#1e293b');
                         }
                     }
 
                     // Initial builds
                     buildPiketGuruOptions();
                     buildPiketDigantiOptions();
-                    buildPiketKelasOptions(null);
+                    buildPiketKelasOptions(existing && existing.guru_diganti_id ? existing.guru_diganti_id : null, false);
 
                     // Dropdown click & toggle handler
                     $('.acad-cs-btn').off('click').on('click', function(e) {
@@ -5546,15 +5593,19 @@ const Curriculum = {
                     this.api('piket.php?action=save', {
                         method: 'POST',
                         data: {
+                            id: isEdit ? existing.id : 0,
                             tanggal: $('#fPiketTgl').val(),
                             guru_id: +guru,
                             guru_diganti_id: $('#fPiketDiganti').val() || null,
                             kelas_id: $('#fPiketKelas').val() || null,
-                            jam_ke: $('#fPiketJam').val()
+                            jam_ke: $('#fPiketJam').val(),
+                            catatan: $('#fPiketCatatan').val() || '',
+                            send_notif: $('#fPiketSendNotif').is(':checked') ? 1 : 0
                         }
                     }).done(res => {
                         EModal.closeAll();
                         EModal.toast({ type: 'success', title: 'Berhasil', message: res.message });
+                        $('#piketTgl').val($('#fPiketTgl').val());
                         this.loadPiketTable();
                     }).fail(xhr => {
                         EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal menyimpan data piket.' });

@@ -1053,8 +1053,11 @@ function getDashboardStats($user) {
         $stmtRecent->execute([$user['user_id']]);
         $recentJournals = $stmtRecent->fetchAll(PDO::FETCH_ASSOC);
 
+        $piketToday = guru_get_piket_assignments((int)$user['user_id'], $tanggalIni, $tanggalIni);
+
         json_response(200, true, 'Dashboard stats.', [
             'schedules' => $schedules,
+            'piket_today' => $piketToday,
             'wali_stats' => $waliStats,
             'recent_journals' => $recentJournals
         ]);

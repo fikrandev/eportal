@@ -147,3 +147,75 @@ function guru_merge_schedule_slots(array $rawSchedules, array $filledJurnals = [
 
     return $merged;
 }
+
+/**
+ * Expand jam_ke string (e.g. "1-3", "1, 2, 4") into ordered list of individual period tokens.
+ */
+function guru_parse_jam_tokens($jamStr): array {
+    $raw = trim((string)$jamStr);
+    if ($raw === '') return [];
+    $tokens = [];
+    foreach (preg_split('/\s*,\s*/', $raw) as $part) {
+        if ($part === '') continue;
+        if (preg_match('/^(\d+)\s*-\s*(\d+)$/', $part, $m)) {
+            $a = (int)$m[1];
+            $b = (int)$m[2];
+            if ($a <= $b && ($b - $a) <= 20) {
+                for ($i = $a; $i <= $b; $i++) {
+                    $tokens[] = (string)$i;
+                }
+                continue;
+            }
+        }
+        $tokens[] = $part;
+    }
+    return array_values(array_unique($tokens));
+}
+
+/**
+ * Fetch piket assignments (acad_piket) for a teacher user within an optional date window.
+ */
+function guru_get_piket_assignments(int $userId, ?string $startDate = null, ?string $endDate = null): array {
+    if ($userId <= 0) return [];
+    $days = [
+        'Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa',
+        'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'
+    ];
+    try {
+        $sql = "
+            SELECT p.id, p.tanggal, p.guru_id, p.guru_diganti_id, p.kelas_id, p.jam_ke, p.catatan,
+                   u2.nama_lengkap AS guru_diganti_nama,
+                   k.nama_kelas
+            FROM acad_piket p
+            LEFT JOIN users u2 ON p.guru_diganti_id = u2.id
+            LEFT JOIN sch_kelas k ON p.kelas_id = k.id
+            WHERE p.guru_id = ?
+        ";
+        $params = [$userId];
+        if ($startDate !== null && $endDate !== null) {
+            $sql .= " AND p.tanggal BETWEEN ? AND ?";
+            $params[] = $startDate;
+            $params[] = $endDate;
+        } elseif ($startDate !== null) {
+            $sql .= " AND p.tanggal >= ?";
+            $params[] = $startDate;
+        }
+        $sql .= " ORDER BY p.tanggal ASC, p.jam_ke ASC, p.id ASC";
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($rows as &$r) {
+            $ts = strtotime((string)$r['tanggal']);
+            $r['hari'] = $ts ? ($days[date('l', $ts)] ?? '') : '';
+            $jamClean = trim((string)($r['jam_ke'] ?? ''));
+            $r['jam_display'] = $jamClean !== '' ? ('Jam ke-' . $jamClean) : 'Seharian / Umum';
+            $r['jam_slots'] = guru_parse_jam_tokens($jamClean);
+            $r['nama_kelas'] = $r['nama_kelas'] ?: 'Semua Kelas';
+        }
+        unset($r);
+        return $rows;
+    } catch (Exception $e) {
+        return [];
+    }
+}

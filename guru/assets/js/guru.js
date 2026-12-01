@@ -543,8 +543,13 @@
                 const res = await API.get(`api/jurnal.php?action=dashboard_stats`);
                 if (res.success) {
                     const schedules = res.data.schedules || [];
+                    const piketToday = res.data.piket_today || [];
                     const wali = res.data.wali_stats;
                     const recents = res.data.recent_journals || [];
+                    GuruApp._piketToday = piketToday;
+                    if (GuruApp._notifInitialized) {
+                        GuruApp.checkAndPushNotifications();
+                    }
 
                     // Render Wali Kelas stats if applicable
                     const waliContainer = $('#homeWaliAbsenSummary');
@@ -606,7 +611,20 @@
                             `;
                         }
 
-                        // 3. Non-KBM Activity Box (Jika bukan Guru Mapel)
+                        // 3. Tugas Piket Hari Ini (jika guru ditugaskan piket oleh kurikulum)
+                        if (piketToday && piketToday.length > 0) {
+                            html += `
+                                <div class="piket-home-section" style="margin-bottom:16px;">
+                                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                                        <span style="font-size:0.78rem;font-weight:800;color:#92400e;text-transform:uppercase;letter-spacing:0.4px;">📌 Tugas Piket Hari Ini (${piketToday.length})</span>
+                                        <a href="#/jadwal" style="font-size:0.74rem;font-weight:700;color:var(--primary);">Lihat Semua &rarr;</a>
+                                    </div>
+                                    ${this.renderPiketCardsHtml(piketToday)}
+                                </div>
+                            `;
+                        }
+
+                        // 4. Non-KBM Activity Box (Jika bukan Guru Mapel)
                         if (!isMapel) {
                             html += `
                                 <div class="non-kbm-card" style="margin-bottom:16px; background:white; border-radius:18px; padding:18px; box-shadow:var(--shadow-sm); border:1.5px solid #f1f5f9;">
@@ -698,6 +716,37 @@
             }
         },
 
+        renderPiketCardsHtml(piketList) {
+            if (!piketList || !piketList.length) return '';
+            return piketList.map(p => {
+                const jamLabel = p.jam_ke ? String(p.jam_ke) : 'Semua';
+                const slots = Array.isArray(p.jam_slots) ? p.jam_slots : [];
+                const chipsHtml = slots.length > 1
+                    ? `<div class="piket-jam-chips">${slots.map(s => `<span class="piket-jam-chip">Jam ${escapeHtml(s)}</span>`).join('')}</div>`
+                    : '';
+                return `
+                    <div class="piket-slot-card" onclick="location.hash='#/jadwal'">
+                        <div class="piket-slot-time">
+                            <div class="piket-slot-jam">${escapeHtml(jamLabel)}</div>
+                            <div class="piket-slot-label">${p.jam_ke ? 'Jam ke' : 'Piket'}</div>
+                        </div>
+                        <div class="piket-slot-info">
+                            <div class="piket-slot-title">📌 Tugas Piket — ${escapeHtml(p.nama_kelas || 'Semua Kelas')}</div>
+                            <div class="piket-slot-meta">
+                                ${p.guru_diganti_nama ? `Menggantikan: <strong>${escapeHtml(p.guru_diganti_nama)}</strong>` : 'Piket Mandiri / Umum'}
+                                ${p.tanggal ? ` • ${formatTanggal(p.tanggal)}` : ''}
+                            </div>
+                            ${chipsHtml}
+                            ${p.catatan ? `<div class="piket-slot-note">📝 ${escapeHtml(p.catatan)}</div>` : ''}
+                        </div>
+                        <div class="schedule-slot-status">
+                            <span class="badge badge-warning">Piket</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        },
+
         renderScheduleSlots(containerSel, jadwal, showJurnalBtn = false) {
             const container = typeof containerSel === 'string' ? $(containerSel) : containerSel;
             if (!container) return;
@@ -786,13 +835,24 @@
                 const res = await API.get('api/jadwal.php?action=weekly');
                 if (res.success) {
                     this._weeklyData = res.data.jadwal || {};
+                    this._weeklyPiket = res.data.piket || {};
+                    this._upcomingPiket = res.data.piket_upcoming || [];
                     const totalJp = res.data.total_jp || 0;
                     const totalHari = res.data.total_hari_mengajar || 0;
 
                     const totalJpEl = $('#jadwalTotalJpText');
                     const totalHariEl = $('#jadwalTotalHariText');
                     if (totalJpEl) totalJpEl.textContent = totalJp;
-                    if (totalHariEl) totalHariEl.textContent = `Aktif ${totalHari} Hari Mengajar`;
+                    if (totalHariEl) {
+                        const piketNote = this._upcomingPiket.length > 0 ? ` • 📌 ${this._upcomingPiket.length} Tugas Piket` : '';
+                        totalHariEl.textContent = `Aktif ${totalHari} Hari Mengajar${piketNote}`;
+                    }
+
+                    $$('.day-tab').forEach(tab => {
+                        const h = tab.dataset.hari;
+                        const hasPiket = this._weeklyPiket[h] && this._weeklyPiket[h].length > 0;
+                        tab.classList.toggle('has-piket', Boolean(hasPiket));
+                    });
 
                     this.renderDaySchedule(hariIni);
                 }
@@ -810,6 +870,8 @@
         renderDaySchedule(hari) {
             const data = this._weeklyData || {};
             const jadwal = data[hari] || [];
+            const piketHari = (this._weeklyPiket && this._weeklyPiket[hari]) ? this._weeklyPiket[hari] : [];
+            const upcomingAll = this._upcomingPiket || [];
             const container = $('#weeklyScheduleContent');
             const hariIni = getHariIni();
 
@@ -824,16 +886,41 @@
                 totalJpHari += (parseInt(j.total_jp) || parseInt(j.jp) || 1);
             });
 
+            let dayPiketHtml = '';
+            if (piketHari.length > 0) {
+                dayPiketHtml = `
+                    <div style="margin-bottom:14px;">
+                        <div style="font-size:0.78rem; font-weight:800; color:#92400e; text-transform:uppercase; letter-spacing:0.4px; margin-bottom:8px;">
+                            📌 Tugas Piket Hari ${hari} (${piketHari.length})
+                        </div>
+                        ${this.renderPiketCardsHtml(piketHari)}
+                    </div>
+                `;
+            }
+
+            let upcomingHtml = '';
+            if (upcomingAll.length > 0) {
+                upcomingHtml = `
+                    <div style="margin-top:16px;">
+                        <div style="font-size:0.78rem; font-weight:800; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.4px; margin-bottom:8px;">
+                            📋 Semua Daftar Jam Piket Mendatang (${upcomingAll.length})
+                        </div>
+                        ${this.renderPiketCardsHtml(upcomingAll)}
+                    </div>
+                `;
+            }
+
             if (jadwal.length === 0) {
-                container.innerHTML = `
-                    <div class="empty-state" style="background:white; border-radius:18px; padding:40px 20px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #f1f5f9;">
-                        <div style="font-size:2.5rem; margin-bottom:12px;">🌴</div>
-                        <div class="empty-state-title" style="font-size:1.05rem; font-weight:700; color:var(--text-primary);">Tidak Ada Jadwal Mengajar</div>
+                const emptyKbm = `
+                    <div class="empty-state" style="background:white; border-radius:18px; padding:32px 20px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #f1f5f9;">
+                        <div style="font-size:2.2rem; margin-bottom:10px;">${piketHari.length > 0 ? '📌' : '🌴'}</div>
+                        <div class="empty-state-title" style="font-size:1rem; font-weight:700; color:var(--text-primary);">${piketHari.length > 0 ? `Tidak Ada Jam Mengajar Reguler` : `Tidak Ada Jadwal Mengajar`}</div>
                         <div class="empty-state-desc" style="font-size:0.82rem; color:var(--text-secondary); margin-top:4px;">
-                            Hari <strong>${hari}</strong> Anda tidak memiliki jam mengajar.
+                            Hari <strong>${hari}</strong> Anda tidak memiliki jam mengajar${piketHari.length > 0 ? ', tetapi ada tugas piket di atas.' : '.'}
                         </div>
                     </div>
                 `;
+                container.innerHTML = dayPiketHtml + emptyKbm + upcomingHtml;
                 return;
             }
 
@@ -888,7 +975,7 @@
                 `;
             }).join('');
 
-            container.innerHTML = headerHtml + cardsHtml;
+            container.innerHTML = dayPiketHtml + headerHtml + cardsHtml + upcomingHtml;
         },
 
         // --- JURNAL FORM ---
@@ -4501,6 +4588,7 @@
         // =============================================
         _notifDismissed: JSON.parse(localStorage.getItem('guru_notif_dismissed') || '{}'),
         _notifPanelOpen: false,
+        _piketToday: [],
 
         toggleNotifPanel() {
             this._notifPanelOpen = !this._notifPanelOpen;
@@ -4509,6 +4597,9 @@
                 panel.style.display = this._notifPanelOpen ? 'block' : 'none';
             }
             if (this._notifPanelOpen) {
+                if (window.EPortalPush && window.EPortalPush.fetchInbox) {
+                    window.EPortalPush.fetchInbox(false);
+                }
                 this.renderNotifPanel();
             }
         },
@@ -4605,6 +4696,20 @@
                     message: 'Segera isi jurnal mengajar hari ini!',
                     time: '07:00 - 16:00',
                     color: '#6366f1'
+                });
+            }
+
+            // Tugas Piket Hari Ini
+            const piketToday = Array.isArray(this._piketToday) ? this._piketToday : [];
+            if (piketToday.length > 0) {
+                const jamSummary = piketToday.map(p => `${p.jam_display || 'Piket'} (${p.nama_kelas || 'Semua Kelas'})`).join(', ');
+                items.push({
+                    id: 'piket_hari_ini_' + piketToday.map(p => p.id).join('_'),
+                    icon: '📌',
+                    title: `Tugas Piket Hari Ini (${piketToday.length})`,
+                    message: jamSummary,
+                    time: 'Jadwal Piket',
+                    color: '#f59e0b'
                 });
             }
 
