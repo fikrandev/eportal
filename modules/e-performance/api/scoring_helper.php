@@ -485,6 +485,7 @@ if (!function_exists('perfGetInstrumenForTarget')) {
 
         // 1. Direct target roles
         $directTargets = [$ptk_jenis];
+        if (perfIsBkRole($ptk_jenis, $target_ptk['jabatan'] ?? '') && !in_array('Guru BK', $directTargets, true)) $directTargets[] = 'Guru BK';
         if ($is_waka && !in_array('Wakil Kepala Sekolah', $directTargets, true)) $directTargets[] = 'Wakil Kepala Sekolah';
         if ($is_ka_tu && !in_array('Kepala TU', $directTargets, true)) $directTargets[] = 'Kepala TU';
         if ($is_ka_perpus && !in_array('Kepala Perpus', $directTargets, true)) $directTargets[] = 'Kepala Perpus';
@@ -610,15 +611,30 @@ if (!function_exists('perfGetInstrumenForTarget')) {
     }
 }
 
+if (!function_exists('perfIsBkRole')) {
+    function perfIsBkRole($jenisPtk, $jabatan = ''): bool {
+        $combined = strtolower(trim((string)$jenisPtk . ' ' . (string)$jabatan));
+        if ($combined === '') return false;
+        return (
+            preg_match('/\bbk\b/i', $combined) === 1 ||
+            strpos($combined, 'bimbingan konseling') !== false ||
+            strpos($combined, 'konselor') !== false
+        );
+    }
+}
+
 if (!function_exists('perfIsSiswaOpenStaffRole')) {
     /**
-     * Returns true when PTK role is TU / Administrasi, IT-Support, or Pustakawan
-     * (all students can evaluate these service roles without class-schedule mapping).
+     * Returns true when PTK role is TU / Administrasi, IT-Support, Pustakawan, or Guru BK
+     * (all students can evaluate these school-wide roles without class-schedule mapping).
      */
-    function perfIsSiswaOpenStaffRole($jenisPtk): bool {
+    function perfIsSiswaOpenStaffRole($jenisPtk, $jabatan = ''): bool {
         $raw = strtolower(trim((string)$jenisPtk));
         if ($raw === '' || strpos($raw, 'kebersihan') !== false || strpos($raw, 'keamanan') !== false || strpos($raw, 'satpam') !== false) {
             return false;
+        }
+        if (perfIsBkRole($jenisPtk, $jabatan)) {
+            return true;
         }
         $group = normalizeTupoksiGroup($jenisPtk);
         return in_array($group, ['Tenaga Administrasi', 'IT-Support', 'Pustakawan'], true);
@@ -958,20 +974,26 @@ if (!function_exists('perfGetSiswaTargets')) {
 
             foreach ($assignedPtks as $p) {
                 $pid = (int)$p['id'];
-                $p['target_type'] = perfIsSiswaOpenStaffRole($p['jenis_ptk'] ?? '') ? 'Staf / Layanan' : 'Guru/Staf';
+                if (perfIsBkRole($p['jenis_ptk'] ?? '', $p['jabatan'] ?? '')) {
+                    $p['target_type'] = 'Guru BK';
+                } elseif (perfIsSiswaOpenStaffRole($p['jenis_ptk'] ?? '', $p['jabatan'] ?? '')) {
+                    $p['target_type'] = 'Staf / Layanan';
+                } else {
+                    $p['target_type'] = 'Guru/Staf';
+                }
                 $byId[$pid] = $p;
             }
         }
 
-        // Open rule: ALL students can evaluate active TU, IT-Support, and Pustakawan
+        // Open rule: ALL students can evaluate active TU, IT-Support, Pustakawan, and Guru BK
         $stmtAll = $db->query("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE status = 1 ORDER BY jenis_ptk ASC, nama ASC");
         while ($row = $stmtAll->fetch(PDO::FETCH_ASSOC)) {
-            if (!perfIsSiswaOpenStaffRole($row['jenis_ptk'] ?? '')) {
+            if (!perfIsSiswaOpenStaffRole($row['jenis_ptk'] ?? '', $row['jabatan'] ?? '')) {
                 continue;
             }
             $pid = (int)$row['id'];
             if (!isset($byId[$pid])) {
-                $row['target_type'] = 'Staf / Layanan';
+                $row['target_type'] = perfIsBkRole($row['jenis_ptk'] ?? '', $row['jabatan'] ?? '') ? 'Guru BK' : 'Staf / Layanan';
                 $byId[$pid] = $row;
             }
         }

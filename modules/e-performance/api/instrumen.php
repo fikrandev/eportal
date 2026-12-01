@@ -265,7 +265,7 @@ try {
                     while ($pr = $stmtAllPtkS->fetch(PDO::FETCH_ASSOC)) {
                         $pid = (int)$pr['id'];
                         $ptkInfoMap[$pid] = $pr;
-                        if (perfIsSiswaOpenStaffRole($pr['jenis_ptk'] ?? '')) {
+                        if (perfIsSiswaOpenStaffRole($pr['jenis_ptk'] ?? '', $pr['jabatan'] ?? '')) {
                             $openStaffIds[$pid] = true;
                             $openStaffQuestionsTotal += $getQCountSiswa($pr['jenis_ptk'] ?? '', $pr['jabatan'] ?? '');
                         }
@@ -548,7 +548,7 @@ try {
                     if ($has_siswa) {
                         $siswaQ = perfGetInstrumenForTarget($db, (int)$periode_id, 'siswa', $ptkInfo, 'Siswa', $allPeriodInstrumen);
                         if (count($siswaQ) > 0) {
-                            if (perfIsSiswaOpenStaffRole($jenis_ptk)) {
+                            if (perfIsSiswaOpenStaffRole($jenis_ptk, $p['jabatan'] ?? '')) {
                                 $total_expected += $total_siswa;
                             } else {
                                 $stmtS = $db->prepare("SELECT COUNT(*) FROM perf_siswa_guru WHERE perf_ptk_id = ? AND periode_id = ?");
