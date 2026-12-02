@@ -17,7 +17,7 @@ if ($cronToken !== 'eportal_auto_sync_secret') {
 try {
     // 1. CRON JOB: Check WA Group Guru Absensi Batch + Web Push Attendance Reminders
     try {
-        require_once __DIR__ . '/../../e-curriculum/api/wa_group_helper.php';
+        require_once __DIR__ . '/../../e-academic/api/wa_group_helper.php';
         checkAndSendWaGroupGuruAbsensiBatch();
     } catch (Exception $ex) {}
     try {

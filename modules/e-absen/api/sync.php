@@ -112,7 +112,7 @@ if ($action === 'pull') {
 
         // Check if 10 teachers threshold reached for WA Group auto notification
         try {
-            require_once __DIR__ . '/../../e-curriculum/api/wa_group_helper.php';
+            require_once __DIR__ . '/../../e-academic/api/wa_group_helper.php';
             checkAndSendWaGroupGuruAbsensiBatch();
         } catch (Exception $ex) {}
         

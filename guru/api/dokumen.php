@@ -144,7 +144,7 @@ function uploadTeacherDocument($user) {
         @chmod($baseUploads, 0777);
     }
 
-    $uploadDir = $baseUploads . '/curriculum/';
+    $uploadDir = $baseUploads . '/academic/';
     if (!is_dir($uploadDir)) {
         @mkdir($uploadDir, 0777, true);
         @chmod($uploadDir, 0777);
@@ -161,7 +161,7 @@ function uploadTeacherDocument($user) {
 
     if ($moved) {
         @chmod($destination, 0664);
-        $dbPath = 'uploads/curriculum/' . $newFilename;
+        $dbPath = 'uploads/academic/' . $newFilename;
 
         // Get active academic year
         $activeYear = get_active_academic_year();
@@ -175,7 +175,7 @@ function uploadTeacherDocument($user) {
             $stmt->execute([$user['user_id'], $academicYearId, $judul, $tipe, $dbPath]);
             $insertedId = db()->lastInsertId();
 
-            json_response(201, true, 'Dokumen berhasil diunggah dan sedang menunggu persetujuan Kurikulum.', [
+            json_response(201, true, 'Dokumen berhasil diunggah dan sedang menunggu persetujuan Akademik.', [
                 'id' => $insertedId,
                 'judul' => $judul,
                 'status' => 'pending'
@@ -190,9 +190,9 @@ function uploadTeacherDocument($user) {
         $lastError = error_get_last();
         $errMsg = '';
         if (!is_dir($uploadDir)) {
-            $errMsg = ' (Folder uploads/curriculum belum ada atau gagal dibuat secara otomatis).';
+            $errMsg = ' (Folder uploads/academic belum ada atau gagal dibuat secara otomatis).';
         } elseif (!is_writable($uploadDir)) {
-            $errMsg = ' (Folder uploads/curriculum tidak memiliki izin tulis/write permission. Ubah permission folder menjadi 777/755 di server).';
+            $errMsg = ' (Folder uploads/academic tidak memiliki izin tulis/write permission. Ubah permission folder menjadi 777/755 di server).';
         } elseif ($lastError && isset($lastError['message'])) {
             $errMsg = ' (' . $lastError['message'] . ')';
         }
@@ -232,9 +232,10 @@ function deleteTeacherDocument($user) {
             json_response(400, false, 'Dokumen yang sudah disetujui tidak dapat dihapus.');
         }
 
-        // Delete local file if exists
+        // Delete local file if exists (supports both uploads/academic and legacy uploads/curriculum)
         if (!empty($doc['file_path'])) {
-            safe_unlink_in_dir($doc['file_path'], 'uploads/curriculum');
+            $subDir = (strpos((string)$doc['file_path'], 'uploads/academic/') === 0) ? 'uploads/academic' : 'uploads/curriculum';
+            safe_unlink_in_dir($doc['file_path'], $subDir);
         }
 
         // Delete from database

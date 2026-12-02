@@ -71,7 +71,7 @@ try {
 
     // Check WA Group Guru batch & evening notification
     try {
-        require_once __DIR__ . '/../modules/e-curriculum/api/wa_group_helper.php';
+        require_once __DIR__ . '/../modules/e-academic/api/wa_group_helper.php';
         checkAndSendWaGroupGuruAbsensiBatch();
     } catch (Exception $ex) {}
 

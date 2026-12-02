@@ -263,7 +263,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isCdata) {
 
     // Cek dan kirim siaran rekap absen WA Group Guru jika sudah memasuki waktu cutoff (Pagi / Pulang)
     try {
-        require_once __DIR__ . '/../../e-curriculum/api/wa_group_helper.php';
+        require_once __DIR__ . '/../../e-academic/api/wa_group_helper.php';
         checkAndSendWaGroupGuruAbsensiBatch();
     } catch (Exception $ex) {}
 

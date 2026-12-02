@@ -52,7 +52,7 @@ function getWaSettings() {
     try {
         // Cek juga auto-broadcast opportunistically saat halaman WA Gateway dibuka
         try {
-            require_once __DIR__ . '/../../e-curriculum/api/wa_group_helper.php';
+            require_once __DIR__ . '/../../e-academic/api/wa_group_helper.php';
             checkAndSendWaGroupGuruAbsensiBatch();
         } catch (Exception $ex) {}
 
@@ -122,7 +122,7 @@ function saveWaSettings() {
 
         // Cek langsung apakah jadwal broadcast sekarang terpenuhi
         try {
-            require_once __DIR__ . '/../../e-curriculum/api/wa_group_helper.php';
+            require_once __DIR__ . '/../../e-academic/api/wa_group_helper.php';
             checkAndSendWaGroupGuruAbsensiBatch();
         } catch (Exception $ex) {}
 
@@ -147,7 +147,7 @@ function resetWaBroadcastToday() {
         // Jika waktu saat ini sudah melewati jam cutoff, auto-send dapat langsung terpicu
         $triggered = false;
         try {
-            require_once __DIR__ . '/../../e-curriculum/api/wa_group_helper.php';
+            require_once __DIR__ . '/../../e-academic/api/wa_group_helper.php';
             $triggered = checkAndSendWaGroupGuruAbsensiBatch();
         } catch (Exception $ex) {}
 
@@ -173,7 +173,7 @@ function sendWaRekapNow() {
     $tipe = isset($input['tipe']) && $input['tipe'] === 'pulang' ? 'pulang' : 'masuk';
     $tanggal = isset($input['tanggal']) ? trim($input['tanggal']) : date('Y-m-d');
 
-    require_once __DIR__ . '/../../e-curriculum/api/wa_group_helper.php';
+    require_once __DIR__ . '/../../e-academic/api/wa_group_helper.php';
     $res = sendWaGroupAbsensiGuruDirect($tanggal, $tipe);
 
     if (!empty($res['success'])) {

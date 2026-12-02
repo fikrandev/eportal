@@ -711,14 +711,14 @@ const App = {
                         <p style="margin: 0; font-size: 0.8rem; color: var(--text-muted);">${new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
                     </div>
 
-                    <!-- Ringkasan 3 Sesi Sesuai Aturan E-Curriculum -->
+                    <!-- Ringkasan 3 Sesi Sesuai Aturan E-Academic -->
                     <div class="card" style="margin-bottom: 16px; padding: 16px;">
                         <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-primary); margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between;">
                             <div style="display: flex; align-items: center; gap: 6px;">
                                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                                 <span>Status Sesi Hari Ini</span>
                             </div>
-                            <span style="font-size: 0.72rem; color: var(--primary); font-weight: 600; background: rgba(59, 130, 246, 0.1); padding: 3px 8px; border-radius: 6px;">Jadwal E-Curriculum</span>
+                            <span style="font-size: 0.72rem; color: var(--primary); font-weight: 600; background: rgba(59, 130, 246, 0.1); padding: 3px 8px; border-radius: 6px;">Jadwal E-Academic</span>
                         </div>
                         <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center;">
                             <!-- Sesi 1: Datang -->

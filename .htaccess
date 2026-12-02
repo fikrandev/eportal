@@ -30,6 +30,10 @@ SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
     php_value memory_limit 256M
 </IfModule>
 
+# Legacy E-Curriculum route alias -> E-Academic
+RewriteRule ^modules/e-curriculum/?$ modules/e-academic/ [L,QSA]
+RewriteRule ^modules/e-curriculum/(.+)$ modules/e-academic/$1 [L,QSA]
+
 # ADMS ZKTeco / Interactive Routes
 RewriteRule ^iclock/([a-zA-Z0-9_-]+)/?$ modules/e-absen/api/adms.php [L,QSA]
 

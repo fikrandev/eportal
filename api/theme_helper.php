@@ -29,7 +29,7 @@ function get_module_theme_css($moduleSlug, $defaultColor = '#1565C0') {
 }
 
 // Always trigger pending DB auto-migrations even if api/config.php still holds an older target version
-if (function_exists('get_setting') && (int) get_setting('db_migration_version', 0) < 31) {
+if (function_exists('get_setting') && (int) get_setting('db_migration_version', 0) < 32) {
     require_once __DIR__ . '/migration_helper.php';
     if (function_exists('run_auto_migrations')) {
         run_auto_migrations();

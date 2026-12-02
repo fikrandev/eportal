@@ -1,7 +1,7 @@
 <?php
 /**
- * E-Curriculum Module — Entry Point
- * Sistem Informasi Kurikulum Sekolah
+ * E-Academic Module — Entry Point
+ * Sistem Informasi Akademik & Kurikulum Sekolah
  * Standalone SPA in new tab, authenticated via token parameter
  */
 require_once __DIR__ . '/../../api/config.php';
@@ -29,9 +29,9 @@ $active_academic_year = get_active_academic_year();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="E-Curriculum — Sistem Informasi Kurikulum Sekolah">
+    <meta name="description" content="E-Academic — Sistem Informasi Akademik & Kurikulum Sekolah">
     
-    <title>E-Curriculum — Sistem Informasi Kurikulum</title>
+    <title>E-Academic — Sistem Informasi Akademik</title>
 
     <?php if($school_icon): ?>
     <link rel="icon" href="<?php echo htmlspecialchars(BASE_URL . ltrim(str_replace('\\', '/', $school_icon), '/'), ENT_QUOTES, 'UTF-8'); ?>">
@@ -55,14 +55,14 @@ $active_academic_year = get_active_academic_year();
 
     <!-- Core Design System -->
     <link rel="stylesheet" href="<?php echo BASE_URL; ?>assets/css/app.css?v=<?php echo asset_ver('assets/css/app.css'); ?>">
-    <!-- Curriculum Module Styles -->
-    <link rel="stylesheet" href="assets/css/curriculum.css?v=<?php echo asset_ver('modules/e-curriculum/assets/css/curriculum.css'); ?>">
+    <!-- Academic Module Styles -->
+    <link rel="stylesheet" href="assets/css/curriculum.css?v=<?php echo asset_ver('modules/e-academic/assets/css/curriculum.css'); ?>">
 
     <script>
         // Inject server data into JS
         window.CURRICULUM_CONFIG = <?php echo json_encode([
             'baseUrl' => BASE_URL,
-            'moduleUrl' => BASE_URL . 'modules/e-curriculum/',
+            'moduleUrl' => BASE_URL . 'modules/e-academic/',
             'token' => $token,
             'user' => [
                 'id' => (int)$user['user_id'],
@@ -81,7 +81,7 @@ $active_academic_year = get_active_academic_year();
             'academicYear' => $active_academic_year,
         ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE); ?>;
     </script>
-    <?php echo get_module_theme_css('e-curriculum'); ?>
+    <?php echo get_module_theme_css('e-academic'); ?>
 </head>
 <body>
     <!-- Global Loading -->
@@ -92,7 +92,7 @@ $active_academic_year = get_active_academic_year();
                     <circle cx="25" cy="25" r="20" fill="none" stroke-width="4" stroke="#ffffff"></circle>
                 </svg>
             </div>
-            <p class="loader-text" style="color:white;">Memuat E-Curriculum...</p>
+            <p class="loader-text" style="color:white;">Memuat E-Academic...</p>
         </div>
     </div>
 
@@ -106,8 +106,8 @@ $active_academic_year = get_active_academic_year();
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
                 </div>
                 <div class="acad-sidebar-brand">
-                    <h3>E-Curriculum</h3>
-                    <span>Layanan Kurikulum</span>
+                    <h3>E-Academic</h3>
+                    <span>Layanan Akademik</span>
                 </div>
             </div>
             <nav class="acad-sidebar-nav" id="sidebarNav">
@@ -167,8 +167,8 @@ $active_academic_year = get_active_academic_year();
     <script src="<?php echo BASE_URL; ?>assets/js/modal.js?v=<?php echo asset_ver('assets/js/modal.js'); ?>"></script>
     <!-- Chart Library -->
     <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
-    <!-- Curriculum SPA JS -->
+    <!-- Academic SPA JS -->
     <script src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
-    <script src="assets/js/curriculum.js?v=<?php echo asset_ver('modules/e-curriculum/assets/js/curriculum.js'); ?>"></script>
+    <script src="assets/js/curriculum.js?v=<?php echo asset_ver('modules/e-academic/assets/js/curriculum.js'); ?>"></script>
 </body>
 </html>

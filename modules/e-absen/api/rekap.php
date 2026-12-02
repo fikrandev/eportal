@@ -331,7 +331,7 @@ if ($action === 'generate') {
     $tanggal = isset($input['tanggal']) ? $input['tanggal'] : date('Y-m-d');
     $tipe = isset($input['tipe']) ? $input['tipe'] : 'masuk';
 
-    require_once __DIR__ . '/../../e-curriculum/api/wa_group_helper.php';
+    require_once __DIR__ . '/../../e-academic/api/wa_group_helper.php';
     $res = sendWaGroupAbsensiGuruDirect($tanggal, $tipe);
     if (!empty($res['success'])) {
         json_response(200, true, $res['message']);

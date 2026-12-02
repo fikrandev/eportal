@@ -280,7 +280,7 @@ function createUser() {
         $stmtCheckAcad->execute([$userId]);
         if ($stmtCheckAcad->fetchColumn()) {
             db()->rollBack();
-            json_response(400, false, 'Pengguna ini sudah memiliki akses di E-Curriculum.');
+            json_response(400, false, 'Pengguna ini sudah memiliki akses di E-Academic.');
         }
         
         $stmtAssign = db()->prepare("INSERT INTO acad_users (user_id, role) VALUES (?, ?)");

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'e-curriculum-v2';
+const CACHE_NAME = 'e-academic-v1';
 
 self.addEventListener('install', () => {
     self.skipWaiting();

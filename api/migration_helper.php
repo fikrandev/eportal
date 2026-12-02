@@ -87,7 +87,7 @@ function run_auto_migrations() {
     if ($ran) return;
     $ran = true;
 
-    $target_version = 31;
+    $target_version = 32;
     
     // 1. Get current version (default to 0 if not set or if table settings doesn't exist yet)
     $current_version = 0;
@@ -422,7 +422,7 @@ function run_auto_migrations() {
             $checkRoles = $pdo->query("SELECT COUNT(*) FROM `acad_roles_def` WHERE `is_locked` = 1")->fetchColumn();
             if ((int)$checkRoles === 0) {
                 // Admin Kurikulum
-                $pdo->exec("INSERT INTO `acad_roles_def` (`nama`, `deskripsi`, `is_locked`) VALUES ('Admin Kurikulum', 'Akses penuh ke semua fitur E-Curriculum', 1)");
+                $pdo->exec("INSERT INTO `acad_roles_def` (`nama`, `deskripsi`, `is_locked`) VALUES ('Admin Kurikulum', 'Akses penuh ke semua fitur E-Academic', 1)");
                 $adminId = $pdo->lastInsertId();
                 $allPerms = ['dashboard_view','jadwal_manage','jurnal_manage','absensi_manage','absensi_guru_manage','piket_manage','ketidakhadiran_manage','buku_penghubung_manage','dokumen_manage','laporan_view','roles_manage'];
                 $stmtP = $pdo->prepare("INSERT INTO `acad_role_permissions` (`role_id`, `permission_key`) VALUES (?,?)");
@@ -905,7 +905,7 @@ function run_auto_migrations() {
                     VALUES ('Guru Pengajar', 'Akses modul pembelajaran, jadwal, dan kurikulum', 0)
                 ");
                 $guruRoleId = (int)$pdo->lastInsertId();
-                $guruPerms = ['module_e-schedule', 'module_e-performance', 'module_e-curriculum', 'module_e-examination', 'module_landing-page'];
+                $guruPerms = ['module_e-schedule', 'module_e-performance', 'module_e-academic', 'module_e-examination', 'module_landing-page'];
                 foreach ($guruPerms as $pk) {
                     $stmtP->execute([$guruRoleId, $pk]);
                 }
@@ -1474,6 +1474,35 @@ function run_auto_migrations() {
         } catch (Exception $e) {
             $schemaReady = false;
             error_log('Migration v30/v31 error: ' . $e->getMessage());
+        }
+    }
+
+    // Version 32: Migrate E-Curriculum module metadata, path & RBAC permissions to E-Academic
+    if ($current_version < 32) {
+        try {
+            $hasAcademicSlug = (int)$pdo->query("SELECT COUNT(*) FROM `modules` WHERE `slug` = 'e-academic'")->fetchColumn() > 0;
+            if ($hasAcademicSlug) {
+                $pdo->exec("DELETE FROM `modules` WHERE `slug` = 'e-curriculum'");
+            } else {
+                $pdo->exec("
+                    UPDATE `modules`
+                    SET `nama_modul` = CASE
+                            WHEN LOWER(TRIM(`nama_modul`)) IN ('e-curriculum', 'e curriculum', '') THEN 'E-Academic'
+                            ELSE `nama_modul`
+                        END,
+                        `slug` = 'e-academic',
+                        `url_path` = CASE
+                            WHEN `url_path` LIKE '%modules/e-curriculum%' THEN REPLACE(`url_path`, 'modules/e-curriculum', 'modules/e-academic')
+                            ELSE 'modules/e-academic/'
+                        END
+                    WHERE `slug` = 'e-curriculum' OR `url_path` LIKE '%e-curriculum%'
+                ");
+            }
+            $pdo->exec("UPDATE IGNORE `portal_role_permissions` SET `permission_key` = 'module_e-academic' WHERE `permission_key` = 'module_e-curriculum'");
+            $pdo->exec("DELETE FROM `portal_role_permissions` WHERE `permission_key` = 'module_e-curriculum'");
+            $pdo->exec("UPDATE `acad_roles_def` SET `deskripsi` = REPLACE(`deskripsi`, 'E-Curriculum', 'E-Academic') WHERE `deskripsi` LIKE '%E-Curriculum%'");
+        } catch (Exception $e) {
+            error_log('Migration v32 error: ' . $e->getMessage());
         }
     }
 

@@ -113,7 +113,7 @@ function formatDateIndo($dateStr) {
                 <div class="verify-row strong"><span>NIK / Username</span><span>:</span><span class="value"><?php echo h($guru['username']); ?></span></div>
                 <div class="verify-row strong"><span>Peran</span><span>:</span><span class="value"><?php echo h(ucfirst($guru['role'])); ?></span></div>
                 
-                <div class="verify-footer">E-Curriculum - dokumen valid</div>
+                <div class="verify-footer">E-Academic - dokumen valid</div>
             <?php else: ?>
                 <div class="verify-head">
                     <?php if ($schoolIcon): ?><img src="<?php echo BASE_URL . ltrim(h($schoolIcon), '/'); ?>" alt="Logo" onerror="this.style.display='none'"><?php endif; ?>
@@ -123,7 +123,7 @@ function formatDateIndo($dateStr) {
                     <h1>Verifikasi gagal</h1>
                     <p>Data dokumen tidak ditemukan atau jurnal tidak valid / belum diinput.</p>
                 </div>
-                <div class="verify-footer">E-Curriculum</div>
+                <div class="verify-footer">E-Academic</div>
             <?php endif; ?>
         </section>
     </main>

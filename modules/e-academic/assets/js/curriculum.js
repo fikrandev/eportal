@@ -18,7 +18,7 @@ const Curriculum = {
 
     // Base URLs
     baseUrl: window.CURRICULUM_CONFIG ? window.CURRICULUM_CONFIG.baseUrl : '/',
-    moduleUrl: window.CURRICULUM_CONFIG ? window.CURRICULUM_CONFIG.moduleUrl : 'modules/e-curriculum/',
+    moduleUrl: window.CURRICULUM_CONFIG ? window.CURRICULUM_CONFIG.moduleUrl : 'modules/e-academic/',
 
     /**
      * Initialization
@@ -964,7 +964,7 @@ const Curriculum = {
     setBreadcrumbs(crumbs) {
         const $breadcrumb = $('#breadcrumb');
         const defaultRoute = this.getDefaultRoute();
-        let html = `<a href="#/${defaultRoute}">E-Curriculum</a>`;
+        let html = `<a href="#/${defaultRoute}">E-Academic</a>`;
         
         crumbs.forEach(c => {
             html += ` <span class="sep">/</span> `;
@@ -1847,7 +1847,7 @@ const Curriculum = {
     importKelas() {
         EModal.confirm({
             title: 'Tarik Data Kelas',
-            message: 'Tarik semua data kelas dari data Siswa E-Portal ke E-Curriculum? Kelas yang sudah ada tidak akan terhapus, hanya kelas baru yang ditambahkan.',
+            message: 'Tarik semua data kelas dari data Siswa E-Portal ke E-Academic? Kelas yang sudah ada tidak akan terhapus, hanya kelas baru yang ditambahkan.',
             type: 'info',
             confirmText: 'Ya, Tarik Data',
             onConfirm: () => {
@@ -6734,7 +6734,7 @@ const Curriculum = {
         const formattedEndDate = this.formatDate(sampai);
         
         // Generate QR code url for verification
-        const verifyLink = `${window.location.origin}${App.baseUrl}modules/e-curriculum/verify_jurnal.php?guru_id=${signerId}&dari=${dari}&sampai=${sampai}`;
+        const verifyLink = `${window.location.origin}${App.baseUrl}modules/e-academic/verify_jurnal.php?guru_id=${signerId}&dari=${dari}&sampai=${sampai}`;
         const qrUrl = `${window.location.origin}${App.baseUrl}modules/e-xam-card/api/qr.php?size=3&data=${encodeURIComponent(verifyLink)}`;
         
         const printWin = window.open('', '_blank');
@@ -7253,7 +7253,7 @@ exportJadwalExcel() {
     doLogout() {
         EModal.confirm({
             title: 'Logout',
-            message: 'Yakin ingin keluar dari E-Curriculum?',
+            message: 'Yakin ingin keluar dari E-Academic?',
             type: 'danger',
             confirmText: 'Ya, Logout',
             onConfirm: () => {

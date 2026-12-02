@@ -138,7 +138,7 @@ function uploadDocument($user, $academic_year_id) {
         @chmod($baseUploads, 0777);
     }
 
-    $uploadDir = $baseUploads . '/curriculum/';
+    $uploadDir = $baseUploads . '/academic/';
     if (!is_dir($uploadDir)) {
         @mkdir($uploadDir, 0777, true);
         @chmod($uploadDir, 0777);
@@ -155,7 +155,7 @@ function uploadDocument($user, $academic_year_id) {
 
     if ($moved) {
         @chmod($destination, 0664);
-        $dbPath = 'uploads/curriculum/' . $filename;
+        $dbPath = 'uploads/academic/' . $filename;
         try {
             $stmt = db()->prepare("
                 INSERT INTO acad_documents (user_id, academic_year_id, judul, tipe_dokumen, file_path, status)
@@ -171,9 +171,9 @@ function uploadDocument($user, $academic_year_id) {
         $lastError = error_get_last();
         $errMsg = '';
         if (!is_dir($uploadDir)) {
-            $errMsg = ' (Folder uploads/curriculum belum ada atau gagal dibuat secara otomatis).';
+            $errMsg = ' (Folder uploads/academic belum ada atau gagal dibuat secara otomatis).';
         } elseif (!is_writable($uploadDir)) {
-            $errMsg = ' (Folder uploads/curriculum tidak memiliki izin tulis/write permission. Ubah permission folder menjadi 777/755 di server).';
+            $errMsg = ' (Folder uploads/academic tidak memiliki izin tulis/write permission. Ubah permission folder menjadi 777/755 di server).';
         } elseif ($lastError && isset($lastError['message'])) {
             $errMsg = ' (' . $lastError['message'] . ')';
         }

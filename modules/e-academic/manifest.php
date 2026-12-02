@@ -7,9 +7,9 @@ $school_icon = get_setting('icon_sekolah', 'assets/icons/icon-192.png');
 $icon_url = BASE_URL . $school_icon;
 
 $manifest = [
-    "name" => "E-Curriculum App",
-    "short_name" => "E-Curriculum",
-    "description" => "Aplikasi Jurnal Mengajar & E-Curriculum",
+    "name" => "E-Academic App",
+    "short_name" => "E-Academic",
+    "description" => "Aplikasi Jurnal Mengajar & E-Academic",
     "start_url" => ".",
     "scope" => ".",
     "display" => "standalone",
