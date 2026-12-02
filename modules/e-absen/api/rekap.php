@@ -6,6 +6,8 @@
 require_once __DIR__ . '/../../../api/config.php';
 require_once __DIR__ . '/auth_helper.php';
 require_once __DIR__ . '/absen_helper.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 $user = acad_auth();
 $isAdmin = $user['role'] === 'superadmin';
@@ -93,6 +95,18 @@ if ($action === 'generate') {
         }
         
         db()->commit();
+        $adminsAbsen = notif_resolve_module_managers('e-absen', (int)($user['user_id'] ?? 0));
+        if (!empty($adminsAbsen)) {
+            notif_emit_safe([
+                'title' => '⏱️ Rekap Absen Mesin Selesai',
+                'message' => "Kalkulasi rekap absensi tanggal {$tanggal} telah selesai diproses (" . count($kehadiran) . " pegawai).",
+                'link_url' => 'modules/e-absen/',
+                'link_label' => 'Lihat Rekap Absen',
+                'source_module' => 'e-absen',
+                'send_modal' => 0,
+                'send_push' => 1
+            ], $adminsAbsen, [], (int)($user['user_id'] ?? 0) ?: null);
+        }
         json_response(200, true, 'Rekapitulasi berhasil dibuat.');
     } catch (PDOException $e) {
         if (db()->inTransaction()) db()->rollBack();

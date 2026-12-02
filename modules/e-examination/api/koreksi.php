@@ -4,6 +4,8 @@
  */
 require_once __DIR__ . '/config_exam.php';
 require_once __DIR__ . '/grading_service.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 
@@ -281,6 +283,22 @@ if (!empty($action)) {
             $stmtUpdateSesi->execute([$skorAkhir, $auth['user_id'], $session_id]);
 
             db()->commit();
+
+            if (!empty($sesi['student_id'])) {
+                $stU = db()->prepare("SELECT judul FROM exam_ujian WHERE id = ? LIMIT 1");
+                $stU->execute([(int)$sesi['ujian_id']]);
+                $judulU = (string)($stU->fetchColumn() ?: 'Ujian');
+                notif_emit_safe([
+                    'title' => '📊 Nilai Ujian Selesai Dikoreksi',
+                    'message' => "Penilaian ujian \"{$judulU}\" Anda telah selesai dikoreksi oleh guru dengan skor akhir {$skorAkhir}.",
+                    'link_url' => 'siswa/',
+                    'link_label' => 'Buka Portal Murid',
+                    'source_module' => 'e-examination',
+                    'send_modal' => 0,
+                    'send_push' => 1,
+                    'push_portal' => 'siswa'
+                ], [], [(int)$sesi['student_id']], (int)($auth['user_id'] ?? 0) ?: null);
+            }
 
             json_response(200, true, 'Koreksi manual berhasil disimpan', [
                 'sesi_id'        => $session_id,

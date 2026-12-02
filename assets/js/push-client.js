@@ -718,15 +718,32 @@
 
     function renderInboxRowsHtml() {
         if (!STATE.inboxItems.length) return '';
+        const modNames = {
+            'e-absen': 'E-Absen',
+            'e-academic': 'E-Academic',
+            'e-examination': 'E-Examination',
+            'e-graduation': 'E-Graduation',
+            'e-performance': 'E-Performance',
+            'e-sarpras': 'E-Sarpras',
+            'e-schedule': 'E-Schedule',
+            'e-xam-card': 'E-Xam Card',
+            'guru': 'Portal Guru',
+            'siswa': 'Portal Murid'
+        };
         return STATE.inboxItems.map(it => {
             const linkHref = resolveActionLink(it.link_url);
             const isUnread = parseInt(it.is_read, 10) === 0;
             const linkLabel = it.link_label || 'Buka Tautan';
             const cid = parseInt(it.campaign_id, 10);
             const isExt = /^https?:\/\//i.test(linkHref) && linkHref.indexOf(location.origin) !== 0;
+            const modKey = String(it.source_module || '').toLowerCase();
+            const modBadge = modKey
+                ? '<span style="display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;background:#e0e7ff;color:#3730a3;margin-right:5px;">' + escapeHtml(modNames[modKey] || modKey) + '</span>'
+                : '';
             return '<div style="display:flex;align-items:flex-start;gap:10px;padding:10px 16px;border-bottom:1px solid #f1f5f9;background:' + (isUnread ? '#eff6ff' : '#ffffff') + ';">' +
                 '<div style="width:32px;height:32px;border-radius:10px;background:#dbeafe;color:#1d4ed8;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:15px;">📢</div>' +
                 '<div style="flex:1;min-width:0;">' +
+                    (modBadge ? '<div style="margin-bottom:2px;">' + modBadge + '</div>' : '') +
                     '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">' +
                         '<div style="font-size:0.82rem;font-weight:700;color:#1e293b;">' + escapeHtml(it.title) + '</div>' +
                         (isUnread ? '<span style="width:7px;height:7px;border-radius:50%;background:#2563eb;flex-shrink:0;"></span>' : '') +

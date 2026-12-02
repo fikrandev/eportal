@@ -1407,6 +1407,54 @@ function webpush_resolve_actor(): array {
                 }
             } catch (Exception $e) {}
         }
+
+        // Fallback: E-Performance standalone session token (perf_sessions)
+        try {
+            $stmtPerf = db()->prepare("
+                SELECT pu.username, pu.role
+                FROM perf_sessions ps
+                JOIN perf_users pu ON ps.perf_user_id = pu.id
+                WHERE ps.token = ? AND ps.expired_at > NOW() AND pu.status = 1
+                LIMIT 1
+            ");
+            $stmtPerf->execute([$token]);
+            $pu = $stmtPerf->fetch(PDO::FETCH_ASSOC);
+            if ($pu && !empty($pu['username'])) {
+                if (strtolower((string)$pu['role']) === 'siswa') {
+                    $activeYear = get_active_academic_year();
+                    $activeYearId = (int)($activeYear['id'] ?? 0);
+                    $sqlS = "SELECT id FROM students WHERE nis = ? AND status = 1";
+                    $paramsS = [$pu['username']];
+                    if ($activeYearId > 0) {
+                        $sqlS .= " ORDER BY (academic_year_id = ?) DESC, academic_year_id DESC, id DESC LIMIT 1";
+                        $paramsS[] = $activeYearId;
+                    } else {
+                        $sqlS .= " ORDER BY academic_year_id DESC, id DESC LIMIT 1";
+                    }
+                    $stS = db()->prepare($sqlS);
+                    $stS->execute($paramsS);
+                    $sid = (int)$stS->fetchColumn();
+                    if ($sid > 0) {
+                        $actor['student_id'] = $sid;
+                        $actor['user_role'] = 'siswa';
+                        $actor['subscriber_key'] = 's_' . $sid;
+                        return $actor;
+                    }
+                } else {
+                    $stU = db()->prepare("SELECT id, username, nama_lengkap, role, tupoksi FROM users WHERE username = ? AND status = 1 LIMIT 1");
+                    $stU->execute([$pu['username']]);
+                    $u = $stU->fetch(PDO::FETCH_ASSOC);
+                    if ($u) {
+                        $actor['user_id'] = (int)$u['id'];
+                        $actor['user_role'] = $u['role'];
+                        $actor['subscriber_key'] = 'u_' . (int)$u['id'];
+                        $actor['portal_user'] = $u;
+                        $actor['is_admin'] = ($u['role'] === 'superadmin') || portal_has_permission($u, 'settings_manage');
+                        return $actor;
+                    }
+                }
+            }
+        } catch (Exception $e) {}
     }
 
     return $actor;

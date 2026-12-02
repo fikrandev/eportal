@@ -5,6 +5,8 @@
 require_once __DIR__ . '/../../../api/config.php';
 
 require_once __DIR__ . '/auth_helper.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 $action = $_GET['action'] ?? '';
 switch ($action) {
@@ -84,6 +86,18 @@ function createPj() {
         }
         
         db()->commit();
+        if (!empty($d['user_id'])) {
+            notif_emit_safe([
+                'title' => '🏛️ Penugasan PJ Ruangan / Sarpras',
+                'message' => "Anda ditunjuk sebagai Penanggung Jawab (PJ) Sarpras atas nama {$nama}.",
+                'link_url' => 'modules/e-sarpras/',
+                'link_label' => 'Buka E-Sarpras',
+                'source_module' => 'e-sarpras',
+                'send_modal' => 1,
+                'send_push' => 1,
+                'push_portal' => 'guru'
+            ], [(int)$d['user_id']], [], (int)($user['user_id'] ?? 0) ?: null);
+        }
         json_response(201, true, 'Penanggung Jawab berhasil ditambahkan', ['id' => $pj_id]);
     } catch (PDOException $e) {
         if(db()->inTransaction()) db()->rollBack();

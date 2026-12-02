@@ -3,6 +3,8 @@
  * Siswa App - Kehadiran & Izin API
  */
 require_once __DIR__ . '/auth_helper.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../api/notifications.php';
 $siswa = siswa_auth();
 
 $action = isset($_GET['action']) ? trim($_GET['action']) : '';
@@ -247,6 +249,23 @@ if ($action === 'rekap') {
             VALUES (?, ?, ?, ?, ?, 'Pending')
         ");
         $stmt->execute([$siswa['id'], $year_id, $tanggal, $jenis, $keterangan]);
+        $advisors = notif_resolve_student_advisors((int)$siswa['id']);
+        $acadAdmins = notif_resolve_module_managers('e-academic');
+        $targets = array_values(array_unique(array_merge($advisors, $acadAdmins)));
+        if (!empty($targets)) {
+            $siswaNama = $siswa['nama'] ?? 'Siswa';
+            $siswaKelas = $siswa['kelas'] ?? '';
+            notif_emit_safe([
+                'title' => "📩 Pengajuan {$jenis} Siswa",
+                'message' => "{$siswaNama}" . ($siswaKelas ? " ({$siswaKelas})" : '') . " mengajukan {$jenis} tanggal {$tanggal}.\nKeterangan: {$keterangan}",
+                'link_url' => 'guru/#/wali-kelas',
+                'link_label' => 'Cek Wali Kelas',
+                'source_module' => 'siswa',
+                'send_modal' => 1,
+                'send_push' => 1,
+                'push_portal' => 'guru'
+            ], $targets, [], null);
+        }
         json_response(200, true, 'Pengajuan permohonan izin berhasil dikirim.');
     } catch (PDOException $e) {
         json_response(500, false, 'Gagal menyimpan pengajuan izin: ' . $e->getMessage());

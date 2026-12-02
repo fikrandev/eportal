@@ -242,6 +242,7 @@ $active_academic_year = get_active_academic_year();
     <script src="<?php echo BASE_URL; ?>assets/js/core-utils.js?v=<?php echo asset_ver('assets/js/core-utils.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/modal.js?v=<?php echo asset_ver('assets/js/modal.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
+    <script src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
     <script src="assets/js/performance.js?v=<?php echo asset_ver('modules/e-performance/assets/js/performance.js'); ?>"></script>
 </body>
 </html>

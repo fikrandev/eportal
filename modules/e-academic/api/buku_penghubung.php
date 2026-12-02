@@ -3,6 +3,8 @@
  * E-Curriculum Buku Penghubung API
  */
 require_once __DIR__ . '/auth_helper.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 $user = acad_auth();
 $action = isset($_GET['action']) ? $_GET['action'] : '';
@@ -186,6 +188,17 @@ function createBuku($user) {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ");
         $stmt->execute([$student_id, $kelas_id, $year_id, $jenis, $tanggal, $catatan, $foto_path, $user['user_id']]);
+        $guruNama = $user['nama_lengkap'] ?? $user['username'] ?? 'Guru';
+        notif_emit_safe([
+            'title' => "📘 Catatan Siswa: {$jenis}",
+            'message' => "{$guruNama} menambahkan catatan ({$jenis}) tanggal {$tanggal}:\n{$catatan}",
+            'link_url' => 'siswa/#/catatan',
+            'link_label' => 'Lihat Buku Penghubung',
+            'source_module' => 'e-academic',
+            'send_modal' => 1,
+            'send_push' => 1,
+            'push_portal' => 'siswa'
+        ], [], [$student_id], (int)$user['user_id']);
         json_response(201, true, 'Catatan buku penghubung berhasil ditambahkan.');
     } catch (PDOException $e) {
         json_response(500, false, 'Gagal menyimpan catatan: ' . $e->getMessage());

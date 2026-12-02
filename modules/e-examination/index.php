@@ -210,6 +210,7 @@ $school_icon = get_setting('icon_sekolah', '');
     
     <!-- Module Script -->
     <script src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
+    <script src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
     <script src="assets/js/examination.js?v=<?php echo asset_ver('modules/e-examination/assets/js/examination.js'); ?>"></script>
 </body>
 </html>

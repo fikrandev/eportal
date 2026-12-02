@@ -3,6 +3,8 @@
  * E-Curriculum Ketidakhadiran Guru API
  */
 require_once __DIR__ . '/auth_helper.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 $user = acad_auth();
 $action = isset($_GET['action']) ? $_GET['action'] : '';
@@ -108,6 +110,32 @@ function createKetidakhadiran($user) {
             ON DUPLICATE KEY UPDATE jenis = VALUES(jenis), catatan = VALUES(catatan), status = VALUES(status)
         ");
         $stmt->execute([$guru_id, $tanggal, $jenis, $catatan, $status]);
+
+        if ($status === 'Pending') {
+            $admins = notif_resolve_module_managers('e-academic', (int)$user['user_id']);
+            if (!empty($admins)) {
+                $gName = $user['nama_lengkap'] ?? $user['username'] ?? 'Guru';
+                notif_emit_safe([
+                    'title' => '📝 Pengajuan Izin Guru',
+                    'message' => "{$gName} mengajukan {$jenis} untuk tanggal {$tanggal}." . ($catatan ? "\nAlasan: {$catatan}" : ''),
+                    'link_url' => 'modules/e-academic/#/ketidakhadiran',
+                    'link_label' => 'Proses Pengajuan',
+                    'source_module' => 'e-academic',
+                    'send_modal' => 0,
+                    'send_push' => 1
+                ], $admins, [], (int)$user['user_id']);
+            }
+        } elseif ($guru_id && (int)$guru_id !== (int)$user['user_id']) {
+            notif_emit_safe([
+                'title' => "📌 Catatan {$jenis} ({$status})",
+                'message' => "Admin Akademik mencatat status {$jenis} Anda untuk tanggal {$tanggal} sebagai {$status}." . ($catatan ? "\nCatatan: {$catatan}" : ''),
+                'link_url' => 'guru/#/izin',
+                'link_label' => 'Lihat Riwayat Izin',
+                'source_module' => 'e-academic',
+                'send_modal' => 1,
+                'send_push' => 1
+            ], [(int)$guru_id], [], (int)$user['user_id']);
+        }
         json_response(201, true, 'Ketidakhadiran berhasil dicatat.');
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
@@ -166,14 +194,30 @@ function updateStatusKetidakhadiran($user) {
     }
 
     try {
+        $stOld = db()->prepare("SELECT guru_id, tanggal, jenis FROM acad_ketidakhadiran WHERE id = ? LIMIT 1");
+        $stOld->execute([$id]);
+        $rowK = $stOld->fetch(PDO::FETCH_ASSOC);
+
         $stmt = db()->prepare("UPDATE acad_ketidakhadiran SET status = ? WHERE id = ?");
         $stmt->execute([$status, $id]);
 
-        if ($stmt->rowCount() === 0) {
+        if (!$rowK) {
             json_response(404, false, 'Data ketidakhadiran tidak ditemukan.');
         }
 
         $label = $status === 'Approved' ? 'disetujui' : ($status === 'Rejected' ? 'ditolak' : 'dikembalikan ke pending');
+        if (!empty($rowK['guru_id'])) {
+            $icon = $status === 'Approved' ? '✅' : ($status === 'Rejected' ? '❌' : '⏳');
+            notif_emit_safe([
+                'title' => "{$icon} Pengajuan Izin " . ucfirst($label),
+                'message' => "Pengajuan {$rowK['jenis']} Anda pada tanggal {$rowK['tanggal']} telah {$label}.",
+                'link_url' => 'guru/#/izin',
+                'link_label' => 'Lihat Status Izin',
+                'source_module' => 'e-academic',
+                'send_modal' => 1,
+                'send_push' => 1
+            ], [(int)$rowK['guru_id']], [], (int)$user['user_id']);
+        }
         json_response(200, true, "Pengajuan izin berhasil {$label}.");
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());

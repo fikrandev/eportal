@@ -4,6 +4,36 @@
  * Engine Pembuat Jadwal Pelajaran (Scheduler), Lock System & Distribusi Harian
  */
 require_once __DIR__ . '/../../../api/config.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
+
+function sch_notify_schedule_locked(int $actorUserId = 0): void {
+    try {
+        $rows = db()->query("
+            SELECT DISTINCT u.id
+            FROM sch_jadwal j
+            JOIN sch_distribusi d ON j.distribusi_id = d.id
+            JOIN sch_guru sg ON d.guru_id = sg.id
+            JOIN users u ON u.status = 1 AND (
+                (sg.kode_guru <> '' AND (u.kode_guru = sg.kode_guru OR u.username = sg.kode_guru))
+                OR (sg.singkatan <> '' AND (u.kode_guru = sg.singkatan OR u.username = sg.singkatan))
+                OR LOWER(TRIM(u.nama_lengkap)) = LOWER(TRIM(sg.nama_guru))
+            )
+        ")->fetchAll(PDO::FETCH_COLUMN);
+        if (!empty($rows)) {
+            notif_emit_safe([
+                'title' => '📅 Jadwal Mengajar Ditetapkan',
+                'message' => 'Jadwal pelajaran terbaru telah difinalisasi & dikunci oleh kurikulum. Silakan cek jadwal mengajar Anda.',
+                'link_url' => 'guru/#/jadwal',
+                'link_label' => 'Lihat Jadwal Mengajar',
+                'source_module' => 'e-schedule',
+                'send_modal' => 1,
+                'send_push' => 1,
+                'push_portal' => 'guru'
+            ], $rows, [], $actorUserId ?: null);
+        }
+    } catch (Exception $e) {}
+}
 
 function sch_trigger_perf_sync(PDO $pdo): void {
     try {
@@ -2636,6 +2666,7 @@ switch ($action) {
             upsert_setting('sch_jadwal_locked', '1', 'number', 'Status Kunci Jadwal');
             upsert_setting('sch_jadwal_locked_at', $nowStr, 'text', 'Waktu Penguncian Jadwal');
             upsert_setting('sch_jadwal_locked_by', $byName, 'text', 'User Pengunci Jadwal');
+            sch_notify_schedule_locked((int)($user['user_id'] ?? 0));
             json_response(200, true, 'Jadwal berhasil DIKUNCI (LOCKED).', [
                 'locked' => 1,
                 'is_locked' => true,
@@ -2661,6 +2692,7 @@ switch ($action) {
         upsert_setting('sch_jadwal_locked', '1', 'number', 'Status Kunci Jadwal');
         upsert_setting('sch_jadwal_locked_at', $nowStr, 'text', 'Waktu Penguncian Jadwal');
         upsert_setting('sch_jadwal_locked_by', $byName, 'text', 'User Pengunci Jadwal');
+        sch_notify_schedule_locked((int)($user['user_id'] ?? 0));
 
         json_response(200, true, 'Jadwal berhasil DIKUNCI (LOCKED). Jadwal tidak dapat diubah atau di-generate ulang kecuali dibuka kuncinya oleh Superadmin.', [
             'is_locked' => true,

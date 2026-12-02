@@ -3,6 +3,8 @@
  * E-Performance — Periode Penilaian API
  */
 require_once __DIR__ . '/config_perf.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
@@ -19,15 +21,41 @@ switch ($action) {
 }
 
 function toggleRelease() {
-    perf_require_admin();
+    $auth = perf_require_admin();
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
     $input = get_input();
     $id = (int)($input['id'] ?? 0);
     $status = (int)($input['is_released'] ?? 0);
 
     try {
+        $stP = db()->prepare("SELECT nama_periode, tahun_ajaran, semester FROM perf_periode WHERE id = ? LIMIT 1");
+        $stP->execute([$id]);
+        $pInfo = $stP->fetch(PDO::FETCH_ASSOC);
+
         $stmt = db()->prepare("UPDATE perf_periode SET is_released = ? WHERE id = ?");
         $stmt->execute([$status, $id]);
+
+        if ($status === 1 && $pInfo) {
+            $ptkUserIds = db()->query("
+                SELECT DISTINCT u.id
+                FROM users u
+                JOIN perf_ptk pp ON pp.niy COLLATE utf8mb4_unicode_ci = u.username COLLATE utf8mb4_unicode_ci
+                WHERE u.status = 1 AND pp.status = 1
+            ")->fetchAll(PDO::FETCH_COLUMN);
+            if (!empty($ptkUserIds)) {
+                $pName = $pInfo['nama_periode'] ?: ($pInfo['tahun_ajaran'] . ' Sem ' . $pInfo['semester']);
+                notif_emit_safe([
+                    'title' => '📊 Hasil Penilaian Kinerja Dirilis',
+                    'message' => "Hasil penilaian kinerja periode \"{$pName}\" telah dirilis. Anda dapat melihat laporan hasil Anda di E-Performance.",
+                    'link_url' => 'modules/e-performance/',
+                    'link_label' => 'Lihat Hasil Saya',
+                    'source_module' => 'e-performance',
+                    'send_modal' => 1,
+                    'send_push' => 1,
+                    'push_portal' => 'guru'
+                ], $ptkUserIds, [], (int)($auth['user_id'] ?? 0) ?: null);
+            }
+        }
         json_response(200, true, 'Status release hasil diperbarui.');
     } catch (PDOException $e) {
         json_response(500, false, 'Error: ' . $e->getMessage());
@@ -113,7 +141,7 @@ function deletePeriode() {
 }
 
 function activatePeriode() {
-    perf_require_admin();
+    $auth = perf_require_admin();
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
     $input = get_input();
     $id = (int)($input['id'] ?? 0);
@@ -126,6 +154,29 @@ function activatePeriode() {
         }
         $stmt = db()->prepare("UPDATE perf_periode SET status = ? WHERE id = ?");
         $stmt->execute([$status, $id]);
+
+        if ($status === 'aktif') {
+            $stP = db()->prepare("SELECT nama_periode, tahun_ajaran, semester FROM perf_periode WHERE id = ? LIMIT 1");
+            $stP->execute([$id]);
+            $pInfo = $stP->fetch(PDO::FETCH_ASSOC);
+            $pName = $pInfo ? ($pInfo['nama_periode'] ?: ($pInfo['tahun_ajaran'] . ' Sem ' . $pInfo['semester'])) : 'Aktif';
+            $guruIds = db()->query("SELECT id FROM users WHERE role = 'guru' AND status = 1")->fetchAll(PDO::FETCH_COLUMN);
+            $activeYear = get_active_academic_year();
+            $ayId = (int)($activeYear['id'] ?? 0);
+            $stuSql = "SELECT id FROM students WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')";
+            $studentIds = $ayId > 0
+                ? (function () use ($stuSql, $ayId) { $s = db()->prepare($stuSql . " AND academic_year_id = ?"); $s->execute([$ayId]); return $s->fetchAll(PDO::FETCH_COLUMN); })()
+                : db()->query($stuSql)->fetchAll(PDO::FETCH_COLUMN);
+            notif_emit_safe([
+                'title' => '⭐ Periode Penilaian Kinerja Dibuka',
+                'message' => "Pengisian E-Performance periode \"{$pName}\" kini aktif. Silakan lengkapi kuesioner penilaian Anda.",
+                'link_url' => 'modules/e-performance/',
+                'link_label' => 'Isi Penilaian',
+                'source_module' => 'e-performance',
+                'send_modal' => 0,
+                'send_push' => 1
+            ], $guruIds, $studentIds, (int)($auth['user_id'] ?? 0) ?: null);
+        }
         json_response(200, true, 'Status periode diperbarui.');
     } catch (PDOException $e) {
         json_response(500, false, 'Error: ' . $e->getMessage());

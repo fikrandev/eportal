@@ -4,6 +4,8 @@
  */
 require_once __DIR__ . '/../../../api/config.php';
 require_once __DIR__ . '/grading_service.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 
@@ -742,6 +744,27 @@ try {
                 try {
                     processGrading($session_id);
                 } catch (Exception $e) {}
+                $proktors = notif_resolve_module_managers('e-examination');
+                if (!empty($proktors)) {
+                    $stInfo = db()->prepare("SELECT u.judul, u.created_by FROM exam_sesi s JOIN exam_ujian u ON s.ujian_id = u.id WHERE s.id = ? LIMIT 1");
+                    $stInfo->execute([$session_id]);
+                    $uInfo = $stInfo->fetch(PDO::FETCH_ASSOC);
+                    if (!empty($uInfo['created_by'])) {
+                        $proktors[] = (int)$uInfo['created_by'];
+                        $proktors = array_values(array_unique($proktors));
+                    }
+                    $sNama = $student['nama'] ?? 'Siswa';
+                    $sKelas = $student['kelas'] ?? '';
+                    notif_emit_safe([
+                        'title' => '🚨 Pelanggaran Ujian Terdeteksi (Terkunci)',
+                        'message' => "{$sNama}" . ($sKelas ? " ({$sKelas})" : '') . " terkunci pada ujian \"" . ($uInfo['judul'] ?? 'Ujian') . "\" karena {$totalViolations}x pelanggaran ({$cheat_type}).",
+                        'link_url' => 'modules/e-examination/#/proktor',
+                        'link_label' => 'Buka Monitoring',
+                        'source_module' => 'e-examination',
+                        'send_modal' => 1,
+                        'send_push' => 1
+                    ], $proktors, [], null);
+                }
                 json_response(200, true, 'Ujian dihentikan', ['action' => 'stop', 'violations' => $totalViolations]);
             } else {
                 json_response(200, true, 'Pelanggaran dicatat', ['action' => 'warn', 'violations' => $totalViolations]);

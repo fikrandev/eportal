@@ -163,6 +163,7 @@ $active_academic_year = get_active_academic_year();
 
     <!-- Schedule SPA -->
     <script src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
+    <script src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>modules/e-schedule/assets/js/schedule.js?v=<?php echo asset_ver('modules/e-schedule/assets/js/schedule.js'); ?>"></script>
     <script>
         // Fallback: Force remove loader if JS initialization fails or takes too long

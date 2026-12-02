@@ -23,9 +23,10 @@ function notif_ensure_tables(): void {
             `link_label` VARCHAR(80) NULL DEFAULT NULL,
             `send_modal` TINYINT(1) NOT NULL DEFAULT 1,
             `send_push` TINYINT(1) NOT NULL DEFAULT 0,
-            `target_group` ENUM('all','guru','siswa') NOT NULL DEFAULT 'all',
+            `target_group` ENUM('all','guru','siswa','user') NOT NULL DEFAULT 'all',
             `target_mode` ENUM('all','tupoksi','kelas','individual') NOT NULL DEFAULT 'all',
             `target_summary` VARCHAR(255) NULL DEFAULT NULL,
+            `source_module` VARCHAR(40) NULL DEFAULT NULL,
             `total_targets` INT UNSIGNED NOT NULL DEFAULT 0,
             `push_sent` INT UNSIGNED NOT NULL DEFAULT 0,
             `push_failed` INT UNSIGNED NOT NULL DEFAULT 0,
@@ -42,7 +43,7 @@ function notif_ensure_tables(): void {
         CREATE TABLE IF NOT EXISTS `notification_recipients` (
             `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             `campaign_id` BIGINT UNSIGNED NOT NULL,
-            `recipient_type` ENUM('guru','siswa') NOT NULL,
+            `recipient_type` ENUM('guru','siswa','user') NOT NULL,
             `user_id` INT UNSIGNED NULL DEFAULT NULL,
             `student_id` INT UNSIGNED NULL DEFAULT NULL,
             `is_read` TINYINT(1) NOT NULL DEFAULT 0,
@@ -55,6 +56,21 @@ function notif_ensure_tables(): void {
             CONSTRAINT `fk_notif_rec_campaign` FOREIGN KEY (`campaign_id`) REFERENCES `notification_campaigns`(`id`) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
+
+    try {
+        $hasSource = $pdo->query("SHOW COLUMNS FROM `notification_campaigns` LIKE 'source_module'")->fetchAll();
+        if (empty($hasSource)) {
+            $pdo->exec("ALTER TABLE `notification_campaigns` ADD COLUMN `source_module` VARCHAR(40) NULL DEFAULT NULL AFTER `target_summary`");
+        }
+        $colRec = $pdo->query("SHOW COLUMNS FROM `notification_recipients` LIKE 'recipient_type'")->fetch(PDO::FETCH_ASSOC);
+        if ($colRec && strpos((string)($colRec['Type'] ?? ''), "'user'") === false) {
+            $pdo->exec("ALTER TABLE `notification_recipients` MODIFY COLUMN `recipient_type` ENUM('guru','siswa','user') NOT NULL");
+        }
+        $colGrp = $pdo->query("SHOW COLUMNS FROM `notification_campaigns` LIKE 'target_group'")->fetch(PDO::FETCH_ASSOC);
+        if ($colGrp && strpos((string)($colGrp['Type'] ?? ''), "'user'") === false) {
+            $pdo->exec("ALTER TABLE `notification_campaigns` MODIFY COLUMN `target_group` ENUM('all','guru','siswa','user') NOT NULL DEFAULT 'all'");
+        }
+    } catch (Exception $e) {}
 }
 
 function notif_sanitize_link(string $raw): string {
@@ -245,16 +261,80 @@ function notif_create_and_send(array $input, ?int $createdBy = null): array {
         throw new Exception('Tidak ada penerima yang sesuai dengan target yang dipilih.');
     }
 
+    $userIds = array_values(array_unique(array_filter(array_map('intval', $guruIds), static function ($v) { return $v > 0; })));
+    $studentIdsClean = array_values(array_unique(array_filter(array_map('intval', $studentIds), static function ($v) { return $v > 0; })));
+    $sourceModule = trim((string)($input['source_module'] ?? ''));
+
+    return notif_persist_and_push_campaign([
+        'title' => $title,
+        'message' => $message,
+        'link_url' => $linkUrl,
+        'link_label' => $linkLabel,
+        'send_modal' => $sendModal,
+        'send_push' => $sendPush,
+        'target_group' => $targetGroup,
+        'target_mode' => $targetMode,
+        'target_summary' => $resolved['summary'],
+        'source_module' => $sourceModule !== '' ? substr($sourceModule, 0, 40) : null,
+        'push_portal' => $targetGroup === 'siswa' ? 'siswa' : ($targetGroup === 'guru' ? 'guru' : 'eportal')
+    ], $userIds, $studentIdsClean, 'guru', $createdBy);
+}
+
+/**
+ * Shared persistence & Web Push delivery core for both Admin Center and module workflow events.
+ */
+function notif_persist_and_push_campaign(
+    array $opts,
+    array $userIds = [],
+    array $studentIds = [],
+    string $userRecipientType = 'user',
+    ?int $createdBy = null
+): array {
+    notif_ensure_tables();
+    webpush_ensure_tables();
+
+    $userIds = array_values(array_unique(array_filter(array_map('intval', $userIds), static function ($v) { return $v > 0; })));
+    $studentIds = array_values(array_unique(array_filter(array_map('intval', $studentIds), static function ($v) { return $v > 0; })));
+    $totalTargets = count($userIds) + count($studentIds);
+    if ($totalTargets === 0) {
+        return [
+            'campaign_id' => 0,
+            'total_targets' => 0,
+            'guru_count' => 0,
+            'student_count' => 0,
+            'push_matched_subs' => 0,
+            'push_sent' => 0,
+            'push_failed' => 0
+        ];
+    }
+
+    $title = substr(trim((string)($opts['title'] ?? '')), 0, 200);
+    $message = trim((string)($opts['message'] ?? ''));
+    $linkUrl = notif_sanitize_link((string)($opts['link_url'] ?? ''));
+    $linkLabel = trim((string)($opts['link_label'] ?? ''));
+    if ($linkLabel === '' && $linkUrl !== '') {
+        $linkLabel = 'Buka Tautan';
+    }
+    $sendModal = isset($opts['send_modal']) ? ((int)$opts['send_modal'] ? 1 : 0) : 1;
+    $sendPush = isset($opts['send_push']) ? ((int)$opts['send_push'] ? 1 : 0) : 1;
+    $targetGroup = (string)($opts['target_group'] ?? (!empty($studentIds) && empty($userIds) ? 'siswa' : (!empty($userIds) && !empty($studentIds) ? 'all' : 'user')));
+    if (!in_array($targetGroup, ['all', 'guru', 'siswa', 'user'], true)) $targetGroup = 'user';
+    $targetMode = (string)($opts['target_mode'] ?? 'individual');
+    if (!in_array($targetMode, ['all', 'tupoksi', 'kelas', 'individual'], true)) $targetMode = 'individual';
+    $targetSummary = substr(trim((string)($opts['target_summary'] ?? 'Notifikasi Proses')), 0, 250);
+    $sourceModule = !empty($opts['source_module']) ? substr(trim((string)$opts['source_module']), 0, 40) : null;
+    $recTypeUser = $userRecipientType === 'guru' ? 'guru' : 'user';
+
     $pdo = db();
     $pdo->beginTransaction();
     try {
         $stmtC = $pdo->prepare("
             INSERT INTO notification_campaigns
-                (title, message, link_url, link_label, send_modal, send_push, target_group, target_mode, target_summary, total_targets, created_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (title, message, link_url, link_label, send_modal, send_push, target_group, target_mode, target_summary, source_module, total_targets, created_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
         $stmtC->execute([
-            substr($title, 0, 200),
+            $title,
             $message,
             $linkUrl !== '' ? $linkUrl : null,
             $linkLabel !== '' ? substr($linkLabel, 0, 80) : null,
@@ -262,16 +342,16 @@ function notif_create_and_send(array $input, ?int $createdBy = null): array {
             $sendPush,
             $targetGroup,
             $targetMode,
-            $resolved['summary'],
+            $targetSummary,
+            $sourceModule,
             $totalTargets,
             $createdBy
         ]);
         $campaignId = (int)$pdo->lastInsertId();
 
-        // Bulk insert recipients in batches of 300
         $rows = [];
-        foreach ($guruIds as $gid) {
-            $rows[] = [$campaignId, 'guru', $gid, null];
+        foreach ($userIds as $uid) {
+            $rows[] = [$campaignId, $recTypeUser, $uid, null];
         }
         foreach ($studentIds as $sid) {
             $rows[] = [$campaignId, 'siswa', null, $sid];
@@ -302,10 +382,10 @@ function notif_create_and_send(array $input, ?int $createdBy = null): array {
 
     if ($sendPush) {
         $subsByHash = [];
-        if (!empty($guruIds)) {
-            $ph = implode(',', array_fill(0, count($guruIds), '?'));
+        if (!empty($userIds)) {
+            $ph = implode(',', array_fill(0, count($userIds), '?'));
             $stmtSubG = $pdo->prepare("SELECT * FROM push_subscriptions WHERE user_id IN ({$ph})");
-            $stmtSubG->execute($guruIds);
+            $stmtSubG->execute($userIds);
             while ($s = $stmtSubG->fetch(PDO::FETCH_ASSOC)) {
                 $subsByHash[$s['endpoint_hash']] = $s;
             }
@@ -322,15 +402,14 @@ function notif_create_and_send(array $input, ?int $createdBy = null): array {
         $subs = array_values($subsByHash);
         $pushMatchedSubs = count($subs);
         if ($pushMatchedSubs > 0) {
-            $meta = webpush_portal_meta($targetGroup === 'siswa' ? 'siswa' : ($targetGroup === 'guru' ? 'guru' : 'eportal'));
-            $icon = $meta['icon'];
-            $badge = $meta['badge'];
+            $pushPortal = (string)($opts['push_portal'] ?? (!empty($studentIds) && empty($userIds) ? 'siswa' : 'guru'));
+            $meta = webpush_portal_meta($pushPortal);
             $payload = [
                 'title' => $title,
                 'body' => $message,
-                'icon' => $icon,
-                'badge' => $badge,
-                'tag' => 'admin_notif_' . $campaignId,
+                'icon' => $meta['icon'],
+                'badge' => $meta['badge'],
+                'tag' => ($sourceModule ?: 'notif') . '_' . $campaignId,
                 'renotify' => true,
                 'silent' => false,
                 'vibrate' => [150, 80, 150],
@@ -338,6 +417,7 @@ function notif_create_and_send(array $input, ?int $createdBy = null): array {
                 'url' => $linkUrl !== '' ? $linkUrl : './',
                 'hasCustomUrl' => ($linkUrl !== ''),
                 'campaign_id' => $campaignId,
+                'source_module' => $sourceModule,
                 'timestamp' => time() * 1000
             ];
 
@@ -353,15 +433,107 @@ function notif_create_and_send(array $input, ?int $createdBy = null): array {
     return [
         'campaign_id' => $campaignId,
         'total_targets' => $totalTargets,
-        'guru_count' => count($guruIds),
+        'guru_count' => count($userIds),
         'student_count' => count($studentIds),
-        'target_summary' => $resolved['summary'],
+        'target_summary' => $targetSummary,
         'send_modal' => $sendModal,
         'send_push' => $sendPush,
         'push_matched_subs' => $pushMatchedSubs,
         'push_sent' => $pushSent,
         'push_failed' => $pushFailed
     ];
+}
+
+/**
+ * Resolve user IDs of admins/operators authorized to manage a module (excluding optional actor).
+ */
+function notif_resolve_module_managers(string $moduleSlug, int $excludeUserId = 0): array {
+    $pdo = db();
+    $ids = [];
+    try {
+        $stmt = $pdo->prepare("
+            SELECT DISTINCT u.id
+            FROM users u
+            LEFT JOIN portal_role_permissions prp ON prp.role_id = u.portal_role_id
+            WHERE u.status = 1
+              AND (
+                  u.role = 'superadmin'
+                  OR prp.permission_key IN ('*', ?)
+              )
+        ");
+        $stmt->execute(['module_' . $moduleSlug]);
+        while ($uid = $stmt->fetchColumn()) {
+            $uidInt = (int)$uid;
+            if ($uidInt > 0 && $uidInt !== $excludeUserId) {
+                $ids[$uidInt] = true;
+            }
+        }
+
+        // Also include users explicitly granted access inside the module's own RBAC table
+        if ($moduleSlug === 'e-academic') {
+            $stA = $pdo->query("SELECT DISTINCT user_id FROM acad_roles WHERE role = 'admin_kurikulum' OR custom_role_id IS NOT NULL");
+            while ($uid = $stA->fetchColumn()) {
+                $uidInt = (int)$uid;
+                if ($uidInt > 0 && $uidInt !== $excludeUserId) $ids[$uidInt] = true;
+            }
+        } elseif ($moduleSlug === 'e-sarpras') {
+            $stS = $pdo->query("SELECT DISTINCT user_id FROM sarpras_roles WHERE role IN ('admin_sarpras','operator_sarpras') OR custom_role_id IS NOT NULL");
+            while ($uid = $stS->fetchColumn()) {
+                $uidInt = (int)$uid;
+                if ($uidInt > 0 && $uidInt !== $excludeUserId) $ids[$uidInt] = true;
+            }
+        } elseif ($moduleSlug === 'e-examination') {
+            $stE = $pdo->query("SELECT DISTINCT user_id FROM exam_roles WHERE status = 1 AND role IN ('admin','proktor')");
+            while ($uid = $stE->fetchColumn()) {
+                $uidInt = (int)$uid;
+                if ($uidInt > 0 && $uidInt !== $excludeUserId) $ids[$uidInt] = true;
+            }
+        }
+    } catch (Exception $e) {}
+    return array_keys($ids);
+}
+
+/**
+ * Resolve Wali Kelas & Guru Wali user IDs for a given student_id.
+ */
+function notif_resolve_student_advisors(int $studentId): array {
+    if ($studentId <= 0) return [];
+    $pdo = db();
+    $ids = [];
+    try {
+        $stS = $pdo->prepare("SELECT kelas, guru_wali FROM students WHERE id = ? LIMIT 1");
+        $stS->execute([$studentId]);
+        $stu = $stS->fetch(PDO::FETCH_ASSOC);
+        if (!$stu) return [];
+
+        if (!empty($stu['kelas'])) {
+            $stW = $pdo->prepare("SELECT wali_kelas_id FROM ref_kelas WHERE TRIM(nama_kelas) = TRIM(?) AND wali_kelas_id IS NOT NULL");
+            $stW->execute([$stu['kelas']]);
+            while ($wid = $stW->fetchColumn()) {
+                if ((int)$wid > 0) $ids[(int)$wid] = true;
+            }
+        }
+        if (!empty($stu['guru_wali'])) {
+            $gw = trim((string)$stu['guru_wali']);
+            $stG = $pdo->prepare("SELECT id FROM users WHERE status = 1 AND (TRIM(nama_lengkap) = ? OR TRIM(kode_guru) = ? OR TRIM(username) = ?)");
+            $stG->execute([$gw, $gw, $gw]);
+            while ($gid = $stG->fetchColumn()) {
+                if ((int)$gid > 0) $ids[(int)$gid] = true;
+            }
+        }
+    } catch (Exception $e) {}
+    return array_keys($ids);
+}
+
+/**
+ * Fire-and-forget safe notification emitter for module workflow processes (never throws).
+ */
+function notif_emit_safe(array $opts, array $userIds = [], array $studentIds = [], ?int $createdBy = null): void {
+    try {
+        notif_persist_and_push_campaign($opts, $userIds, $studentIds, 'user', $createdBy);
+    } catch (Throwable $e) {
+        error_log('[notif_emit_safe] ' . $e->getMessage());
+    }
 }
 
 if (!defined('NOTIF_LIB_ONLY')) {
@@ -508,32 +680,32 @@ switch ($action) {
             ]);
         }
 
-        $recType = $actor['student_id'] ? 'siswa' : 'guru';
-        $idCol = $actor['student_id'] ? 'student_id' : 'user_id';
-        $actorDbId = $actor['student_id'] ? (int)$actor['student_id'] : (int)$actor['user_id'];
+        $isStudent = !empty($actor['student_id']);
+        $actorDbId = $isStudent ? (int)$actor['student_id'] : (int)$actor['user_id'];
+        $recCondition = $isStudent ? "r.recipient_type = 'siswa' AND r.student_id = ?" : "r.recipient_type IN ('guru','user') AND r.user_id = ?";
         $pdo = db();
 
         $stmtModals = $pdo->prepare("
-            SELECT c.id AS campaign_id, r.id AS recipient_id, c.title, c.message, c.link_url, c.link_label, c.created_at
+            SELECT c.id AS campaign_id, r.id AS recipient_id, c.title, c.message, c.link_url, c.link_label, c.source_module, c.created_at
             FROM notification_recipients r
             JOIN notification_campaigns c ON r.campaign_id = c.id
-            WHERE r.recipient_type = ? AND r.{$idCol} = ? AND r.is_read = 0 AND c.is_active = 1 AND c.send_modal = 1
+            WHERE {$recCondition} AND r.is_read = 0 AND c.is_active = 1 AND c.send_modal = 1
             ORDER BY c.id ASC
             LIMIT 10
         ");
-        $stmtModals->execute([$recType, $actorDbId]);
+        $stmtModals->execute([$actorDbId]);
         $unreadModals = $stmtModals->fetchAll(PDO::FETCH_ASSOC);
 
         $stmtRecent = $pdo->prepare("
-            SELECT c.id AS campaign_id, r.id AS recipient_id, c.title, c.message, c.link_url, c.link_label,
+            SELECT c.id AS campaign_id, r.id AS recipient_id, c.title, c.message, c.link_url, c.link_label, c.source_module,
                    c.send_modal, c.send_push, r.is_read, c.created_at
             FROM notification_recipients r
             JOIN notification_campaigns c ON r.campaign_id = c.id
-            WHERE r.recipient_type = ? AND r.{$idCol} = ? AND c.is_active = 1
+            WHERE {$recCondition} AND c.is_active = 1
             ORDER BY c.id DESC
-            LIMIT 15
+            LIMIT 25
         ");
-        $stmtRecent->execute([$recType, $actorDbId]);
+        $stmtRecent->execute([$actorDbId]);
         $recentItems = $stmtRecent->fetchAll(PDO::FETCH_ASSOC);
 
         $unreadCount = 0;
@@ -559,27 +731,27 @@ switch ($action) {
         }
 
         $input = get_input();
-        $recType = $actor['student_id'] ? 'siswa' : 'guru';
-        $idCol = $actor['student_id'] ? 'student_id' : 'user_id';
-        $actorDbId = $actor['student_id'] ? (int)$actor['student_id'] : (int)$actor['user_id'];
+        $isStudent = !empty($actor['student_id']);
+        $actorDbId = $isStudent ? (int)$actor['student_id'] : (int)$actor['user_id'];
+        $recWhere = $isStudent ? "recipient_type = 'siswa' AND student_id = ?" : "recipient_type IN ('guru','user') AND user_id = ?";
         $pdo = db();
 
         if (!empty($input['all'])) {
             $stmt = $pdo->prepare("
                 UPDATE notification_recipients
                 SET is_read = 1, read_at = COALESCE(read_at, NOW())
-                WHERE recipient_type = ? AND {$idCol} = ? AND is_read = 0
+                WHERE {$recWhere} AND is_read = 0
             ");
-            $stmt->execute([$recType, $actorDbId]);
+            $stmt->execute([$actorDbId]);
         } else {
             $cid = (int)($input['campaign_id'] ?? 0);
             if ($cid <= 0) json_response(400, false, 'campaign_id wajib diisi.');
             $stmt = $pdo->prepare("
                 UPDATE notification_recipients
                 SET is_read = 1, read_at = COALESCE(read_at, NOW())
-                WHERE campaign_id = ? AND recipient_type = ? AND {$idCol} = ?
+                WHERE campaign_id = ? AND {$recWhere}
             ");
-            $stmt->execute([$cid, $recType, $actorDbId]);
+            $stmt->execute([$cid, $actorDbId]);
         }
 
         json_response(200, true, 'Notifikasi ditandai sudah dibaca.');

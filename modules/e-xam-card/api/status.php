@@ -4,6 +4,8 @@
  */
 require_once __DIR__ . '/../../../api/config.php';
 require_once __DIR__ . '/xam_helper.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 xam_auth();
 $action = $_GET['action'] ?? '';
@@ -218,8 +220,34 @@ function saveStudentStatus()
     $params[] = $id;
 
     try {
+        $stInfo = db()->prepare("
+            SELECT xs.student_id, xe.nama_ujian
+            FROM xam_exam_students xs
+            JOIN xam_exams xe ON xe.id = xs.exam_id
+            WHERE xs.id = ? LIMIT 1
+        ");
+        $stInfo->execute([$id]);
+        $infoRow = $stInfo->fetch(PDO::FETCH_ASSOC);
+
         $stmt = db()->prepare($sql);
         $stmt->execute($params);
+
+        if ($infoRow && !empty($infoRow['student_id'])) {
+            $isOk = ($status === 'OKE');
+            notif_emit_safe([
+                'title' => $isOk ? '🎫 Kartu Ujian Disetujui (OKE)' : '⚠️ Kartu Ujian Ditangguhkan',
+                'message' => $isOk
+                    ? "Kartu ujian \"{$infoRow['nama_ujian']}\" berstatus OKE." . ($ruang !== '' ? " Ruang: {$ruang}." : '')
+                    : "Kartu ujian \"{$infoRow['nama_ujian']}\" berstatus DITANGGUHKAN.\nCatatan: {$note}",
+                'link_url' => 'siswa/',
+                'link_label' => 'Buka Portal Murid',
+                'source_module' => 'e-xam-card',
+                'send_modal' => 1,
+                'send_push' => 1,
+                'push_portal' => 'siswa'
+            ], [], [(int)$infoRow['student_id']], (int)($user['user_id'] ?? 0) ?: null);
+        }
+
         json_response(200, true, 'Status siswa berhasil disimpan.');
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
@@ -324,8 +352,37 @@ function bulkStatus()
             $params[] = $kelas;
         }
 
+        $sqlIds = "SELECT xs.student_id FROM xam_exam_students xs JOIN students s ON s.id = xs.student_id WHERE xs.exam_id = ?";
+        $paramsIds = [$examId];
+        if ($kelas !== 'SEMUA') {
+            $sqlIds .= " AND s.kelas = ?";
+            $paramsIds[] = $kelas;
+        }
+        $stIds = db()->prepare($sqlIds);
+        $stIds->execute($paramsIds);
+        $targetStudentIds = $stIds->fetchAll(PDO::FETCH_COLUMN);
+
         $stmt = db()->prepare($sql);
         $stmt->execute($params);
+
+        if (!empty($targetStudentIds)) {
+            $stEx = db()->prepare("SELECT nama_ujian FROM xam_exams WHERE id = ? LIMIT 1");
+            $stEx->execute([$examId]);
+            $namaUjian = (string)($stEx->fetchColumn() ?: 'Ujian');
+            $isOk = ($status === 'OKE');
+            notif_emit_safe([
+                'title' => $isOk ? '🎫 Kartu Ujian Disetujui (OKE)' : '⚠️ Kartu Ujian Ditangguhkan',
+                'message' => $isOk
+                    ? "Kartu ujian \"{$namaUjian}\" untuk kelas {$kelas} kini berstatus OKE."
+                    : "Kartu ujian \"{$namaUjian}\" untuk kelas {$kelas} berstatus DITANGGUHKAN. Hubungi Wali Kelas.",
+                'link_url' => 'siswa/',
+                'link_label' => 'Buka Portal Murid',
+                'source_module' => 'e-xam-card',
+                'send_modal' => 1,
+                'send_push' => 1,
+                'push_portal' => 'siswa'
+            ], [], $targetStudentIds, (int)($user['user_id'] ?? 0) ?: null);
+        }
 
         json_response(200, true, 'Status massal berhasil diubah.');
     } catch (PDOException $e) {

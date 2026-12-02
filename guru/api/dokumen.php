@@ -5,6 +5,8 @@
  * Integrated with E-Curriculum verification & approval
  */
 require_once __DIR__ . '/auth_helper.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../api/notifications.php';
 $user = guru_auth();
 
 $action = isset($_GET['action']) ? trim($_GET['action']) : '';
@@ -174,6 +176,20 @@ function uploadTeacherDocument($user) {
             ");
             $stmt->execute([$user['user_id'], $academicYearId, $judul, $tipe, $dbPath]);
             $insertedId = db()->lastInsertId();
+
+            $admins = notif_resolve_module_managers('e-academic', (int)$user['user_id']);
+            if (!empty($admins)) {
+                $guruNama = $user['nama_lengkap'] ?? $user['username'] ?? 'Guru';
+                notif_emit_safe([
+                    'title' => '📄 Perangkat Ajar Baru Diunggah',
+                    'message' => "{$guruNama} mengunggah {$tipe}: \"{$judul}\" dan menunggu persetujuan.",
+                    'link_url' => 'modules/e-academic/#/dokumen',
+                    'link_label' => 'Verifikasi Dokumen',
+                    'source_module' => 'e-academic',
+                    'send_modal' => 0,
+                    'send_push' => 1
+                ], $admins, [], (int)$user['user_id']);
+            }
 
             json_response(201, true, 'Dokumen berhasil diunggah dan sedang menunggu persetujuan Akademik.', [
                 'id' => $insertedId,

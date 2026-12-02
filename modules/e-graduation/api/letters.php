@@ -4,6 +4,8 @@
  */
 require_once __DIR__ . '/../../../api/config.php';
 require_once __DIR__ . '/auth_helper.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
@@ -251,6 +253,19 @@ function saveAndGenerate()
         }
 
         db()->commit();
+        $genStudentIds = array_map(static function ($r) { return (int)$r['id']; }, $students);
+        if (!empty($genStudentIds)) {
+            notif_emit_safe([
+                'title' => '🎓 SKL / Surat Kelulusan Diterbitkan',
+                'message' => "Nomor Surat Keterangan Lulus (SKL) tanggal kelulusan {$graduationDate} telah diterbitkan di E-Graduation.",
+                'link_url' => 'siswa/',
+                'link_label' => 'Cek Portal Murid',
+                'source_module' => 'e-graduation',
+                'send_modal' => 1,
+                'send_push' => 1,
+                'push_portal' => 'siswa'
+            ], [], $genStudentIds, null);
+        }
         json_response(200, true, 'Nomor surat berhasil disimpan dan digenerate.', [
             'generated_total' => count($students)
         ]);

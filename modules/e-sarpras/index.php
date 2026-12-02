@@ -156,6 +156,7 @@ $active_academic_year = get_active_academic_year();
     <script src="<?php echo BASE_URL; ?>assets/js/modal.js?v=<?php echo asset_ver('assets/js/modal.js'); ?>"></script>
     <!-- Sarpras SPA -->
     <script src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
+    <script src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
     <script src="assets/js/sarpras.js?v=<?php echo asset_ver('modules/e-sarpras/assets/js/sarpras.js'); ?>"></script>
 </body>
 </html>

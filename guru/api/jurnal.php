@@ -4,6 +4,8 @@
  * CRUD operations for teaching journal
  */
 require_once __DIR__ . '/auth_helper.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../api/notifications.php';
 $user = guru_auth();
 
 $action = isset($_GET['action']) ? $_GET['action'] : '';
@@ -1111,6 +1113,19 @@ function createIzin($user) {
             VALUES (?, ?, ?, ?, 'Pending')
         ");
         $stmt->execute([$user['user_id'], $tanggal, $jenis, $catatan]);
+        $admins = notif_resolve_module_managers('e-academic', (int)$user['user_id']);
+        if (!empty($admins)) {
+            $guruNama = $user['nama_lengkap'] ?? $user['username'] ?? 'Guru';
+            notif_emit_safe([
+                'title' => "📝 Pengajuan {$jenis} Guru",
+                'message' => "{$guruNama} mengajukan {$jenis} untuk tanggal {$tanggal}." . ($catatan ? "\nAlasan: {$catatan}" : ''),
+                'link_url' => 'modules/e-academic/#/ketidakhadiran',
+                'link_label' => 'Proses Pengajuan',
+                'source_module' => 'e-academic',
+                'send_modal' => 0,
+                'send_push' => 1
+            ], $admins, [], (int)$user['user_id']);
+        }
         
         json_response(200, true, 'Pengajuan izin berhasil disimpan.');
     } catch (PDOException $e) {

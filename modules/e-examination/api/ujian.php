@@ -4,6 +4,8 @@
  * CRUD Ujian, Setting Kelas, Generate Token, Aktifasi
  */
 require_once __DIR__ . '/config_exam.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 
@@ -276,6 +278,55 @@ try {
 
             $stmt = db()->prepare($sql);
             $stmt->execute($updateData);
+
+            if ($status === 'aktif') {
+                $stU = db()->prepare("SELECT judul, jenis FROM exam_ujian WHERE id = ? LIMIT 1");
+                $stU->execute([$id]);
+                $uRow = $stU->fetch(PDO::FETCH_ASSOC);
+                $judulUjian = $uRow ? $uRow['judul'] : 'Ujian';
+
+                $activeYear = get_active_academic_year();
+                $ayId = (int)($activeYear['id'] ?? 0);
+                $sqlStu = "
+                    SELECT DISTINCT s.id
+                    FROM exam_ujian_kelas uk
+                    JOIN students s ON TRIM(s.kelas) = TRIM(uk.kelas)
+                    WHERE uk.ujian_id = ? AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')
+                ";
+                $paramsStu = [$id];
+                if ($ayId > 0) {
+                    $sqlStu .= " AND s.academic_year_id = ?";
+                    $paramsStu[] = $ayId;
+                }
+                $stStu = db()->prepare($sqlStu);
+                $stStu->execute($paramsStu);
+                $studentIds = $stStu->fetchAll(PDO::FETCH_COLUMN);
+                if (!empty($studentIds)) {
+                    notif_emit_safe([
+                        'title' => '📝 Ujian Telah Dibuka',
+                        'message' => "Pelaksanaan \"{$judulUjian}\" kini berstatus AKTIF. Silakan bersiap mengikuti ujian sesuai arahan pengawas.",
+                        'link_url' => 'siswa/',
+                        'link_label' => 'Buka Portal Murid',
+                        'source_module' => 'e-examination',
+                        'send_modal' => 1,
+                        'send_push' => 1,
+                        'push_portal' => 'siswa'
+                    ], [], $studentIds, (int)($user['user_id'] ?? 0) ?: null);
+                }
+
+                $admins = notif_resolve_module_managers('e-examination', (int)($user['user_id'] ?? 0));
+                if (!empty($admins)) {
+                    notif_emit_safe([
+                        'title' => '🟢 Sesi Ujian Diaktifkan',
+                        'message' => "\"{$judulUjian}\" telah diaktifkan. Token sesi: {$token}.",
+                        'link_url' => 'modules/e-examination/#/proktor',
+                        'link_label' => 'Pantau Proktor',
+                        'source_module' => 'e-examination',
+                        'send_modal' => 0,
+                        'send_push' => 1
+                    ], $admins, [], (int)($user['user_id'] ?? 0) ?: null);
+                }
+            }
 
             $msg = $status === 'aktif' ? "Ujian diaktifkan. TOKEN: $token" : "Ujian diset menjadi " . $status;
             json_response(200, true, $msg, ['token' => $token ?? null]);

@@ -4,6 +4,8 @@
  */
 require_once __DIR__ . '/../../../api/config.php';
 require_once __DIR__ . '/auth_helper.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
@@ -95,6 +97,19 @@ function saveAccess()
                 status = VALUES(status)
         ");
         $stmt->execute([$userId, $kelas, $status ? 1 : 0]);
+
+        if ($status) {
+            notif_emit_safe([
+                'title' => '🎓 Penugasan Wali Kelas Kelulusan',
+                'message' => "Anda ditugaskan sebagai pengelola kelulusan (E-Graduation) untuk kelas {$kelas}.",
+                'link_url' => 'modules/e-graduation/',
+                'link_label' => 'Buka E-Graduation',
+                'source_module' => 'e-graduation',
+                'send_modal' => 1,
+                'send_push' => 1,
+                'push_portal' => 'guru'
+            ], [$userId], [], null);
+        }
 
         json_response(200, true, 'Akses guru berhasil disimpan.');
     } catch (PDOException $e) {

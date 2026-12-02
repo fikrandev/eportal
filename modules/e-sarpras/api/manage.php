@@ -6,6 +6,8 @@
 require_once __DIR__ . '/../../../api/config.php';
 
 require_once __DIR__ . '/auth_helper.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 $entity = $_GET['entity'] ?? '';
 $action = $_GET['action'] ?? '';
@@ -178,6 +180,29 @@ function handlePerbaikan($action) {
                 if ($status === 'Penghapusan') {
                     db()->prepare("UPDATE sarpras SET is_hapus=1, tanggal_hapus=? WHERE id=?")->execute([date('Y-m-d'), $sid]);
                 }
+
+                try {
+                    $stItem = db()->prepare("SELECT s.nama, r.nama AS ruang_nama, pj.user_id AS pj_user_id FROM sarpras s LEFT JOIN ruang r ON s.ruang_id = r.id LEFT JOIN sarpras_pj pj ON r.pj_id = pj.id WHERE s.id = ? LIMIT 1");
+                    $stItem->execute([$sid]);
+                    $item = $stItem->fetch(PDO::FETCH_ASSOC);
+                    $targets = notif_resolve_module_managers('e-sarpras', (int)($user['user_id'] ?? 0));
+                    if (!empty($item['pj_user_id']) && (int)$item['pj_user_id'] !== (int)($user['user_id'] ?? 0)) {
+                        $targets[] = (int)$item['pj_user_id'];
+                    }
+                    if (!empty($targets)) {
+                        $namaBarang = $item['nama'] ?? 'Sarpras';
+                        $ruangTxt = !empty($item['ruang_nama']) ? " ({$item['ruang_nama']})" : '';
+                        notif_emit_safe([
+                            'title' => "🔧 Pengajuan Perbaikan Sarpras ({$status})",
+                            'message' => "{$namaBarang}{$ruangTxt} tercatat dengan status {$status}." . (!empty($d['deskripsi']) ? "\nKet: " . sanitize($d['deskripsi']) : ''),
+                            'link_url' => 'modules/e-sarpras/#/perbaikan',
+                            'link_label' => 'Lihat Perbaikan',
+                            'source_module' => 'e-sarpras',
+                            'send_modal' => 0,
+                            'send_push' => 1
+                        ], array_values(array_unique($targets)), [], (int)($user['user_id'] ?? 0) ?: null);
+                    }
+                } catch (Exception $ex) {}
                 
                 json_response(201, true, 'Perbaikan dicatat', ['id' => $newId]);
             } catch (PDOException $e) { json_response(500, false, 'Error Simpan: '.$e->getMessage()); }
@@ -218,6 +243,28 @@ function handlePerbaikan($action) {
                 if ($status === 'Penghapusan') {
                     db()->prepare("UPDATE sarpras SET is_hapus=1, tanggal_hapus=? WHERE id=?")->execute([date('Y-m-d'), $sid]);
                 }
+
+                try {
+                    $stItem = db()->prepare("SELECT s.nama, r.nama AS ruang_nama, pj.user_id AS pj_user_id FROM sarpras_perbaikan pb JOIN sarpras s ON pb.sarpras_id = s.id LEFT JOIN ruang r ON s.ruang_id = r.id LEFT JOIN sarpras_pj pj ON r.pj_id = pj.id WHERE pb.id = ? LIMIT 1");
+                    $stItem->execute([$id]);
+                    $item = $stItem->fetch(PDO::FETCH_ASSOC);
+                    $targets = notif_resolve_module_managers('e-sarpras', (int)($user['user_id'] ?? 0));
+                    if (!empty($item['pj_user_id']) && (int)$item['pj_user_id'] !== (int)($user['user_id'] ?? 0)) {
+                        $targets[] = (int)$item['pj_user_id'];
+                    }
+                    if (!empty($targets)) {
+                        $namaBarang = $item['nama'] ?? 'Sarpras';
+                        notif_emit_safe([
+                            'title' => "🛠️ Update Status Perbaikan ({$status})",
+                            'message' => "Perbaikan {$namaBarang} diperbarui menjadi status: {$status}.",
+                            'link_url' => 'modules/e-sarpras/#/perbaikan',
+                            'link_label' => 'Lihat Perbaikan',
+                            'source_module' => 'e-sarpras',
+                            'send_modal' => 0,
+                            'send_push' => 1
+                        ], array_values(array_unique($targets)), [], (int)($user['user_id'] ?? 0) ?: null);
+                    }
+                } catch (Exception $ex) {}
                 
                 json_response(200, true, 'Perbaikan diperbarui');
             } catch (PDOException $e) { json_response(500, false, 'Error Update: '.$e->getMessage()); }
@@ -1532,6 +1579,26 @@ function handlePeminjaman($action) {
                     $user['user_id']
                 ]);
                 $lastId = db()->lastInsertId();
+                try {
+                    $stB = db()->prepare("SELECT nama FROM sarpras WHERE id = ? LIMIT 1");
+                    $stB->execute([$sarprasId]);
+                    $namaB = (string)($stB->fetchColumn() ?: 'Barang Sarpras');
+                    $peminjamUserId = !empty($d['user_id']) ? (int)$d['user_id'] : 0;
+                    $targets = notif_resolve_module_managers('e-sarpras', (int)($user['user_id'] ?? 0));
+                    if ($peminjamUserId > 0) $targets[] = $peminjamUserId;
+                    if (!empty($targets)) {
+                        notif_emit_safe([
+                            'title' => '📦 Peminjaman Sarpras Dicatat',
+                            'message' => "{$namaPeminjam} meminjam {$namaB} (" . ((int)($d['jumlah'] ?? 1)) . " unit).",
+                            'link_url' => 'modules/e-sarpras/#/peminjaman',
+                            'link_label' => 'Lihat Peminjaman',
+                            'source_module' => 'e-sarpras',
+                            'send_modal' => $peminjamUserId > 0 ? 1 : 0,
+                            'send_push' => 1,
+                            'push_portal' => $peminjamUserId > 0 ? 'guru' : 'eportal'
+                        ], array_values(array_unique($targets)), [], (int)($user['user_id'] ?? 0) ?: null);
+                    }
+                } catch (Exception $ex) {}
                 json_response(201, true, 'Data peminjaman berhasil dicatat', ['id' => $lastId]);
             } catch (PDOException $e) {
                 json_response(500, false, 'Error: ' . $e->getMessage());
@@ -1556,6 +1623,26 @@ function handlePeminjaman($action) {
                     $user['user_id'],
                     $id
                 ]);
+                try {
+                    $stPm = db()->prepare("SELECT p.user_id, p.nama_peminjam, s.nama AS barang_nama FROM sarpras_peminjaman p JOIN sarpras s ON p.sarpras_id = s.id WHERE p.id = ? LIMIT 1");
+                    $stPm->execute([$id]);
+                    $pm = $stPm->fetch(PDO::FETCH_ASSOC);
+                    if ($pm) {
+                        $targets = notif_resolve_module_managers('e-sarpras', (int)($user['user_id'] ?? 0));
+                        if (!empty($pm['user_id'])) $targets[] = (int)$pm['user_id'];
+                        if (!empty($targets)) {
+                            notif_emit_safe([
+                                'title' => '✅ Pengembalian Sarpras Selesai',
+                                'message' => "{$pm['barang_nama']} yang dipinjam oleh {$pm['nama_peminjam']} telah dikembalikan.",
+                                'link_url' => 'modules/e-sarpras/#/peminjaman',
+                                'link_label' => 'Lihat Peminjaman',
+                                'source_module' => 'e-sarpras',
+                                'send_modal' => 0,
+                                'send_push' => 1
+                            ], array_values(array_unique($targets)), [], (int)($user['user_id'] ?? 0) ?: null);
+                        }
+                    }
+                } catch (Exception $ex) {}
                 json_response(200, true, 'Barang berhasil dikembalikan');
             } catch (PDOException $e) {
                 json_response(500, false, 'Error: ' . $e->getMessage());

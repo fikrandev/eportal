@@ -169,6 +169,7 @@ $active_academic_year = get_active_academic_year();
     <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
     <!-- Academic SPA JS -->
     <script src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
+    <script src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
     <script src="assets/js/curriculum.js?v=<?php echo asset_ver('modules/e-academic/assets/js/curriculum.js'); ?>"></script>
 </body>
 </html>

@@ -7,6 +7,8 @@ require_once __DIR__ . '/auth_helper.php';
 require_once __DIR__ . '/../../../api/wa_gateway_client.php';
 require_once __DIR__ . '/wa_group_helper.php';
 require_once __DIR__ . '/hari_libur.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 if (!defined('ACAD_LIB_ONLY')) {
     $user = acad_auth();
@@ -283,6 +285,7 @@ function saveAbsensi($user) {
             3 => 'Pulang'
         ];
         $sesiText = $sesiLabels[$jam_ke] ?? 'Harian';
+        $notifyStudents = [];
 
         foreach ($absensi as $a) {
             $student_id = (int)$a['student_id'];
@@ -314,6 +317,11 @@ function saveAbsensi($user) {
             }
 
             // Jika status berubah atau baru pertama kali, dan template WA diset, kirim Notifikasi WA
+            if ($oldStatus !== $status) {
+                if (in_array($status, ['S', 'I', 'A', 'T'], true)) {
+                    $notifyStudents[$statusLabels[$status] ?? $status][] = $student_id;
+                }
+            }
             if ($oldStatus !== $status && $waTemplate) {
                 $stmtSiswa = db()->prepare("SELECT nama, no_hp_ortu FROM students WHERE id = ?");
                 $stmtSiswa->execute([$student_id]);
@@ -332,6 +340,18 @@ function saveAbsensi($user) {
         }
 
         db()->commit();
+        foreach ($notifyStudents as $stLabel => $sids) {
+            notif_emit_safe([
+                'title' => "📋 Status Presensi {$sesiText}: {$stLabel}",
+                'message' => "Status presensi {$sesiText} Anda tanggal {$tanggal} tercatat: {$stLabel}.",
+                'link_url' => 'siswa/#/kehadiran',
+                'link_label' => 'Cek Kehadiran',
+                'source_module' => 'e-academic',
+                'send_modal' => 0,
+                'send_push' => 1,
+                'push_portal' => 'siswa'
+            ], [], $sids, (int)$user['user_id']);
+        }
         json_response(200, true, "Absensi {$sesiText} berhasil disimpan.");
     } catch (PDOException $e) {
         db()->rollBack();

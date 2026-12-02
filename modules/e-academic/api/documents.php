@@ -3,6 +3,8 @@
  * E-Curriculum — Manajemen Dokumen Guru (RPP, Modul, dll)
  */
 require_once __DIR__ . '/auth_helper.php';
+if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+require_once __DIR__ . '/../../../api/notifications.php';
 
 $user = acad_auth();
 $action = isset($_GET['action']) ? trim($_GET['action']) : '';
@@ -41,11 +43,11 @@ switch ($action) {
         break;
     case 'approve':
         if (!$isAdmin) json_response(403, false, 'Akses ditolak.');
-        approveDocument();
+        approveDocument($user);
         break;
     case 'reject':
         if (!$isAdmin) json_response(403, false, 'Akses ditolak.');
-        rejectDocument();
+        rejectDocument($user);
         break;
     case 'delete':
         deleteDocument($user, $isAdmin);
@@ -162,6 +164,19 @@ function uploadDocument($user, $academic_year_id) {
                 VALUES (?, ?, ?, ?, ?, 'pending')
             ");
             $stmt->execute([$user['user_id'], $academic_year_id, $judul, $tipe, $dbPath]);
+            $admins = notif_resolve_module_managers('e-academic', (int)$user['user_id']);
+            if (!empty($admins)) {
+                $guruNama = $user['nama_lengkap'] ?? $user['username'] ?? 'Guru';
+                notif_emit_safe([
+                    'title' => '📄 Perangkat Ajar Baru Diunggah',
+                    'message' => "{$guruNama} mengunggah {$tipe}: \"{$judul}\" dan menunggu persetujuan.",
+                    'link_url' => 'modules/e-academic/#/dokumen',
+                    'link_label' => 'Verifikasi Dokumen',
+                    'source_module' => 'e-academic',
+                    'send_modal' => 0,
+                    'send_push' => 1
+                ], $admins, [], (int)$user['user_id']);
+            }
             json_response(201, true, 'Dokumen berhasil diunggah dan menunggu persetujuan.');
         } catch (PDOException $e) {
             @unlink($destination); // rollback file
@@ -181,22 +196,38 @@ function uploadDocument($user, $academic_year_id) {
     }
 }
 
-function approveDocument() {
+function approveDocument($actorUser = null) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed');
     $input = get_documents_input();
     $id = isset($input['id']) ? (int)$input['id'] : 0;
     if ($id <= 0) json_response(400, false, 'ID tidak valid.');
     
     try {
+        $stDoc = db()->prepare("SELECT user_id, judul, tipe_dokumen FROM acad_documents WHERE id = ? LIMIT 1");
+        $stDoc->execute([$id]);
+        $doc = $stDoc->fetch(PDO::FETCH_ASSOC);
+
         $stmt = db()->prepare("UPDATE acad_documents SET status = 'approved', catatan_admin = NULL WHERE id = ?");
         $stmt->execute([$id]);
+
+        if ($doc && !empty($doc['user_id'])) {
+            notif_emit_safe([
+                'title' => '✅ Perangkat Ajar Disetujui',
+                'message' => "Dokumen {$doc['tipe_dokumen']} \"{$doc['judul']}\" telah disetujui oleh Akademik.",
+                'link_url' => 'guru/#/dokumen',
+                'link_label' => 'Lihat Perangkat',
+                'source_module' => 'e-academic',
+                'send_modal' => 1,
+                'send_push' => 1
+            ], [(int)$doc['user_id']], [], (int)($actorUser['user_id'] ?? 0) ?: null);
+        }
         json_response(200, true, 'Dokumen berhasil disetujui.');
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
     }
 }
 
-function rejectDocument() {
+function rejectDocument($actorUser = null) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed');
     $input = get_documents_input();
     $id = isset($input['id']) ? (int)$input['id'] : 0;
@@ -206,8 +237,24 @@ function rejectDocument() {
     if (empty($catatan)) json_response(400, false, 'Catatan alasan penolakan wajib diisi.');
     
     try {
+        $stDoc = db()->prepare("SELECT user_id, judul, tipe_dokumen FROM acad_documents WHERE id = ? LIMIT 1");
+        $stDoc->execute([$id]);
+        $doc = $stDoc->fetch(PDO::FETCH_ASSOC);
+
         $stmt = db()->prepare("UPDATE acad_documents SET status = 'rejected', catatan_admin = ? WHERE id = ?");
         $stmt->execute([$catatan, $id]);
+
+        if ($doc && !empty($doc['user_id'])) {
+            notif_emit_safe([
+                'title' => '❌ Perangkat Ajar Perlu Revisi',
+                'message' => "Dokumen {$doc['tipe_dokumen']} \"{$doc['judul']}\" ditolak.\nCatatan: {$catatan}",
+                'link_url' => 'guru/#/dokumen',
+                'link_label' => 'Perbaiki Dokumen',
+                'source_module' => 'e-academic',
+                'send_modal' => 1,
+                'send_push' => 1
+            ], [(int)$doc['user_id']], [], (int)($actorUser['user_id'] ?? 0) ?: null);
+        }
         json_response(200, true, 'Dokumen berhasil ditolak.');
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
