@@ -497,15 +497,13 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
             $alphas = range('a', 'z');
             foreach ($penilai_list as $key => $p) {
                 $data = $scores[$key];
-                $hasilBulat = (int)round((float)$data['total_avg'], 0, PHP_ROUND_HALF_UP);
-                $nilaiBulat = $data['total_avg'] > 0 ? (int)round($hasilBulat * $p['bobot'], 0, PHP_ROUND_HALF_UP) : 0;
 
                 echo "<tr>";
                 echo "<td class='text-center'>{$no}</td>";
                 echo "<td><b>{$p['label']}</b></td>";
-                echo "<td class='text-center'>".number_format($hasilBulat, 0)."</td>";
+                echo "<td class='text-center'>".formatPerfNumber($data['total_avg'], 2, true)."</td>";
                 echo "<td class='text-center'>".($p['bobot']*100)."%</td>";
-                echo "<td class='text-center'>".($data['nilai'] > 0 ? number_format($nilaiBulat, 0) : '')."</td>";
+                echo "<td class='text-center'>".($data['nilai'] > 0 ? formatPerfNumber($data['nilai'], 2, true) : '')."</td>";
                 echo "</tr>";
 
                 $a_idx = 0;
@@ -514,7 +512,7 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
                     echo "<tr>";
                     echo "<td></td>";
                     echo "<td>&nbsp;&nbsp;&nbsp;&nbsp; {$alphas[$a_idx]}. {$kat}</td>";
-                    echo "<td class='text-center'>".($val > 0 ? number_format(round($val), 0) : '')."</td>";
+                    echo "<td class='text-center'>".($val > 0 ? formatPerfNumber($val, 2, true) : '')."</td>";
                     echo "<td class='bg-gray'></td>";
                     echo "<td class='bg-gray'></td>";
                     echo "</tr>";
@@ -529,7 +527,7 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
                 <td class="text-right" style="text-align:right; padding-right:10px;"><b>Total</b></td>
                 <td class="bg-gray"></td>
                 <td class="bg-gray"></td>
-                <td class="text-center"><b><?php echo number_format(round($total_nilai_akhir), 0); ?></b></td>
+                <td class="text-center"><b><?php echo formatPerfNumber($total_nilai_akhir, 2, true); ?></b></td>
             </tr>
             <tr>
                 <td></td>
@@ -643,7 +641,7 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
             foreach ($tambahan_results as $res) {
                 echo "<tr>";
                 echo "<td>{$no_angket}.{$idx}. Kompetensi {$res['kategori']}</td>";
-                echo "<td class='text-center'>" . number_format(round($res['score']), 0) . "</td>";
+                echo "<td class='text-center'>" . formatPerfNumber($res['score'], 2, true) . "</td>";
                 echo "<td class='text-center'>" . number_format(round($res['konversi']), 0) . "</td>";
                 echo "</tr>";
                 $idx++;
@@ -658,7 +656,7 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
             <tr>
                 <td></td>
                 <td class="text-right" style="padding-right:10px;"><b>Rata-rata</b></td>
-                <td class="text-center"><b><?php echo number_format(round($tambahan_avg), 0); ?></b></td>
+                <td class="text-center"><b><?php echo formatPerfNumber($tambahan_avg, 2, true); ?></b></td>
                 <td class="text-center"><b><?php echo number_format(round($tambahan_avg_konv), 0); ?></b></td>
             </tr>
             <tr>
