@@ -3353,6 +3353,24 @@ const Admin = {
                 </div>
             </div>
 
+            <div class="admin-card" style="margin-bottom:24px;">
+                <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+                    <div>
+                        <h3 class="card-title">⚙️ Jenis Notifikasi Default (Otomatis &amp; Terjadwal WIB)</h3>
+                        <p class="text-muted" style="font-size:0.86rem;margin-top:2px;">Centang jenis notifikasi yang ingin diaktifkan secara otomatis di seluruh modul, Portal Guru &amp; Portal Siswa.</p>
+                    </div>
+                    <div style="display:flex;gap:8px;align-items:center;">
+                        <button type="button" class="btn btn-outline btn-sm" onclick="Admin.loadDefaultNotifRules()">Muat Ulang</button>
+                        <button type="button" class="btn btn-primary btn-sm" id="btnSaveDefaultNotifRules" onclick="Admin.saveDefaultNotifRules(false)">
+                            <span class="btn-text">💾 Simpan Pengaturan</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div id="defaultNotifRulesContainer"><div class="skeleton" style="height:140px;border-radius:10px;"></div></div>
+                </div>
+            </div>
+
             <div class="admin-card">
                 <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
                     <h3 class="card-title">📋 Riwayat Pusat Notifikasi</h3>
@@ -3364,8 +3382,153 @@ const Admin = {
             </div>
         `);
 
+        this.loadDefaultNotifRules();
         this.loadNotificationCenterData();
         this.loadNotificationCampaigns();
+    },
+
+    _defaultNotifState: { rules: [], config: {} },
+
+    loadDefaultNotifRules() {
+        App.api('api/notifications.php?action=default_rules').done(res => {
+            if (!res.success || !res.data) return;
+            this._defaultNotifState = res.data;
+            this.renderDefaultNotifRules();
+        }).fail(() => {
+            $('#defaultNotifRulesContainer').html('<div style="color:var(--danger);font-size:13px;">Gagal memuat konfigurasi jenis notifikasi default.</div>');
+        });
+    },
+
+    renderDefaultNotifRules() {
+        const st = this._defaultNotifState || {};
+        const rules = st.rules || [];
+        const cfg = st.config || {};
+        const sholatToday = cfg.sholat_schedule_today || { dzuhur: '11:45', ashar: '15:05', dzuhur_label: 'Sholat Dzuhur' };
+        const scheduled = rules.filter(r => r.category === 'scheduled');
+        const workflow = rules.filter(r => r.category === 'workflow');
+
+        const renderRuleCard = (r) => {
+            const checked = r.enabled ? 'checked' : '';
+            const statusPill = r.enabled
+                ? '<span class="badge badge-success" style="font-size:10.5px;">Aktif</span>'
+                : '<span class="badge badge-secondary" style="font-size:10.5px;">Nonaktif</span>';
+
+            let extraControls = '';
+            if (r.key === 'sholat_wib') {
+                const isManual = cfg.sholat_mode === 'manual';
+                extraControls = `
+                    <div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-color);font-size:11.5px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;" onclick="event.stopPropagation()">
+                        <select id="notifSholatMode" class="form-select" style="width:auto;height:30px;padding:2px 8px;font-size:11.5px;" onchange="$('#notifSholatManualTimes').toggle(this.value==='manual')">
+                            <option value="auto" ${!isManual ? 'selected' : ''}>Otomatis WIB (${App.escapeHtml(sholatToday.dzuhur_label)}: ${App.escapeHtml(sholatToday.dzuhur)} • Ashar: ${App.escapeHtml(sholatToday.ashar)})</option>
+                            <option value="manual" ${isManual ? 'selected' : ''}>Atur Jam Manual (WIB)</option>
+                        </select>
+                        <span id="notifSholatManualTimes" style="display:${isManual ? 'inline-flex' : 'none'};gap:6px;align-items:center;">
+                            Dzuhur: <input type="time" id="notifSholatDzuhur" class="form-input" value="${App.escapeHtml(cfg.sholat_dzuhur || sholatToday.dzuhur)}" style="width:105px;height:28px;padding:2px 6px;font-size:11.5px;">
+                            Ashar: <input type="time" id="notifSholatAshar" class="form-input" value="${App.escapeHtml(cfg.sholat_ashar || sholatToday.ashar)}" style="width:105px;height:28px;padding:2px 6px;font-size:11.5px;">
+                        </span>
+                    </div>
+                `;
+            } else if (r.key === 'eperformance') {
+                extraControls = `
+                    <div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-color);font-size:11.5px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;" onclick="event.stopPropagation()">
+                        <span>Jam mulai pengingat harian:</span>
+                        <input type="time" id="notifEperfJam" class="form-input" value="${App.escapeHtml(cfg.eperf_jam || '08:00')}" style="width:105px;height:28px;padding:2px 6px;font-size:11.5px;"> WIB
+                    </div>
+                `;
+            }
+
+            const runBtn = r.category === 'scheduled'
+                ? `<button type="button" class="btn btn-outline btn-xs" onclick="event.preventDefault();event.stopPropagation();Admin.runScheduledNotifRule('${r.key}', this)" style="padding:3px 9px;font-size:11px;white-space:nowrap;" title="Jalankan pengingat ini sekarang">▶ Jalankan</button>`
+                : '';
+
+            return `
+                <label style="display:flex;align-items:flex-start;gap:11px;padding:12px 14px;border:1.5px solid ${r.enabled ? '#bfdbfe' : 'var(--border-color)'};border-radius:12px;cursor:pointer;background:${r.enabled ? '#f8faff' : '#f8fafc'};transition:all .15s;">
+                    <input type="checkbox" class="notif-default-rule-cb" data-rule-key="${r.key}" ${checked} onchange="Admin.onDefaultNotifRuleToggle()" style="width:18px;height:18px;margin-top:2px;flex-shrink:0;cursor:pointer;">
+                    <div style="flex:1;min-width:0;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <strong style="font-size:13px;color:var(--text-primary);">${App.escapeHtml(r.title)}</strong>
+                            <div style="display:flex;align-items:center;gap:6px;">
+                                <span class="badge badge-info" style="font-size:10px;">${App.escapeHtml(r.targets)}</span>
+                                ${statusPill}
+                                ${runBtn}
+                            </div>
+                        </div>
+                        <small style="display:block;color:var(--text-secondary);font-size:11.5px;line-height:1.4;margin-top:3px;">${App.escapeHtml(r.description)}</small>
+                        ${extraControls}
+                    </div>
+                </label>
+            `;
+        };
+
+        $('#defaultNotifRulesContainer').html(`
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px;">
+                <div>
+                    <div style="font-size:12.5px;font-weight:800;color:var(--text-primary);margin-bottom:10px;">⏰ Pengingat Otomatis Terjadwal (Zona WIB)</div>
+                    <div style="display:flex;flex-direction:column;gap:10px;">
+                        ${scheduled.map(renderRuleCard).join('')}
+                    </div>
+                </div>
+                <div>
+                    <div style="font-size:12.5px;font-weight:800;color:var(--text-primary);margin-bottom:10px;">🔔 Notifikasi Proses &amp; Approval Modul (Real-Time)</div>
+                    <div style="display:flex;flex-direction:column;gap:10px;">
+                        ${workflow.map(renderRuleCard).join('')}
+                    </div>
+                </div>
+            </div>
+        `);
+    },
+
+    onDefaultNotifRuleToggle() {
+        this.saveDefaultNotifRules(true);
+    },
+
+    saveDefaultNotifRules(silentToast = false) {
+        const btn = document.getElementById('btnSaveDefaultNotifRules');
+        if (btn && !silentToast) EModal.btnLoading(btn, true);
+
+        const rules = {};
+        $('.notif-default-rule-cb').each(function () {
+            const key = $(this).data('rule-key');
+            if (key) rules[key] = $(this).is(':checked') ? '1' : '0';
+        });
+
+        const payload = {
+            rules,
+            sholat_mode: $('#notifSholatMode').val() || 'auto',
+            sholat_dzuhur: $('#notifSholatDzuhur').val() || '',
+            sholat_ashar: $('#notifSholatAshar').val() || '',
+            eperf_jam: $('#notifEperfJam').val() || '08:00'
+        };
+
+        App.api('api/notifications.php?action=save_default_rules', { method: 'POST', data: payload })
+            .done(res => {
+                if (res.success && res.data) {
+                    this._defaultNotifState = res.data;
+                    this.renderDefaultNotifRules();
+                    EModal.toast({ type: 'success', title: 'Tersimpan', message: silentToast ? 'Status notifikasi default diperbarui.' : (res.message || 'Pengaturan disimpan.') });
+                }
+            })
+            .fail(xhr => {
+                EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal menyimpan pengaturan.' });
+            })
+            .always(() => {
+                if (btn && !silentToast) EModal.btnLoading(btn, false);
+            });
+    },
+
+    runScheduledNotifRule(ruleKey, btnEl) {
+        if (btnEl) EModal.btnLoading(btnEl, true);
+        App.api('api/notifications.php?action=run_scheduled_rule', { method: 'POST', data: { rule_key: ruleKey } })
+            .done(res => {
+                EModal.info({ type: 'success', title: 'Pengingat Otomatis', message: res.message || 'Selesai dijalankan.' });
+                this.loadNotificationCampaigns();
+            })
+            .fail(xhr => {
+                EModal.toast({ type: 'warning', title: 'Perhatian', message: xhr.responseJSON?.message || 'Tidak dapat menjalankan pengingat.' });
+            })
+            .always(() => {
+                if (btnEl) EModal.btnLoading(btnEl, false);
+            });
     },
 
     loadNotificationCenterData() {

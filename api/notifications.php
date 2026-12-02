@@ -530,6 +530,10 @@ function notif_resolve_student_advisors(int $studentId): array {
  */
 function notif_emit_safe(array $opts, array $userIds = [], array $studentIds = [], ?int $createdBy = null): void {
     try {
+        $ruleKey = function_exists('notif_resolve_rule_key') ? notif_resolve_rule_key($opts) : '';
+        if ($ruleKey !== '' && function_exists('notif_is_rule_enabled') && !notif_is_rule_enabled($ruleKey)) {
+            return;
+        }
         notif_persist_and_push_campaign($opts, $userIds, $studentIds, 'user', $createdBy);
     } catch (Throwable $e) {
         error_log('[notif_emit_safe] ' . $e->getMessage());
@@ -755,6 +759,67 @@ switch ($action) {
         }
 
         json_response(200, true, 'Notifikasi ditandai sudah dibaca.');
+        break;
+
+    case 'default_rules':
+        portal_require_permission('settings_manage');
+        json_response(200, true, 'Konfigurasi jenis notifikasi default.', notif_get_default_rules_state());
+        break;
+
+    case 'save_default_rules':
+        portal_require_permission('settings_manage');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            json_response(405, false, 'Method not allowed.');
+        }
+        $input = get_input();
+        $rulesMap = isset($input['rules']) && is_array($input['rules']) ? $input['rules'] : [];
+        $catalog = notif_default_rules_catalog();
+        foreach ($catalog as $item) {
+            $k = $item['key'];
+            if (array_key_exists($k, $rulesMap)) {
+                $val = !empty($rulesMap[$k]) && $rulesMap[$k] !== '0' && $rulesMap[$k] !== false ? '1' : '0';
+                upsert_setting($item['setting_key'], $val, 'number', 'Status aktif jenis notifikasi default: ' . $item['title']);
+            }
+        }
+        if (isset($input['sholat_mode'])) {
+            $mode = $input['sholat_mode'] === 'manual' ? 'manual' : 'auto';
+            upsert_setting('notif_sholat_mode', $mode, 'text', 'Mode jadwal sholat WIB (auto/manual)');
+        }
+        if (isset($input['sholat_dzuhur']) && preg_match('/^\d{2}:\d{2}$/', trim((string)$input['sholat_dzuhur']))) {
+            upsert_setting('notif_sholat_dzuhur', trim((string)$input['sholat_dzuhur']), 'text', 'Jam sholat Dzuhur manual (WIB)');
+        }
+        if (isset($input['sholat_ashar']) && preg_match('/^\d{2}:\d{2}$/', trim((string)$input['sholat_ashar']))) {
+            upsert_setting('notif_sholat_ashar', trim((string)$input['sholat_ashar']), 'text', 'Jam sholat Ashar manual (WIB)');
+        }
+        if (isset($input['eperf_jam']) && preg_match('/^\d{2}:\d{2}$/', trim((string)$input['eperf_jam']))) {
+            upsert_setting('notif_eperf_jam', trim((string)$input['eperf_jam']), 'text', 'Jam mulai pengingat E-Performance (WIB)');
+        }
+        json_response(200, true, 'Pengaturan jenis notifikasi default berhasil disimpan.', notif_get_default_rules_state());
+        break;
+
+    case 'run_scheduled_rule':
+        portal_require_permission('settings_manage');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            json_response(405, false, 'Method not allowed.');
+        }
+        $input = get_input();
+        $ruleKey = trim((string)($input['rule_key'] ?? ''));
+        if ($ruleKey === '') {
+            json_response(400, false, 'rule_key wajib diisi.');
+        }
+        if (!notif_is_rule_enabled($ruleKey)) {
+            json_response(400, false, 'Jenis notifikasi ini belum dicentang/aktif. Centang dan simpan terlebih dahulu.');
+        }
+        if (in_array($ruleKey, ['absen_harian', 'jurnal_piket'], true)) {
+            $res = webpush_dispatch_attendance_reminders();
+        } else {
+            $res = webpush_dispatch_scheduled_default_rules(date('Y-m-d'), date('H:i'), true, $ruleKey);
+        }
+        $dispatched = $res['dispatched'] ?? [];
+        if (empty($dispatched)) {
+            json_response(200, true, 'Pengecekan selesai: tidak ada penerima yang memenuhi kondisi saat ini (mis. periode tidak aktif atau semua sudah lengkap / di luar jam sesi).', $res);
+        }
+        json_response(200, true, 'Pengingat berhasil dijalankan (' . count($dispatched) . ' batch diproses).', $res);
         break;
 
     default:

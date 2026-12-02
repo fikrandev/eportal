@@ -1113,7 +1113,9 @@ function webpush_send_guru_targeted_reminder(
  * Safe to invoke frequently (cron or traffic tick): uses DB lock + push_dispatch_logs deduplication.
  */
 function webpush_dispatch_attendance_reminders(?string $tanggal = null, ?string $nowHi = null): array {
-    if ((int)get_setting('push_absen_enabled', '1') !== 1) {
+    $absenEnabled = notif_is_rule_enabled('absen_harian');
+    $jurnalPiketEnabled = notif_is_rule_enabled('jurnal_piket');
+    if (!$absenEnabled && !$jurnalPiketEnabled) {
         return ['ran' => false, 'reason' => 'disabled'];
     }
 
@@ -1151,96 +1153,101 @@ function webpush_dispatch_attendance_reminders(?string $tanggal = null, ?string 
 
     $batasTelat = substr((string)get_setting('waktu_terlambat_guru', '06:30'), 0, 5);
 
-    $schedule = [
-        [
-            'portal' => 'guru',
-            'key' => 'masuk',
-            'start' => $toMin($jamMasuk),
-            'end' => $toMin($jamMasuk) + 150,
-            'title' => 'Pengingat Absen Pagi Guru',
-            'body' => "Selamat pagi! Jangan lupa melakukan absen masuk hari ini sebelum pukul {$batasTelat} WIB."
-        ],
-        [
-            'portal' => 'guru',
-            'key' => 'istirahat',
-            'start' => $toMin($jamIstirahat),
-            'end' => $toMin($jamIstirahat) + 60,
-            'title' => 'Pengingat Absen Istirahat',
-            'body' => 'Sudah memasuki jam istirahat, jangan lupa scan absen istirahat.'
-        ],
-        [
-            'portal' => 'guru',
-            'key' => 'pulang',
-            'start' => $toMin($jamPulangGuru),
-            'end' => $toMin($jamPulangGuru) + 180,
-            'title' => 'Pengingat Absen Pulang Guru',
-            'body' => 'Waktunya pulang! Pastikan Anda sudah melakukan absen pulang sebelum meninggalkan sekolah.'
-        ],
-        [
-            'portal' => 'siswa',
-            'key' => 'masuk',
-            'start' => $toMin($jamMasuk),
-            'end' => $toMin($jamMasuk) + 120,
-            'title' => 'Pengingat Presensi Pagi Siswa',
-            'body' => 'Jangan lupa tap kartu / sidik jari presensi masuk di gerbang sekolah hari ini!'
-        ],
-        [
-            'portal' => 'siswa',
-            'key' => 'istirahat',
-            'start' => $toMin($jamIstirahat),
-            'end' => $toMin($jamIstirahat) + 60,
-            'title' => 'Info Jam Istirahat Sekolah',
-            'body' => 'Sudah memasuki jam istirahat. Tetap tertib dan persiapkan diri untuk jam pelajaran berikutnya.'
-        ],
-        [
-            'portal' => 'siswa',
-            'key' => 'pulang',
-            'start' => $toMin($jamPulangSiswa),
-            'end' => $toMin($jamPulangSiswa) + 150,
-            'title' => 'Pengingat Presensi Pulang Siswa',
-            'body' => 'Waktunya pulang! Jangan lupa tap presensi pulang sebelum keluar gerbang sekolah.'
-        ],
-        [
-            'portal' => 'eportal',
-            'key' => 'masuk',
-            'start' => $toMin($jamMasuk),
-            'end' => $toMin($jamMasuk) + 150,
-            'title' => 'Pengingat Absen Pagi (E-Portal)',
-            'body' => "Selamat pagi! Jangan lupa melakukan absensi masuk hari ini sebelum pukul {$batasTelat} WIB."
-        ],
-        [
-            'portal' => 'eportal',
-            'key' => 'istirahat',
-            'start' => $toMin($jamIstirahat),
-            'end' => $toMin($jamIstirahat) + 60,
-            'title' => 'Pengingat Absen Istirahat (E-Portal)',
-            'body' => 'Sudah memasuki jam istirahat, jangan lupa scan absen istirahat sesuai jadwal.'
-        ],
-        [
-            'portal' => 'eportal',
-            'key' => 'pulang',
-            'start' => $toMin($jamPulangGuru),
-            'end' => $toMin($jamPulangGuru) + 180,
-            'title' => 'Pengingat Absen Pulang (E-Portal)',
-            'body' => 'Waktunya pulang! Pastikan absensi pulang hari ini sudah tercatat di sistem.'
-        ],
-        [
+    $schedule = [];
+    if ($absenEnabled) {
+        $schedule = array_merge($schedule, [
+            [
+                'portal' => 'guru',
+                'key' => 'masuk',
+                'start' => $toMin($jamMasuk),
+                'end' => $toMin($jamMasuk) + 150,
+                'title' => 'Pengingat Absen Pagi Guru',
+                'body' => "Selamat pagi! Jangan lupa melakukan absen masuk hari ini sebelum pukul {$batasTelat} WIB."
+            ],
+            [
+                'portal' => 'guru',
+                'key' => 'istirahat',
+                'start' => $toMin($jamIstirahat),
+                'end' => $toMin($jamIstirahat) + 60,
+                'title' => 'Pengingat Absen Istirahat',
+                'body' => 'Sudah memasuki jam istirahat, jangan lupa scan absen istirahat.'
+            ],
+            [
+                'portal' => 'guru',
+                'key' => 'pulang',
+                'start' => $toMin($jamPulangGuru),
+                'end' => $toMin($jamPulangGuru) + 180,
+                'title' => 'Pengingat Absen Pulang Guru',
+                'body' => 'Waktunya pulang! Pastikan Anda sudah melakukan absen pulang sebelum meninggalkan sekolah.'
+            ],
+            [
+                'portal' => 'siswa',
+                'key' => 'masuk',
+                'start' => $toMin($jamMasuk),
+                'end' => $toMin($jamMasuk) + 120,
+                'title' => 'Pengingat Presensi Pagi Siswa',
+                'body' => 'Jangan lupa tap kartu / sidik jari presensi masuk di gerbang sekolah hari ini!'
+            ],
+            [
+                'portal' => 'siswa',
+                'key' => 'istirahat',
+                'start' => $toMin($jamIstirahat),
+                'end' => $toMin($jamIstirahat) + 60,
+                'title' => 'Info Jam Istirahat Sekolah',
+                'body' => 'Sudah memasuki jam istirahat. Tetap tertib dan persiapkan diri untuk jam pelajaran berikutnya.'
+            ],
+            [
+                'portal' => 'siswa',
+                'key' => 'pulang',
+                'start' => $toMin($jamPulangSiswa),
+                'end' => $toMin($jamPulangSiswa) + 150,
+                'title' => 'Pengingat Presensi Pulang Siswa',
+                'body' => 'Waktunya pulang! Jangan lupa tap presensi pulang sebelum keluar gerbang sekolah.'
+            ],
+            [
+                'portal' => 'eportal',
+                'key' => 'masuk',
+                'start' => $toMin($jamMasuk),
+                'end' => $toMin($jamMasuk) + 150,
+                'title' => 'Pengingat Absen Pagi (E-Portal)',
+                'body' => "Selamat pagi! Jangan lupa melakukan absensi masuk hari ini sebelum pukul {$batasTelat} WIB."
+            ],
+            [
+                'portal' => 'eportal',
+                'key' => 'istirahat',
+                'start' => $toMin($jamIstirahat),
+                'end' => $toMin($jamIstirahat) + 60,
+                'title' => 'Pengingat Absen Istirahat (E-Portal)',
+                'body' => 'Sudah memasuki jam istirahat, jangan lupa scan absen istirahat sesuai jadwal.'
+            ],
+            [
+                'portal' => 'eportal',
+                'key' => 'pulang',
+                'start' => $toMin($jamPulangGuru),
+                'end' => $toMin($jamPulangGuru) + 180,
+                'title' => 'Pengingat Absen Pulang (E-Portal)',
+                'body' => 'Waktunya pulang! Pastikan absensi pulang hari ini sudah tercatat di sistem.'
+            ]
+        ]);
+    }
+    if ($jurnalPiketEnabled) {
+        $schedule[] = [
             'portal' => 'guru',
             'key' => 'piket_hari_ini',
-            'start' => max(375, $toMin($jamMasuk)), // Mulai jam masuk (min 06:15)
-            'end' => 630,                           // s.d. 10:30
+            'start' => max(375, $toMin($jamMasuk)),
+            'end' => 630,
             'title' => 'Tugas Piket Guru Hari Ini',
             'body' => 'Anda terjadwal sebagai Guru Piket hari ini. Buka Portal Guru untuk melihat rincian jam dan kelas.'
-        ],
-        [
+        ];
+        $schedule[] = [
             'portal' => 'guru',
             'key' => 'isi_jurnal',
-            'start' => 690, // 11:30
-            'end' => 960,   // 16:00
+            'start' => 690,
+            'end' => 960,
             'title' => 'Pengingat Isi Jurnal Mengajar',
             'body' => 'Jangan lupa mengisi jurnal mengajar untuk kelas yang Anda ajar hari ini.'
-        ],
-    ];
+        ];
+    }
 
     $due = [];
     foreach ($schedule as $item) {
@@ -1335,6 +1342,7 @@ function webpush_tick_opportunistic(): void {
         if ((time() - $lastTick) >= 60) {
             upsert_setting('push_last_cron_tick_ts', (string)time(), 'number', 'Timestamp tick terakhir push absen');
             webpush_dispatch_attendance_reminders();
+            webpush_dispatch_scheduled_default_rules();
         }
     } catch (Exception $e) {}
 }
@@ -1458,4 +1466,467 @@ function webpush_resolve_actor(): array {
     }
 
     return $actor;
+}
+
+if (!function_exists('notif_default_rules_catalog')) {
+/**
+ * Katalog jenis notifikasi default sistem yang dapat diaktifkan/nonaktifkan dari Pusat Notifikasi.
+ */
+function notif_default_rules_catalog(): array {
+    return [
+        [
+            'key' => 'eperformance',
+            'setting_key' => 'notif_rule_eperformance',
+            'category' => 'scheduled',
+            'title' => 'Pengingat Pengisian E-Performance',
+            'description' => 'Mengingatkan guru/PTK yang belum menyelesaikan pengisian penilaian E-Performance saat periode aktif.',
+            'targets' => 'Guru / PTK',
+            'default' => '1'
+        ],
+        [
+            'key' => 'sholat_wib',
+            'setting_key' => 'notif_rule_sholat_wib',
+            'category' => 'scheduled',
+            'title' => 'Pengingat Waktu Sholat (WIB)',
+            'description' => 'Mengirim pengingat sholat Dzuhur / Jumat & Ashar sesuai zona waktu WIB kepada Guru dan Siswa.',
+            'targets' => 'Semua (Guru & Siswa)',
+            'default' => '1'
+        ],
+        [
+            'key' => 'absen_harian',
+            'setting_key' => 'push_absen_enabled',
+            'category' => 'scheduled',
+            'title' => 'Pengingat Absen Masuk, Istirahat & Pulang',
+            'description' => 'Mengirim pengingat presensi gerbang harian otomatis sesuai jadwal masuk, istirahat & pulang (WIB).',
+            'targets' => 'Guru, Siswa & E-Portal',
+            'default' => '1'
+        ],
+        [
+            'key' => 'jurnal_piket',
+            'setting_key' => 'notif_rule_jurnal_piket',
+            'category' => 'scheduled',
+            'title' => 'Pengingat Tugas Piket & Isi Jurnal KBM',
+            'description' => 'Mengingatkan guru piket pagi hari dan guru yang belum mengisi jurnal mengajar.',
+            'targets' => 'Guru Piket & Pengajar',
+            'default' => '1'
+        ],
+        [
+            'key' => 'pensiun_ptk',
+            'setting_key' => 'notif_rule_pensiun_ptk',
+            'category' => 'scheduled',
+            'title' => 'Pengingat Pensiun PTK (Tahun Berjalan & H-6 Bulan)',
+            'description' => 'Mengirim info berkala kepada pengelola akademik jika ada PTK (GTT/GTY 60 th, PTT/PTY 58 th) masuk H-6 bulan pensiun.',
+            'targets' => 'Admin & Akademik',
+            'default' => '1'
+        ],
+        [
+            'key' => 'approval',
+            'setting_key' => 'notif_rule_approval',
+            'category' => 'workflow',
+            'title' => 'Notifikasi Approve / Reject & Verifikasi',
+            'description' => 'Persetujuan/penolakan Perangkat Ajar, Izin Guru, Status Kartu Ujian (OKE/Ditangguhkan), dan Pengembalian Sarpras.',
+            'targets' => 'Guru & Siswa',
+            'default' => '1'
+        ],
+        [
+            'key' => 'izin_kehadiran',
+            'setting_key' => 'notif_rule_izin_kehadiran',
+            'category' => 'workflow',
+            'title' => 'Notifikasi Pengajuan Izin & Presensi',
+            'description' => 'Pengajuan izin siswa ke Wali Kelas/Guru Wali, izin guru ke Akademik, perubahan presensi (S/I/A/T), dan rekap E-Absen.',
+            'targets' => 'Wali Kelas, Siswa & Admin',
+            'default' => '1'
+        ],
+        [
+            'key' => 'ujian_nilai',
+            'setting_key' => 'notif_rule_ujian_nilai',
+            'category' => 'workflow',
+            'title' => 'Notifikasi Ujian, Proktor & Rilis Nilai',
+            'description' => 'Aktivasi ujian E-Examination, nilai koreksi esai, peringatan kecurangan ke proktor, dan rilis nilai E-Performance.',
+            'targets' => 'Siswa, Guru & Proktor',
+            'default' => '1'
+        ],
+        [
+            'key' => 'jadwal_akademik',
+            'setting_key' => 'notif_rule_jadwal_akademik',
+            'category' => 'workflow',
+            'title' => 'Notifikasi Jadwal KBM, Buku Penghubung & Kelulusan',
+            'description' => 'Penetapan jadwal mengajar, penugasan piket guru, catatan Buku Penghubung siswa, dan terbitnya SKL E-Graduation.',
+            'targets' => 'Guru & Siswa',
+            'default' => '1'
+        ],
+        [
+            'key' => 'sarpras_tugas',
+            'setting_key' => 'notif_rule_sarpras_tugas',
+            'category' => 'workflow',
+            'title' => 'Notifikasi Sarpras & Penugasan Akses Modul',
+            'description' => 'Laporan/update perbaikan barang, peminjaman sarpras, penugasan PJ Ruangan, dan pemberian akses operator modul.',
+            'targets' => 'Operator, PJ & Peminjam',
+            'default' => '1'
+        ]
+    ];
+}
+}
+
+if (!function_exists('notif_is_rule_enabled')) {
+function notif_is_rule_enabled(string $ruleKey): bool {
+    $catalog = notif_default_rules_catalog();
+    $settingKey = 'notif_rule_' . $ruleKey;
+    $default = '1';
+    foreach ($catalog as $item) {
+        if ($item['key'] === $ruleKey) {
+            $settingKey = $item['setting_key'];
+            $default = $item['default'];
+            break;
+        }
+    }
+    return trim((string)get_setting($settingKey, $default)) === '1';
+}
+}
+
+if (!function_exists('notif_get_default_rules_state')) {
+function notif_get_default_rules_state(?string $tanggal = null): array {
+    $rules = [];
+    foreach (notif_default_rules_catalog() as $item) {
+        $item['enabled'] = notif_is_rule_enabled($item['key']);
+        $rules[] = $item;
+    }
+    $sholatInfo = notif_get_sholat_schedule_wib($tanggal);
+    return [
+        'rules' => $rules,
+        'config' => [
+            'sholat_mode' => get_setting('notif_sholat_mode', 'auto') ?: 'auto',
+            'sholat_dzuhur' => get_setting('notif_sholat_dzuhur', $sholatInfo['dzuhur']),
+            'sholat_ashar' => get_setting('notif_sholat_ashar', $sholatInfo['ashar']),
+            'sholat_schedule_today' => $sholatInfo,
+            'eperf_jam' => substr((string)get_setting('notif_eperf_jam', '08:00') ?: '08:00', 0, 5),
+        ]
+    ];
+}
+}
+
+if (!function_exists('notif_resolve_rule_key')) {
+/**
+ * Petakan event notif_emit_safe() ke rule_key default agar toggle checkbox langsung mengontrol workflow terkait.
+ */
+function notif_resolve_rule_key(array $opts): string {
+    if (!empty($opts['rule_key'])) {
+        return trim((string)$opts['rule_key']);
+    }
+    $title = strtolower(trim((string)($opts['title'] ?? '')));
+    $mod = strtolower(trim((string)($opts['source_module'] ?? '')));
+
+    if (
+        strpos($title, 'disetujui') !== false ||
+        strpos($title, 'ditolak') !== false ||
+        strpos($title, 'revisi') !== false ||
+        strpos($title, 'approve') !== false ||
+        strpos($title, 'reject') !== false ||
+        strpos($title, 'ditangguhkan') !== false ||
+        strpos($title, 'kartu ujian') !== false && strpos($title, 'verifikasi') === false ||
+        strpos($title, 'pengembalian sarpras') !== false ||
+        strpos($title, 'status izin') !== false ||
+        preg_match('/pengajuan izin (disetujui|ditolak)/i', $title)
+    ) {
+        return 'approval';
+    }
+
+    if (
+        strpos($title, 'pengajuan') !== false ||
+        strpos($title, 'status presensi') !== false ||
+        strpos($title, 'rekap absen') !== false ||
+        $mod === 'e-absen'
+    ) {
+        return 'izin_kehadiran';
+    }
+
+    if (
+        $mod === 'e-examination' ||
+        $mod === 'e-performance' ||
+        strpos($title, 'ujian') !== false ||
+        strpos($title, 'koreksi') !== false ||
+        strpos($title, 'periode penilaian') !== false
+    ) {
+        return 'ujian_nilai';
+    }
+
+    if (
+        $mod === 'e-graduation' ||
+        $mod === 'e-schedule' ||
+        strpos($title, 'jadwal') !== false ||
+        strpos($title, 'tugas piket') !== false ||
+        strpos($title, 'catatan siswa') !== false ||
+        strpos($title, 'kelulusan') !== false
+    ) {
+        return 'jadwal_akademik';
+    }
+
+    if (
+        $mod === 'e-sarpras' ||
+        $mod === 'e-xam-card' ||
+        strpos($title, 'sarpras') !== false ||
+        strpos($title, 'perbaikan') !== false ||
+        strpos($title, 'peminjaman') !== false ||
+        strpos($title, 'penugasan') !== false
+    ) {
+        return 'sarpras_tugas';
+    }
+
+    return '';
+}
+}
+
+if (!function_exists('notif_get_sholat_schedule_wib')) {
+/**
+ * Hitung jadwal sholat Dzuhur & Ashar (WIB / Asia/Jakarta) secara astronomis atau pakai override manual admin.
+ */
+function notif_get_sholat_schedule_wib(?string $tanggal = null): array {
+    $tanggal = $tanggal ?: date('Y-m-d');
+    $mode = get_setting('notif_sholat_mode', 'auto') ?: 'auto';
+    $lat = (float)get_setting('notif_sholat_lat', '-7.2575'); // Default Surabaya WIB
+    $lng = (float)get_setting('notif_sholat_lng', '112.7521');
+
+    $ts = strtotime($tanggal . ' 12:00:00');
+    $dzuhurHi = '11:45';
+    $asharHi = '15:05';
+
+    if (function_exists('date_sun_info')) {
+        $sun = @date_sun_info($ts, $lat, $lng);
+        if (is_array($sun) && !empty($sun['transit'])) {
+            $tzWib = new DateTimeZone('Asia/Jakarta');
+            $transitTs = (int)$sun['transit'];
+            $dzDt = (new DateTimeImmutable('@' . ($transitTs + 180)))->setTimezone($tzWib); // +3 mnt ihtiyat
+            $dzuhurHi = $dzDt->format('H:i');
+
+            // Deklinasi matahari & sudut jam Ashar (mazhab Syafi'i: panjang bayangan = 1x tinggi + bayangan dzuhur)
+            $dayOfYear = (int)date('z', $ts) + 1;
+            $declDeg = 23.44 * sin(deg2rad((360.0 / 365.0) * ($dayOfYear - 81)));
+            $phi = deg2rad($lat);
+            $delta = deg2rad($declDeg);
+            $altAshar = atan(1.0 / (1.0 + tan(abs($phi - $delta))));
+            $cosH = (sin($altAshar) - sin($phi) * sin($delta)) / max(0.0001, (cos($phi) * cos($delta)));
+            if ($cosH >= -1.0 && $cosH <= 1.0) {
+                $hourAngleHours = rad2deg(acos($cosH)) / 15.0;
+                $asharTs = (int)round($transitTs + ($hourAngleHours * 3600) + 120); // +2 mnt ihtiyat
+                $asDt = (new DateTimeImmutable('@' . $asharTs))->setTimezone($tzWib);
+                $asharHi = $asDt->format('H:i');
+            }
+        }
+    }
+
+    if ($mode === 'manual') {
+        $manDz = trim((string)get_setting('notif_sholat_dzuhur', ''));
+        $manAs = trim((string)get_setting('notif_sholat_ashar', ''));
+        if (preg_match('/^\d{2}:\d{2}$/', $manDz)) $dzuhurHi = $manDz;
+        if (preg_match('/^\d{2}:\d{2}$/', $manAs)) $asharHi = $manAs;
+    }
+
+    $isJumat = ((int)date('N', $ts) === 5);
+    return [
+        'tanggal' => $tanggal,
+        'mode' => $mode,
+        'is_jumat' => $isJumat,
+        'dzuhur_label' => $isJumat ? 'Sholat Jumat' : 'Sholat Dzuhur',
+        'dzuhur' => $dzuhurHi,
+        'ashar' => $asharHi
+    ];
+}
+}
+
+if (!function_exists('webpush_dispatch_scheduled_default_rules')) {
+/**
+ * Jalankan pengingat otomatis terjadwal untuk jenis notifikasi default yang dicentang aktif:
+ * - sholat_wib (Dzuhur/Jumat & Ashar WIB)
+ * - eperformance (pengingat pengisian periode aktif)
+ * - pensiun_ptk (pengingat bulanan PTK H-6 bulan & tahun berjalan)
+ */
+function webpush_dispatch_scheduled_default_rules(
+    ?string $tanggal = null,
+    ?string $nowHi = null,
+    bool $forceManualRun = false,
+    ?string $onlyRule = null
+): array {
+    if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+    require_once __DIR__ . '/notifications.php';
+
+    $tanggal = $tanggal ?: date('Y-m-d');
+    $nowHi = $nowHi ?: date('H:i');
+    $dayOfWeek = (int)date('w', strtotime($tanggal));
+
+    if (!$forceManualRun && $dayOfWeek === 0) {
+        return ['ran' => false, 'reason' => 'sunday'];
+    }
+
+    webpush_ensure_tables();
+    notif_ensure_tables();
+    $pdo = db();
+
+    if (!$forceManualRun) {
+        try {
+            $stmtLibur = $pdo->prepare("SELECT COUNT(*) FROM acad_hari_libur WHERE tanggal = ?");
+            $stmtLibur->execute([$tanggal]);
+            if ((int)$stmtLibur->fetchColumn() > 0) {
+                return ['ran' => false, 'reason' => 'holiday'];
+            }
+        } catch (Exception $e) {}
+    }
+
+    $toMin = static function (string $hi): int {
+        $p = explode(':', substr(trim($hi), 0, 5));
+        return ((int)($p[0] ?? 0)) * 60 + ((int)($p[1] ?? 0));
+    };
+    $curMin = $toMin($nowHi);
+
+    $results = [];
+    $stmtSlotCheck = $pdo->prepare("SELECT id FROM push_dispatch_logs WHERE tanggal = ? AND reminder_key = ? AND portal = ? LIMIT 1");
+    $stmtSlotReserve = $pdo->prepare("INSERT IGNORE INTO push_dispatch_logs (tanggal, reminder_key, portal, sent_count, failed_count, details) VALUES (?, ?, ?, 0, 0, 'dispatching')");
+    $stmtSlotDone = $pdo->prepare("UPDATE push_dispatch_logs SET sent_count = ?, failed_count = ?, details = ? WHERE tanggal = ? AND reminder_key = ? AND portal = ?");
+
+    $reserveSlot = static function (string $slotTanggal, string $key, string $portal) use ($stmtSlotCheck, $stmtSlotReserve, $forceManualRun): bool {
+        if ($forceManualRun) return true;
+        $stmtSlotCheck->execute([$slotTanggal, $key, $portal]);
+        if ($stmtSlotCheck->fetchColumn()) return false;
+        $stmtSlotReserve->execute([$slotTanggal, $key, $portal]);
+        return $stmtSlotReserve->rowCount() > 0;
+    };
+
+    // 1. Pengingat Waktu Sholat (WIB)
+    if (($onlyRule === null || $onlyRule === 'sholat_wib') && notif_is_rule_enabled('sholat_wib')) {
+        $sholat = notif_get_sholat_schedule_wib($tanggal);
+        $slots = [
+            ['key' => 'sholat_dzuhur', 'label' => $sholat['dzuhur_label'], 'jam' => $sholat['dzuhur']],
+            ['key' => 'sholat_ashar', 'label' => 'Sholat Ashar', 'jam' => $sholat['ashar']]
+        ];
+        foreach ($slots as $sl) {
+            $slMin = $toMin($sl['jam']);
+            $inWindow = ($curMin >= ($slMin - 5) && $curMin <= ($slMin + 45));
+            if (!$inWindow && !$forceManualRun) continue;
+            if ($forceManualRun && $onlyRule === 'sholat_wib' && $sl['key'] === 'sholat_ashar' && $curMin < ($slMin - 30)) {
+                // Saat manual trigger sebelum Ashar, kirim slot Dzuhur atau terdekat saja agar tidak double kirim
+                continue;
+            }
+            if (!$reserveSlot($tanggal, $sl['key'], 'all')) continue;
+
+            $userIds = array_map('intval', $pdo->query("SELECT id FROM users WHERE status = 1 AND role IN ('superadmin','user','guru')")->fetchAll(PDO::FETCH_COLUMN));
+            $studentIds = array_map('intval', $pdo->query("SELECT id FROM students WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')")->fetchAll(PDO::FETCH_COLUMN));
+
+            $sendRes = notif_persist_and_push_campaign([
+                'title' => "🕌 Pengingat {$sl['label']} ({$sl['jam']} WIB)",
+                'message' => "Sudah memasuki waktu {$sl['label']} pukul {$sl['jam']} WIB. Mari tunaikan ibadah tepat waktu.",
+                'link_url' => '',
+                'send_modal' => 0,
+                'send_push' => 1,
+                'target_group' => 'all',
+                'target_mode' => 'all',
+                'target_summary' => "Pengingat {$sl['label']} WIB",
+                'source_module' => 'eportal',
+                'push_portal' => 'all'
+            ], $userIds, $studentIds, 'user', 0);
+
+            if (!$forceManualRun) {
+                $stmtSlotDone->execute([(int)$sendRes['push_sent'], (int)$sendRes['push_failed'], json_encode($sendRes), $tanggal, $sl['key'], 'all']);
+            }
+            $results[] = ['rule' => 'sholat_wib', 'slot' => $sl['key'], 'targets' => $sendRes['total_targets'], 'push_sent' => $sendRes['push_sent']];
+            if ($forceManualRun) break;
+        }
+    }
+
+    // 2. Pengingat Pengisian E-Performance
+    if (($onlyRule === null || $onlyRule === 'eperformance') && notif_is_rule_enabled('eperformance')) {
+        $startHi = substr((string)get_setting('notif_eperf_jam', '08:00') ?: '08:00', 0, 5);
+        $inWindow = ($curMin >= $toMin($startHi) && $curMin <= 960);
+        if ($inWindow || $forceManualRun) {
+            $periode = $pdo->query("SELECT id, judul, tgl_selesai FROM perf_periode WHERE status = 'aktif' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+            if ($periode && $reserveSlot($tanggal, 'eperf_pengisian_' . (int)$periode['id'], 'guru')) {
+                $periodeId = (int)$periode['id'];
+                // Ambil PTK aktif yang belum mengisi penilaian diri (penilai_type = 'diri') pada periode aktif
+                $stmtPending = $pdo->prepare("
+                    SELECT DISTINCT u.id
+                    FROM users u
+                    JOIN perf_ptk pt ON LOWER(TRIM(pt.niy)) COLLATE utf8mb4_unicode_ci = LOWER(TRIM(u.username)) COLLATE utf8mb4_unicode_ci
+                    WHERE u.role = 'guru' AND u.status = 1 AND pt.status = 1
+                      AND NOT EXISTS (
+                          SELECT 1 FROM perf_penilaian pn
+                          WHERE pn.periode_id = ? AND pn.dinilai_ptk_id = pt.id AND pn.penilai_type = 'diri'
+                      )
+                ");
+                $stmtPending->execute([$periodeId]);
+                $pendingUserIds = array_map('intval', $stmtPending->fetchAll(PDO::FETCH_COLUMN));
+
+                if (!empty($pendingUserIds)) {
+                    $deadline = !empty($periode['tgl_selesai']) ? " (batas: {$periode['tgl_selesai']})" : '';
+                    $sendRes = notif_persist_and_push_campaign([
+                        'title' => '📝 Pengingat Pengisian E-Performance',
+                        'message' => "Anda belum melengkapi pengisian angket kinerja pada periode \"{$periode['judul']}\"{$deadline}. Mohon segera diselesaikan.",
+                        'link_url' => 'modules/e-performance/',
+                        'link_label' => 'Isi E-Performance',
+                        'send_modal' => 1,
+                        'send_push' => 1,
+                        'target_group' => 'user',
+                        'target_mode' => 'individual',
+                        'target_summary' => count($pendingUserIds) . ' PTK belum mengisi E-Performance',
+                        'source_module' => 'e-performance',
+                        'push_portal' => 'guru'
+                    ], $pendingUserIds, [], 'user', 0);
+
+                    if (!$forceManualRun) {
+                        $stmtSlotDone->execute([(int)$sendRes['push_sent'], (int)$sendRes['push_failed'], json_encode($sendRes), $tanggal, 'eperf_pengisian_' . $periodeId, 'guru']);
+                    }
+                    $results[] = ['rule' => 'eperformance', 'targets' => $sendRes['total_targets'], 'push_sent' => $sendRes['push_sent']];
+                }
+            }
+        }
+    }
+
+    // 3. Pengingat Pensiun PTK (Bulanan per awal bulan / manual)
+    if (($onlyRule === null || $onlyRule === 'pensiun_ptk') && notif_is_rule_enabled('pensiun_ptk')) {
+        $monthSlot = date('Y-m-01', strtotime($tanggal));
+        if ($reserveSlot($monthSlot, 'pensiun_ptk', 'eportal')) {
+            $todayDt = new DateTimeImmutable($tanggal);
+            $ptkList = $pdo->query("SELECT id, nama_lengkap, tgl_lahir, tupoksi, kategori_ptk, jabatan, status_guru FROM users WHERE role = 'guru' AND status = 1 AND tgl_lahir IS NOT NULL AND tgl_lahir != '0000-00-00'")->fetchAll(PDO::FETCH_ASSOC);
+            $dueNames = [];
+            $curYr = (int)$todayDt->format('Y');
+            foreach ($ptkList as $ptk) {
+                try {
+                    $dob = new DateTimeImmutable($ptk['tgl_lahir']);
+                } catch (Exception $e) {
+                    continue;
+                }
+                $stRaw = strtoupper(trim((string)($ptk['status_guru'] ?? '')));
+                $batas = (strpos($stRaw, 'PTT') !== false || strpos($stRaw, 'PTY') !== false) ? 58 : 60;
+                $tglPensiun = $dob->modify('+' . $batas . ' years');
+                $tglHMin6 = $tglPensiun->modify('-6 months');
+                if ((int)$tglPensiun->format('Y') === $curYr || ($todayDt >= $tglHMin6 && $todayDt <= $tglPensiun)) {
+                    $dueNames[] = $ptk['nama_lengkap'] . ' (' . $tglPensiun->format('d/m/Y') . ')';
+                }
+            }
+            if (!empty($dueNames)) {
+                $mgrIds = notif_resolve_module_managers('e-academic');
+                if (!empty($mgrIds)) {
+                    $preview = implode(', ', array_slice($dueNames, 0, 5)) . (count($dueNames) > 5 ? ' +' . (count($dueNames) - 5) . ' lainnya' : '');
+                    $sendRes = notif_persist_and_push_campaign([
+                        'title' => '📅 Pengingat Pensiun PTK (' . count($dueNames) . ' Orang)',
+                        'message' => "Terdapat " . count($dueNames) . " PTK dalam masa H-6 bulan / tahun pensiun {$curYr}: {$preview}.",
+                        'link_url' => 'modules/e-academic/#/dashboard',
+                        'link_label' => 'Lihat Dashboard PTK',
+                        'send_modal' => 1,
+                        'send_push' => 1,
+                        'target_group' => 'user',
+                        'target_mode' => 'individual',
+                        'target_summary' => count($mgrIds) . ' Pengelola Akademik',
+                        'source_module' => 'e-academic',
+                        'push_portal' => 'eportal'
+                    ], $mgrIds, [], 'user', 0);
+
+                    if (!$forceManualRun) {
+                        $stmtSlotDone->execute([(int)$sendRes['push_sent'], (int)$sendRes['push_failed'], json_encode($sendRes), $monthSlot, 'pensiun_ptk', 'eportal']);
+                    }
+                    $results[] = ['rule' => 'pensiun_ptk', 'targets' => $sendRes['total_targets'], 'push_sent' => $sendRes['push_sent']];
+                }
+            }
+        }
+    }
+
+    return ['ran' => true, 'dispatched' => $results];
+}
 }
