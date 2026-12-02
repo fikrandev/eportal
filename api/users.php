@@ -185,8 +185,8 @@ function createUser() {
     $kategoriPtk = normalize_user_kategori_ptk($input['kategori_ptk'] ?? null, $tupoksi, $jabatan);
     $mapel = isset($input['mapel']) ? sanitize($input['mapel']) : '';
     $statusGuru = isset($input['status_guru']) ? sanitize($input['status_guru']) : '';
-    $ijazahTerakhir = normalize_user_ijazah($input['ijazah_terakhir'] ?? null);
-    $tpg = normalize_tpg($input['tpg'] ?? 'Tidak');
+    $ijazahTerakhir = normalize_user_ijazah($input['ijazah_terakhir'] ?? $input['pendidikan_terakhir'] ?? null);
+    $tpg = normalize_tpg($input['sertifikasi'] ?? $input['tpg'] ?? 'Tidak');
     $tmt = normalize_user_date($input['tmt'] ?? null);
     $role = isset($input['role']) ? sanitize($input['role']) : 'user';
 
@@ -303,8 +303,8 @@ function updateUser() {
     $kategoriPtk = normalize_user_kategori_ptk($input['kategori_ptk'] ?? null, $tupoksi, $jabatan);
     $mapel = isset($input['mapel']) ? sanitize($input['mapel']) : '';
     $statusGuru = isset($input['status_guru']) ? sanitize($input['status_guru']) : '';
-    $ijazahTerakhir = normalize_user_ijazah($input['ijazah_terakhir'] ?? null);
-    $tpg = normalize_tpg($input['tpg'] ?? 'Tidak');
+    $ijazahTerakhir = normalize_user_ijazah($input['ijazah_terakhir'] ?? $input['pendidikan_terakhir'] ?? null);
+    $tpg = normalize_tpg($input['sertifikasi'] ?? $input['tpg'] ?? 'Tidak');
     $tmt = normalize_user_date($input['tmt'] ?? null);
     $role = isset($input['role']) ? sanitize($input['role']) : $targetUser['role'];
     $status = isset($input['status']) ? (int)$input['status'] : 1;
@@ -426,12 +426,17 @@ function normalize_user_kategori_ptk($value, $tupoksi = '', $jabatan = '') {
 function normalize_user_ijazah($value) {
     $v = trim((string)$value);
     if ($v === '' || $v === '-') return null;
-    $upper = strtoupper(str_replace([' ', '.'], '', $v));
+    $upper = strtoupper(str_replace([' ', '.', '-', '_'], '', $v));
     $map = [
-        'SD' => 'SD', 'SMP' => 'SMP', 'MTS' => 'SMP', 'SDSMP' => 'SD/SMP', 'SD/SMP' => 'SD/SMP',
-        'SMA' => 'SMA/SMK', 'SMK' => 'SMA/SMK', 'MA' => 'SMA/SMK', 'SLTA' => 'SMA/SMK', 'SMA/SMK' => 'SMA/SMK',
-        'D1' => 'D1', 'D2' => 'D2', 'D3' => 'D3', 'D4' => 'D4/S1', 'S1' => 'D4/S1', 'D4/S1' => 'D4/S1', 'S1/D4' => 'D4/S1',
-        'S2' => 'S2', 'S3' => 'S3'
+        'SD' => 'SMP', 'SMP' => 'SMP', 'MTS' => 'SMP', 'SDSMP' => 'SMP', 'SD/SMP' => 'SMP',
+        'SMA' => 'SMA', 'SMK' => 'SMA', 'MA' => 'SMA', 'SLTA' => 'SMA', 'SMA/SMK' => 'SMA', 'SMASMK' => 'SMA',
+        'D1' => 'DI', 'DI' => 'DI',
+        'D2' => 'DII', 'DII' => 'DII',
+        'D3' => 'DIII', 'DIII' => 'DIII',
+        'D4' => 'DIV', 'DIV' => 'DIV',
+        'S1' => 'S1', 'D4/S1' => 'S1', 'S1/D4' => 'S1', 'D4S1' => 'S1', 'S1D4' => 'S1',
+        'S2' => 'S2',
+        'S3' => 'S3'
     ];
     return $map[$upper] ?? sanitize($v);
 }

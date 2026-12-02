@@ -1643,7 +1643,7 @@ const Curriculum = {
                         </div>
 
                         <div class="dash-ptk-tabs">
-                            <button type="button" class="dash-ptk-tab ${activePtkTab === 'overview' ? 'active' : ''}" data-ptk-tab="overview" onclick="Curriculum.switchDashboardPtkTab('overview')">📋 Kepegawaian, Sertifikasi &amp; Ijazah</button>
+                            <button type="button" class="dash-ptk-tab ${activePtkTab === 'overview' ? 'active' : ''}" data-ptk-tab="overview" onclick="Curriculum.switchDashboardPtkTab('overview')">📋 Kepegawaian, Sertifikasi &amp; Pendidikan</button>
                             <button type="button" class="dash-ptk-tab ${activePtkTab === 'tupoksi' ? 'active' : ''}" data-ptk-tab="tupoksi" onclick="Curriculum.switchDashboardPtkTab('tupoksi')">🧩 Tupoksi &amp; Gender (P / TK)</button>
                             <button type="button" class="dash-ptk-tab ${activePtkTab === 'usia_tmt' ? 'active' : ''}" data-ptk-tab="usia_tmt" onclick="Curriculum.switchDashboardPtkTab('usia_tmt')">⏳ Sebaran Umur &amp; TMT</button>
                             <button type="button" class="dash-ptk-tab ${activePtkTab === 'pensiun' ? 'active' : ''}" data-ptk-tab="pensiun" onclick="Curriculum.switchDashboardPtkTab('pensiun')">📅 Pensiun ${pensiunData.tahun_berjalan} &amp; H-6 Bulan ${pensiunBadgeCnt > 0 ? `<span class="badge badge-danger" style="padding:1px 6px;font-size:0.68rem;">${pensiunBadgeCnt}</span>` : ''}</button>
@@ -1663,7 +1663,7 @@ const Curriculum = {
                                 </div>
                                 <div class="dash-subbox">
                                     <div class="dash-subbox-title">
-                                        <span>🏅 Status Sertifikasi / TPG</span>
+                                        <span>🏅 Status Sertifikasi</span>
                                     </div>
                                     ${this._renderDashBarList(ptkStats.per_sertifikasi, ptkStats.total_ptk, r => r.label.includes('Sudah') ? '#10b981' : '#f59e0b')}
                                     <hr style="border:none; border-top:1px dashed #cbd5e1; margin:14px 0;">
@@ -1674,7 +1674,7 @@ const Curriculum = {
                                 </div>
                                 <div class="dash-subbox">
                                     <div class="dash-subbox-title">
-                                        <span>📜 Ijazah Terakhir</span>
+                                        <span>📜 Pendidikan Terakhir</span>
                                     </div>
                                     ${this._renderDashBarList(ptkStats.per_ijazah, ptkStats.total_ptk, () => '#7c3aed')}
                                 </div>

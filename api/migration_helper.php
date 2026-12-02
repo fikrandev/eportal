@@ -156,13 +156,65 @@ function mig_ensure_users_ptk_columns(PDO $pdo, bool $force = false): bool {
 }
 }
 
+if (!function_exists('mig_ensure_student_resignation_table')) {
+function mig_ensure_student_resignation_table(PDO $pdo, bool $force = false): bool {
+    static $done = false;
+    if ($done && !$force) return true;
+    if (!$force && function_exists('get_setting') && get_setting('student_resign_schema_ready', '') === '1') {
+        $done = true;
+        return true;
+    }
+
+    try {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `student_pengunduran_diri` (
+                `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `student_id_asal` INT UNSIGNED NULL DEFAULT NULL,
+                `academic_year_id` INT UNSIGNED NULL DEFAULT NULL,
+                `tahun_ajaran` VARCHAR(60) NULL DEFAULT NULL,
+                `nis` VARCHAR(50) NULL DEFAULT NULL,
+                `nisn` VARCHAR(50) NULL DEFAULT NULL,
+                `nama` VARCHAR(150) NOT NULL,
+                `jenis_kelamin` VARCHAR(10) NULL DEFAULT NULL,
+                `tempat_lahir` VARCHAR(100) NULL DEFAULT NULL,
+                `tanggal_lahir` DATE NULL DEFAULT NULL,
+                `kelas` VARCHAR(50) NULL DEFAULT NULL,
+                `email` VARCHAR(150) NULL DEFAULT NULL,
+                `no_hp_ortu` VARCHAR(40) NULL DEFAULT NULL,
+                `no_hp_siswa` VARCHAR(40) NULL DEFAULT NULL,
+                `guru_wali` VARCHAR(150) NULL DEFAULT NULL,
+                `alasan` VARCHAR(60) NOT NULL,
+                `keterangan` TEXT NULL DEFAULT NULL,
+                `tanggal_keluar` DATE NULL DEFAULT NULL,
+                `deleted_by` INT UNSIGNED NULL DEFAULT NULL,
+                `deleted_by_name` VARCHAR(150) NULL DEFAULT NULL,
+                `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                KEY `idx_alasan` (`alasan`),
+                KEY `idx_nis` (`nis`),
+                KEY `idx_created_at` (`created_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+        $ok = mig_has_table($pdo, 'student_pengunduran_diri');
+        if ($ok && function_exists('upsert_setting')) {
+            upsert_setting('student_resign_schema_ready', '1', 'text', 'Flag tabel arsip pengunduran diri & penghapusan murid');
+        }
+        $done = $ok;
+        return $ok;
+    } catch (Exception $e) {
+        error_log('mig_ensure_student_resignation_table: ' . $e->getMessage());
+        return false;
+    }
+}
+}
+
 if (!function_exists('run_auto_migrations')) {
 function run_auto_migrations() {
     static $ran = false;
     if ($ran) return;
     $ran = true;
 
-    $target_version = 33;
+    $target_version = 34;
     
     // 1. Get current version (default to 0 if not set or if table settings doesn't exist yet)
     $current_version = 0;
@@ -1587,6 +1639,15 @@ function run_auto_migrations() {
             mig_ensure_users_ptk_columns($pdo, true);
         } catch (Exception $e) {
             error_log('Migration v33 error: ' . $e->getMessage());
+        }
+    }
+
+    // Version 34: Ensure student_pengunduran_diri archive table
+    if ($current_version < 34) {
+        try {
+            mig_ensure_student_resignation_table($pdo, true);
+        } catch (Exception $e) {
+            error_log('Migration v34 error: ' . $e->getMessage());
         }
     }
 

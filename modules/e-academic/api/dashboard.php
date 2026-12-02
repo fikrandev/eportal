@@ -297,18 +297,18 @@ function academic_build_ptk_stats(array $ptkRows, DateTimeImmutable $today): arr
         'PTY' => ['label' => 'PTY', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0]
     ];
     $sertifikasiMap = [
-        'Sudah Sertifikasi (TPG Ya)' => ['label' => 'Sudah Sertifikasi (TPG Ya)', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
+        'Sudah Sertifikasi' => ['label' => 'Sudah Sertifikasi', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
         'Belum Sertifikasi' => ['label' => 'Belum Sertifikasi', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0]
     ];
     $ijazahMap = [
-        'S3' => ['label' => 'S3', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
         'S2' => ['label' => 'S2', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
-        'D4/S1' => ['label' => 'D4/S1', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
-        'D3' => ['label' => 'D3', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
-        'D2' => ['label' => 'D2', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
-        'D1' => ['label' => 'D1', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
-        'SMA/SMK' => ['label' => 'SMA/SMK', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
-        'SD/SMP' => ['label' => 'SD/SMP', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0]
+        'S1' => ['label' => 'S1', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
+        'DIV' => ['label' => 'DIV', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
+        'DIII' => ['label' => 'DIII', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
+        'DII' => ['label' => 'DII', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
+        'DI' => ['label' => 'DI', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
+        'SMA' => ['label' => 'SMA', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
+        'SMP' => ['label' => 'SMP', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0]
     ];
     $umurBuckets = [
         '< 25 Tahun' => ['label' => '< 25 Tahun', 'pendidik' => 0, 'tendik' => 0, 'belum_dipetakan' => 0, 'total' => 0],
@@ -364,17 +364,21 @@ function academic_build_ptk_stats(array $ptkRows, DateTimeImmutable $today): arr
 
         $tpgVal = strtolower(trim((string)($row['tpg'] ?? '')));
         $isSertif = in_array($tpgVal, ['ya', 'y', 'yes', '1', 'true'], true);
-        dashboard_inc_ptk_bucket($sertifikasiMap, $isSertif ? 'Sudah Sertifikasi (TPG Ya)' : 'Belum Sertifikasi', $kat);
+        dashboard_inc_ptk_bucket($sertifikasiMap, $isSertif ? 'Sudah Sertifikasi' : 'Belum Sertifikasi', $kat);
 
         $rawIj = trim((string)($row['ijazah_terakhir'] ?? ''));
         $ijKey = 'Belum Diisi';
         if ($rawIj !== '' && $rawIj !== '-') {
-            $uIj = strtoupper(str_replace([' ', '.'], '', $rawIj));
+            $uIj = strtoupper(str_replace([' ', '.', '-', '_'], '', $rawIj));
             $ijMap = [
-                'S3' => 'S3', 'S2' => 'S2', 'S1' => 'D4/S1', 'D4' => 'D4/S1', 'D4/S1' => 'D4/S1', 'S1/D4' => 'D4/S1',
-                'D3' => 'D3', 'D2' => 'D2', 'D1' => 'D1',
-                'SMA' => 'SMA/SMK', 'SMK' => 'SMA/SMK', 'MA' => 'SMA/SMK', 'SLTA' => 'SMA/SMK', 'SMA/SMK' => 'SMA/SMK',
-                'SD' => 'SD/SMP', 'SMP' => 'SD/SMP', 'MTS' => 'SD/SMP', 'SD/SMP' => 'SD/SMP'
+                'S3' => 'S3', 'S2' => 'S2',
+                'S1' => 'S1', 'D4/S1' => 'S1', 'S1/D4' => 'S1', 'D4S1' => 'S1', 'S1D4' => 'S1',
+                'D4' => 'DIV', 'DIV' => 'DIV',
+                'D3' => 'DIII', 'DIII' => 'DIII',
+                'D2' => 'DII', 'DII' => 'DII',
+                'D1' => 'DI', 'DI' => 'DI',
+                'SMA' => 'SMA', 'SMK' => 'SMA', 'MA' => 'SMA', 'SLTA' => 'SMA', 'SMA/SMK' => 'SMA', 'SMASMK' => 'SMA',
+                'SD' => 'SMP', 'SMP' => 'SMP', 'MTS' => 'SMP', 'SD/SMP' => 'SMP', 'SDSMP' => 'SMP'
             ];
             $ijKey = $ijMap[$uIj] ?? $rawIj;
         }
@@ -456,7 +460,7 @@ function academic_build_ptk_stats(array $ptkRows, DateTimeImmutable $today): arr
 
     $ijazahRows = [];
     foreach ($ijazahMap as $ijKey => $ijItem) {
-        if ($ijItem['total'] > 0 || in_array($ijKey, ['S3', 'S2', 'D4/S1', 'D3', 'SMA/SMK'], true)) {
+        if ($ijItem['total'] > 0 || in_array($ijKey, ['S2', 'S1', 'DIV', 'DIII', 'DII', 'DI', 'SMA', 'SMP'], true)) {
             $ijazahRows[] = $ijItem;
         }
     }

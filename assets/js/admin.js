@@ -20,6 +20,7 @@ const Admin = {
         const canYears = App.hasPermission('academic_years_manage');
         const canStudents = App.hasPermission('students_manage');
         const canLulus = App.hasPermission('siswa_lulus_manage');
+        const canResign = canStudents || canLulus || App.hasPermission('siswa_resign_manage');
         const canFoto = App.hasPermission('foto_siswa_manage');
         const canGurus = App.hasPermission('gurus_manage');
         const canReferensi = App.hasPermission('referensi_manage');
@@ -73,6 +74,11 @@ const Admin = {
                         <button class="sidebar-nav-item ${section==='siswa-lulus'?'active':''}" data-section="siswa-lulus" onclick="Admin.goTo('siswa-lulus')">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10.5 12 5 2 10.5 12 16l10-5.5Z"/><path d="M6 13v4c2 1.5 10 1.5 12 0v-4"/><circle cx="12" cy="12" r="9" opacity="0.15"/></svg>
                             Siswa Lulus
+                        </button>` : ''}
+                        ${canResign ? `
+                        <button class="sidebar-nav-item ${section==='pengunduran-diri'?'active':''}" data-section="pengunduran-diri" onclick="Admin.goTo('pengunduran-diri')">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+                            Pengunduran Diri
                         </button>` : ''}
                         ${canFoto ? `
                         <button class="sidebar-nav-item ${section==='foto-siswa'?'active':''}" data-section="foto-siswa" onclick="Admin.goTo('foto-siswa')">
@@ -198,7 +204,8 @@ const Admin = {
         };
 
         const requiredPerm = permMap[section];
-        if (requiredPerm && !App.hasPermission(requiredPerm)) {
+        const hasResignAccess = section === 'pengunduran-diri' && (App.hasPermission('siswa_resign_manage') || App.hasPermission('students_manage') || App.hasPermission('siswa_lulus_manage'));
+        if (requiredPerm && !App.hasPermission(requiredPerm) && !hasResignAccess) {
             EModal.toast({ type: 'warning', title: 'Akses Ditolak', message: 'Anda tidak memiliki hak akses untuk menu ini.' });
             for (const [sec, perm] of Object.entries(permMap)) {
                 if (App.hasPermission(perm)) {
@@ -210,7 +217,7 @@ const Admin = {
             return;
         }
 
-        const titles = { dashboard:'Dashboard', users:'Kelola User', roles:'Akses Modul & Role', gurus:'Data Guru', students:'Data Siswa', 'siswa-lulus':'Siswa Lulus (Alumni)', 'foto-siswa':'Foto Siswa', referensi: 'Data Referensi', modules:'Kelola Modul', 'academic-years':'Tahun Ajaran', notifications:'Pusat Notifikasi', settings:'Pengaturan', 'reset-data':'Reset Data' };
+        const titles = { dashboard:'Dashboard', users:'Kelola User', roles:'Akses Modul & Role', gurus:'Data Guru', students:'Data Siswa', 'siswa-lulus':'Siswa Lulus (Alumni)', 'pengunduran-diri':'Pengunduran Diri Siswa', 'foto-siswa':'Foto Siswa', referensi: 'Data Referensi', modules:'Kelola Modul', 'academic-years':'Tahun Ajaran', notifications:'Pusat Notifikasi', settings:'Pengaturan', 'reset-data':'Reset Data' };
         $('#adminPageTitle').text(titles[section] || 'Dashboard');
         $('.sidebar-nav-item').removeClass('active');
         $(`.sidebar-nav-item[data-section="${section}"]`).addClass('active');
@@ -222,6 +229,7 @@ const Admin = {
             case 'gurus': this.usersType = 'gurus'; this.renderUsers("gurus"); break;
             case 'students': this.renderStudents(); break;
             case 'siswa-lulus': this.renderSiswaLulus(); break;
+            case 'pengunduran-diri': this.renderPengunduranDiri(); break;
             case 'foto-siswa': this.renderFotoSiswa(); break;
             case 'referensi': this.renderReferensi(); break;
             case 'modules': this.renderModules(); break;
@@ -860,9 +868,9 @@ const Admin = {
                         <td><strong>${App.escapeHtml(u.nik || '-')}</strong><br><span class="text-muted" style="font-size:11px">${App.escapeHtml(u.email || '-')}</span></td>
                         <td style="font-size:12px">${App.escapeHtml(u.tempat_lahir || '-')}<br><span class="text-muted">${u.tgl_lahir ? App.formatDate(u.tgl_lahir) : '-'}</span></td>
                         <td>${ptkShort}<div style="font-size:11.5px;margin-top:3px;">${App.escapeHtml(u.tupoksi || '-')}</div></td>
-                        <td>${App.escapeHtml(u.jabatan || '-')}<div class="text-muted" style="font-size:11px;">Ijazah: ${App.escapeHtml(u.ijazah_terakhir || '-')}</div></td>
+                        <td>${App.escapeHtml(u.jabatan || '-')}<div class="text-muted" style="font-size:11px;">Pendidikan: ${App.escapeHtml(u.ijazah_terakhir || '-')}</div></td>
                         <td><span class="badge badge-info">${App.escapeHtml(u.status_guru || '-')}</span></td>
-                        <td style="font-size:12px"><span class="badge ${u.tpg === 'Ya' ? 'badge-success' : 'badge-warning'}">TPG ${App.escapeHtml(u.tpg || 'Tidak')}</span><br><span class="text-muted">TMT ${u.tmt ? App.formatDate(u.tmt) : '-'}</span></td>
+                        <td style="font-size:12px"><span class="badge ${u.tpg === 'Ya' ? 'badge-success' : 'badge-warning'}">Sertifikasi: ${App.escapeHtml(u.tpg || 'Tidak')}</span><br><span class="text-muted">TMT ${u.tmt ? App.formatDate(u.tmt) : '-'}</span></td>
                         <td><span class="badge ${u.status==1?'badge-success':'badge-danger'}">${u.status==1?'Aktif':'Nonaktif'}</span></td>
                         <td><div class="actions">
                             <button class="btn-icon" title="Reset Password" onclick="Admin.showResetPasswordModal(${u.id}, '${safeName}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></button>
@@ -918,7 +926,7 @@ const Admin = {
             }
 
             const headers = this.usersType === 'gurus'
-                ? '<tr><th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllUsers" onclick="Admin.toggleSelectAllUsers(this)"></th><th>Nama</th><th>JK</th><th>Kode</th><th>NIK / Email</th><th>TTL</th><th>PTK / Tupoksi</th><th>Jabatan / Ijazah</th><th>Kepegawaian</th><th>Sertifikasi / TMT</th><th>Status Akun</th><th>Aksi</th></tr>'
+                ? '<tr><th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllUsers" onclick="Admin.toggleSelectAllUsers(this)"></th><th>Nama</th><th>JK</th><th>Kode</th><th>NIK / Email</th><th>TTL</th><th>PTK / Tupoksi</th><th>Jabatan / Pendidikan</th><th>Kepegawaian</th><th>Sertifikasi / TMT</th><th>Status Akun</th><th>Aksi</th></tr>'
                 : '<tr><th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllUsers" onclick="Admin.toggleSelectAllUsers(this)"></th><th>User</th><th>Role</th><th>Status</th><th>Login Terakhir</th><th>Aksi</th></tr>';
             $('#usersTableWrapper').html(`
                 <table class="data-table"><thead>${headers}</thead><tbody>${rows}</tbody></table>
@@ -1017,7 +1025,7 @@ const Admin = {
                     <div class="form-group"><label class="form-label">${this.usersType === 'gurus' ? 'Nama' : 'Nama Lengkap'}</label><input class="form-input" id="userNama" placeholder="${this.usersType === 'gurus' ? 'Nama Guru' : 'Nama Lengkap'}"></div>
                     ${this.usersType === 'gurus' ? `
                     <div class="form-row">
-                        <div class="form-group"><label class="form-label">Jenis Kelamin</label><select class="form-select" id="userJenisKelamin"><option value="">-- Pilih --</option><option value="L">Laki-laki (L)</option><option value="P">Perempuan (P)</option></select></div>
+                        <div class="form-group"><label class="form-label">Jenis Kelamin (L / P)</label><select class="form-select" id="userJenisKelamin"><option value="">-- Pilih (L / P) --</option><option value="L">L (Laki-laki)</option><option value="P">P (Perempuan)</option></select></div>
                         <div class="form-group"><label class="form-label">NIK</label><input class="form-input" id="userNik" placeholder="NIK guru"></div>
                         <div class="form-group"><label class="form-label">Email</label><input class="form-input" type="email" id="userEmail" placeholder="nama@email.com"></div>
                         <div class="form-group"><label class="form-label">No HP</label><input class="form-input" id="userNoHp" placeholder="08123..."></div>
@@ -1036,8 +1044,8 @@ const Admin = {
                     </div>
                     <div class="form-row">
                         <div class="form-group"><label class="form-label">Jenis Kepegawaian</label><select class="form-select" id="userStatusGuru"><option value="">-- Pilih Status --</option></select></div>
-                        <div class="form-group"><label class="form-label">Ijazah Terakhir</label><select class="form-select" id="userIjazah"><option value="">-- Pilih Ijazah --</option><option value="SD/SMP">SD/SMP</option><option value="SMA/SMK">SMA/SMK</option><option value="D1">D1</option><option value="D2">D2</option><option value="D3">D3</option><option value="D4/S1">D4/S1</option><option value="S2">S2</option><option value="S3">S3</option></select></div>
-                        <div class="form-group"><label class="form-label">Sertifikasi / TPG</label><select class="form-select" id="userTpg"><option value="Tidak">Tidak</option><option value="Ya">Ya</option></select></div>
+                        <div class="form-group"><label class="form-label">Pendidikan Terakhir</label><select class="form-select" id="userIjazah"><option value="">-- Pilih Pendidikan --</option><option value="SMP">SMP</option><option value="SMA">SMA</option><option value="DI">DI</option><option value="DII">DII</option><option value="DIII">DIII</option><option value="DIV">DIV</option><option value="S1">S1</option><option value="S2">S2</option></select></div>
+                        <div class="form-group"><label class="form-label">Sertifikasi</label><select class="form-select" id="userTpg"><option value="Tidak">Tidak</option><option value="Ya">Ya</option></select></div>
                     </div>
                     <div class="form-row">
                         <div class="form-group"><label class="form-label">TMT</label><input class="form-input" type="date" id="userTmt"></div>
@@ -1092,7 +1100,9 @@ const Admin = {
                             this.setSelectValue('#userJabatan', u.jabatan || '');
                             $('#userMapel').val(u.mapel || '');
                             this.setSelectValue('#userStatusGuru', u.status_guru || '');
-                            this.setSelectValue('#userIjazah', u.ijazah_terakhir || '');
+                            const ijLegacyMap = { 'SD/SMP':'SMP', 'SD':'SMP', 'SMA/SMK':'SMA', 'SMK':'SMA', 'D1':'DI', 'D2':'DII', 'D3':'DIII', 'D4':'DIV', 'D4/S1':'S1', 'S1/D4':'S1' };
+                            const rawIj = String(u.ijazah_terakhir || '').trim();
+                            this.setSelectValue('#userIjazah', ijLegacyMap[rawIj.toUpperCase()] || rawIj);
                             $('#userTpg').val(u.tpg || 'Tidak');
                             $('#userTmt').val(u.tmt || '');
                             $('#userStatus').val(u.status);
@@ -1232,29 +1242,86 @@ const Admin = {
     },
 
     bulkDeleteStudents() {
-        const ids = $('.student-checkbox:checked').map(function() { return $(this).val(); }).get();
+        const ids = $('.student-checkbox:checked').map(function() { return parseInt($(this).val(), 10); }).get().filter(v => v > 0);
         if (ids.length === 0) return;
-        
-        EModal.confirm({
-            title: `Hapus ${ids.length} Siswa?`, 
-            message: `Yakin ingin menghapus <strong>${ids.length}</strong> data siswa yang dipilih? Data terkait siswa (nilai, dll) mungkin akan terpengaruh.`, 
-            type: 'danger', 
-            confirmText: 'Ya, Hapus Terpilih',
-            onConfirm: () => {
-                const loader = EModal.loading('Menghapus data...');
-                App.api('api/students.php?action=delete-bulk', {method: 'POST', data: {ids}}).done(res => {
-                    EModal.close(loader);
-                    if (res.success) { 
-                        EModal.info({type: 'success', title: 'Dihapus!', message: res.message}); 
-                        $('#bulkDeleteStudentsBtn').hide();
-                        this.loadStudentsTable(); 
-                    }
-                }).fail(xhr => { 
-                    EModal.close(loader); 
-                    EModal.toast({type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Error'}); 
-                });
+        this.showStudentDeleteReasonModal(ids, `<strong>${ids.length}</strong> siswa terpilih`);
+    },
+
+    showStudentDeleteReasonModal(ids, labelHtml) {
+        const reasons = [
+            'Mengundurkan diri',
+            'Meninggal dunia',
+            'Mutasi',
+            'Dikeluarkan',
+            'Data ganda'
+        ];
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const isBulk = ids.length > 1;
+        const modal = `
+        <div class="admin-form-modal show" id="studentDeleteReasonModal" onclick="if(event.target===this)Admin.closeFormModal('studentDeleteReasonModal')">
+            <div class="admin-form-panel" style="max-width:520px;">
+                <div class="panel-header">
+                    <h3>🗑️ Hapus Data Murid</h3>
+                    <button class="panel-close" onclick="Admin.closeFormModal('studentDeleteReasonModal')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+                </div>
+                <div class="panel-body">
+                    <div style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:12px 14px;border-radius:10px;font-size:13px;line-height:1.45;margin-bottom:16px;">
+                        Anda akan menghapus ${labelHtml}. Data murid akan <strong>dicatat di menu Pengunduran Diri</strong> dan <strong>terhapus permanen dari seluruh aplikasi &amp; modul lainnya</strong> (E-Academic, E-Examination, E-Graduation, E-Xam Card, E-Performance, Notifikasi).
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Kenapa Murid Dihapus? <span style="color:var(--danger)">*</span></label>
+                        <select class="form-select" id="stuDeleteReason">
+                            <option value="">-- Pilih Alasan Penghapusan --</option>
+                            ${reasons.map(r => `<option value="${App.escapeHtml(r)}">${App.escapeHtml(r)}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Tanggal Penghapusan / Keluar</label>
+                        <input type="date" class="form-input" id="stuDeleteDate" value="${todayIso}">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Keterangan / Catatan Tambahan (Opsional)</label>
+                        <textarea class="form-input" id="stuDeleteNote" rows="3" placeholder="Misal: Pindah sekolah ke..., nomor surat, atau catatan lain"></textarea>
+                    </div>
+                </div>
+                <div class="panel-footer">
+                    <button class="btn btn-ghost" onclick="Admin.closeFormModal('studentDeleteReasonModal')">Batal</button>
+                    <button class="btn btn-danger" id="confirmDeleteStuReasonBtn" onclick="Admin.confirmStudentDeleteWithReason(${JSON.stringify(ids)}, ${isBulk ? 'true' : 'false'})">
+                        <span class="btn-text">Hapus dari Semua Modul</span>
+                    </button>
+                </div>
+            </div>
+        </div>`;
+        $('#studentDeleteReasonModal').remove();
+        $('body').append(modal);
+    },
+
+    confirmStudentDeleteWithReason(ids, isBulk) {
+        const alasan = $('#stuDeleteReason').val() || '';
+        const tanggal_keluar = $('#stuDeleteDate').val() || '';
+        const keterangan = ($('#stuDeleteNote').val() || '').trim();
+        if (!alasan) {
+            EModal.toast({ type: 'warning', title: 'Perhatian', message: 'Pilih alasan kenapa murid dihapus terlebih dahulu.' });
+            return;
+        }
+        const btn = document.getElementById('confirmDeleteStuReasonBtn');
+        EModal.btnLoading(btn, true);
+
+        const endpoint = isBulk ? 'api/students.php?action=delete-bulk' : 'api/students.php?action=delete';
+        const payload = isBulk
+            ? { ids, alasan, tanggal_keluar, keterangan }
+            : { id: ids[0], alasan, tanggal_keluar, keterangan };
+
+        App.api(endpoint, { method: 'POST', data: payload }).done(res => {
+            this.closeFormModal('studentDeleteReasonModal');
+            if (res.success) {
+                EModal.info({ type: 'success', title: 'Berhasil Dihapus', message: res.message });
+                $('#bulkDeleteStudentsBtn').hide();
+                this.loadStudentsTable();
             }
-        });
+        }).fail(xhr => {
+            EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal menghapus data siswa.' });
+        }).always(() => EModal.btnLoading(btn, false));
     },
 
     toggleSelectAllUsers(el) {
@@ -1304,7 +1371,7 @@ const Admin = {
         const isGuruImport = this.usersType === 'gurus';
         const title = isGuruImport ? 'Import Data Guru dari Excel' : 'Import User dari Excel';
         const formatInfo = isGuruImport
-            ? 'Format kolom Excel: <strong>Username (Opsional) | NIK | Email | Nama | Jenis Kelamin (L/P) | Tempat Lahir | Tgl Lahir | Tupoksi | Kategori PTK (Pendidik/Tenaga Kependidikan) | Jabatan | Mata Pelajaran | Jenis Kepegawaian (GTT/GTY/PTT/PTY) | Ijazah Terakhir | TPG | TMT | Password</strong>. Jika username kosong akan otomatis memakai NIK. Jika password kosong default <strong>1234567</strong>.'
+            ? 'Format kolom Excel: <strong>Username (Opsional) | NIK | Email | Nama | Jenis Kelamin (L/P) | Tempat Lahir | Tgl Lahir | Tupoksi | Kategori PTK (Pendidik/Tenaga Kependidikan) | Jabatan | Mata Pelajaran | Jenis Kepegawaian (GTT/GTY/PTT/PTY) | Pendidikan Terakhir (SMP/SMA/DI/DII/DIII/DIV/S1/S2) | Sertifikasi (Ya/Tidak) | TMT | Password</strong>. Jika username kosong akan otomatis memakai NIK. Jika password kosong default <strong>1234567</strong>.'
             : 'Format kolom Excel: <strong>Username | Password | Nama Lengkap | Role</strong>';
         const modal = `
         <div class="admin-form-modal show" id="importModal" onclick="if(event.target===this)Admin.closeFormModal('importModal')">
@@ -1361,7 +1428,7 @@ const Admin = {
                     if (aoa.length > 0) {
                         const rawHeader = aoa[0].map(h => String(h || '').trim());
                         const headerNorm = rawHeader.map(h => h.toLowerCase());
-                        const hasNamedCols = headerNorm.some(h => h.includes('jenis kelamin') || h.includes('ijazah') || h.includes('kategori ptk'));
+                        const hasNamedCols = headerNorm.some(h => h.includes('jenis kelamin') || h.includes('pendidikan') || h.includes('ijazah') || h.includes('kategori ptk') || h.includes('sertifikasi'));
                         if (hasNamedCols) {
                             data = XLSX.utils.sheet_to_json(ws, {raw:false, defval:''});
                         } else {
@@ -1420,10 +1487,10 @@ const Admin = {
         const isGuruImport = this.usersType === 'gurus';
         this.loadSheetJS(() => {
             const headers = isGuruImport
-                ? ['Username (Opsional)', 'NIK', 'Email', 'Nama', 'Jenis Kelamin', 'Tempat Lahir', 'Tgl Lahir', 'Tupoksi', 'Kategori PTK', 'Jabatan', 'Mata Pelajaran', 'Jenis Kepegawaian', 'Ijazah Terakhir', 'TPG', 'TMT', 'Password']
+                ? ['Username (Opsional)', 'NIK', 'Email', 'Nama', 'Jenis Kelamin', 'Tempat Lahir', 'Tgl Lahir', 'Tupoksi', 'Kategori PTK', 'Jabatan', 'Mata Pelajaran', 'Jenis Kepegawaian', 'Pendidikan Terakhir', 'Sertifikasi', 'TMT', 'Password']
                 : ['Username', 'Password', 'Nama Lengkap', 'Role'];
             const sample = isGuruImport
-                ? ['', '7201010203040001', 'budi.santoso@email.com', 'Budi Santoso', 'L', 'Surabaya', '1986-12-10', 'Guru Mata Pelajaran', 'Pendidik', 'Wali Kelas', 'Matematika', 'GTY', 'D4/S1', 'Ya', '2010-01-01', '']
+                ? ['', '7201010203040001', 'budi.santoso@email.com', 'Budi Santoso', 'L', 'Surabaya', '1986-12-10', 'Guru Mata Pelajaran', 'Pendidik', 'Wali Kelas', 'Matematika', 'GTY', 'S1', 'Ya', '2010-01-01', '']
                 : ['operator01', 'password123', 'Operator Sekolah', 'user'];
             const ws = XLSX.utils.aoa_to_sheet([headers, sample]);
             ws['!cols'] = headers.map(() => ({ wch: 20 }));
@@ -1723,25 +1790,7 @@ const Admin = {
     },
 
     deleteStudent(id, name) {
-        EModal.confirm({
-            title: 'Hapus Data Siswa',
-            message: `Yakin ingin menghapus data <strong>${name}</strong>?`,
-            type: 'danger',
-            confirmText: 'Ya, Hapus',
-            onConfirm: () => {
-                const loader = EModal.loading('Menghapus...');
-                App.api('api/students.php?action=delete', { method: 'POST', data: { id } }).done(res => {
-                    EModal.close(loader);
-                    if (res.success) {
-                        EModal.info({ type: 'success', title: 'Dihapus!', message: res.message });
-                        this.loadStudentsTable();
-                    }
-                }).fail(xhr => {
-                    EModal.close(loader);
-                    EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Error' });
-                });
-            }
-        });
+        this.showStudentDeleteReasonModal([parseInt(id, 10)], `<strong>${App.escapeHtml(name)}</strong>`);
     },
 
     showRekapWaliModal() {
@@ -2567,6 +2616,182 @@ const Admin = {
         });
     },
 
+    // ==================== PENGUNDURAN DIRI SISWA SECTION ====================
+    resignPage: 1,
+    resignSearch: '',
+    resignAlasan: '',
+    resignYearId: '',
+
+    renderPengunduranDiri() {
+        $('#adminContent').html(`
+            <div class="admin-card">
+                <div class="admin-card-header" style="flex-direction:column; align-items:stretch; gap:16px;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+                        <div>
+                            <h3>🚪 Pengunduran Diri &amp; Penghapusan Murid</h3>
+                            <p class="admin-subtitle">Riwayat murid yang keluar / dihapus (Mengundurkan diri, Meninggal dunia, Mutasi, Dikeluarkan, Data ganda) dan telah dibersihkan dari seluruh modul.</p>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <select class="form-select" id="resignReasonFilter" style="width:190px; height:40px; font-size:13px;" onchange="Admin.resignAlasan=this.value; Admin.resignPage=1; Admin.loadResignationsList();">
+                                <option value="">Semua Alasan</option>
+                                <option value="Mengundurkan diri" ${this.resignAlasan==='Mengundurkan diri'?'selected':''}>Mengundurkan diri</option>
+                                <option value="Meninggal dunia" ${this.resignAlasan==='Meninggal dunia'?'selected':''}>Meninggal dunia</option>
+                                <option value="Mutasi" ${this.resignAlasan==='Mutasi'?'selected':''}>Mutasi</option>
+                                <option value="Dikeluarkan" ${this.resignAlasan==='Dikeluarkan'?'selected':''}>Dikeluarkan</option>
+                                <option value="Data ganda" ${this.resignAlasan==='Data ganda'?'selected':''}>Data ganda</option>
+                            </select>
+                            <div class="search-box" style="width:240px; min-width:180px;">
+                                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                                <input type="text" placeholder="Cari NIS, nama, kelas..." id="resignSearchInput" value="${App.escapeHtml(this.resignSearch || '')}">
+                            </div>
+                            <button class="btn btn-ghost btn-sm" onclick="Admin.exportResignationsToExcel()">📥 Ekspor Excel</button>
+                        </div>
+                    </div>
+                    <div id="resignSummaryPills" style="display:flex; flex-wrap:wrap; gap:8px;"></div>
+                </div>
+                <div class="admin-card-body">
+                    <div class="data-table-wrapper" id="resignTableWrapper">
+                        <div class="skeleton" style="height:260px;border-radius:8px;"></div>
+                    </div>
+                </div>
+            </div>
+        `);
+
+        $('#resignSearchInput').on('input', App.debounce(e => {
+            this.resignSearch = e.target.value;
+            this.resignPage = 1;
+            this.loadResignationsList();
+        }, 400));
+
+        this.loadResignationsList();
+    },
+
+    loadResignationsList() {
+        const params = `action=resignations&page=${this.resignPage || 1}&per_page=20&alasan=${encodeURIComponent(this.resignAlasan || '')}&search=${encodeURIComponent(this.resignSearch || '')}`;
+        App.api(`api/students.php?${params}`).done(res => {
+            if (!res.success || !res.data) {
+                $('#resignTableWrapper').html('<p class="text-center text-muted" style="padding:36px;">Gagal memuat data pengunduran diri.</p>');
+                return;
+            }
+            const sum = res.data.summary || {};
+            const reasons = ['Mengundurkan diri', 'Meninggal dunia', 'Mutasi', 'Dikeluarkan', 'Data ganda'];
+            $('#resignSummaryPills').html(`
+                <span class="badge badge-primary" style="font-size:12px;padding:5px 11px;cursor:pointer;" onclick="Admin.resignAlasan='';$('#resignReasonFilter').val('');Admin.resignPage=1;Admin.loadResignationsList();">Total: <strong>${sum.Total || 0}</strong></span>
+                ${reasons.map(r => `<span class="badge badge-info" style="font-size:12px;padding:5px 11px;cursor:pointer;" onclick="Admin.resignAlasan='${r}';$('#resignReasonFilter').val('${r}');Admin.resignPage=1;Admin.loadResignationsList();">${App.escapeHtml(r)}: <strong>${sum[r] || 0}</strong></span>`).join('')}
+            `);
+
+            const items = res.data.data || [];
+            if (!items.length) {
+                $('#resignTableWrapper').html('<div class="empty-state"><h3>Belum Ada Data</h3><p>Belum ada data murid yang dihapus / mengundurkan diri sesuai filter saat ini.</p></div>');
+                return;
+            }
+
+            const reasonBadge = (alasan) => {
+                if (alasan === 'Mengundurkan diri') return 'badge-warning';
+                if (alasan === 'Meninggal dunia') return 'badge-secondary';
+                if (alasan === 'Mutasi') return 'badge-info';
+                if (alasan === 'Dikeluarkan') return 'badge-danger';
+                return 'badge-primary';
+            };
+
+            const rows = items.map((s, idx) => {
+                const no = ((res.data.page - 1) * res.data.per_page) + idx + 1;
+                return `
+                    <tr>
+                        <td style="text-align:center;">${no}</td>
+                        <td><strong>${App.escapeHtml(s.nama)}</strong><br><span class="text-muted" style="font-size:11px;">NIS: ${App.escapeHtml(s.nis || '-')} • NISN: ${App.escapeHtml(s.nisn || '-')}</span></td>
+                        <td style="text-align:center;"><span class="badge ${s.jenis_kelamin === 'L' ? 'badge-primary' : 'badge-warning'}">${App.escapeHtml(s.jenis_kelamin || '-')}</span></td>
+                        <td>${App.escapeHtml(s.kelas || '-')}<br><span class="text-muted" style="font-size:11px;">${App.escapeHtml(s.tahun_ajaran_label || '-')}</span></td>
+                        <td><span class="badge ${reasonBadge(s.alasan)}">${App.escapeHtml(s.alasan)}</span></td>
+                        <td style="font-size:12px;">${App.escapeHtml(s.keterangan || '-')}</td>
+                        <td style="font-size:12px;">${s.tanggal_keluar ? App.formatDate(s.tanggal_keluar) : '-'}<br><span class="text-muted" style="font-size:11px;">Oleh: ${App.escapeHtml(s.deleted_by_name || '-')}</span></td>
+                        <td style="text-align:center;">
+                            <button class="btn-icon danger" title="Hapus Riwayat Log" onclick="Admin.deleteResignationLog(${s.id}, '${App.escapeHtml(s.nama)}')">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            let pag = '';
+            if (res.data.total_pages > 1) {
+                pag = `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;">
+                    <span style="font-size:12px;color:var(--text-secondary);">Total: ${res.data.total} data (Halaman ${res.data.page}/${res.data.total_pages})</span>
+                    <div style="display:flex;gap:6px;">
+                        <button class="btn btn-ghost btn-sm" ${res.data.page <= 1 ? 'disabled' : ''} onclick="Admin.resignPage=${res.data.page - 1};Admin.loadResignationsList();">Sebelumnya</button>
+                        <button class="btn btn-ghost btn-sm" ${res.data.page >= res.data.total_pages ? 'disabled' : ''} onclick="Admin.resignPage=${res.data.page + 1};Admin.loadResignationsList();">Berikutnya</button>
+                    </div>
+                </div>`;
+            }
+
+            $('#resignTableWrapper').html(`
+                <table class="data-table no-pagination" data-no-paginate="true">
+                    <thead>
+                        <tr>
+                            <th style="width:45px;text-align:center;">No</th>
+                            <th>Nama / NIS</th>
+                            <th style="text-align:center;">L/P</th>
+                            <th>Kelas / TA</th>
+                            <th>Alasan Penghapusan</th>
+                            <th>Keterangan</th>
+                            <th>Tanggal / Diproses</th>
+                            <th style="width:70px;text-align:center;">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+                ${pag}
+            `);
+        });
+    },
+
+    deleteResignationLog(id, nama) {
+        EModal.confirm({
+            title: 'Hapus Riwayat',
+            message: `Hapus catatan riwayat pengunduran diri untuk <strong>${App.escapeHtml(nama)}</strong>?`,
+            type: 'danger',
+            confirmText: 'Hapus Log',
+            onConfirm: () => {
+                App.api('api/students.php?action=delete_resignation', { method: 'POST', data: { id } }).done(res => {
+                    if (res.success) {
+                        EModal.toast({ type: 'success', title: 'Dihapus', message: res.message });
+                        this.loadResignationsList();
+                    }
+                });
+            }
+        });
+    },
+
+    exportResignationsToExcel() {
+        const loader = EModal.loading('Menyiapkan ekspor data...');
+        const params = `action=resignations&page=1&per_page=100&alasan=${encodeURIComponent(this.resignAlasan || '')}&search=${encodeURIComponent(this.resignSearch || '')}`;
+        App.api(`api/students.php?${params}`).done(res => {
+            EModal.close(loader);
+            const items = res.data?.data || [];
+            if (!res.success || !items.length) {
+                EModal.toast({ type: 'warning', title: 'Kosong', message: 'Tidak ada data untuk diekspor.' });
+                return;
+            }
+            this.loadSheetJS(() => {
+                const headers = ['No', 'NIS', 'NISN', 'Nama Siswa', 'L/P', 'Kelas Terakhir', 'Tahun Ajaran', 'Alasan', 'Keterangan', 'Tanggal Keluar', 'Dihapus Oleh'];
+                const rows = items.map((s, idx) => [
+                    idx + 1, s.nis || '', s.nisn || '', s.nama || '', s.jenis_kelamin || '',
+                    s.kelas || '', s.tahun_ajaran_label || '', s.alasan || '', s.keterangan || '',
+                    s.tanggal_keluar || '', s.deleted_by_name || ''
+                ]);
+                const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+                ws['!cols'] = headers.map(() => ({ wch: 18 }));
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, 'Pengunduran Diri');
+                XLSX.writeFile(wb, `Pengunduran-Diri-Siswa-${Date.now()}.xlsx`);
+            });
+        }).fail(() => {
+            EModal.close(loader);
+            EModal.toast({ type: 'error', title: 'Gagal', message: 'Gagal mengekspor data.' });
+        });
+    },
+
     showStudentImportExcel() {
         this.studentImportData = [];
         const modal = `
@@ -2687,7 +2912,7 @@ const Admin = {
             this.loadSheetJS(() => {
                 const isGuru = type === 'gurus';
                 const headers = isGuru
-                    ? ['Username', 'NIK', 'Email', 'Nama', 'Jenis Kelamin', 'Tempat Lahir', 'Tgl Lahir', 'Tupoksi', 'Kategori PTK', 'Jabatan', 'Mata Pelajaran', 'Jenis Kepegawaian', 'Ijazah Terakhir', 'TPG', 'TMT', 'Password']
+                    ? ['Username', 'NIK', 'Email', 'Nama', 'Jenis Kelamin', 'Tempat Lahir', 'Tgl Lahir', 'Tupoksi', 'Kategori PTK', 'Jabatan', 'Mata Pelajaran', 'Jenis Kepegawaian', 'Pendidikan Terakhir', 'Sertifikasi', 'TMT', 'Password']
                     : ['Username', 'Password', 'Nama Lengkap', 'Role'];
                 
                 const data = res.data.data.map(u => {
@@ -4194,14 +4419,14 @@ const Admin = {
         jabatan: 'Jabatan',
         tupoksi: 'Tupoksi',
         status_guru: 'Kepegawaian (GTT/GTY/PTT/PTY)',
-        ijazah: 'Ijazah Terakhir',
+        ijazah: 'Pendidikan Terakhir',
         kelas: 'Data Kelas'
     },
     refCategoryDescriptions: {
         jabatan: 'Pilihan jabatan yang muncul pada form Data Guru/PTK.',
         tupoksi: 'Daftar tupoksi Pendidik (Guru) & Tenaga Kependidikan (TU, IT-Support, Pustakawan, Tukang Kebun, Satpam, Tenaga Kebersihan).',
         status_guru: 'Jenis kepegawaian PTK (GTT, GTY, PTT, PTY, dll).',
-        ijazah: 'Daftar ijazah terakhir PTK (SMA/SMK, D1, D2, D3, D4/S1, S2, S3).',
+        ijazah: 'Daftar pendidikan terakhir PTK (SMP, SMA, DI, DII, DIII, DIV, S1, S2).',
         kelas: 'Kelola referensi data kelas dan tingkat.'
     },
 

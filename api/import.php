@@ -75,9 +75,19 @@ function importUsers() {
             $kategoriPtk = in_array($classifiedKat, ['Pendidik', 'Tenaga Kependidikan'], true) ? $classifiedKat : null;
             $mapel = import_value($user, ['mapel', 'Mapel', 'Mata Pelajaran']);
             $statusGuru = import_value($user, ['status_guru', 'Status Guru', 'Jenis Kepegawaian', 'status_dropdown', 'Status']);
-            $rawIjazah = import_value($user, ['ijazah_terakhir', 'Ijazah Terakhir', 'Ijazah', 'ijazah', 'Pendidikan']);
-            $ijazahTerakhir = $rawIjazah !== '' ? $rawIjazah : null;
-            $tpg = normalize_import_tpg(import_value($user, ['tpg', 'TPG', 'Sertifikasi']));
+            $rawIjazah = import_value($user, ['ijazah_terakhir', 'Pendidikan Terakhir', 'Pendidikan', 'Ijazah Terakhir', 'Ijazah', 'ijazah']);
+            $ijazahTerakhir = null;
+            if ($rawIjazah !== '') {
+                $uIj = strtoupper(str_replace([' ', '.', '-', '_'], '', $rawIjazah));
+                $ijMap = [
+                    'SD' => 'SMP', 'SMP' => 'SMP', 'MTS' => 'SMP', 'SDSMP' => 'SMP', 'SD/SMP' => 'SMP',
+                    'SMA' => 'SMA', 'SMK' => 'SMA', 'MA' => 'SMA', 'SLTA' => 'SMA', 'SMA/SMK' => 'SMA', 'SMASMK' => 'SMA',
+                    'D1' => 'DI', 'DI' => 'DI', 'D2' => 'DII', 'DII' => 'DII', 'D3' => 'DIII', 'DIII' => 'DIII', 'D4' => 'DIV', 'DIV' => 'DIV',
+                    'S1' => 'S1', 'D4/S1' => 'S1', 'S1/D4' => 'S1', 'D4S1' => 'S1', 'S1D4' => 'S1', 'S2' => 'S2', 'S3' => 'S3'
+                ];
+                $ijazahTerakhir = $ijMap[$uIj] ?? $rawIjazah;
+            }
+            $tpg = normalize_import_tpg(import_value($user, ['sertifikasi', 'Sertifikasi', 'tpg', 'TPG']));
             $tmt = normalize_import_date(import_value($user, ['tmt', 'TMT']));
             $role = strtolower(import_value($user, ['role', 'Role'], $importType === 'gurus' ? 'guru' : 'user'));
 
@@ -227,8 +237,8 @@ function downloadTemplate() {
             ['key' => 'jabatan', 'label' => 'Jabatan', 'required' => false],
             ['key' => 'mapel', 'label' => 'Mata Pelajaran', 'required' => false],
             ['key' => 'status_guru', 'label' => 'Jenis Kepegawaian (GTT/GTY/PTT/PTY)', 'required' => false],
-            ['key' => 'ijazah_terakhir', 'label' => 'Ijazah Terakhir', 'required' => false],
-            ['key' => 'tpg', 'label' => 'Sertifikasi / TPG (Ya/Tidak)', 'required' => false, 'default' => 'Tidak'],
+            ['key' => 'ijazah_terakhir', 'label' => 'Pendidikan Terakhir (SMP/SMA/DI/DII/DIII/DIV/S1/S2)', 'required' => false],
+            ['key' => 'tpg', 'label' => 'Sertifikasi (Ya/Tidak)', 'required' => false, 'default' => 'Tidak'],
             ['key' => 'tmt', 'label' => 'TMT', 'required' => false],
             ['key' => 'role', 'label' => 'Role (user/superadmin/guru)', 'required' => false, 'default' => 'user']
         ],

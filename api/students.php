@@ -4,6 +4,7 @@
  * Master student data used by E-Graduation and other modules.
  */
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/migration_helper.php';
 
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
@@ -25,6 +26,12 @@ switch ($action) {
         break;
     case 'delete-bulk':
         deleteBulkStudents();
+        break;
+    case 'resignations':
+        listResignations();
+        break;
+    case 'delete_resignation':
+        deleteResignationLog();
         break;
     case 'get_classes':
         getClasses();
@@ -230,9 +237,210 @@ function saveStudent($isUpdate)
     }
 }
 
+function students_allowed_delete_reasons(): array
+{
+    return ['Mengundurkan diri', 'Meninggal dunia', 'Mutasi', 'Dikeluarkan', 'Data ganda'];
+}
+
+function students_normalize_delete_reason(?string $raw): string
+{
+    $v = strtolower(trim((string)$raw));
+    if ($v === '') return '';
+    foreach (students_allowed_delete_reasons() as $allowed) {
+        if (strtolower($allowed) === $v) {
+            return $allowed;
+        }
+    }
+    return '';
+}
+
+function students_purge_exec(PDO $pdo, string $sql, array $params): int
+{
+    try {
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        return (int)$stmt->rowCount();
+    } catch (Throwable $e) {
+        // Lewati jika modul/tabel belum terpasang
+        return 0;
+    }
+}
+
+/**
+ * Hapus seluruh data terkait student_id & NIS (jika tidak ada kembaran NIS aktif tersisa) di semua modul E-Portal.
+ */
+function students_purge_across_modules(PDO $pdo, array $studentRows): int
+{
+    if (empty($studentRows)) return 0;
+    $ids = array_values(array_unique(array_filter(array_map(static function ($r) {
+        return (int)($r['id'] ?? 0);
+    }, $studentRows), static function ($v) {
+        return $v > 0;
+    })));
+    if (empty($ids)) return 0;
+
+    $phIds = implode(',', array_fill(0, count($ids), '?'));
+    $purgedRows = 0;
+
+    // 1. Portal Siswa, Push & Notifikasi
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM student_sessions WHERE student_id IN ($phIds)", $ids);
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM push_subscriptions WHERE student_id IN ($phIds)", $ids);
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM notification_recipients WHERE recipient_type = 'siswa' AND student_id IN ($phIds)", $ids);
+
+    // 2. E-Academic (Presensi, Izin Siswa, Buku Penghubung, Catatan Jurnal BK/Siswa)
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM acad_absensi WHERE student_id IN ($phIds)", $ids);
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM acad_izin_siswa WHERE student_id IN ($phIds)", $ids);
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM acad_buku_penghubung WHERE student_id IN ($phIds)", $ids);
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM acad_jurnal WHERE student_id IN ($phIds)", $ids);
+
+    // 3. E-Examination (Login Ujian, Hasil Psikologi, Jawaban, Cheat Log, Sesi Ujian)
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM exam_student_login WHERE student_id IN ($phIds)", $ids);
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM exam_psikologi_hasil WHERE student_id IN ($phIds)", $ids);
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM exam_jawaban WHERE sesi_id IN (SELECT id FROM exam_sesi WHERE student_id IN ($phIds))", $ids);
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM exam_cheat_log WHERE sesi_id IN (SELECT id FROM exam_sesi WHERE student_id IN ($phIds))", $ids);
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM exam_sesi WHERE student_id IN ($phIds)", $ids);
+
+    // 4. E-Xam Card
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM xam_exam_students WHERE student_id IN ($phIds)", $ids);
+
+    // 5. E-Graduation
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM grad_student_scores WHERE student_id IN ($phIds)", $ids);
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM grad_student_letters WHERE student_id IN ($phIds)", $ids);
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM grad_student_sessions WHERE account_id IN (SELECT id FROM grad_student_accounts WHERE student_id IN ($phIds))", $ids);
+    $purgedRows += students_purge_exec($pdo, "DELETE FROM grad_student_accounts WHERE student_id IN ($phIds)", $ids);
+
+    // 6. E-Performance (hanya hapus akun/jawaban berbasis NIS jika tidak ada baris siswa lain yang memakai NIS sama)
+    $nisList = array_values(array_unique(array_filter(array_map(static function ($r) {
+        return trim((string)($r['nis'] ?? ''));
+    }, $studentRows), static function ($v) {
+        return $v !== '';
+    })));
+
+    if (!empty($nisList)) {
+        $remainingNis = [];
+        try {
+            $phNis = implode(',', array_fill(0, count($nisList), '?'));
+            $stmtRem = $pdo->prepare("SELECT DISTINCT TRIM(nis) FROM students WHERE TRIM(nis) IN ($phNis) AND id NOT IN ($phIds)");
+            $stmtRem->execute(array_merge($nisList, $ids));
+            while ($rn = $stmtRem->fetchColumn()) {
+                $remainingNis[(string)$rn] = true;
+            }
+        } catch (Throwable $e) {}
+
+        $purgeNis = array_values(array_filter($nisList, static function ($n) use ($remainingNis) {
+            return !isset($remainingNis[$n]);
+        }));
+
+        if (!empty($purgeNis)) {
+            $phPN = implode(',', array_fill(0, count($purgeNis), '?'));
+            try {
+                $stPS = $pdo->prepare("SELECT id, perf_user_id FROM perf_siswa WHERE TRIM(username) IN ($phPN)");
+                $stPS->execute($purgeNis);
+                $perfSiswaIds = [];
+                $perfUserIds = [];
+                while ($ps = $stPS->fetch(PDO::FETCH_ASSOC)) {
+                    if (!empty($ps['id'])) $perfSiswaIds[] = (int)$ps['id'];
+                    if (!empty($ps['perf_user_id'])) $perfUserIds[] = (int)$ps['perf_user_id'];
+                }
+                if (!empty($perfSiswaIds)) {
+                    $phPsIds = implode(',', array_fill(0, count($perfSiswaIds), '?'));
+                    $purgedRows += students_purge_exec($pdo, "DELETE FROM perf_sampling WHERE perf_siswa_id IN ($phPsIds)", $perfSiswaIds);
+                    $purgedRows += students_purge_exec($pdo, "DELETE FROM perf_siswa_guru WHERE perf_siswa_id IN ($phPsIds)", $perfSiswaIds);
+                    $purgedRows += students_purge_exec($pdo, "DELETE FROM perf_siswa WHERE id IN ($phPsIds)", $perfSiswaIds);
+                }
+                if (!empty($perfUserIds)) {
+                    $phPuIds = implode(',', array_fill(0, count($perfUserIds), '?'));
+                    $purgedRows += students_purge_exec($pdo, "DELETE FROM perf_penilaian WHERE penilai_type = 'siswa' AND penilai_id IN ($phPuIds)", $perfUserIds);
+                    $purgedRows += students_purge_exec($pdo, "DELETE FROM perf_sessions WHERE perf_user_id IN ($phPuIds)", $perfUserIds);
+                    $purgedRows += students_purge_exec($pdo, "DELETE FROM perf_users WHERE id IN ($phPuIds) AND role = 'siswa'", $perfUserIds);
+                }
+            } catch (Throwable $e) {}
+        }
+    }
+
+    return $purgedRows;
+}
+
+function students_execute_removal(array $ids, string $reason, string $keterangan, ?string $tanggalKeluar, array $actor): array
+{
+    $pdo = db();
+    mig_ensure_student_resignation_table($pdo);
+
+    $ph = implode(',', array_fill(0, count($ids), '?'));
+    $stmtFetch = $pdo->prepare("
+        SELECT s.*, ay.tahun_ajaran
+        FROM students s
+        LEFT JOIN academic_years ay ON s.academic_year_id = ay.id
+        WHERE s.id IN ($ph)
+    ");
+    $stmtFetch->execute($ids);
+    $studentRows = $stmtFetch->fetchAll(PDO::FETCH_ASSOC);
+    if (empty($studentRows)) {
+        json_response(404, false, 'Data siswa tidak ditemukan.');
+    }
+
+    $tglKeluar = ($tanggalKeluar && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggalKeluar)) ? $tanggalKeluar : date('Y-m-d');
+    $actorId = (int)($actor['user_id'] ?? $actor['id'] ?? 0) ?: null;
+    $actorName = trim((string)($actor['nama_lengkap'] ?? $actor['username'] ?? 'Admin'));
+
+    $pdo->beginTransaction();
+    try {
+        $stmtArch = $pdo->prepare("
+            INSERT INTO student_pengunduran_diri
+                (student_id_asal, academic_year_id, tahun_ajaran, nis, nisn, nama, jenis_kelamin, tempat_lahir, tanggal_lahir, kelas, email, no_hp_ortu, no_hp_siswa, guru_wali, alasan, keterangan, tanggal_keluar, deleted_by, deleted_by_name)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ");
+        foreach ($studentRows as $st) {
+            $stmtArch->execute([
+                (int)$st['id'],
+                !empty($st['academic_year_id']) ? (int)$st['academic_year_id'] : null,
+                $st['tahun_ajaran'] ?? null,
+                $st['nis'] ?? null,
+                $st['nisn'] ?? null,
+                $st['nama'] ?? '-',
+                $st['jenis_kelamin'] ?? null,
+                $st['tempat_lahir'] ?? null,
+                !empty($st['tanggal_lahir']) ? $st['tanggal_lahir'] : null,
+                $st['kelas'] ?? null,
+                $st['email'] ?? null,
+                $st['no_hp_ortu'] ?? null,
+                $st['no_hp_siswa'] ?? null,
+                $st['guru_wali'] ?? null,
+                $reason,
+                $keterangan !== '' ? $keterangan : null,
+                $tglKeluar,
+                $actorId,
+                $actorName
+            ]);
+        }
+
+        $purgedModuleRows = students_purge_across_modules($pdo, $studentRows);
+
+        $stmtDelete = $pdo->prepare("DELETE FROM students WHERE id IN ($ph)");
+        $stmtDelete->execute($ids);
+
+        $pdo->commit();
+
+        foreach ($studentRows as $st) {
+            if (!empty($st['foto_path'])) {
+                safe_unlink_in_dir($st['foto_path'], 'uploads');
+            }
+        }
+
+        return [
+            'deleted_count' => count($studentRows),
+            'purged_module_rows' => $purgedModuleRows,
+            'alasan' => $reason
+        ];
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
+
 function deleteStudent()
 {
-    portal_require_permission('students_manage');
+    $actor = portal_require_permission('students_manage');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         json_response(405, false, 'Method not allowed.');
@@ -244,27 +452,24 @@ function deleteStudent()
         json_response(400, false, 'ID siswa tidak valid.');
     }
 
+    $reason = students_normalize_delete_reason($input['alasan'] ?? '');
+    if ($reason === '') {
+        json_response(400, false, 'Pilih alasan penghapusan murid (Mengundurkan diri, Meninggal dunia, Mutasi, Dikeluarkan, atau Data ganda).');
+    }
+    $keterangan = isset($input['keterangan']) ? sanitize($input['keterangan']) : '';
+    $tanggalKeluar = isset($input['tanggal_keluar']) ? sanitize($input['tanggal_keluar']) : null;
+
     try {
-        $stmt = db()->prepare("SELECT foto_path FROM students WHERE id = ?");
-        $stmt->execute([$id]);
-        $photo = $stmt->fetchColumn();
-
-        $stmt = db()->prepare("DELETE FROM students WHERE id = ?");
-        $stmt->execute([$id]);
-
-        if ($photo) {
-            safe_unlink_in_dir($photo, 'uploads');
-        }
-
-        json_response(200, true, 'Data siswa berhasil dihapus.');
-    } catch (PDOException $e) {
+        $res = students_execute_removal([$id], $reason, $keterangan, $tanggalKeluar, $actor);
+        json_response(200, true, "Data siswa dihapus dengan alasan \"{$reason}\" dan dibersihkan dari seluruh modul/aplikasi terkait.", $res);
+    } catch (Throwable $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
     }
 }
 
 function deleteBulkStudents()
 {
-    portal_require_permission('students_manage');
+    $actor = portal_require_permission('students_manage');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         json_response(405, false, 'Method not allowed.');
@@ -277,23 +482,101 @@ function deleteBulkStudents()
         json_response(400, false, 'Tidak ada data siswa yang dipilih.');
     }
 
+    $reason = students_normalize_delete_reason($input['alasan'] ?? '');
+    if ($reason === '') {
+        json_response(400, false, 'Pilih alasan penghapusan murid terlebih dahulu.');
+    }
+    $keterangan = isset($input['keterangan']) ? sanitize($input['keterangan']) : '';
+    $tanggalKeluar = isset($input['tanggal_keluar']) ? sanitize($input['tanggal_keluar']) : null;
+
     try {
-        $placeholders = implode(',', array_fill(0, count($ids), '?'));
-        
-        $stmt = db()->prepare("SELECT foto_path FROM students WHERE id IN ($placeholders)");
-        $stmt->execute($ids);
-        $photos = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        $res = students_execute_removal($ids, $reason, $keterangan, $tanggalKeluar, $actor);
+        json_response(200, true, "{$res['deleted_count']} data siswa dihapus (alasan: {$reason}) dan dibersihkan dari seluruh modul/aplikasi terkait.", $res);
+    } catch (Throwable $e) {
+        json_response(500, false, 'Server error: ' . $e->getMessage());
+    }
+}
 
-        $stmtDelete = db()->prepare("DELETE FROM students WHERE id IN ($placeholders)");
-        $stmtDelete->execute($ids);
+function listResignations()
+{
+    portal_require_any_permission(['siswa_resign_manage', 'students_manage', 'siswa_lulus_manage']);
+    $pdo = db();
+    mig_ensure_student_resignation_table($pdo);
 
-        foreach ($photos as $photo) {
-            if ($photo) {
-                safe_unlink_in_dir($photo, 'uploads');
-            }
+    $page = max(1, (int)($_GET['page'] ?? 1));
+    $perPage = max(1, min(100, (int)($_GET['per_page'] ?? 20)));
+    $search = isset($_GET['search']) ? sanitize($_GET['search']) : '';
+    $alasan = isset($_GET['alasan']) ? students_normalize_delete_reason($_GET['alasan']) : '';
+    $academicYearId = isset($_GET['academic_year_id']) ? (int)$_GET['academic_year_id'] : 0;
+
+    try {
+        $where = "WHERE 1=1";
+        $params = [];
+        if ($alasan !== '') {
+            $where .= " AND r.alasan = ?";
+            $params[] = $alasan;
+        }
+        if ($academicYearId > 0) {
+            $where .= " AND r.academic_year_id = ?";
+            $params[] = $academicYearId;
+        }
+        if ($search !== '') {
+            $where .= " AND (r.nama LIKE ? OR r.nis LIKE ? OR r.nisn LIKE ? OR r.kelas LIKE ? OR r.keterangan LIKE ?)";
+            $kw = "%{$search}%";
+            array_push($params, $kw, $kw, $kw, $kw, $kw);
         }
 
-        json_response(200, true, count($ids) . ' data siswa berhasil dihapus.');
+        $query = "
+            SELECT r.*, COALESCE(NULLIF(TRIM(r.tahun_ajaran), ''), ay.tahun_ajaran) AS tahun_ajaran_label
+            FROM student_pengunduran_diri r
+            LEFT JOIN academic_years ay ON r.academic_year_id = ay.id
+            {$where}
+            ORDER BY r.created_at DESC, r.id DESC
+        ";
+        $result = paginate($query, $params, $page, $perPage, 5000);
+
+        $summary = [
+            'Total' => 0,
+            'Mengundurkan diri' => 0,
+            'Meninggal dunia' => 0,
+            'Mutasi' => 0,
+            'Dikeluarkan' => 0,
+            'Data ganda' => 0
+        ];
+        $stmtSum = $pdo->query("SELECT alasan, COUNT(*) AS cnt FROM student_pengunduran_diri GROUP BY alasan");
+        while ($sr = $stmtSum->fetch(PDO::FETCH_ASSOC)) {
+            $a = (string)$sr['alasan'];
+            $cnt = (int)$sr['cnt'];
+            if (array_key_exists($a, $summary)) $summary[$a] = $cnt;
+            $summary['Total'] += $cnt;
+        }
+        $result['summary'] = $summary;
+
+        json_response(200, true, 'Data pengunduran diri siswa berhasil dimuat.', $result);
+    } catch (PDOException $e) {
+        json_response(500, false, 'Server error: ' . $e->getMessage());
+    }
+}
+
+function deleteResignationLog()
+{
+    portal_require_any_permission(['siswa_resign_manage', 'students_manage']);
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        json_response(405, false, 'Method not allowed.');
+    }
+    $pdo = db();
+    mig_ensure_student_resignation_table($pdo);
+
+    $input = get_input();
+    $id = isset($input['id']) ? (int)$input['id'] : 0;
+    if ($id <= 0) {
+        json_response(400, false, 'ID riwayat tidak valid.');
+    }
+
+    try {
+        $stmt = $pdo->prepare("DELETE FROM student_pengunduran_diri WHERE id = ?");
+        $stmt->execute([$id]);
+        json_response(200, true, 'Riwayat pengunduran diri dihapus.');
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
     }
