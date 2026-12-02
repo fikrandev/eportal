@@ -840,6 +840,9 @@ const Admin = {
                 const safeName = App.escapeHtml(u.nama_lengkap);
                 const photo = u.avatar ? `<img src="${App.baseUrl}${u.avatar}" class="user-avatar" style="width:32px;height:32px;border-radius:50%;object-fit:cover;">` : `<div class="user-avatar" style="width:32px;height:32px;font-size:11px;border:none;cursor:default;">${App.getInitials(u.nama_lengkap)}</div>`;
                 if (this.usersType === 'gurus') {
+                    const ptkKat = u.kategori_ptk_resolved || u.kategori_ptk || 'Belum Dipetakan';
+                    const ptkShort = ptkKat === 'Pendidik' ? '<span class="badge badge-primary" title="Pendidik">P • Pendidik</span>' : (ptkKat === 'Tenaga Kependidikan' ? '<span class="badge badge-warning" title="Tenaga Kependidikan">TK • Tendik</span>' : '<span class="badge badge-danger" style="opacity:.8">Belum Dipetakan</span>');
+                    const jkBadge = u.jenis_kelamin === 'L' ? '<span class="badge badge-primary">L</span>' : (u.jenis_kelamin === 'P' ? '<span class="badge badge-warning">P</span>' : '<span class="text-muted">-</span>');
                     return `
                     <tr>
                         <td style="text-align: center;"><input type="checkbox" class="user-checkbox" value="${u.id}" onchange="Admin.checkUserSelection()"></td>
@@ -847,6 +850,7 @@ const Admin = {
                             ${photo}
                             <div><strong style="font-size:13px">${safeName}</strong><br><span class="text-muted" style="font-size:11px">Username: ${App.escapeHtml(u.username || '-')}</span></div>
                         </div></td>
+                        <td style="text-align:center;">${jkBadge}</td>
                         <td>
                             <input type="text" value="${App.escapeHtml(u.kode_guru || '')}" class="form-input" style="width: 70px; text-transform: uppercase; padding: 4px; height: 30px; font-weight: bold; font-size: 12px; text-align: center;" 
                                 oninput="clearTimeout(this.timer); this.timer = setTimeout(() => Admin.updateKodeGuru(${u.id}, this.value), 600);" 
@@ -855,8 +859,8 @@ const Admin = {
                         </td>
                         <td><strong>${App.escapeHtml(u.nik || '-')}</strong><br><span class="text-muted" style="font-size:11px">${App.escapeHtml(u.email || '-')}</span></td>
                         <td style="font-size:12px">${App.escapeHtml(u.tempat_lahir || '-')}<br><span class="text-muted">${u.tgl_lahir ? App.formatDate(u.tgl_lahir) : '-'}</span></td>
-                        <td>${App.escapeHtml(u.tupoksi || '-')}</td>
-                        <td>${App.escapeHtml(u.jabatan || '-')}</td>
+                        <td>${ptkShort}<div style="font-size:11.5px;margin-top:3px;">${App.escapeHtml(u.tupoksi || '-')}</div></td>
+                        <td>${App.escapeHtml(u.jabatan || '-')}<div class="text-muted" style="font-size:11px;">Ijazah: ${App.escapeHtml(u.ijazah_terakhir || '-')}</div></td>
                         <td><span class="badge badge-info">${App.escapeHtml(u.status_guru || '-')}</span></td>
                         <td style="font-size:12px"><span class="badge ${u.tpg === 'Ya' ? 'badge-success' : 'badge-warning'}">TPG ${App.escapeHtml(u.tpg || 'Tidak')}</span><br><span class="text-muted">TMT ${u.tmt ? App.formatDate(u.tmt) : '-'}</span></td>
                         <td><span class="badge ${u.status==1?'badge-success':'badge-danger'}">${u.status==1?'Aktif':'Nonaktif'}</span></td>
@@ -914,7 +918,7 @@ const Admin = {
             }
 
             const headers = this.usersType === 'gurus'
-                ? '<tr><th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllUsers" onclick="Admin.toggleSelectAllUsers(this)"></th><th>Nama</th><th>Kode</th><th>NIK / Email</th><th>TTL</th><th>Tupoksi</th><th>Jabatan</th><th>Status Guru</th><th>TPG / TMT</th><th>Status Akun</th><th>Aksi</th></tr>'
+                ? '<tr><th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllUsers" onclick="Admin.toggleSelectAllUsers(this)"></th><th>Nama</th><th>JK</th><th>Kode</th><th>NIK / Email</th><th>TTL</th><th>PTK / Tupoksi</th><th>Jabatan / Ijazah</th><th>Kepegawaian</th><th>Sertifikasi / TMT</th><th>Status Akun</th><th>Aksi</th></tr>'
                 : '<tr><th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllUsers" onclick="Admin.toggleSelectAllUsers(this)"></th><th>User</th><th>Role</th><th>Status</th><th>Login Terakhir</th><th>Aksi</th></tr>';
             $('#usersTableWrapper').html(`
                 <table class="data-table"><thead>${headers}</thead><tbody>${rows}</tbody></table>
@@ -1013,6 +1017,7 @@ const Admin = {
                     <div class="form-group"><label class="form-label">${this.usersType === 'gurus' ? 'Nama' : 'Nama Lengkap'}</label><input class="form-input" id="userNama" placeholder="${this.usersType === 'gurus' ? 'Nama Guru' : 'Nama Lengkap'}"></div>
                     ${this.usersType === 'gurus' ? `
                     <div class="form-row">
+                        <div class="form-group"><label class="form-label">Jenis Kelamin</label><select class="form-select" id="userJenisKelamin"><option value="">-- Pilih --</option><option value="L">Laki-laki (L)</option><option value="P">Perempuan (P)</option></select></div>
                         <div class="form-group"><label class="form-label">NIK</label><input class="form-input" id="userNik" placeholder="NIK guru"></div>
                         <div class="form-group"><label class="form-label">Email</label><input class="form-input" type="email" id="userEmail" placeholder="nama@email.com"></div>
                         <div class="form-group"><label class="form-label">No HP</label><input class="form-input" id="userNoHp" placeholder="08123..."></div>
@@ -1023,18 +1028,22 @@ const Admin = {
                     </div>
                     <div class="form-row">
                         <div class="form-group"><label class="form-label">Tupoksi</label><select class="form-select" id="userTupoksi"><option value="">-- Pilih Tupoksi --</option></select></div>
-                        <div class="form-group"><label class="form-label">Jabatan</label><select class="form-select" id="userJabatan"><option value="">-- Pilih Jabatan --</option></select></div>
+                        <div class="form-group"><label class="form-label">Kategori PTK</label><select class="form-select" id="userKategoriPtk"><option value="">-- Otomatis dari Tupoksi --</option><option value="Pendidik">P — Pendidik (Guru)</option><option value="Tenaga Kependidikan">TK — Tenaga Kependidikan</option></select></div>
                     </div>
-                    <div class="form-group"><label class="form-label">Mata Pelajaran (Opsional)</label><input class="form-input" id="userMapel" placeholder="Contoh: Matematika"></div>
                     <div class="form-row">
-                        <div class="form-group"><label class="form-label">Status Guru</label><select class="form-select" id="userStatusGuru"><option value="">-- Pilih Status --</option></select></div>
-                        <div class="form-group"><label class="form-label">TPG</label><select class="form-select" id="userTpg"><option value="Tidak">Tidak</option><option value="Ya">Ya</option></select></div>
+                        <div class="form-group"><label class="form-label">Jabatan</label><select class="form-select" id="userJabatan"><option value="">-- Pilih Jabatan --</option></select></div>
+                        <div class="form-group"><label class="form-label">Mata Pelajaran (Opsional)</label><input class="form-input" id="userMapel" placeholder="Contoh: Matematika"></div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group"><label class="form-label">Jenis Kepegawaian</label><select class="form-select" id="userStatusGuru"><option value="">-- Pilih Status --</option></select></div>
+                        <div class="form-group"><label class="form-label">Ijazah Terakhir</label><select class="form-select" id="userIjazah"><option value="">-- Pilih Ijazah --</option><option value="SD/SMP">SD/SMP</option><option value="SMA/SMK">SMA/SMK</option><option value="D1">D1</option><option value="D2">D2</option><option value="D3">D3</option><option value="D4/S1">D4/S1</option><option value="S2">S2</option><option value="S3">S3</option></select></div>
+                        <div class="form-group"><label class="form-label">Sertifikasi / TPG</label><select class="form-select" id="userTpg"><option value="Tidak">Tidak</option><option value="Ya">Ya</option></select></div>
                     </div>
                     <div class="form-row">
                         <div class="form-group"><label class="form-label">TMT</label><input class="form-input" type="date" id="userTmt"></div>
                         <div class="form-group"><label class="form-label">Foto / Avatar (Opsional)</label><input class="form-input" type="file" id="userAvatar" accept="image/*" style="padding:10px"><div id="userAvatarPreview" class="mt-sm"></div></div>
                     </div>
-                    ` : `<input type="hidden" id="userNik" value=""><input type="hidden" id="userEmail" value=""><input type="hidden" id="userNoHp" value=""><input type="hidden" id="userTempatLahir" value=""><input type="hidden" id="userTglLahir" value=""><input type="hidden" id="userTupoksi" value=""><input type="hidden" id="userJabatan" value=""><input type="hidden" id="userMapel" value=""><input type="hidden" id="userStatusGuru" value=""><input type="hidden" id="userTpg" value="Tidak"><input type="hidden" id="userTmt" value="">`}
+                    ` : `<input type="hidden" id="userJenisKelamin" value=""><input type="hidden" id="userNik" value=""><input type="hidden" id="userEmail" value=""><input type="hidden" id="userNoHp" value=""><input type="hidden" id="userTempatLahir" value=""><input type="hidden" id="userTglLahir" value=""><input type="hidden" id="userTupoksi" value=""><input type="hidden" id="userKategoriPtk" value=""><input type="hidden" id="userJabatan" value=""><input type="hidden" id="userMapel" value=""><input type="hidden" id="userStatusGuru" value=""><input type="hidden" id="userIjazah" value=""><input type="hidden" id="userTpg" value="Tidak"><input type="hidden" id="userTmt" value="">`}
                     ${this.usersType === 'gurus' ? `<input type="hidden" id="userRole" value="guru">` : `<div class="form-group"><label class="form-label">Role Akses</label><select class="form-select" id="userRole"><option value="user">User Standar</option><option value="superadmin">Superadmin</option></select></div>`}
                     ${isEdit?`<div class="form-group"><label class="form-label">Status Akun</label><select class="form-select" id="userStatus"><option value="1">Aktif</option><option value="0">Nonaktif</option></select></div>`:''}
                 </div>
@@ -1047,29 +1056,43 @@ const Admin = {
         $('body').append(modal);
 
         if (this.usersType === 'gurus') {
+            $('#userTupoksi').on('change', function() {
+                const t = ($(this).val() || '').toLowerCase();
+                if (!t) return;
+                if (/\b(tenaga\s+kependidikan|tata\s+usaha|tu|it[\s\-_]*support|teknisi|pustakawan|perpustakaan|tukan[g]?\s*keb[ou]n|kebun|kebon|satpam|security|keamanan|penjaga|tenaga\s+kebersihan|kebersihan|cleaning|office\s+boy|ob|laboran|bendahara|administrasi|operator|staf|staff|sopir|driver)\b/i.test(t) && !t.includes('guru')) {
+                    $('#userKategoriPtk').val('Tenaga Kependidikan');
+                } else if (/\b(guru|pendidik|pengajar|wali\s*kelas|kepala\s*sekolah|kepsek|wakil\s*kepala|waka|wakasek|konselor)\b/i.test(t) || t.includes('guru')) {
+                    $('#userKategoriPtk').val('Pendidik');
+                }
+            });
             $.when(
                 App.api('api/referensi.php?action=list&kategori=tupoksi'),
                 App.api('api/referensi.php?action=list&kategori=jabatan'),
-                App.api('api/referensi.php?action=list&kategori=status_guru')
-            ).done((resTupoksi, resJab, resStatus) => {
+                App.api('api/referensi.php?action=list&kategori=status_guru'),
+                App.api('api/referensi.php?action=list&kategori=ijazah')
+            ).done((resTupoksi, resJab, resStatus, resIjazah) => {
                 this.fillSelectOptions('#userTupoksi', resTupoksi[0]?.data || []);
                 this.fillSelectOptions('#userJabatan', resJab[0]?.data || []);
                 this.fillSelectOptions('#userStatusGuru', resStatus[0]?.data || []);
+                (resIjazah[0]?.data || []).forEach(r => this.setSelectValue('#userIjazah', r.nama));
                 if (isEdit) {
                     App.api(`api/users.php?action=get&id=${id}`).done(res => {
                         if (res.success) {
                             const u = res.data;
                             $('#userUsername').val(u.username);
                             $('#userNama').val(u.nama_lengkap);
+                            $('#userJenisKelamin').val(u.jenis_kelamin || '');
                             $('#userNik').val(u.nik || '');
                             $('#userEmail').val(u.email || '');
                             $('#userNoHp').val(u.no_hp || '');
                             $('#userTempatLahir').val(u.tempat_lahir || '');
                             $('#userTglLahir').val(u.tgl_lahir || '');
                             this.setSelectValue('#userTupoksi', u.tupoksi || '');
+                            $('#userKategoriPtk').val(u.kategori_ptk || '');
                             this.setSelectValue('#userJabatan', u.jabatan || '');
                             $('#userMapel').val(u.mapel || '');
                             this.setSelectValue('#userStatusGuru', u.status_guru || '');
+                            this.setSelectValue('#userIjazah', u.ijazah_terakhir || '');
                             $('#userTpg').val(u.tpg || 'Tidak');
                             $('#userTmt').val(u.tmt || '');
                             $('#userStatus').val(u.status);
@@ -1110,15 +1133,18 @@ const Admin = {
         data.append('username', $('#userUsername').val().trim());
         data.append('password', $('#userPassword').val());
         data.append('nama_lengkap', $('#userNama').val().trim());
+        data.append('jenis_kelamin', $('#userJenisKelamin').val() || '');
         data.append('nik', $('#userNik').val().trim());
         data.append('email', $('#userEmail').val().trim());
         data.append('no_hp', $('#userNoHp').val().trim());
         data.append('tempat_lahir', $('#userTempatLahir').val().trim());
         data.append('tgl_lahir', $('#userTglLahir').val());
         data.append('tupoksi', $('#userTupoksi').val() || '');
+        data.append('kategori_ptk', $('#userKategoriPtk').val() || '');
         data.append('jabatan', $('#userJabatan').val() || '');
         data.append('mapel', $('#userMapel').val().trim());
         data.append('status_guru', $('#userStatusGuru').val() || '');
+        data.append('ijazah_terakhir', $('#userIjazah').val() || '');
         data.append('tpg', $('#userTpg').val() || 'Tidak');
         data.append('tmt', $('#userTmt').val());
         data.append('role', $('#userRole').val());
@@ -1278,7 +1304,7 @@ const Admin = {
         const isGuruImport = this.usersType === 'gurus';
         const title = isGuruImport ? 'Import Data Guru dari Excel' : 'Import User dari Excel';
         const formatInfo = isGuruImport
-            ? 'Format kolom Excel: <strong>Username (Opsional) | NIK | Email | Nama | Tempat Lahir | Tgl Lahir | Tupoksi | Jabatan | Mata Pelajaran | Status | TPG | TMT | Password</strong>. Jika username kosong akan otomatis memakai NIK. Jika password kosong default <strong>1234567</strong>.'
+            ? 'Format kolom Excel: <strong>Username (Opsional) | NIK | Email | Nama | Jenis Kelamin (L/P) | Tempat Lahir | Tgl Lahir | Tupoksi | Kategori PTK (Pendidik/Tenaga Kependidikan) | Jabatan | Mata Pelajaran | Jenis Kepegawaian (GTT/GTY/PTT/PTY) | Ijazah Terakhir | TPG | TMT | Password</strong>. Jika username kosong akan otomatis memakai NIK. Jika password kosong default <strong>1234567</strong>.'
             : 'Format kolom Excel: <strong>Username | Password | Nama Lengkap | Role</strong>';
         const modal = `
         <div class="admin-form-modal show" id="importModal" onclick="if(event.target===this)Admin.closeFormModal('importModal')">
@@ -1329,12 +1355,27 @@ const Admin = {
             try {
                 const wb = XLSX.read(e.target.result, {type:'binary'});
                 const ws = wb.Sheets[wb.SheetNames[0]];
-                const headers = this.usersType === 'gurus'
-                    ? ['username','nik','email','nama_lengkap','tempat_lahir','tgl_lahir','tupoksi','jabatan','mapel','status_guru','tpg','tmt','password']
-                    : ['username','password','nama_lengkap','role'];
-                const data = XLSX.utils.sheet_to_json(ws, {header:headers, raw:false, defval:''});
-                data.shift(); // Remove header row
-                if (this.usersType === 'gurus') data.forEach(row => { row.role = 'guru'; });
+                let data = [];
+                if (this.usersType === 'gurus') {
+                    const aoa = XLSX.utils.sheet_to_json(ws, {header:1, raw:false, defval:''});
+                    if (aoa.length > 0) {
+                        const rawHeader = aoa[0].map(h => String(h || '').trim());
+                        const headerNorm = rawHeader.map(h => h.toLowerCase());
+                        const hasNamedCols = headerNorm.some(h => h.includes('jenis kelamin') || h.includes('ijazah') || h.includes('kategori ptk'));
+                        if (hasNamedCols) {
+                            data = XLSX.utils.sheet_to_json(ws, {raw:false, defval:''});
+                        } else {
+                            const legacyHeaders = ['username','nik','email','nama_lengkap','tempat_lahir','tgl_lahir','tupoksi','jabatan','mapel','status_guru','tpg','tmt','password'];
+                            data = XLSX.utils.sheet_to_json(ws, {header:legacyHeaders, raw:false, defval:''});
+                            data.shift();
+                        }
+                    }
+                    data.forEach(row => { row.role = 'guru'; });
+                } else {
+                    const headers = ['username','password','nama_lengkap','role'];
+                    data = XLSX.utils.sheet_to_json(ws, {header:headers, raw:false, defval:''});
+                    data.shift();
+                }
 
                 this.importData = data;
                 $('#importPreview').html(`<p class="text-success" style="font-size:13px;font-weight:600;">${data.length} data ${this.usersType === 'gurus' ? 'guru' : 'user'} ditemukan</p>`);
@@ -1379,10 +1420,10 @@ const Admin = {
         const isGuruImport = this.usersType === 'gurus';
         this.loadSheetJS(() => {
             const headers = isGuruImport
-                ? ['Username (Opsional)', 'NIK', 'Email', 'Nama', 'Tempat Lahir', 'Tgl Lahir', 'Tupoksi', 'Jabatan', 'Mata Pelajaran', 'Status', 'TPG', 'TMT', 'Password']
+                ? ['Username (Opsional)', 'NIK', 'Email', 'Nama', 'Jenis Kelamin', 'Tempat Lahir', 'Tgl Lahir', 'Tupoksi', 'Kategori PTK', 'Jabatan', 'Mata Pelajaran', 'Jenis Kepegawaian', 'Ijazah Terakhir', 'TPG', 'TMT', 'Password']
                 : ['Username', 'Password', 'Nama Lengkap', 'Role'];
             const sample = isGuruImport
-                ? ['', '7201010203040001', 'budi.santoso@email.com', 'Budi Santoso', 'Surabaya', '1986-12-10', 'Guru Mata Pelajaran', 'Wali Kelas', 'Matematika', 'PNS', 'Ya', '2010-01-01', '']
+                ? ['', '7201010203040001', 'budi.santoso@email.com', 'Budi Santoso', 'L', 'Surabaya', '1986-12-10', 'Guru Mata Pelajaran', 'Pendidik', 'Wali Kelas', 'Matematika', 'GTY', 'D4/S1', 'Ya', '2010-01-01', '']
                 : ['operator01', 'password123', 'Operator Sekolah', 'user'];
             const ws = XLSX.utils.aoa_to_sheet([headers, sample]);
             ws['!cols'] = headers.map(() => ({ wch: 20 }));
@@ -2646,7 +2687,7 @@ const Admin = {
             this.loadSheetJS(() => {
                 const isGuru = type === 'gurus';
                 const headers = isGuru
-                    ? ['Username', 'NIK', 'Email', 'Nama', 'Tempat Lahir', 'Tgl Lahir', 'Tupoksi', 'Jabatan', 'Status Guru', 'TPG', 'TMT', 'Password']
+                    ? ['Username', 'NIK', 'Email', 'Nama', 'Jenis Kelamin', 'Tempat Lahir', 'Tgl Lahir', 'Tupoksi', 'Kategori PTK', 'Jabatan', 'Mata Pelajaran', 'Jenis Kepegawaian', 'Ijazah Terakhir', 'TPG', 'TMT', 'Password']
                     : ['Username', 'Password', 'Nama Lengkap', 'Role'];
                 
                 const data = res.data.data.map(u => {
@@ -2656,11 +2697,15 @@ const Admin = {
                             u.nik || '',
                             u.email || '',
                             u.nama_lengkap || '',
+                            u.jenis_kelamin || '',
                             u.tempat_lahir || '',
                             u.tgl_lahir || '',
                             u.tupoksi || '',
+                            u.kategori_ptk_resolved || u.kategori_ptk || '',
                             u.jabatan || '',
+                            u.mapel || '',
                             u.status_guru || '',
+                            u.ijazah_terakhir || '',
                             u.tpg || 'Tidak',
                             u.tmt || '',
                             '' // Password empty for export
@@ -3985,13 +4030,15 @@ const Admin = {
     refCategories: {
         jabatan: 'Jabatan',
         tupoksi: 'Tupoksi',
-        status_guru: 'Status Guru',
+        status_guru: 'Kepegawaian (GTT/GTY/PTT/PTY)',
+        ijazah: 'Ijazah Terakhir',
         kelas: 'Data Kelas'
     },
     refCategoryDescriptions: {
-        jabatan: 'Pilihan jabatan yang muncul pada form Data Guru.',
-        tupoksi: 'Daftar tupoksi untuk pemetaan tugas guru.',
-        status_guru: 'Status kepegawaian atau status guru.',
+        jabatan: 'Pilihan jabatan yang muncul pada form Data Guru/PTK.',
+        tupoksi: 'Daftar tupoksi Pendidik (Guru) & Tenaga Kependidikan (TU, IT-Support, Pustakawan, Tukang Kebun, Satpam, Tenaga Kebersihan).',
+        status_guru: 'Jenis kepegawaian PTK (GTT, GTY, PTT, PTY, dll).',
+        ijazah: 'Daftar ijazah terakhir PTK (SMA/SMK, D1, D2, D3, D4/S1, S2, S3).',
         kelas: 'Kelola referensi data kelas dan tingkat.'
     },
 

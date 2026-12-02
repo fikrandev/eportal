@@ -206,15 +206,11 @@ const Curriculum = {
             const prevSig = this._lastRealtimeSignatures['dashboard'];
             this._lastRealtimeSignatures['dashboard'] = sig;
 
-            if (prevSig && prevSig !== sig) {
+            if (prevSig && prevSig !== sig && this.state.currentRoute === 'dashboard') {
                 this.flashRealtimeSync();
-                const d = res.data;
-                const $stats = $('#dashboardStats');
-                if ($stats.length) {
-                    $stats.find('.acad-stat-card:eq(0) h4').text(d.total_guru || 0);
-                    $stats.find('.acad-stat-card:eq(1) h4').text(d.total_kelas || 0);
-                    $stats.find('.acad-stat-card:eq(2) h4').text(d.total_mapel || 0);
-                    $stats.find('.acad-stat-card:eq(3) h4').text(d.jurnal_hari_ini || 0);
+                const $main = $('#mainContent');
+                if ($main.length) {
+                    this.renderDashboard($main, { silent: true, prefetchedRes: res });
                 }
             }
         });
@@ -980,37 +976,127 @@ const Curriculum = {
     },
 
     // ==================== DASHBOARD VIEW ====================
-    renderDashboard($container) {
-        const todayStr = new Date().toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-        
-        // Initial skeleton layout
-        $container.html(`
-            <div class="dash-hero-banner skeleton-module" style="height: 160px; margin-bottom: 22px;"></div>
-            <div class="dash-stats-grid">
-                <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
-                <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
-                <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
-                <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
-                <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
-                <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
-                <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
-                <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
-            </div>
-            <div class="dash-content-grid">
-                <div>
-                    <div class="dash-card skeleton-module" style="height: 280px; margin-bottom: 20px;"></div>
-                    <div class="dash-card skeleton-module" style="height: 280px; margin-bottom: 20px;"></div>
-                    <div class="dash-card skeleton-module" style="height: 280px;"></div>
-                </div>
-                <div>
-                    <div class="dash-card skeleton-module" style="height: 220px; margin-bottom: 20px;"></div>
-                    <div class="dash-card skeleton-module" style="height: 240px; margin-bottom: 20px;"></div>
-                    <div class="dash-card skeleton-module" style="height: 220px;"></div>
-                </div>
-            </div>
-        `);
+    _destroyDashChart(key) {
+        if (this._dashCharts && this._dashCharts[key]) {
+            try { this._dashCharts[key].destroy(); } catch (e) {}
+            delete this._dashCharts[key];
+        }
+    },
 
-        this.api('dashboard.php?action=stats').done(res => {
+    _renderDashBarList(rows, total, colorFn) {
+        if (!rows || !rows.length) {
+            return '<div style="text-align:center; padding:16px; color:#94a3b8; font-size:0.8rem;">Belum ada data tersedia.</div>';
+        }
+        const denom = Math.max(1, parseInt(total, 10) || 1);
+        return rows.map(r => {
+            const cnt = parseInt(r.total, 10) || 0;
+            const pct = Math.round((cnt / denom) * 100);
+            const barColor = typeof colorFn === 'function' ? colorFn(r) : '#4f46e5';
+            const detailPtk = (r.pendidik !== undefined && r.tendik !== undefined)
+                ? `<span style="color:#64748b; font-size:0.7rem;">(P:${r.pendidik} • TK:${r.tendik})</span>`
+                : '';
+            return `
+                <div class="dash-bar-row">
+                    <div class="dash-bar-meta">
+                        <span style="font-weight:700; color:#1e293b;">${this.escapeHtml(r.label)} ${detailPtk}</span>
+                        <span style="font-weight:700; color:#334155; white-space:nowrap;">${cnt} <span style="color:#94a3b8; font-weight:500;">(${pct}%)</span></span>
+                    </div>
+                    <div class="dash-bar-track">
+                        <div class="dash-bar-fill" style="width:${pct}%; background:${barColor};"></div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    },
+
+    switchDashboardPtkTab(tabKey) {
+        this._dashActivePtkTab = tabKey;
+        $('.dash-ptk-tab').each((_, el) => {
+            $(el).toggleClass('active', $(el).attr('data-ptk-tab') === tabKey);
+        });
+        $('.dash-ptk-panel').each((_, el) => {
+            $(el).toggle($(el).attr('data-ptk-panel') === tabKey);
+        });
+        if (tabKey === 'overview' && this._lastPtkStats) {
+            setTimeout(() => this._renderPtkKepegawaianChart(this._lastPtkStats), 40);
+        } else if (tabKey === 'usia_tmt' && this._lastPtkStats) {
+            setTimeout(() => this._renderPtkUmurChart(this._lastPtkStats), 40);
+        }
+    },
+
+    _renderPtkKepegawaianChart(ptkStats) {
+        const el = document.querySelector('#chartPtkKepegawaian');
+        if (!window.ApexCharts || !el || !$(el).is(':visible')) return;
+        this._destroyDashChart('ptkKep');
+        const rows = (ptkStats?.per_kepegawaian || []).filter(r => r.total > 0 || ['GTT', 'GTY', 'PTT', 'PTY'].includes(r.label));
+        if (!rows.length) return;
+        const chart = new ApexCharts(el, {
+            series: [
+                { name: 'Pendidik (P)', data: rows.map(r => r.pendidik || 0) },
+                { name: 'Tenaga Kependidikan (TK)', data: rows.map(r => r.tendik || 0) }
+            ],
+            chart: { type: 'bar', stacked: true, height: 220, toolbar: { show: false }, fontFamily: 'Inter, sans-serif' },
+            colors: ['#4f46e5', '#f59e0b'],
+            plotOptions: { bar: { borderRadius: 5, columnWidth: '52%' } },
+            dataLabels: { enabled: true, style: { fontSize: '11px' } },
+            xaxis: { categories: rows.map(r => r.label) },
+            yaxis: { labels: { formatter: v => Math.round(v) } },
+            legend: { position: 'top', fontSize: '11px' }
+        });
+        this._dashCharts.ptkKep = chart;
+        chart.render();
+    },
+
+    _renderPtkUmurChart(ptkStats) {
+        const el = document.querySelector('#chartPtkUmur');
+        if (!window.ApexCharts || !el || !$(el).is(':visible')) return;
+        this._destroyDashChart('ptkUmur');
+        const rows = ptkStats?.per_umur || [];
+        if (!rows.length) return;
+        const chart = new ApexCharts(el, {
+            series: [{ name: 'Jumlah PTK', data: rows.map(r => r.total || 0) }],
+            chart: { type: 'bar', height: 230, toolbar: { show: false }, fontFamily: 'Inter, sans-serif' },
+            colors: ['#0ea5e9'],
+            plotOptions: { bar: { borderRadius: 5, columnWidth: '55%' } },
+            dataLabels: { enabled: false },
+            xaxis: { categories: rows.map(r => r.label.replace(' Tahun', ' th')), labels: { rotate: -25, style: { fontSize: '10px' } } },
+            yaxis: { labels: { formatter: v => Math.round(v) } }
+        });
+        this._dashCharts.ptkUmur = chart;
+        chart.render();
+    },
+
+    renderDashboard($container, opts = {}) {
+        const todayStr = new Date().toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+        this._dashCharts = this._dashCharts || {};
+
+        if (!opts.silent && !opts.prefetchedRes) {
+            $container.html(`
+                <div class="dash-hero-banner skeleton-module" style="height: 160px; margin-bottom: 22px;"></div>
+                <div class="dash-stats-grid">
+                    <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
+                    <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
+                    <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
+                    <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
+                    <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
+                    <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
+                    <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
+                    <div class="dash-stat-card skeleton-module" style="height: 120px;"></div>
+                </div>
+                <div class="dash-content-grid">
+                    <div>
+                        <div class="dash-card skeleton-module" style="height: 280px; margin-bottom: 20px;"></div>
+                        <div class="dash-card skeleton-module" style="height: 280px;"></div>
+                    </div>
+                    <div>
+                        <div class="dash-card skeleton-module" style="height: 240px; margin-bottom: 20px;"></div>
+                        <div class="dash-card skeleton-module" style="height: 240px;"></div>
+                    </div>
+                </div>
+            `);
+        }
+
+        const applyDashboardRes = res => {
             if (!res.success) {
                 $container.html(`<div class="acad-empty" style="color:#ef4444;"><h3>Gagal Memuat Dashboard</h3><p>${this.escapeHtml(res.message || 'Terjadi kesalahan.')}</p></div>`);
                 return;
@@ -1018,6 +1104,10 @@ const Curriculum = {
 
             const data = res.data;
             const summary = data.summary || {};
+            const studentStats = data.student_stats || { total: 0, laki_laki: 0, perempuan: 0, belum_diisi_jk: 0, avg_umur: 0, per_kelas: [], per_umur: [] };
+            const ptkStats = data.ptk_stats || { total_ptk: 0, total_pendidik: 0, total_tenaga_kependidikan: 0, total_belum_dipetakan: 0, per_jenis_kelamin: [], per_tupoksi: [], per_kepegawaian: [], per_sertifikasi: [], per_ijazah: [], per_umur: [], per_tmt_masa_kerja: [], per_tmt_tahun: [], pensiun: { tahun_berjalan: new Date().getFullYear(), tahun_berjalan_count: 0, h_min_6_count: 0, lewat_batas_count: 0, tanpa_tgl_lahir_count: 0, items: [] } };
+            this._lastPtkStats = ptkStats;
+
             const recentJurnals = data.recent_jurnals || [];
             const recentBuku = data.recent_buku || [];
             const guruTidakHadir = data.guru_tidak_hadir || [];
@@ -1026,8 +1116,8 @@ const Curriculum = {
             const isFallbackJadwal = data.is_fallback_jadwal || false;
             const topTeachers = data.top_teachers || [];
             const docByType = data.doc_by_type || [];
-            const absensiGuru = summary.absensi_guru || { hadir: 0, sakit: 0, izin: 0, alpha: 0, total_recorded: 0 };
-            const absensiSiswa = summary.absensi_siswa || { today: { hadir: 0, total: 0, rate: 100 }, month: { hadir: 0, total: 0, rate: 100 } };
+            const absensiGuru = summary.absensi_guru || { hadir: 0, sakit: 0, izin: 0, alpha: 0, terlambat: 0, total_recorded: 0 };
+            const absensiSiswa = summary.absensi_siswa || { today: { hadir: 0, terlambat: 0, sakit: 0, izin: 0, alpha: 0, total: 0, rate: 100 }, month: { hadir: 0, terlambat: 0, total: 0, rate: 100 } };
             const docStats = summary.dokumen || { total: 0, pending: 0, approved: 0, rejected: 0 };
             const workload = summary.workload || { total_guru_mengajar: 0, total_all_jp: 0, avg_jp_per_guru: 0, max_jp: 0 };
 
@@ -1321,6 +1411,341 @@ const Curriculum = {
                 </div>
             `;
 
+            // 9. STATISTIK DATA MURID (Per Kelas + JK + Wali Kelas & Per Umur)
+            const studentKelasRows = studentStats.per_kelas || [];
+            const studentAgeRows = studentStats.per_umur || [];
+            const studentKelasTableHtml = studentKelasRows.length ? `
+                <div class="dash-table-scroll">
+                    <table class="dash-clean-table">
+                        <thead>
+                            <tr>
+                                <th>Kelas</th>
+                                <th>Wali Kelas</th>
+                                <th style="text-align:center;">L</th>
+                                <th style="text-align:center;">P</th>
+                                <th style="text-align:center;">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${studentKelasRows.map(k => `
+                                <tr>
+                                    <td><strong>${this.escapeHtml(k.nama_kelas)}</strong></td>
+                                    <td style="color:${k.wali_kelas === 'Belum ditentukan' ? '#94a3b8' : '#1e293b'};">${this.escapeHtml(k.wali_kelas || 'Belum ditentukan')}</td>
+                                    <td style="text-align:center;"><span class="badge badge-primary">${k.laki_laki || 0}</span></td>
+                                    <td style="text-align:center;"><span class="badge badge-warning">${k.perempuan || 0}</span></td>
+                                    <td style="text-align:center;"><strong>${k.total || 0}</strong>${k.belum_diisi > 0 ? `<div style="font-size:0.65rem;color:#ef4444;">(${k.belum_diisi} tanpa JK)</div>` : ''}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td colspan="2">Total (${studentKelasRows.length} Rombel)</td>
+                                <td style="text-align:center;">${studentStats.laki_laki || 0}</td>
+                                <td style="text-align:center;">${studentStats.perempuan || 0}</td>
+                                <td style="text-align:center;">${studentStats.total || 0}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            ` : '<div style="text-align:center; padding:24px; color:#94a3b8;">Belum ada data murid aktif.</div>';
+
+            const studentAgeTableHtml = studentAgeRows.length ? `
+                <div class="dash-table-scroll" style="max-height:190px; margin-top:10px;">
+                    <table class="dash-clean-table">
+                        <thead>
+                            <tr>
+                                <th>Umur</th>
+                                <th style="text-align:center;">L</th>
+                                <th style="text-align:center;">P</th>
+                                <th style="text-align:center;">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${studentAgeRows.map(u => `
+                                <tr>
+                                    <td><strong>${this.escapeHtml(u.label)}</strong></td>
+                                    <td style="text-align:center;">${u.laki_laki || 0}</td>
+                                    <td style="text-align:center;">${u.perempuan || 0}</td>
+                                    <td style="text-align:center;"><strong>${u.total || 0}</strong></td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            ` : '<div style="text-align:center; padding:16px; color:#94a3b8;">Belum ada data umur siswa.</div>';
+
+            const studentStatsSectionHtml = `
+                <div class="dash-card fade-in">
+                    <div class="dash-card-header">
+                        <h3 class="dash-card-title">
+                            <span style="font-size:1.15rem;">🎓</span> Statistik Data Murid (Kelas, Wali Kelas, Jenis Kelamin &amp; Umur)
+                        </h3>
+                        <button class="btn-acad btn-acad-sm btn-acad-outline" onclick="Curriculum.navigate('kelas')">
+                            Kelola Kelas ➔
+                        </button>
+                    </div>
+                    <div class="dash-card-body">
+                        <div class="dash-mini-kpis">
+                            <div class="dash-mini-kpi">
+                                <div class="lbl">Total Murid Aktif</div>
+                                <div class="val">${studentStats.total || 0}</div>
+                                <div class="sub">${studentKelasRows.length} Kelas Terdata</div>
+                            </div>
+                            <div class="dash-mini-kpi" style="background:#eff6ff; border-color:#bfdbfe;">
+                                <div class="lbl" style="color:#1d4ed8;">Laki-laki (L)</div>
+                                <div class="val" style="color:#1d4ed8;">${studentStats.laki_laki || 0}</div>
+                                <div class="sub">${studentStats.total > 0 ? Math.round((studentStats.laki_laki / studentStats.total) * 100) : 0}% dari murid</div>
+                            </div>
+                            <div class="dash-mini-kpi" style="background:#fdf2f8; border-color:#fbcfe8;">
+                                <div class="lbl" style="color:#be185d;">Perempuan (P)</div>
+                                <div class="val" style="color:#be185d;">${studentStats.perempuan || 0}</div>
+                                <div class="sub">${studentStats.total > 0 ? Math.round((studentStats.perempuan / studentStats.total) * 100) : 0}% dari murid</div>
+                            </div>
+                            <div class="dash-mini-kpi">
+                                <div class="lbl">Rata-rata Umur</div>
+                                <div class="val">${studentStats.avg_umur || 0} <span style="font-size:0.85rem;font-weight:600;">Th</span></div>
+                                <div class="sub">${studentStats.belum_diisi_jk > 0 ? `${studentStats.belum_diisi_jk} belum ada JK` : 'Data JK lengkap'}</div>
+                            </div>
+                        </div>
+                        <div class="dash-split-2">
+                            <div class="dash-subbox">
+                                <div class="dash-subbox-title">
+                                    <span>🏫 Jumlah Murid per Kelas &amp; Wali Kelas</span>
+                                </div>
+                                ${studentKelasTableHtml}
+                            </div>
+                            <div class="dash-subbox">
+                                <div class="dash-subbox-title">
+                                    <span>🎂 Sebaran Murid per Umur</span>
+                                </div>
+                                <div id="chartStudentAge" style="height:175px;"></div>
+                                ${studentAgeTableHtml}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            // 10. STATISTIK DATA GURU / PTK (Pendidik vs TK, JK, Tupoksi, Kepegawaian, Sertifikasi, Ijazah, Umur, TMT & Pensiun)
+            const pensiunData = ptkStats.pensiun || { tahun_berjalan: new Date().getFullYear(), tahun_berjalan_count: 0, h_min_6_count: 0, lewat_batas_count: 0, tanpa_tgl_lahir_count: 0, items: [] };
+            const pensiunItems = pensiunData.items || [];
+            const activePtkTab = this._dashActivePtkTab || 'overview';
+            const jkRows = ptkStats.per_jenis_kelamin || [];
+            const jkL = jkRows.find(r => r.kode === 'L') || { total: 0, pendidik: 0, tendik: 0 };
+            const jkP = jkRows.find(r => r.kode === 'P') || { total: 0, pendidik: 0, tendik: 0 };
+            const pensiunBadgeCnt = (pensiunData.h_min_6_count || 0) + (pensiunData.tahun_berjalan_count || 0) + (pensiunData.lewat_batas_count || 0);
+
+            const pensiunTableHtml = pensiunItems.length ? `
+                <div class="dash-table-scroll">
+                    <table class="dash-clean-table">
+                        <thead>
+                            <tr>
+                                <th>Nama PTK</th>
+                                <th>Kategori &amp; Tupoksi</th>
+                                <th>Kepegawaian</th>
+                                <th>Tgl Lahir (Usia)</th>
+                                <th>Batas Pensiun</th>
+                                <th>H-6 Bulan</th>
+                                <th>Tgl Pensiun</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${pensiunItems.map(p => {
+                                const badgeCls = p.status_kode === 'lewat_batas' ? 'badge-danger' : (p.status_kode === 'h_min_6' ? 'badge-warning' : (p.status_kode === 'tahun_berjalan' ? 'badge-primary' : 'badge-info'));
+                                const katBadge = p.kategori_ptk === 'Pendidik' ? '<span class="badge badge-primary">P</span>' : (p.kategori_ptk === 'Tenaga Kependidikan' ? '<span class="badge badge-warning">TK</span>' : '<span class="badge badge-info">?</span>');
+                                return `
+                                    <tr>
+                                        <td><strong>${this.escapeHtml(p.nama_lengkap)}</strong></td>
+                                        <td>${katBadge} <span>${this.escapeHtml(p.tupoksi)}</span></td>
+                                        <td><span class="badge badge-info">${this.escapeHtml(p.status_guru)}</span></td>
+                                        <td>${this.escapeHtml(p.tgl_lahir)} <span style="color:#64748b;">(${p.usia_sekarang} th)</span></td>
+                                        <td><strong>${p.batas_usia} th</strong><div style="font-size:0.68rem;color:#64748b;">${this.escapeHtml(p.aturan)}</div></td>
+                                        <td>${this.escapeHtml(p.tgl_h_min_6)}</td>
+                                        <td><strong>${this.escapeHtml(p.tgl_pensiun)}</strong></td>
+                                        <td><span class="badge ${badgeCls}">${this.escapeHtml(p.status_label)}</span></td>
+                                    </tr>
+                                `;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            ` : `<div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:16px; text-align:center; color:#15803d; font-size:0.84rem;">✅ Tidak ada PTK yang memasuki masa pensiun pada tahun ${pensiunData.tahun_berjalan} maupun dalam rentang H-6 bulan saat ini.</div>`;
+
+            const tupoksiTableHtml = (ptkStats.per_tupoksi || []).length ? `
+                <div class="dash-table-scroll">
+                    <table class="dash-clean-table">
+                        <thead>
+                            <tr>
+                                <th>Tupoksi</th>
+                                <th>Kategori PTK</th>
+                                <th style="text-align:center;">L</th>
+                                <th style="text-align:center;">P</th>
+                                <th style="text-align:center;">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${(ptkStats.per_tupoksi || []).map(tp => {
+                                const katCls = tp.kategori === 'Pendidik' ? 'badge-primary' : (tp.kategori === 'Tenaga Kependidikan' ? 'badge-warning' : 'badge-danger');
+                                const katTxt = tp.kategori === 'Pendidik' ? 'P • Pendidik' : (tp.kategori === 'Tenaga Kependidikan' ? 'TK • Tendik' : 'Belum Dipetakan');
+                                return `
+                                    <tr>
+                                        <td><strong>${this.escapeHtml(tp.label)}</strong></td>
+                                        <td><span class="badge ${katCls}">${katTxt}</span></td>
+                                        <td style="text-align:center;">${tp.laki_laki || 0}</td>
+                                        <td style="text-align:center;">${tp.perempuan || 0}</td>
+                                        <td style="text-align:center;"><strong>${tp.total || 0}</strong></td>
+                                    </tr>
+                                `;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            ` : '<div style="text-align:center; padding:20px; color:#94a3b8;">Belum ada data tupoksi PTK.</div>';
+
+            const ptkStatsSectionHtml = `
+                <div class="dash-card fade-in" id="dashPtkSection">
+                    <div class="dash-card-header">
+                        <h3 class="dash-card-title">
+                            <span style="font-size:1.15rem;">👨‍🏫</span> Statistik Data PTK (Pendidik &amp; Tenaga Kependidikan)
+                        </h3>
+                        <span class="badge ${pensiunData.h_min_6_count > 0 || pensiunData.lewat_batas_count > 0 ? 'badge-warning' : 'badge-primary'}" style="cursor:pointer;" onclick="Curriculum.switchDashboardPtkTab('pensiun')">
+                            🔔 Pensiun ${pensiunData.tahun_berjalan}: ${pensiunData.tahun_berjalan_count || 0} • H-6 Bln: ${pensiunData.h_min_6_count || 0}
+                        </span>
+                    </div>
+                    <div class="dash-card-body">
+                        <div class="dash-mini-kpis">
+                            <div class="dash-mini-kpi">
+                                <div class="lbl">Total PTK Aktif</div>
+                                <div class="val">${ptkStats.total_ptk || 0}</div>
+                                <div class="sub">${ptkStats.total_belum_dipetakan > 0 ? `${ptkStats.total_belum_dipetakan} belum dipetakan` : 'Semua terpetakan P / TK'}</div>
+                            </div>
+                            <div class="dash-mini-kpi" style="background:#eef2ff; border-color:#c7d2fe;">
+                                <div class="lbl" style="color:#4338ca;">P • Pendidik (Guru)</div>
+                                <div class="val" style="color:#4338ca;">${ptkStats.total_pendidik || 0}</div>
+                                <div class="sub">L: ${jkL.pendidik || 0} • P: ${jkP.pendidik || 0}</div>
+                            </div>
+                            <div class="dash-mini-kpi" style="background:#fffbeb; border-color:#fde68a;">
+                                <div class="lbl" style="color:#b45309;">TK • Tenaga Kependidikan</div>
+                                <div class="val" style="color:#b45309;">${ptkStats.total_tenaga_kependidikan || 0}</div>
+                                <div class="sub">TU, IT, Pustakawan, Kebun, Satpam, Kebersihan</div>
+                            </div>
+                            <div class="dash-mini-kpi">
+                                <div class="lbl">Jenis Kelamin PTK</div>
+                                <div class="val" style="font-size:1.05rem;">L: ${jkL.total || 0} &nbsp;|&nbsp; P: ${jkP.total || 0}</div>
+                                <div class="sub">${(jkRows.find(r => r.label === 'Belum Diisi')?.total || 0) > 0 ? `${jkRows.find(r => r.label === 'Belum Diisi').total} belum diisi JK` : 'Data JK lengkap'}</div>
+                            </div>
+                            <div class="dash-mini-kpi" style="background:${pensiunBadgeCnt > 0 ? '#fef2f2' : '#f0fdf4'}; border-color:${pensiunBadgeCnt > 0 ? '#fecaca' : '#bbf7d0'}; cursor:pointer;" onclick="Curriculum.switchDashboardPtkTab('pensiun')">
+                                <div class="lbl" style="color:${pensiunBadgeCnt > 0 ? '#b91c1c' : '#15803d'};">Pensiun &amp; H-6 Bulan</div>
+                                <div class="val" style="color:${pensiunBadgeCnt > 0 ? '#b91c1c' : '#15803d'};">${pensiunData.h_min_6_count || 0} <span style="font-size:0.8rem;font-weight:600;">H-6 Bln</span></div>
+                                <div class="sub">Th ${pensiunData.tahun_berjalan}: ${pensiunData.tahun_berjalan_count || 0} • Lewat: ${pensiunData.lewat_batas_count || 0}</div>
+                            </div>
+                        </div>
+
+                        <div class="dash-ptk-tabs">
+                            <button type="button" class="dash-ptk-tab ${activePtkTab === 'overview' ? 'active' : ''}" data-ptk-tab="overview" onclick="Curriculum.switchDashboardPtkTab('overview')">📋 Kepegawaian, Sertifikasi &amp; Ijazah</button>
+                            <button type="button" class="dash-ptk-tab ${activePtkTab === 'tupoksi' ? 'active' : ''}" data-ptk-tab="tupoksi" onclick="Curriculum.switchDashboardPtkTab('tupoksi')">🧩 Tupoksi &amp; Gender (P / TK)</button>
+                            <button type="button" class="dash-ptk-tab ${activePtkTab === 'usia_tmt' ? 'active' : ''}" data-ptk-tab="usia_tmt" onclick="Curriculum.switchDashboardPtkTab('usia_tmt')">⏳ Sebaran Umur &amp; TMT</button>
+                            <button type="button" class="dash-ptk-tab ${activePtkTab === 'pensiun' ? 'active' : ''}" data-ptk-tab="pensiun" onclick="Curriculum.switchDashboardPtkTab('pensiun')">📅 Pensiun ${pensiunData.tahun_berjalan} &amp; H-6 Bulan ${pensiunBadgeCnt > 0 ? `<span class="badge badge-danger" style="padding:1px 6px;font-size:0.68rem;">${pensiunBadgeCnt}</span>` : ''}</button>
+                        </div>
+
+                        <!-- PANEL 1: KEPEGAWAIAN, SERTIFIKASI & IJAZAH -->
+                        <div class="dash-ptk-panel" data-ptk-panel="overview" style="display:${activePtkTab === 'overview' ? 'block' : 'none'};">
+                            <div class="dash-split-3">
+                                <div class="dash-subbox">
+                                    <div class="dash-subbox-title">
+                                        <span>🏷️ Jenis Kepegawaian (GTT/GTY/PTT/PTY)</span>
+                                    </div>
+                                    <div id="chartPtkKepegawaian" style="height:210px;"></div>
+                                    <div style="margin-top:8px;">
+                                        ${this._renderDashBarList(ptkStats.per_kepegawaian, ptkStats.total_ptk, r => (r.label === 'GTY' || r.label === 'GTT') ? '#4f46e5' : ((r.label === 'PTY' || r.label === 'PTT') ? '#d97706' : '#64748b'))}
+                                    </div>
+                                </div>
+                                <div class="dash-subbox">
+                                    <div class="dash-subbox-title">
+                                        <span>🏅 Status Sertifikasi / TPG</span>
+                                    </div>
+                                    ${this._renderDashBarList(ptkStats.per_sertifikasi, ptkStats.total_ptk, r => r.label.includes('Sudah') ? '#10b981' : '#f59e0b')}
+                                    <hr style="border:none; border-top:1px dashed #cbd5e1; margin:14px 0;">
+                                    <div class="dash-subbox-title">
+                                        <span>⚤ Jenis Kelamin PTK</span>
+                                    </div>
+                                    ${this._renderDashBarList(ptkStats.per_jenis_kelamin, ptkStats.total_ptk, r => r.kode === 'L' ? '#2563eb' : (r.kode === 'P' ? '#ec4899' : '#94a3b8'))}
+                                </div>
+                                <div class="dash-subbox">
+                                    <div class="dash-subbox-title">
+                                        <span>📜 Ijazah Terakhir</span>
+                                    </div>
+                                    ${this._renderDashBarList(ptkStats.per_ijazah, ptkStats.total_ptk, () => '#7c3aed')}
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- PANEL 2: TUPOKSI & KATEGORI PTK -->
+                        <div class="dash-ptk-panel" data-ptk-panel="tupoksi" style="display:${activePtkTab === 'tupoksi' ? 'block' : 'none'};">
+                            <div class="dash-split-2">
+                                <div class="dash-subbox">
+                                    <div class="dash-subbox-title">
+                                        <span>🧩 Rincian PTK per Tupoksi (Pendidik vs Tenaga Kependidikan)</span>
+                                    </div>
+                                    ${tupoksiTableHtml}
+                                </div>
+                                <div class="dash-subbox">
+                                    <div class="dash-subbox-title">
+                                        <span>📌 Pemetaan Kategori PTK</span>
+                                    </div>
+                                    ${this._renderDashBarList(ptkStats.per_kategori, ptkStats.total_ptk, r => r.kode === 'P' ? '#4f46e5' : (r.kode === 'TK' ? '#d97706' : '#ef4444'))}
+                                    <div style="margin-top:14px; background:#ffffff; border:1px dashed #cbd5e1; border-radius:10px; padding:11px; font-size:0.76rem; color:#475569; line-height:1.5;">
+                                        <strong>Acuan Pemetaan PTK:</strong><br>
+                                        • <strong>P (Pendidik):</strong> Guru / Pengajar / Wali Kelas / Kepala Sekolah / Waka / Guru BK<br>
+                                        • <strong>TK (Tenaga Kependidikan):</strong> TU, IT-Support, Pustakawan, Tukang Kebun, Satpam, Tenaga Kebersihan
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- PANEL 3: UMUR & TMT -->
+                        <div class="dash-ptk-panel" data-ptk-panel="usia_tmt" style="display:${activePtkTab === 'usia_tmt' ? 'block' : 'none'};">
+                            <div class="dash-split-2">
+                                <div class="dash-subbox">
+                                    <div class="dash-subbox-title">
+                                        <span>🎂 Sebaran Umur PTK</span>
+                                    </div>
+                                    <div id="chartPtkUmur" style="height:225px;"></div>
+                                    <div style="margin-top:10px;">
+                                        ${this._renderDashBarList((ptkStats.per_umur || []).filter(r => r.total > 0 || r.label === '58 - 59 Tahun' || r.label === '>= 60 Tahun'), ptkStats.total_ptk, () => '#0ea5e9')}
+                                    </div>
+                                </div>
+                                <div class="dash-subbox">
+                                    <div class="dash-subbox-title">
+                                        <span>🗓️ Masa Kerja (TMT) &amp; Tahun Masuk TMT</span>
+                                    </div>
+                                    ${this._renderDashBarList(ptkStats.per_tmt_masa_kerja, ptkStats.total_ptk, () => '#059669')}
+                                    <hr style="border:none; border-top:1px dashed #cbd5e1; margin:14px 0;">
+                                    <div class="dash-subbox-title">
+                                        <span>📆 Tahun TMT</span>
+                                    </div>
+                                    <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                                        ${(ptkStats.per_tmt_tahun || []).map(ty => `
+                                            <span class="badge badge-info" style="font-size:0.75rem; padding:4px 9px;">${this.escapeHtml(ty.label)}: <strong>${ty.total}</strong></span>
+                                        `).join('') || '<span style="font-size:0.8rem;color:#94a3b8;">Belum ada data TMT.</span>'}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- PANEL 4: MONITORING PENSIUN -->
+                        <div class="dash-ptk-panel" data-ptk-panel="pensiun" style="display:${activePtkTab === 'pensiun' ? 'block' : 'none'};">
+                            <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:11px 14px; margin-bottom:12px; font-size:0.78rem; color:#92400e; display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px;">
+                                <span>⚖️ <strong>Ketentuan Batas Usia Pensiun:</strong> GTT / GTY = <strong>60 Tahun</strong> • PTT / PTY = <strong>58 Tahun</strong> (dihitung dari Tanggal Lahir, dipantau tahun berjalan ${pensiunData.tahun_berjalan} &amp; <strong>6 bulan sebelumnya</strong>).</span>
+                                ${pensiunData.tanpa_tgl_lahir_count > 0 ? `<span style="color:#b91c1c;font-weight:700;">⚠️ ${pensiunData.tanpa_tgl_lahir_count} PTK belum mengisi Tgl Lahir</span>` : ''}
+                            </div>
+                            ${pensiunTableHtml}
+                        </div>
+                    </div>
+                </div>
+            `;
+
             // Main Dashboard HTML Assembly
             $container.html(`
                 <!-- HERO BANNER -->
@@ -1357,16 +1782,16 @@ const Curriculum = {
 
                 <!-- 8-CARD SUMMARY STATS KPI GRID -->
                 <div class="dash-stats-grid">
-                    <!-- 1. GURU -->
+                    <!-- 1. GURU / PTK -->
                     <div class="dash-stat-card fade-in" style="animation-delay:0.02s;">
                         <div class="dash-stat-header">
                             <div class="dash-stat-icon" style="background:#f5f3ff; color:#7c3aed;">👨‍🏫</div>
                             <span class="badge badge-primary" style="font-size:0.72rem;">Aktif</span>
                         </div>
-                        <div class="dash-stat-num">${summary.total_guru || 0}</div>
-                        <div class="dash-stat-label">Total Guru Pengajar</div>
+                        <div class="dash-stat-num">${summary.total_ptk ?? summary.total_guru ?? 0}</div>
+                        <div class="dash-stat-label">Total PTK Aktif</div>
                         <div class="dash-stat-footer">
-                            <span>👥 Terdaftar di sistem portal</span>
+                            <span>P (Guru): <strong>${summary.total_pendidik || 0}</strong> • TK (Tendik): <strong>${summary.total_tenaga_kependidikan || 0}</strong></span>
                         </div>
                     </div>
 
@@ -1379,7 +1804,7 @@ const Curriculum = {
                         <div class="dash-stat-num">${summary.total_kelas || 0}</div>
                         <div class="dash-stat-label">Rombongan Belajar</div>
                         <div class="dash-stat-footer">
-                            <span>🎓 ${summary.total_siswa || 0} Total Siswa</span>
+                            <span>🎓 ${summary.total_siswa || 0} Siswa (L: ${studentStats.laki_laki || 0} • P: ${studentStats.perempuan || 0})</span>
                         </div>
                     </div>
 
@@ -1415,25 +1840,25 @@ const Curriculum = {
                             <div class="dash-stat-icon" style="background:#f0fdf4; color:#16a34a;">🎒</div>
                             <span class="badge badge-success" style="font-size:0.72rem;">${absensiSiswa.month.rate}% Kehadiran</span>
                         </div>
-                        <div class="dash-stat-num" style="color:#16a34a;">${absensiSiswa.today.hadir || 0}</div>
-                        <div class="dash-stat-label">Siswa Hadir Hari Ini</div>
+                        <div class="dash-stat-num" style="color:#16a34a;">${(absensiSiswa.today.hadir || 0) + (absensiSiswa.today.terlambat || 0)}</div>
+                        <div class="dash-stat-label">Siswa Masuk Hari Ini</div>
                         <div class="dash-stat-footer">
-                            <span>S: ${absensiSiswa.today.sakit} • I: ${absensiSiswa.today.izin} • A: ${absensiSiswa.today.alpha}</span>
+                            <span>H:${absensiSiswa.today.hadir} • T:${absensiSiswa.today.terlambat || 0} • S:${absensiSiswa.today.sakit} • I:${absensiSiswa.today.izin} • A:${absensiSiswa.today.alpha}</span>
                         </div>
                     </div>
 
-                    <!-- 6. PRESENSI GURU -->
+                    <!-- 6. PRESENSI GURU / PTK -->
                     <div class="dash-stat-card fade-in" style="animation-delay:0.17s;">
                         <div class="dash-stat-header">
                             <div class="dash-stat-icon" style="background:#fef3c7; color:#d97706;">👔</div>
                             <span class="badge ${absensiGuru.sakit + absensiGuru.izin + absensiGuru.alpha > 0 ? 'badge-danger' : 'badge-success'}" style="font-size:0.72rem;">
-                                ${absensiGuru.sakit + absensiGuru.izin + absensiGuru.alpha > 0 ? `${absensiGuru.sakit + absensiGuru.izin + absensiGuru.alpha} Berhalangan` : 'Lengkap'}
+                                ${absensiGuru.sakit + absensiGuru.izin + absensiGuru.alpha > 0 ? `${absensiGuru.sakit + absensiGuru.izin + absensiGuru.alpha} Berhalangan` : 'Terkendali'}
                             </span>
                         </div>
-                        <div class="dash-stat-num">${absensiGuru.hadir || 0}</div>
-                        <div class="dash-stat-label">Guru Hadir Hari Ini</div>
+                        <div class="dash-stat-num">${(absensiGuru.hadir || 0) + (absensiGuru.terlambat || 0)}</div>
+                        <div class="dash-stat-label">PTK Masuk Hari Ini</div>
                         <div class="dash-stat-footer">
-                            <span>S: ${absensiGuru.sakit} • I: ${absensiGuru.izin} • A: ${absensiGuru.alpha}</span>
+                            <span>H:${absensiGuru.hadir || 0} • T:${absensiGuru.terlambat || 0} • S:${absensiGuru.sakit || 0} • I:${absensiGuru.izin || 0} • A:${absensiGuru.alpha || 0}</span>
                         </div>
                     </div>
 
@@ -1464,6 +1889,12 @@ const Curriculum = {
                             <span>✅ ${docStats.approved || 0} Disetujui (${docStats.total > 0 ? Math.round((docStats.approved / docStats.total) * 100) : 0}%)</span>
                         </div>
                     </div>
+                </div>
+
+                <!-- STATISTIK DEMOGRAFI MURID & PTK (PENDIDIK / TENAGA KEPENDIDIKAN) -->
+                <div class="dash-section-stack">
+                    ${studentStatsSectionHtml}
+                    ${ptkStatsSectionHtml}
                 </div>
 
                 <!-- MAIN TWO-COLUMN CONTENT GRID -->
@@ -1626,18 +2057,22 @@ const Curriculum = {
                                 </button>
                             </div>
                             <div class="dash-card-body">
-                                <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; text-align:center;">
+                                <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; text-align:center;">
                                     <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:10px 6px;">
                                         <div style="font-size:1.25rem; font-weight:800; color:#15803d;">${absensiGuru.hadir || 0}</div>
                                         <div style="font-size:0.72rem; color:#166534; font-weight:600;">Hadir</div>
+                                    </div>
+                                    <div style="background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:10px 6px;">
+                                        <div style="font-size:1.25rem; font-weight:800; color:#c2410c;">${absensiGuru.terlambat || 0}</div>
+                                        <div style="font-size:0.72rem; color:#9a3412; font-weight:600;">Terlambat</div>
                                     </div>
                                     <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px 6px;">
                                         <div style="font-size:1.25rem; font-weight:800; color:#1d4ed8;">${absensiGuru.sakit || 0}</div>
                                         <div style="font-size:0.72rem; color:#1e40af; font-weight:600;">Sakit</div>
                                     </div>
                                     <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:10px 6px;">
-                                        <div style="font-size:1.25rem; font-weight:800; color:#b45309;">${absensiGuru.izin || 0}</div>
-                                        <div style="font-size:0.72rem; color:#92400e; font-weight:600;">Izin</div>
+                                        <div style="font-size:1.25rem; font-weight:800; color:#b45309;">${(absensiGuru.izin || 0) + (absensiGuru.alpha || 0)}</div>
+                                        <div style="font-size:0.72rem; color:#92400e; font-weight:600;">Izin / A</div>
                                     </div>
                                 </div>
                                 ${guruPresensiHtml}
@@ -1692,13 +2127,43 @@ const Curriculum = {
                 </div>
             `);
 
-            // Initialize ApexChart
+            // Initialize ApexCharts
             setTimeout(() => {
+                // 1. Grafik Sebaran Umur Murid
+                const stuAgeEl = document.querySelector('#chartStudentAge');
+                if (window.ApexCharts && stuAgeEl && studentAgeRows.length) {
+                    this._destroyDashChart('stuAge');
+                    const stuChart = new ApexCharts(stuAgeEl, {
+                        series: [
+                            { name: 'Laki-laki', data: studentAgeRows.map(u => u.laki_laki || 0) },
+                            { name: 'Perempuan', data: studentAgeRows.map(u => u.perempuan || 0) }
+                        ],
+                        chart: { type: 'bar', stacked: true, height: 175, toolbar: { show: false }, fontFamily: 'Inter, sans-serif' },
+                        colors: ['#2563eb', '#ec4899'],
+                        plotOptions: { bar: { borderRadius: 4, columnWidth: '52%' } },
+                        dataLabels: { enabled: false },
+                        xaxis: { categories: studentAgeRows.map(u => u.umur !== null ? `${u.umur} th` : 'N/A'), style: { fontSize: '10px' } },
+                        yaxis: { labels: { formatter: v => Math.round(v) } },
+                        legend: { position: 'top', fontSize: '11px' }
+                    });
+                    this._dashCharts.stuAge = stuChart;
+                    stuChart.render();
+                }
+
+                // 2. Grafik PTK aktif pada tab yang terbuka
+                if (activePtkTab === 'overview') {
+                    this._renderPtkKepegawaianChart(ptkStats);
+                } else if (activePtkTab === 'usia_tmt') {
+                    this._renderPtkUmurChart(ptkStats);
+                }
+
+                // 3. Grafik Keterlambatan 7 Hari Terakhir
                 const chartEl = document.querySelector('#chartKeterlambatan');
                 if (window.ApexCharts && chartEl) {
+                    this._destroyDashChart('lateness');
                     const categories = latenessChartData.map(d => {
-                        const date = new Date(d.tanggal);
-                        return date.getDate() + '/' + (date.getMonth() + 1);
+                        const parts = String(d.tanggal || '').split('-');
+                        return parts.length === 3 ? (parseInt(parts[2], 10) + '/' + parseInt(parts[1], 10)) : d.tanggal;
                     });
                     const siswaData = latenessChartData.map(d => d.siswa);
                     const guruData = latenessChartData.map(d => d.guru);
@@ -1740,7 +2205,8 @@ const Curriculum = {
                         yaxis: {
                             title: {
                                 text: 'Jumlah Terlambat'
-                            }
+                            },
+                            labels: { formatter: v => Math.round(v) }
                         },
                         fill: {
                             opacity: 1
@@ -1748,18 +2214,24 @@ const Curriculum = {
                         tooltip: {
                             y: {
                                 formatter: function (val) {
-                                    return val + " orang"
+                                    return val + " orang";
                                 }
                             }
                         }
                     };
 
                     const chart = new ApexCharts(chartEl, options);
+                    this._dashCharts.lateness = chart;
                     chart.render();
                 }
             }, 100);
+        };
 
-        });
+        if (opts.prefetchedRes) {
+            applyDashboardRes(opts.prefetchedRes);
+        } else {
+            this.api('dashboard.php?action=stats').done(applyDashboardRes);
+        }
     },
 
     // ==================== KELAS VIEW ====================

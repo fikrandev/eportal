@@ -81,13 +81,88 @@ function mig_ensure_absensi_sumber(PDO $pdo, bool $forceAddIfMissing = true): bo
 }
 }
 
+if (!function_exists('ptk_classify_kategori')) {
+function ptk_classify_kategori(?string $explicitKategori = null, ?string $tupoksi = '', ?string $jabatan = ''): string {
+    $exp = strtolower(trim((string)$explicitKategori));
+    if ($exp === 'pendidik' || $exp === 'p') return 'Pendidik';
+    if ($exp === 'tenaga kependidikan' || $exp === 'tk' || $exp === 'tenaga_kependidikan') return 'Tenaga Kependidikan';
+
+    $classifyText = static function (string $text): string {
+        $t = strtolower(trim($text));
+        if ($t === '' || $t === '-') return '';
+        if (preg_match('/\b(tenaga\s+kependidikan|tata\s+usaha|tu|it[\s\-_]*support|teknisi|pustakawan|perpustakaan|tukan[g]?\s*keb[ou]n|kebun|kebon|satpam|security|keamanan|penjaga|tenaga\s+kebersihan|kebersihan|cleaning|office\s+boy|ob|laboran|bendahara|administrasi|operator|staf|staff|sopir|driver)\b/i', $t) && strpos($t, 'guru') === false) {
+            return 'Tenaga Kependidikan';
+        }
+        if (preg_match('/\b(guru|pendidik|pengajar|wali\s*kelas|kepala\s*sekolah|kepsek|wakil\s*kepala|waka|wakasek|konselor|dosen|ustad[z]?(?:ah)?)\b/i', $t) || strpos($t, 'guru') !== false) {
+            return 'Pendidik';
+        }
+        return '';
+    };
+
+    $byTupoksi = $classifyText((string)$tupoksi);
+    if ($byTupoksi !== '') return $byTupoksi;
+
+    $byJabatan = $classifyText((string)$jabatan);
+    if ($byJabatan !== '') return $byJabatan;
+
+    return 'Belum Dipetakan';
+}
+}
+
+if (!function_exists('mig_ensure_users_ptk_columns')) {
+function mig_ensure_users_ptk_columns(PDO $pdo, bool $force = false): bool {
+    static $done = false;
+    if ($done && !$force) return true;
+    if (!$force && function_exists('get_setting') && get_setting('users_ptk_schema_ready', '') === '1') {
+        $done = true;
+        return true;
+    }
+
+    try {
+        if (!mig_has_column($pdo, 'users', 'jenis_kelamin')) {
+            $pdo->exec("ALTER TABLE `users` ADD COLUMN `jenis_kelamin` ENUM('L','P') NULL DEFAULT NULL AFTER `nama_lengkap`");
+        }
+        if (!mig_has_column($pdo, 'users', 'kategori_ptk')) {
+            $pdo->exec("ALTER TABLE `users` ADD COLUMN `kategori_ptk` ENUM('Pendidik','Tenaga Kependidikan') NULL DEFAULT NULL AFTER `tupoksi`");
+        }
+        if (!mig_has_column($pdo, 'users', 'ijazah_terakhir')) {
+            $pdo->exec("ALTER TABLE `users` ADD COLUMN `ijazah_terakhir` VARCHAR(50) NULL DEFAULT NULL AFTER `status_guru`");
+        }
+
+        // Backfill kategori_ptk for existing guru/PTK rows whose kategori_ptk is still NULL
+        $stmtUnmapped = $pdo->query("SELECT id, tupoksi, jabatan FROM `users` WHERE `role` = 'guru' AND `kategori_ptk` IS NULL");
+        if ($stmtUnmapped) {
+            $upd = $pdo->prepare("UPDATE `users` SET `kategori_ptk` = ? WHERE `id` = ?");
+            while ($r = $stmtUnmapped->fetch(PDO::FETCH_ASSOC)) {
+                $kat = ptk_classify_kategori(null, $r['tupoksi'] ?? '', $r['jabatan'] ?? '');
+                if ($kat === 'Pendidik' || $kat === 'Tenaga Kependidikan') {
+                    $upd->execute([$kat, (int)$r['id']]);
+                }
+            }
+        }
+
+        $ok = mig_has_column($pdo, 'users', 'jenis_kelamin')
+            && mig_has_column($pdo, 'users', 'kategori_ptk')
+            && mig_has_column($pdo, 'users', 'ijazah_terakhir');
+        if ($ok && function_exists('upsert_setting')) {
+            upsert_setting('users_ptk_schema_ready', '1', 'text', 'Flag kolom profil PTK pada tabel users');
+        }
+        $done = $ok;
+        return $ok;
+    } catch (Exception $e) {
+        error_log('mig_ensure_users_ptk_columns: ' . $e->getMessage());
+        return false;
+    }
+}
+}
+
 if (!function_exists('run_auto_migrations')) {
 function run_auto_migrations() {
     static $ran = false;
     if ($ran) return;
     $ran = true;
 
-    $target_version = 32;
+    $target_version = 33;
     
     // 1. Get current version (default to 0 if not set or if table settings doesn't exist yet)
     $current_version = 0;
@@ -1503,6 +1578,15 @@ function run_auto_migrations() {
             $pdo->exec("UPDATE `acad_roles_def` SET `deskripsi` = REPLACE(`deskripsi`, 'E-Curriculum', 'E-Academic') WHERE `deskripsi` LIKE '%E-Curriculum%'");
         } catch (Exception $e) {
             error_log('Migration v32 error: ' . $e->getMessage());
+        }
+    }
+
+    // Version 33: Ensure PTK profile columns (jenis_kelamin, kategori_ptk, ijazah_terakhir) on users table
+    if ($current_version < 33) {
+        try {
+            mig_ensure_users_ptk_columns($pdo, true);
+        } catch (Exception $e) {
+            error_log('Migration v33 error: ' . $e->getMessage());
         }
     }
 

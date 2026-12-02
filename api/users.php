@@ -4,6 +4,7 @@
  * CRUD operations for user management (Superadmin only)
  */
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/migration_helper.php';
 
 function portal_users_sync_downstream(): void {
     try {
@@ -72,6 +73,7 @@ function listUsers() {
     $excludeGuru = isset($_GET['exclude_guru']) ? (int)$_GET['exclude_guru'] : 0;
 
     try {
+        mig_ensure_users_ptk_columns(db());
         $where = "WHERE 1=1";
         $params = [];
 
@@ -90,8 +92,14 @@ function listUsers() {
             $where .= " AND role != 'guru'";
         }
 
-        $query = "SELECT id, username, kode_guru, nama_lengkap, nik, email, no_hp, tempat_lahir, tgl_lahir, tupoksi, jabatan, mapel, status_guru, tpg, tmt, role, avatar, status, last_login, created_at FROM users {$where} ORDER BY created_at DESC";
+        $query = "SELECT id, username, kode_guru, nama_lengkap, jenis_kelamin, nik, email, no_hp, tempat_lahir, tgl_lahir, tupoksi, kategori_ptk, jabatan, mapel, status_guru, ijazah_terakhir, tpg, tmt, role, avatar, status, last_login, created_at FROM users {$where} ORDER BY created_at DESC";
         $result = paginate($query, $params, $page, $perPage, 5000);
+        if (!empty($result['data']) && is_array($result['data'])) {
+            foreach ($result['data'] as &$row) {
+                $row['kategori_ptk_resolved'] = ptk_classify_kategori($row['kategori_ptk'] ?? null, $row['tupoksi'] ?? '', $row['jabatan'] ?? '');
+            }
+            unset($row);
+        }
 
         json_response(200, true, 'Data user berhasil dimuat.', $result);
     } catch (PDOException $e) {
@@ -135,13 +143,15 @@ function getUser() {
     }
 
     try {
-        $stmt = db()->prepare("SELECT id, username, kode_guru, nama_lengkap, nik, email, no_hp, tempat_lahir, tgl_lahir, tupoksi, jabatan, mapel, status_guru, tpg, tmt, role, avatar, status, last_login, created_at FROM users WHERE id = ?");
+        mig_ensure_users_ptk_columns(db());
+        $stmt = db()->prepare("SELECT id, username, kode_guru, nama_lengkap, jenis_kelamin, nik, email, no_hp, tempat_lahir, tgl_lahir, tupoksi, kategori_ptk, jabatan, mapel, status_guru, ijazah_terakhir, tpg, tmt, role, avatar, status, last_login, created_at FROM users WHERE id = ?");
         $stmt->execute([$id]);
         $user = $stmt->fetch();
 
         if (!$user) {
             json_response(404, false, 'User tidak ditemukan.');
         }
+        $user['kategori_ptk_resolved'] = ptk_classify_kategori($user['kategori_ptk'] ?? null, $user['tupoksi'] ?? '', $user['jabatan'] ?? '');
 
         json_response(200, true, 'Data user.', $user);
     } catch (PDOException $e) {
@@ -160,9 +170,11 @@ function createUser() {
     }
 
     $input = $_POST ?: get_input();
+    mig_ensure_users_ptk_columns(db());
     $username = isset($input['username']) ? sanitize($input['username']) : '';
     $password = isset($input['password']) ? $input['password'] : '';
     $namaLengkap = isset($input['nama_lengkap']) ? sanitize($input['nama_lengkap']) : '';
+    $jenisKelamin = normalize_user_gender($input['jenis_kelamin'] ?? null);
     $nik = isset($input['nik']) ? sanitize($input['nik']) : '';
     $email = isset($input['email']) ? strtolower(sanitize($input['email'])) : '';
     $no_hp = isset($input['no_hp']) ? sanitize($input['no_hp']) : '';
@@ -170,8 +182,10 @@ function createUser() {
     $tglLahir = normalize_user_date($input['tgl_lahir'] ?? null);
     $tupoksi = isset($input['tupoksi']) ? sanitize($input['tupoksi']) : '';
     $jabatan = isset($input['jabatan']) ? sanitize($input['jabatan']) : '';
+    $kategoriPtk = normalize_user_kategori_ptk($input['kategori_ptk'] ?? null, $tupoksi, $jabatan);
     $mapel = isset($input['mapel']) ? sanitize($input['mapel']) : '';
     $statusGuru = isset($input['status_guru']) ? sanitize($input['status_guru']) : '';
+    $ijazahTerakhir = normalize_user_ijazah($input['ijazah_terakhir'] ?? null);
     $tpg = normalize_tpg($input['tpg'] ?? 'Tidak');
     $tmt = normalize_user_date($input['tmt'] ?? null);
     $role = isset($input['role']) ? sanitize($input['role']) : 'user';
@@ -235,10 +249,10 @@ function createUser() {
         }
 
         $stmt = db()->prepare("
-            INSERT INTO users (username, kode_guru, password, nama_lengkap, nik, email, no_hp, tempat_lahir, tgl_lahir, tupoksi, jabatan, mapel, status_guru, tpg, tmt, role, avatar)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO users (username, kode_guru, password, nama_lengkap, jenis_kelamin, nik, email, no_hp, tempat_lahir, tgl_lahir, tupoksi, kategori_ptk, jabatan, mapel, status_guru, ijazah_terakhir, tpg, tmt, role, avatar)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
-        $stmt->execute([$username, $kode_guru, $hashedPassword, $namaLengkap, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $jabatan, $mapel, $statusGuru, $tpg, $tmt, $role, $avatarPath]);
+        $stmt->execute([$username, $kode_guru, $hashedPassword, $namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $avatarPath]);
         $newId = db()->lastInsertId();
         if ($role === 'guru') {
             portal_users_sync_downstream();
@@ -263,6 +277,7 @@ function updateUser() {
     }
 
     $input = $_POST ?: get_input();
+    mig_ensure_users_ptk_columns(db());
     $id = isset($input['id']) ? (int)$input['id'] : 0;
     
     if ($id <= 0) {
@@ -277,6 +292,7 @@ function updateUser() {
     }
 
     $namaLengkap = isset($input['nama_lengkap']) ? sanitize($input['nama_lengkap']) : '';
+    $jenisKelamin = normalize_user_gender($input['jenis_kelamin'] ?? null);
     $nik = isset($input['nik']) ? sanitize($input['nik']) : '';
     $email = isset($input['email']) ? strtolower(sanitize($input['email'])) : '';
     $no_hp = isset($input['no_hp']) ? sanitize($input['no_hp']) : '';
@@ -284,8 +300,10 @@ function updateUser() {
     $tglLahir = normalize_user_date($input['tgl_lahir'] ?? null);
     $tupoksi = isset($input['tupoksi']) ? sanitize($input['tupoksi']) : '';
     $jabatan = isset($input['jabatan']) ? sanitize($input['jabatan']) : '';
+    $kategoriPtk = normalize_user_kategori_ptk($input['kategori_ptk'] ?? null, $tupoksi, $jabatan);
     $mapel = isset($input['mapel']) ? sanitize($input['mapel']) : '';
     $statusGuru = isset($input['status_guru']) ? sanitize($input['status_guru']) : '';
+    $ijazahTerakhir = normalize_user_ijazah($input['ijazah_terakhir'] ?? null);
     $tpg = normalize_tpg($input['tpg'] ?? 'Tidak');
     $tmt = normalize_user_date($input['tmt'] ?? null);
     $role = isset($input['role']) ? sanitize($input['role']) : $targetUser['role'];
@@ -330,30 +348,30 @@ function updateUser() {
         if (!empty($input['password'])) {
             if ($avatarPath !== null) {
                 $stmt = db()->prepare("
-                    UPDATE users SET nama_lengkap = ?, nik = ?, email = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, jabatan = ?, mapel = ?, status_guru = ?, tpg = ?, tmt = ?, role = ?, status = ?, password = ?, avatar = ?
+                    UPDATE users SET nama_lengkap = ?, jenis_kelamin = ?, nik = ?, email = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, kategori_ptk = ?, jabatan = ?, mapel = ?, status_guru = ?, ijazah_terakhir = ?, tpg = ?, tmt = ?, role = ?, status = ?, password = ?, avatar = ?
                     WHERE id = ?
                 ");
-                $stmt->execute([$namaLengkap, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $jabatan, $mapel, $statusGuru, $tpg, $tmt, $role, $status, $hashedPassword, $avatarPath, $id]);
+                $stmt->execute([$namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $status, $hashedPassword, $avatarPath, $id]);
             } else {
                 $stmt = db()->prepare("
-                    UPDATE users SET nama_lengkap = ?, nik = ?, email = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, jabatan = ?, mapel = ?, status_guru = ?, tpg = ?, tmt = ?, role = ?, status = ?, password = ?
+                    UPDATE users SET nama_lengkap = ?, jenis_kelamin = ?, nik = ?, email = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, kategori_ptk = ?, jabatan = ?, mapel = ?, status_guru = ?, ijazah_terakhir = ?, tpg = ?, tmt = ?, role = ?, status = ?, password = ?
                     WHERE id = ?
                 ");
-                $stmt->execute([$namaLengkap, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $jabatan, $mapel, $statusGuru, $tpg, $tmt, $role, $status, $hashedPassword, $id]);
+                $stmt->execute([$namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $status, $hashedPassword, $id]);
             }
         } else {
             if ($avatarPath !== null) {
                 $stmt = db()->prepare("
-                    UPDATE users SET nama_lengkap = ?, nik = ?, email = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, jabatan = ?, mapel = ?, status_guru = ?, tpg = ?, tmt = ?, role = ?, status = ?, avatar = ?
+                    UPDATE users SET nama_lengkap = ?, jenis_kelamin = ?, nik = ?, email = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, kategori_ptk = ?, jabatan = ?, mapel = ?, status_guru = ?, ijazah_terakhir = ?, tpg = ?, tmt = ?, role = ?, status = ?, avatar = ?
                     WHERE id = ?
                 ");
-                $stmt->execute([$namaLengkap, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $jabatan, $mapel, $statusGuru, $tpg, $tmt, $role, $status, $avatarPath, $id]);
+                $stmt->execute([$namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $status, $avatarPath, $id]);
             } else {
                 $stmt = db()->prepare("
-                    UPDATE users SET nama_lengkap = ?, nik = ?, email = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, jabatan = ?, mapel = ?, status_guru = ?, tpg = ?, tmt = ?, role = ?, status = ?
+                    UPDATE users SET nama_lengkap = ?, jenis_kelamin = ?, nik = ?, email = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, kategori_ptk = ?, jabatan = ?, mapel = ?, status_guru = ?, ijazah_terakhir = ?, tpg = ?, tmt = ?, role = ?, status = ?
                     WHERE id = ?
                 ");
-                $stmt->execute([$namaLengkap, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $jabatan, $mapel, $statusGuru, $tpg, $tmt, $role, $status, $id]);
+                $stmt->execute([$namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $status, $id]);
             }
         }
 
@@ -390,6 +408,32 @@ function normalize_user_date($value) {
 function normalize_tpg($value) {
     $value = strtolower(trim((string)$value));
     return in_array($value, ['ya', 'y', 'yes', '1', 'true']) ? 'Ya' : 'Tidak';
+}
+
+function normalize_user_gender($value) {
+    $v = strtoupper(trim((string)$value));
+    if ($v === '') return null;
+    if (in_array($v, ['L', 'LAKI-LAKI', 'LAKI', 'PRIA', 'M', 'MALE'], true) || strpos($v, 'LAKI') !== false) return 'L';
+    if (in_array($v, ['P', 'PEREMPUAN', 'WANITA', 'W', 'F', 'FEMALE'], true) || strpos($v, 'PEREMPUAN') !== false || strpos($v, 'WANITA') !== false) return 'P';
+    return null;
+}
+
+function normalize_user_kategori_ptk($value, $tupoksi = '', $jabatan = '') {
+    $kat = ptk_classify_kategori($value !== null ? (string)$value : null, (string)$tupoksi, (string)$jabatan);
+    return in_array($kat, ['Pendidik', 'Tenaga Kependidikan'], true) ? $kat : null;
+}
+
+function normalize_user_ijazah($value) {
+    $v = trim((string)$value);
+    if ($v === '' || $v === '-') return null;
+    $upper = strtoupper(str_replace([' ', '.'], '', $v));
+    $map = [
+        'SD' => 'SD', 'SMP' => 'SMP', 'MTS' => 'SMP', 'SDSMP' => 'SD/SMP', 'SD/SMP' => 'SD/SMP',
+        'SMA' => 'SMA/SMK', 'SMK' => 'SMA/SMK', 'MA' => 'SMA/SMK', 'SLTA' => 'SMA/SMK', 'SMA/SMK' => 'SMA/SMK',
+        'D1' => 'D1', 'D2' => 'D2', 'D3' => 'D3', 'D4' => 'D4/S1', 'S1' => 'D4/S1', 'D4/S1' => 'D4/S1', 'S1/D4' => 'D4/S1',
+        'S2' => 'S2', 'S3' => 'S3'
+    ];
+    return $map[$upper] ?? sanitize($v);
 }
 
 /**
