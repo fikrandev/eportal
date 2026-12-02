@@ -212,3 +212,42 @@ function perf_generate_token($perf_user_id) {
     return $token;
 }
 
+/**
+ * Fetch periode row by ID.
+ */
+function perf_get_periode(PDO $db, int $periode_id): ?array {
+    if ($periode_id <= 0) return null;
+    $stmt = $db->prepare("SELECT id, nama_periode, tahun_ajaran, semester, tgl_mulai, tgl_selesai, status, is_released FROM perf_periode WHERE id = ? LIMIT 1");
+    $stmt->execute([$periode_id]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
+
+/**
+ * Check whether a periode row has status 'selesai'.
+ */
+function perf_is_periode_finished(PDO $db, int $periode_id): bool {
+    $periode = perf_get_periode($db, $periode_id);
+    if (!$periode) return false;
+    return strtolower(trim((string)($periode['status'] ?? ''))) === 'selesai';
+}
+
+/**
+ * Enforce that a period exists and is NOT marked 'selesai' before mutating data.
+ * Responds with 404/403 JSON and exits when blocked.
+ */
+function perf_require_periode_not_finished(PDO $db, int $periode_id, string $customMessage = ''): array {
+    $periode = perf_get_periode($db, $periode_id);
+    if (!$periode) {
+        json_response(404, false, 'Periode penilaian tidak ditemukan.');
+    }
+    if (strtolower(trim((string)($periode['status'] ?? ''))) === 'selesai') {
+        $msg = $customMessage !== ''
+            ? $customMessage
+            : 'Periode penilaian sudah selesai dan terkunci. Tidak dapat dinilai maupun diubah.';
+        json_response(403, false, $msg);
+    }
+    return $periode;
+}
+
+

@@ -14,6 +14,7 @@ switch ($action) {
     case 'update': updatePeriode(); break;
     case 'delete': deletePeriode(); break;
     case 'activate': activatePeriode(); break;
+    case 'finish': finishPeriode(); break;
     case 'toggle_release': toggleRelease(); break;
     case 'get_active_year': getActiveYear(); break;
     case 'get_all_years': getAllYears(); break;
@@ -102,6 +103,8 @@ function updatePeriode() {
     $id = (int)($input['id'] ?? 0);
 
     try {
+        perf_require_periode_not_finished(db(), $id, 'Periode penilaian yang sudah selesai dan terkunci tidak dapat diubah.');
+
         $stmt = db()->prepare("
             UPDATE perf_periode SET nama_periode=?, tahun_ajaran=?, semester=?, tgl_mulai=?, tgl_selesai=?
             WHERE id=?
@@ -127,6 +130,8 @@ function deletePeriode() {
     $id = (int)($input['id'] ?? 0);
 
     try {
+        perf_require_periode_not_finished(db(), $id, 'Periode penilaian yang sudah selesai dan terkunci tidak dapat dihapus atau diubah.');
+
         // Clean related data
         db()->prepare("DELETE FROM perf_sampling WHERE periode_id = ?")->execute([$id]);
         db()->prepare("DELETE FROM perf_penugasan_sejawat WHERE periode_id = ?")->execute([$id]);
@@ -140,14 +145,36 @@ function deletePeriode() {
     }
 }
 
+function finishPeriode() {
+    perf_require_admin();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+    $input = get_input();
+    $id = (int)($input['id'] ?? 0);
+
+    try {
+        perf_require_periode_not_finished(db(), $id, 'Periode penilaian ini sudah berstatus selesai dan terkunci.');
+        $stmt = db()->prepare("UPDATE perf_periode SET status = 'selesai' WHERE id = ?");
+        $stmt->execute([$id]);
+        json_response(200, true, 'Periode penilaian berhasil diselesaikan dan dikunci. Penilaian serta pengaturan periode tidak dapat diubah lagi.');
+    } catch (PDOException $e) {
+        json_response(500, false, 'Error: ' . $e->getMessage());
+    }
+}
+
 function activatePeriode() {
     $auth = perf_require_admin();
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
     $input = get_input();
     $id = (int)($input['id'] ?? 0);
-    $status = sanitize($input['status'] ?? 'aktif');
+    $status = strtolower(trim(sanitize($input['status'] ?? 'aktif')));
+    if (!in_array($status, ['draft', 'aktif', 'selesai'], true)) {
+        json_response(400, false, 'Status periode tidak valid.');
+    }
 
     try {
+        // Finished periods are permanently locked and cannot be re-activated or edited
+        perf_require_periode_not_finished(db(), $id, 'Periode penilaian yang sudah selesai dan terkunci tidak dapat diaktifkan atau diubah lagi.');
+
         // If activating, deactivate others
         if ($status === 'aktif') {
             db()->exec("UPDATE perf_periode SET status = 'draft' WHERE status = 'aktif'");

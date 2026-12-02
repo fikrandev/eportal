@@ -1301,7 +1301,11 @@ if (!function_exists('perf_sync_ptk_siswa_from_jadwal')) {
 
         $periodIds = [];
         if ($periodeId !== null && $periodeId > 0) {
-            $periodIds[] = $periodeId;
+            $stmtChk = $db->prepare("SELECT id FROM perf_periode WHERE id = ? AND status != 'selesai' LIMIT 1");
+            $stmtChk->execute([$periodeId]);
+            if ($stmtChk->fetchColumn()) {
+                $periodIds[] = $periodeId;
+            }
         } else {
             $stmtPer = $db->query("SELECT id FROM perf_periode WHERE status IN ('aktif', 'draft')");
             $periodIds = array_map('intval', $stmtPer->fetchAll(PDO::FETCH_COLUMN));
@@ -1383,7 +1387,15 @@ if (!function_exists('perf_reconcile_all_jadwal_siswa')) {
 
         $periodIds = [];
         if ($periodeId !== null && $periodeId > 0) {
-            $periodIds[] = $periodeId;
+            try {
+                $stmtChk = $db->prepare("SELECT id FROM perf_periode WHERE id = ? AND status != 'selesai' LIMIT 1");
+                $stmtChk->execute([$periodeId]);
+                if ($stmtChk->fetchColumn()) {
+                    $periodIds[] = $periodeId;
+                }
+            } catch (Exception $e) {
+                return 0;
+            }
         } else {
             try {
                 $periodIds = array_map('intval', $db->query("SELECT id FROM perf_periode WHERE status IN ('aktif', 'draft')")->fetchAll(PDO::FETCH_COLUMN));

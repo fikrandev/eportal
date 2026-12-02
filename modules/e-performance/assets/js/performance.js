@@ -20,6 +20,35 @@ const Perf = {
         return name ? name.split(' ').map(n => n[0]).join('').toUpperCase().substring(0, 2) : '?';
     },
 
+    setPeriodeListCache(list) {
+        const arr = Array.isArray(list) ? list : [];
+        this.state.periodeData = arr;
+        this.state.periodesData = arr;
+        return arr;
+    },
+
+    getPeriodeById(id) {
+        const pid = id || this.state.selectedPeriodeId;
+        if (!pid) return null;
+        const list = this.state.periodeData || this.state.periodesData || [];
+        return list.find(p => String(p.id) === String(pid)) || null;
+    },
+
+    isPeriodeLocked(id) {
+        const p = this.getPeriodeById(id);
+        return Boolean(p && String(p.status || '').toLowerCase() === 'selesai');
+    },
+
+    renderLockedBanner(customMsg = '') {
+        const msg = customMsg || 'Periode penilaian ini telah <strong>Selesai</strong> dan terkunci permanen. Data tidak dapat dinilai maupun diubah lagi.';
+        return `
+            <div class="pf-locked-banner" style="background:#FEF2F2; border:1px solid #FECACA; color:#991B1B; border-radius:8px; padding:12px 16px; margin-bottom:16px; display:flex; align-items:center; gap:10px; font-size:13.5px;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2" style="flex-shrink:0;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <div>${msg}</div>
+            </div>
+        `;
+    },
+
     doLogout() {
         EModal.confirm({
             title: 'Logout',
@@ -341,14 +370,16 @@ const Perf = {
         this.api('penilaian.php?action=list_target&_t=' + Date.now(), {method: 'GET'}).done(res => {
             const data = res.data.targets ? res.data.targets : (res.data || []);
             const is_open = res.data.is_open !== false; // default true
+            const is_locked = Boolean(res.data.is_locked);
             const msg_tutup = res.data.msg || 'Periode Ditutup';
 
             if (!data.length) {
-                $('#targetContainer').html('<div class="pf-empty">Belum ada target penilaian untuk Anda di periode ini.</div>');
+                $('#targetContainer').html((is_locked ? this.renderLockedBanner() : '') + '<div class="pf-empty">Belum ada target penilaian untuk Anda di periode ini.</div>');
                 return;
             }
 
-            let html = '<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:16px;">';
+            let html = is_locked ? this.renderLockedBanner() : '';
+            html += '<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:16px;">';
             data.forEach(t => {
                 let badgeColor = t.target_type === 'Diri Sendiri' ? 'pf-badge-green' : (t.target_type === 'Teman Sejawat' ? 'pf-badge-blue' : 'pf-badge-purple');
                 
@@ -425,12 +456,13 @@ const Perf = {
             const q = res.data.questions || [];
             const a = res.data.answers || {};
             const pt = res.data.penilai_type || '';
+            const lockedOrReadOnly = Boolean(is_completed) || Boolean(res.data.is_locked) || res.data.is_open === false;
             
-            this.renderFormPenilaian(target_id, nama, jenis_ptk, pt, q, a, is_completed);
+            this.renderFormPenilaian(target_id, nama, jenis_ptk, pt, q, a, lockedOrReadOnly, Boolean(res.data.is_locked));
         });
     },
 
-    renderFormPenilaian(target_id, nama, jenis_ptk, penilai_type, questions, answers, is_completed = false) {
+    renderFormPenilaian(target_id, nama, jenis_ptk, penilai_type, questions, answers, is_completed = false, is_locked = false) {
         if(!questions.length) {
             EModal.alert('Kosong', 'Belum ada instrumen pertanyaan untuk Anda.');
             return;
@@ -453,6 +485,7 @@ const Perf = {
                 <button class="btn btn-outline" onclick="Perf.renderPenilaian($('#mainContent'))">← Kembali</button>
             </div>
             <div class="pf-card-body">
+                ${is_locked ? this.renderLockedBanner() : ''}
                 <form id="formPenilaian" data-target-id="${target_id}" data-penilai-type="${penilai_type}">
         `;
         
@@ -562,9 +595,9 @@ const Perf = {
                 EModal.alert('Gagal', res.message);
                 $('#btnSubmitForm').html('Simpan Penilaian').prop('disabled', false);
             }
-        }).fail(() => {
+        }).fail((xhr) => {
             $('#btnSubmitForm').html('Simpan Penilaian').prop('disabled', false);
-            EModal.alert('Error', 'Terjadi kesalahan jaringan.');
+            EModal.alert('Gagal', xhr.responseJSON?.message || 'Terjadi kesalahan jaringan.');
         });
     },
 
@@ -598,12 +631,14 @@ const Perf = {
             const tabs = data.tabs;
             const answers = data.answers;
             const periode_id = data.periode_id;
+            const isLocked = Boolean(data.is_locked);
 
             if (Object.keys(tabs).length === 0) {
-                $('#kepsekMatrixContainer').html('<div class="pf-empty">Tidak ada target penilaian untuk Kepala Sekolah di periode ini.</div>').show();
+                $('#kepsekMatrixContainer').html((isLocked ? this.renderLockedBanner() : '') + '<div class="pf-empty">Tidak ada target penilaian untuk Kepala Sekolah di periode ini.</div>').show();
                 return;
             }
 
+            let lockBanner = isLocked ? this.renderLockedBanner('Periode penilaian ini sudah <strong>Selesai</strong> dan terkunci. Nilai Kepala Sekolah hanya dapat dilihat dan tidak dapat diubah.') : '';
             let tabsHtml = '<div class="pf-tabs" style="display:flex; border-bottom:2px solid #E5E7EB; margin-bottom:16px; overflow-x:auto;">';
             let contentsHtml = '';
 
@@ -633,14 +668,14 @@ const Perf = {
 
                 tabsHtml += `<button class="pf-tab-btn ${activeClass}" data-tab-target="${tabDomId}" data-expected="${expectedCells}" style="padding:12px 20px; background:none; border:none; border-bottom:2px solid transparent; font-weight:600; color:#4B5563; cursor:pointer; white-space:nowrap; transition:all 0.2s; margin-bottom:-2px; display:inline-flex; align-items:center;">${this.escapeHtml(tupoksi)} (${tList.length})${statusBadge}</button>`;
                 
-                let tableHtml = this.buildMatrixTableHtml(tList, qList, answers, periode_id);
+                let tableHtml = this.buildMatrixTableHtml(tList, qList, answers, periode_id, isLocked);
                 contentsHtml += `<div class="pf-tab-content" id="${tabDomId}" style="display:${display}; max-width: 100%;">${tableHtml}</div>`;
                 
                 first = false;
             }
             tabsHtml += '</div>';
 
-            $('#kepsekMatrixContainer').html(tabsHtml + contentsHtml).show();
+            $('#kepsekMatrixContainer').html(lockBanner + tabsHtml + contentsHtml).show();
 
             const refreshTabBadge = (tabDomId) => {
                 const $pane = $('#' + tabDomId);
@@ -673,6 +708,10 @@ const Perf = {
             $('.matrix-radio:checked').data('waschecked', true);
 
             $('.matrix-radio').on('click', function(e) {
+                if (isLocked) {
+                    e.preventDefault();
+                    return false;
+                }
                 let $radio = $(this);
                 let wasChecked = $radio.data('waschecked') === true;
                 
@@ -687,6 +726,7 @@ const Perf = {
             });
 
             $('.matrix-radio').on('change', function() {
+                if (isLocked) return;
                 const target_id = $(this).data('target');
                 const instrumen_id = $(this).data('instrumen');
                 const isChecked = $(this).prop('checked');
@@ -720,9 +760,11 @@ const Perf = {
                         setTimeout(() => $indicator.fadeOut(), 2000);
                     } else {
                         $indicator.html('<span style="color:#EF4444; font-size:11px;">✗ Gagal</span>');
+                        EModal.toast({type:'error', message: saveRes.message || 'Gagal menyimpan penilaian.'});
                     }
-                }).fail(() => {
+                }).fail((xhr) => {
                     $indicator.html('<span style="color:#EF4444; font-size:11px;">✗ Error</span>');
+                    EModal.toast({type:'error', message: xhr.responseJSON?.message || 'Gagal menyimpan penilaian.'});
                 });
             });
         }).fail((jqXHR, textStatus, errorThrown) => {
@@ -802,7 +844,7 @@ const Perf = {
         });
     },
 
-    buildMatrixTableHtml(teachers, questions, answers, periode_id) {
+    buildMatrixTableHtml(teachers, questions, answers, periode_id, isLocked = false) {
         if (!questions.length) return '<div class="pf-empty">Belum ada instrumen pertanyaan.</div>';
         if (!teachers.length) return '<div class="pf-empty">Belum ada PTK di tupoksi ini.</div>';
 
@@ -832,6 +874,7 @@ const Perf = {
                         <td style="position:sticky; left:0; z-index:5; background:#fff; padding:12px; border-bottom:1px solid #E5E7EB; border-right:2px solid #E5E7EB; box-shadow:2px 0 5px rgba(0,0,0,0.02); width:350px; min-width:300px; max-width:400px; white-space:normal;">
                             <div style="font-weight:500; color:#374151;">${no}. ${q.pertanyaan}</div>
                             <div style="font-size:11px; color:#9CA3AF; margin-top:4px;">Kategori: ${q.kategori}</div>
+                            ${!isLocked ? `
                             <div style="margin-top:8px; display:flex; align-items:center; gap:4px; font-size:11px; background:#F3F4F6; padding:6px; border-radius:4px; width:fit-content;">
                                 <span style="color:#4B5563; font-weight:500;">Isi masal:</span>
                                 <select class="matrix-apply-all-select" data-instrumen="${q.instrumen_id}" style="padding:2px 6px; border:1px solid #D1D5DB; border-radius:4px; outline:none;">
@@ -844,7 +887,7 @@ const Perf = {
                                 </select>
                                 <button type="button" class="matrix-apply-all-btn" data-periode="${periode_id}" data-instrumen="${q.instrumen_id}" style="padding:2px 8px; font-size:11px; background:var(--primary); color:#fff; border:none; border-radius:4px; cursor:pointer; font-weight:500;">Terapkan</button>
                                 <span class="matrix-apply-indicator" data-instrumen="${q.instrumen_id}" style="margin-left:4px; display:none;"></span>
-                            </div>
+                            </div>` : ''}
                         </td>`;
             
             teachers.forEach(t => {
@@ -858,8 +901,8 @@ const Perf = {
                     const isChecked = val === n;
                     const labelText = n === 1 ? 'Tidak Pernah' : n === 2 ? 'Jarang' : n === 3 ? 'Kadang-kadang' : n === 4 ? 'Sering' : 'Selalu';
                     html += `
-                        <label style="cursor:pointer; padding:6px 4px; border-radius:4px; border:1px solid ${isChecked ? 'var(--primary)' : '#D1D5DB'}; background:${isChecked ? '#ECFDF5' : '#fff'}; color:${isChecked ? 'var(--primary)' : '#4B5563'}; transition:all 0.1s; flex:1; text-align:center; min-width:30px; display:flex; flex-direction:column; justify-content:center; align-items:center;" title="Nilai ${n}: ${labelText}">
-                            <input type="radio" class="matrix-radio" name="q_${key}" value="${n}" data-target="${t.id}" data-instrumen="${q.instrumen_id}" ${isChecked ? 'checked' : ''} style="display:none;">
+                        <label style="cursor:${isLocked ? 'not-allowed' : 'pointer'}; opacity:${isLocked && !isChecked ? '0.6' : '1'}; padding:6px 4px; border-radius:4px; border:1px solid ${isChecked ? 'var(--primary)' : '#D1D5DB'}; background:${isChecked ? '#ECFDF5' : '#fff'}; color:${isChecked ? 'var(--primary)' : '#4B5563'}; transition:all 0.1s; flex:1; text-align:center; min-width:30px; display:flex; flex-direction:column; justify-content:center; align-items:center;" title="Nilai ${n}: ${labelText}">
+                            <input type="radio" class="matrix-radio" name="q_${key}" value="${n}" data-target="${t.id}" data-instrumen="${q.instrumen_id}" ${isChecked ? 'checked' : ''} ${isLocked ? 'disabled' : ''} style="display:none;">
                             <span style="font-size:14px; font-weight:700;">${n}</span>
                             <span style="font-size:8px; line-height:1.1; margin-top:4px; opacity:0.85; max-width:100%; word-break:break-word;">${labelText}</span>
                         </label>`;
@@ -879,7 +922,7 @@ const Perf = {
             </div>
             <div style="margin-top:12px; color:var(--text-muted); font-size:13px;">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle; margin-right:4px;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                Perubahan nilai akan disimpan secara otomatis (auto-save). Anda bebas berpindah antar tab.
+                ${isLocked ? 'Mode Baca-Saja: Periode telah selesai dan terkunci.' : 'Perubahan nilai akan disimpan secara otomatis (auto-save). Anda bebas berpindah antar tab.'}
             </div>`;
         return html;
     },
@@ -924,12 +967,14 @@ const Perf = {
             const tabs = data.tabs;
             const answers = data.answers;
             const periode_id = data.periode_id;
+            const isLocked = Boolean(data.is_locked);
 
             if (Object.keys(tabs).length === 0) {
-                $('#manualMatrixContainer').html('<div class="pf-empty">Tidak ada target PTK yang tersedia.</div>').show();
+                $('#manualMatrixContainer').html((isLocked ? this.renderLockedBanner() : '') + '<div class="pf-empty">Tidak ada target PTK yang tersedia.</div>').show();
                 return;
             }
 
+            let lockBanner = isLocked ? this.renderLockedBanner('Periode penilaian ini sudah <strong>Selesai</strong> dan terkunci. Nilai penilaian lainnya hanya dapat dilihat dan tidak dapat diubah.') : '';
             let tabsHtml = '<div class="pf-tabs" style="display:flex; border-bottom:2px solid #E5E7EB; margin-bottom:16px; overflow-x:auto;">';
             let contentsHtml = '';
 
@@ -940,14 +985,14 @@ const Perf = {
                 
                 tabsHtml += `<button class="pf-tab-btn manual-matrix-tab ${activeClass}" data-tab="manual-${tupoksi.replace(/\s+/g, '-')}" style="padding:12px 24px; background:none; border:none; border-bottom:2px solid transparent; font-weight:600; color:#4B5563; cursor:pointer; white-space:nowrap; transition:all 0.2s; margin-bottom:-2px;">${tupoksi} (${tabs[tupoksi].teachers.length})</button>`;
                 
-                let tableHtml = this.buildMatrixManualTableHtml(tabs[tupoksi].teachers, tabs[tupoksi].questions, answers, periode_id);
+                let tableHtml = this.buildMatrixManualTableHtml(tabs[tupoksi].teachers, tabs[tupoksi].questions, answers, periode_id, isLocked);
                 contentsHtml += `<div class="pf-tab-content" id="tab-manual-${tupoksi.replace(/\s+/g, '-')}" style="display:${display}; max-width: 100%;">${tableHtml}</div>`;
                 
                 first = false;
             }
             tabsHtml += '</div>';
 
-            $('#manualMatrixContainer').html(tabsHtml + contentsHtml).show();
+            $('#manualMatrixContainer').html(lockBanner + tabsHtml + contentsHtml).show();
 
             // Setup custom styling and event listeners
             $('.manual-matrix-tab').on('click', function() {
@@ -962,6 +1007,7 @@ const Perf = {
 
             // Event listener for autosave on blur
             $('.matrix-manual-input').on('blur', function() {
+                if (isLocked) return;
                 const target_id = $(this).data('target');
                 const instrumen_id = $(this).data('instrumen');
                 const nilai = parseFloat($(this).val()) || 0;
@@ -991,15 +1037,18 @@ const Perf = {
                     } else {
                         $indicator.html('<span style="color:#EF4444; font-size:11px;">✗ Gagal</span>');
                         $(this).css('border-color', '#EF4444');
+                        EModal.toast({type:'error', message: saveRes.message || 'Gagal menyimpan nilai.'});
                     }
-                }).fail(() => {
+                }).fail((xhr) => {
                     $indicator.html('<span style="color:#EF4444; font-size:11px;">✗ Error</span>');
                     $(this).css('border-color', '#EF4444');
+                    EModal.toast({type:'error', message: xhr.responseJSON?.message || 'Gagal menyimpan nilai.'});
                 });
             });
 
             // Event listener for Ya/Tidak buttons
             $('.matrix-btn-yatidak').on('click', function() {
+                if (isLocked) return;
                 const target_id = $(this).data('target');
                 const instrumen_id = $(this).data('instrumen');
                 
@@ -1046,13 +1095,15 @@ const Perf = {
                     } else {
                         $indicator.html('<span style="color:#EF4444; font-size:11px;">✗ Gagal</span>');
                     }
-                }).fail(() => {
+                }).fail((xhr) => {
                     $indicator.html('<span style="color:#EF4444; font-size:11px;">✗ Error</span>');
+                    EModal.toast({type:'error', message: xhr.responseJSON?.message || 'Gagal menyimpan nilai.'});
                 });
             });
 
             // Event listener for mass apply YA / TIDAK
             $('.matrix-manual-apply-all').on('click', function() {
+                if (isLocked) return;
                 const instrumen_id = $(this).data('instrumen');
                 const nilai = parseFloat($(this).data('val'));
                 const type = $(this).data('type');
@@ -1114,7 +1165,7 @@ const Perf = {
         });
     },
 
-    buildMatrixManualTableHtml(teachers, questions, answers, periode_id) {
+    buildMatrixManualTableHtml(teachers, questions, answers, periode_id, isLocked = false) {
         if (!questions || !questions.length) return '<div class="pf-empty">Belum ada soal manual untuk tupoksi ini.</div>';
         if (!teachers || !teachers.length) return '<div class="pf-empty">Belum ada PTK di tupoksi ini.</div>';
 
@@ -1172,7 +1223,7 @@ const Perf = {
             // Questions in this category
             grouped[kategori].forEach(q => {
                 let applyAllHtml = '';
-                if (q.tipe_jawaban === 'ya_tidak') {
+                if (!isLocked && q.tipe_jawaban === 'ya_tidak') {
                     let skor_ya = q.skor_ya !== undefined && q.skor_ya !== null ? q.skor_ya : 100;
                     let skor_tidak = q.skor_tidak !== undefined && q.skor_tidak !== null ? q.skor_tidak : 0;
                     applyAllHtml = `
@@ -1199,11 +1250,11 @@ const Perf = {
                         let skor_tidak = q.skor_tidak !== undefined && q.skor_tidak !== null ? q.skor_tidak : 0;
                         inputHtml = `
                             <div style="display:flex; justify-content:center; gap:4px; width:100%;">
-                                <button type="button" class="matrix-btn-yatidak ${val!=='' && val==skor_ya ? 'btn-success' : 'btn-outline'}" data-val="${skor_ya}" data-target="${t.id}" data-instrumen="${q.instrumen_id}" style="cursor:pointer; padding:6px 4px; border-radius:4px; flex:1; min-width:30px; display:flex; flex-direction:column; justify-content:center; align-items:center; transition:all 0.1s; height:auto; line-height:1.1;">
+                                <button type="button" ${isLocked ? 'disabled' : ''} class="matrix-btn-yatidak ${val!=='' && val==skor_ya ? 'btn-success' : 'btn-outline'}" data-val="${skor_ya}" data-target="${t.id}" data-instrumen="${q.instrumen_id}" style="cursor:${isLocked ? 'not-allowed' : 'pointer'}; opacity:${isLocked && !(val!=='' && val==skor_ya) ? '0.6' : '1'}; padding:6px 4px; border-radius:4px; flex:1; min-width:30px; display:flex; flex-direction:column; justify-content:center; align-items:center; transition:all 0.1s; height:auto; line-height:1.1;">
                                     <span style="font-size:14px; font-weight:700;">Ya</span>
                                     <span style="font-size:8px; margin-top:4px; opacity:0.85;">Poin: ${skor_ya}</span>
                                 </button>
-                                <button type="button" class="matrix-btn-yatidak ${val!=='' && val==skor_tidak ? 'btn-danger' : 'btn-outline'}" data-val="${skor_tidak}" data-target="${t.id}" data-instrumen="${q.instrumen_id}" style="cursor:pointer; padding:6px 4px; border-radius:4px; flex:1; min-width:30px; display:flex; flex-direction:column; justify-content:center; align-items:center; transition:all 0.1s; height:auto; line-height:1.1;">
+                                <button type="button" ${isLocked ? 'disabled' : ''} class="matrix-btn-yatidak ${val!=='' && val==skor_tidak ? 'btn-danger' : 'btn-outline'}" data-val="${skor_tidak}" data-target="${t.id}" data-instrumen="${q.instrumen_id}" style="cursor:${isLocked ? 'not-allowed' : 'pointer'}; opacity:${isLocked && !(val!=='' && val==skor_tidak) ? '0.6' : '1'}; padding:6px 4px; border-radius:4px; flex:1; min-width:30px; display:flex; flex-direction:column; justify-content:center; align-items:center; transition:all 0.1s; height:auto; line-height:1.1;">
                                     <span style="font-size:14px; font-weight:700;">Tidak</span>
                                     <span style="font-size:8px; margin-top:4px; opacity:0.85;">Poin: ${skor_tidak}</span>
                                 </button>
@@ -1211,7 +1262,7 @@ const Perf = {
                         `;
                     } else {
                         inputHtml = `
-                            <input type="number" step="0.01" class="form-input matrix-manual-input no-spin" style="width:80px; text-align:center; font-weight:bold; transition: border-color 0.3s;" value="${val}" data-target="${t.id}" data-instrumen="${q.instrumen_id}" placeholder="0">
+                            <input type="number" step="0.01" ${isLocked ? 'disabled readonly' : ''} class="form-input matrix-manual-input no-spin" style="width:80px; text-align:center; font-weight:bold; transition: border-color 0.3s; ${isLocked ? 'background:#F3F4F6; cursor:not-allowed;' : ''}" value="${val}" data-target="${t.id}" data-instrumen="${q.instrumen_id}" placeholder="0">
                         `;
                     }
                     
@@ -1231,7 +1282,7 @@ const Perf = {
             </div>
             <div style="margin-top:12px; color:var(--text-muted); font-size:13px;">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle; margin-right:4px;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                Nilai akan disimpan secara otomatis saat Anda selesai mengetik angka dan memindahkan kursor ke tempat lain.
+                ${isLocked ? 'Mode Baca-Saja: Periode telah selesai dan terkunci.' : 'Nilai akan disimpan secara otomatis saat Anda selesai mengetik angka dan memindahkan kursor ke tempat lain.'}
             </div>`;
         return html;
     },
@@ -1677,12 +1728,13 @@ const Perf = {
                         <button class="btn btn-primary btn-sm" onclick="Perf.syncAllSiswa()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg> Sinkronkan Siswa dari Portal</button>
                         <button class="btn btn-outline btn-sm" onclick="Perf.importPortalSiswa()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg> Import per Kelas</button>
                         <button class="btn btn-outline btn-sm" onclick="Perf.importSiswa()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> Import Excel</button>
-                        <button class="btn btn-primary btn-sm" onclick="Perf.modalSyncJadwal()" style="background:#10B981; border-color:#10B981; color:white; display:inline-flex; align-items:center; gap:6px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Sinkronkan dari Jadwal Portal</button>
+                        <button class="btn btn-primary btn-sm" id="btnSiswaSyncJadwal" onclick="Perf.modalSyncJadwal()" style="background:#10B981; border-color:#10B981; color:white; display:inline-flex; align-items:center; gap:6px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Sinkronkan dari Jadwal Portal</button>
 
-                        <button class="btn btn-accent btn-sm" onclick="Perf.modalPengaturanPenilaianSiswa()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> Pengaturan Penilaian</button>
+                        <button class="btn btn-accent btn-sm" id="btnSiswaPengaturan" onclick="Perf.modalPengaturanPenilaianSiswa()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> Pengaturan Penilaian</button>
                     </div>
                 </div>
                 <div class="pf-card-body">
+                    <div id="siswaLockedBanner" style="display:none;"></div>
                     <div class="pf-table-wrapper" id="siswaTable"><div class="pf-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><h3>Memuat data...</h3></div></div>
                 </div>
             </div>
@@ -1695,11 +1747,12 @@ const Perf = {
                 $('#siswaPeriodeSelector').html('<option value="">Tidak ada periode</option>');
                 return;
             }
+            this.setPeriodeListCache(res.data);
 
             let opts = '';
             res.data.forEach(p => {
                 const sel = (p.id == this.state.selectedPeriodeId) ? 'selected' : '';
-                opts += `<option value="${p.id}" ${sel}>${p.nama_periode} (${p.tahun_ajaran} - ${p.semester == 1 ? 'Ganjil' : 'Genap'})</option>`;
+                opts += `<option value="${p.id}" ${sel}>${p.nama_periode} (${p.tahun_ajaran} - ${p.semester == 1 ? 'Ganjil' : 'Genap'})${p.status === 'selesai' ? ' [Selesai]' : ''}</option>`;
             });
             $('#siswaPeriodeSelector').html(opts);
             
@@ -1718,6 +1771,15 @@ const Perf = {
     },
 
     loadSiswa() {
+        const isLocked = this.isPeriodeLocked(this.state.selectedPeriodeId);
+        if (isLocked) {
+            $('#siswaLockedBanner').html(this.renderLockedBanner('Periode ini sudah <strong>Selesai</strong> dan terkunci. Pengaturan penugasan penilaian siswa tidak dapat diubah.')).show();
+            $('#btnSiswaSyncJadwal, #btnSiswaPengaturan').prop('disabled', true).css({opacity:'0.5', cursor:'not-allowed'});
+        } else {
+            $('#siswaLockedBanner').hide().empty();
+            $('#btnSiswaSyncJadwal, #btnSiswaPengaturan').prop('disabled', false).css({opacity:'1', cursor:'pointer'});
+        }
+
         this.api('siswa.php?action=list&periode_id=' + this.state.selectedPeriodeId).done(res => {
             if (!res.data || Object.keys(res.data).length === 0) {
                 $('#siswaTable').html(`
@@ -1744,7 +1806,7 @@ const Perf = {
                         <td>${d.target_penilaian !== '-' ? '<span style="font-size:0.85em; background:var(--bg-blue); color:var(--text-blue); padding:4px 8px; border-radius:4px;">'+d.target_penilaian+'</span>' : '<span style="color:var(--text-muted); font-style:italic">Belum ada penugasan</span>'}</td>
                         <td>
                             <div class="pf-actions">
-                                <button class="pf-btn-icon primary" onclick="Perf.copyPenugasanModal(${d.id}, '${d.nama_siswa.replace(/'/g, "\\'")}')" title="Salin Pengaturan Penilaian"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                                ${!isLocked ? `<button class="pf-btn-icon primary" onclick="Perf.copyPenugasanModal(${d.id}, '${d.nama_siswa.replace(/'/g, "\\'")}')" title="Salin Pengaturan Penilaian"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>` : ''}
                                 <button class="pf-btn-icon danger" onclick="Perf.deleteSiswa(${d.id})" title="Hapus Siswa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
                             </div>
                         </td>
@@ -2253,7 +2315,7 @@ const Perf = {
 
     loadPeriode() {
         this.api('periode.php?action=list').done(res => {
-            this.state.periodeData = res.data || [];
+            this.setPeriodeListCache(res.data || []);
             if (!this.state.periodeData.length) {
                 $('#periodeTable').html('<div class="pf-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg><h3>Belum ada periode</h3><p>Buat periode penilaian untuk memulai.</p></div>');
                 return;
@@ -2261,11 +2323,24 @@ const Perf = {
 
             const statusBadge = s => {
                 if (s === 'aktif') return '<span class="pf-badge pf-badge-green">Aktif</span>';
-                if (s === 'selesai') return '<span class="pf-badge pf-badge-gray">Selesai</span>';
+                if (s === 'selesai') return '<span class="pf-badge pf-badge-gray" style="display:inline-flex; align-items:center; gap:4px; background:#E5E7EB; color:#374151;"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Selesai (Terkunci)</span>';
                 return '<span class="pf-badge pf-badge-yellow">Draft</span>';
             };
 
-            const rows = res.data.map((d, i) => `
+            const rows = res.data.map((d, i) => {
+                const isFinished = d.status === 'selesai';
+                const actionsHtml = isFinished
+                    ? `<span class="pf-badge pf-badge-gray" style="font-size:11px; padding:5px 10px; display:inline-flex; align-items:center; gap:5px; background:#F3F4F6; color:#4B5563; border:1px solid #D1D5DB;" title="Periode sudah selesai: tidak dapat dinilai maupun diubah"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Terkunci</span>`
+                    : `
+                        ${d.status !== 'aktif' ? `<button class="pf-btn-icon" onclick="Perf.activatePeriode(${d.id},'aktif')" title="Aktifkan Periode" style="background:#D1FAE5;color:#059669"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg></button>` : ''}
+                        <button class="btn btn-sm" onclick="Perf.finishPeriode(${d.id})" title="Selesaikan & Kunci Periode" style="background:#FEE2E2; color:#B91C1C; border:1px solid #FECACA; font-weight:600; padding:4px 10px; display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Selesai
+                        </button>
+                        <button class="pf-btn-icon" onclick="Perf.formPeriode(${d.id})" title="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+                        <button class="pf-btn-icon danger" onclick="Perf.deletePeriode(${d.id})" title="Hapus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+                    `;
+
+                return `
                 <tr>
                     <td>${i+1}</td>
                     <td><strong>${d.nama_periode}</strong></td>
@@ -2275,13 +2350,11 @@ const Perf = {
                     <td>${statusBadge(d.status)}</td>
                     <td>
                         <div class="pf-actions">
-                            ${d.status !== 'aktif' ? `<button class="pf-btn-icon" onclick="Perf.activatePeriode(${d.id},'aktif')" title="Aktifkan" style="background:#D1FAE5;color:#059669"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg></button>` : `<button class="pf-btn-icon" onclick="Perf.activatePeriode(${d.id},'selesai')" title="Selesaikan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg></button>`}
-                            <button class="pf-btn-icon" onclick="Perf.formPeriode(${d.id})" title="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
-                            <button class="pf-btn-icon danger" onclick="Perf.deletePeriode(${d.id})" title="Hapus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+                            ${actionsHtml}
                         </div>
                     </td>
-                </tr>
-            `).join('');
+                </tr>`;
+            }).join('');
             $('#periodeTable').html(`<table class="pf-table"><thead><tr><th>No</th><th>Nama Periode</th><th>Tahun Ajaran</th><th>Semester</th><th>Rentang</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
         });
     },
@@ -2289,7 +2362,11 @@ const Perf = {
     formPeriode(id = null) {
         let existingData = null;
         if (id) {
-            existingData = this.state.periodeData.find(p => p.id == id);
+            existingData = (this.state.periodeData || []).find(p => p.id == id);
+            if (existingData && existingData.status === 'selesai') {
+                EModal.toast({type:'error', message:'Periode yang sudah selesai dan terkunci tidak dapat diubah.'});
+                return;
+            }
         }
 
         this.api('periode.php?action=get_all_years').done(res => {
@@ -2379,6 +2456,7 @@ const Perf = {
                     <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> Instrumen Penilaian Kinerja</h3>
                 </div>
                 <div class="pf-card-body">
+                    <div id="instrumenLockedBanner" style="display:none;"></div>
                     <div class="pf-tabs">
                         <button class="pf-tab-btn active" data-tab="pertanyaan">Daftar Pertanyaan</button>
                         <button class="pf-tab-btn" data-tab="manual">Soal Penilaian Lainnya</button>
@@ -2391,7 +2469,7 @@ const Perf = {
                             <div style="flex: 1; min-width: 200px; max-width: 300px;">
                                 <input type="text" class="form-input" placeholder="Cari pertanyaan..." id="searchPertanyaan" style="width: 100%; padding: 8px 12px; font-size: 0.85rem;">
                             </div>
-                            <div style="display: flex; gap: 8px;">
+                            <div class="pf-instrumen-write-actions" style="display: flex; gap: 8px;">
                                 <button class="btn btn-outline btn-sm" onclick="Perf.bulkHapusPertanyaan()" id="btnBulkHapusPertanyaan" style="color:var(--danger); border-color:var(--danger); display:none;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> Hapus Terpilih</button>
                                 <button class="btn btn-outline btn-sm" onclick="Perf.modalTambahPertanyaan()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah Pertanyaan</button>
                                 <button class="btn btn-primary btn-sm" onclick="Perf.modalImportPertanyaan()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Import Pertanyaan</button>
@@ -2409,7 +2487,7 @@ const Perf = {
                             <div style="flex: 1; min-width: 200px; max-width: 300px;">
                                 <input type="text" class="form-input" placeholder="Cari soal..." id="searchManualPertanyaan" style="width: 100%; padding: 8px 12px; font-size: 0.85rem;">
                             </div>
-                            <div style="display: flex; gap: 8px;">
+                            <div class="pf-instrumen-write-actions" style="display: flex; gap: 8px;">
                                 <button class="btn btn-outline btn-sm" onclick="Perf.bulkHapusPertanyaan(1)" id="btnBulkHapusManual" style="color:var(--danger); border-color:var(--danger); display:none;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> Hapus Terpilih</button>
                                 <button class="btn btn-outline btn-sm" onclick="Perf.modalTambahPertanyaan(1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah Soal Penilaian Lainnya</button>
                                 <button class="btn btn-primary btn-sm" onclick="Perf.modalImportPertanyaan(1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Import Soal Penilaian Lainnya</button>
@@ -2422,7 +2500,7 @@ const Perf = {
                     </div>
 
                     <div id="tabContent-penilai" class="pf-tab-content" style="display:none;">
-                        <div class="pf-toolbar" style="margin-top: 16px; margin-bottom: 16px; display: flex; justify-content: flex-end;">
+                        <div class="pf-toolbar pf-instrumen-write-actions" style="margin-top: 16px; margin-bottom: 16px; display: flex; justify-content: flex-end;">
                             <button class="btn btn-primary btn-sm" onclick="Perf.modalTambahPenilai()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg> Tambah Penilai</button>
                         </div>
                         <div class="pf-table-wrapper" id="penilaiTable">
@@ -2434,7 +2512,7 @@ const Perf = {
                     <div id="tabContent-aturan_sejawat" class="pf-tab-content" style="display:none;">
                         <div class="pf-toolbar" style="margin-top: 16px; margin-bottom: 16px; display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap;">
                             <button class="btn btn-outline btn-sm" onclick="Perf.navigate('acak_penilai')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg> Hasil / Acak Penilai</button>
-                            <button class="btn btn-primary btn-sm" onclick="Perf.modalTambahAturanSejawat()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg> Tambah Aturan</button>
+                            <button class="btn btn-primary btn-sm pf-instrumen-write-actions" onclick="Perf.modalTambahAturanSejawat()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg> Tambah Aturan</button>
                         </div>
                         <div class="pf-table-wrapper" id="aturanSejawatTable">
                             <div class="pf-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
@@ -2447,9 +2525,10 @@ const Perf = {
 
         // Load Periode for dropdown
         this.api('periode.php?action=list', {method:'GET'}).done(res => {
+            this.setPeriodeListCache(res.data || []);
             let opts = '<option value="">-- Pilih Periode Penilaian --</option>';
             if(res.data) res.data.forEach(p => {
-                opts += `<option value="${p.id}">${p.nama_periode} (${p.tahun_ajaran} (${p.semester == 1 ? 'Ganjil' : 'Genap'}))</option>`;
+                opts += `<option value="${p.id}">${p.nama_periode} (${p.tahun_ajaran} (${p.semester == 1 ? 'Ganjil' : 'Genap'}))${p.status === 'selesai' ? ' [Selesai]' : ''}</option>`;
             });
             $('#periodeSelector').html(opts);
         });
@@ -2462,6 +2541,14 @@ const Perf = {
             } else {
                 this.state.selectedPeriodeId = pid;
                 $('#instrumenContainer').show();
+                const locked = this.isPeriodeLocked(pid);
+                if (locked) {
+                    $('#instrumenLockedBanner').html(this.renderLockedBanner('Periode ini sudah <strong>Selesai</strong> dan terkunci. Instrumen, penilai, dan aturan sejawat tidak dapat diubah.')).show();
+                    $('.pf-instrumen-write-actions').hide();
+                } else {
+                    $('#instrumenLockedBanner').hide().empty();
+                    $('.pf-instrumen-write-actions').show();
+                }
                 $('.pf-tab-btn.active').trigger('click');
                 this.loadPertanyaan();
                 this.loadManualPertanyaan();
@@ -2497,6 +2584,7 @@ const Perf = {
 
     loadPertanyaan() {
         if(!this.state.selectedPeriodeId) return;
+        const isLocked = this.isPeriodeLocked(this.state.selectedPeriodeId);
         this.api(`instrumen.php?action=list_pertanyaan&is_manual=0&periode_id=${this.state.selectedPeriodeId}`).done(res => {
             const data = res.data || [];
             if (!data.length) {
@@ -2504,24 +2592,24 @@ const Perf = {
                     <div class="pf-empty">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                         <h3>Belum Ada Pertanyaan</h3>
-                        <p>Silakan klik Import, Tambah Pertanyaan, atau Salin dari Periode Sebelumnya untuk memulai.</p>
-                        <button class="btn btn-primary" onclick="Perf.modalCopyInstrumen()" style="margin-top: 16px; width: max-content; display: inline-flex; align-items: center; padding: 8px 16px; font-size:14px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px !important; height:16px !important; margin-right:8px; vertical-align:middle;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Salin dari Periode Lain</button>
+                        <p>${isLocked ? 'Periode sudah selesai dan terkunci.' : 'Silakan klik Import, Tambah Pertanyaan, atau Salin dari Periode Sebelumnya untuk memulai.'}</p>
+                        ${!isLocked ? `<button class="btn btn-primary" onclick="Perf.modalCopyInstrumen()" style="margin-top: 16px; width: max-content; display: inline-flex; align-items: center; padding: 8px 16px; font-size:14px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px !important; height:16px !important; margin-right:8px; vertical-align:middle;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Salin dari Periode Lain</button>` : ''}
                     </div>
                 `);
                 return;
             }
-            let html = '<table class="pf-table"><thead><tr><th width="40"><input type="checkbox" id="chkAllPertanyaan"></th><th width="40">No</th><th width="150">Kategori</th><th>Pertanyaan</th><th width="150">Penilai</th><th width="150">Dinilai</th><th width="80">Aksi</th></tr></thead><tbody>';
+            let html = `<table class="pf-table"><thead><tr>${!isLocked ? '<th width="40"><input type="checkbox" id="chkAllPertanyaan"></th>' : ''}<th width="40">No</th><th width="150">Kategori</th><th>Pertanyaan</th><th width="150">Penilai</th><th width="150">Dinilai</th><th width="80">Aksi</th></tr></thead><tbody>`;
             data.forEach((r, i) => {
                 const penilaiBadges = (r.target_jabatan || '').split(',').map(p => `<span class="pf-badge pf-badge-blue" style="margin-right:4px; margin-bottom:4px; display:inline-block">${p.trim()}</span>`).join('');
                 const dinilaiBadges = (r.target_dinilai || '').split(',').map(p => `<span class="pf-badge pf-badge-purple" style="margin-right:4px; margin-bottom:4px; display:inline-block">${p.trim()}</span>`).join('');
                 html += `<tr>
-                    <td><input type="checkbox" class="chk-pertanyaan" value="${r.id}"></td>
+                    ${!isLocked ? `<td><input type="checkbox" class="chk-pertanyaan" value="${r.id}"></td>` : ''}
                     <td>${i+1}</td>
                     <td><span class="pf-badge pf-badge-gray">${r.kategori}</span></td>
                     <td>${r.pertanyaan}</td>
                     <td>${penilaiBadges}</td>
                     <td>${dinilaiBadges}</td>
-                    <td><button class="btn btn-outline btn-sm" onclick="Perf.hapusPertanyaan(${r.id})" style="color:var(--danger); border-color:var(--danger);">Hapus</button></td>
+                    <td>${!isLocked ? `<button class="btn btn-outline btn-sm" onclick="Perf.hapusPertanyaan(${r.id})" style="color:var(--danger); border-color:var(--danger);">Hapus</button>` : '<span class="pf-badge pf-badge-gray">Terkunci</span>'}</td>
                 </tr>`;
             });
             html += '</tbody></table>';
@@ -2542,27 +2630,28 @@ const Perf = {
 
     loadManualPertanyaan() {
         if(!this.state.selectedPeriodeId) return;
+        const isLocked = this.isPeriodeLocked(this.state.selectedPeriodeId);
         this.api(`instrumen.php?action=list_pertanyaan&is_manual=1&periode_id=${this.state.selectedPeriodeId}`).done(res => {
             const data = res.data || [];
             if (!data.length) {
                 $('#manualTable').html(`
                     <div class="pf-empty">
                         <h3>Belum Ada Soal Penilaian Lainnya</h3>
-                        <p>Silakan klik Import atau Tambah Soal Penilaian Lainnya untuk memulai.</p>
+                        <p>${isLocked ? 'Periode sudah selesai dan terkunci.' : 'Silakan klik Import atau Tambah Soal Penilaian Lainnya untuk memulai.'}</p>
                     </div>
                 `);
                 return;
             }
-            let html = '<table class="pf-table"><thead><tr><th width="40"><input type="checkbox" id="chkAllManual"></th><th width="40">No</th><th width="150">Kategori</th><th>Soal Penilaian Lainnya</th><th width="150">Dinilai (Tupoksi)</th><th width="80">Aksi</th></tr></thead><tbody>';
+            let html = `<table class="pf-table"><thead><tr>${!isLocked ? '<th width="40"><input type="checkbox" id="chkAllManual"></th>' : ''}<th width="40">No</th><th width="150">Kategori</th><th>Soal Penilaian Lainnya</th><th width="150">Dinilai (Tupoksi)</th><th width="80">Aksi</th></tr></thead><tbody>`;
             data.forEach((r, i) => {
                 const dinilaiBadges = (r.target_dinilai || '').split(',').map(p => `<span class="pf-badge pf-badge-purple" style="margin-right:4px; margin-bottom:4px; display:inline-block">${p.trim()}</span>`).join('');
                 html += `<tr>
-                    <td><input type="checkbox" class="chk-manual" value="${r.id}"></td>
+                    ${!isLocked ? `<td><input type="checkbox" class="chk-manual" value="${r.id}"></td>` : ''}
                     <td>${i+1}</td>
                     <td><span class="pf-badge pf-badge-gray">${r.kategori}</span></td>
                     <td>${r.pertanyaan}</td>
                     <td>${dinilaiBadges}</td>
-                    <td><button class="btn btn-outline btn-sm" onclick="Perf.hapusPertanyaan(${r.id}, 1)" style="color:var(--danger); border-color:var(--danger);">Hapus</button></td>
+                    <td>${!isLocked ? `<button class="btn btn-outline btn-sm" onclick="Perf.hapusPertanyaan(${r.id}, 1)" style="color:var(--danger); border-color:var(--danger);">Hapus</button>` : '<span class="pf-badge pf-badge-gray">Terkunci</span>'}</td>
                 </tr>`;
             });
             html += '</tbody></table>';
@@ -2583,6 +2672,7 @@ const Perf = {
 
     loadPenilai() {
         if(!this.state.selectedPeriodeId) return;
+        const isLocked = this.isPeriodeLocked(this.state.selectedPeriodeId);
         this.api(`instrumen.php?action=list_penilai&periode_id=${this.state.selectedPeriodeId}`).done(res => {
             const data = res.data || [];
             this.state.penilaiList = data; // Store globally for checkboxes
@@ -2595,7 +2685,7 @@ const Perf = {
                 html += `<tr>
                     <td>${i+1}</td>
                     <td><span class="pf-badge pf-badge-purple" style="font-size:14px; padding:4px 8px;">${r.jenis_penilai}</span></td>
-                    <td><button class="btn btn-outline btn-sm" onclick="Perf.hapusPenilai(${r.id})" style="color:var(--danger); border-color:var(--danger);">Hapus</button></td>
+                    <td>${!isLocked ? `<button class="btn btn-outline btn-sm" onclick="Perf.hapusPenilai(${r.id})" style="color:var(--danger); border-color:var(--danger);">Hapus</button>` : '<span class="pf-badge pf-badge-gray">Terkunci</span>'}</td>
                 </tr>`;
             });
             html += '</tbody></table>';
@@ -2605,6 +2695,7 @@ const Perf = {
 
     loadAturanSejawat() {
         if(!this.state.selectedPeriodeId) return;
+        const isLocked = this.isPeriodeLocked(this.state.selectedPeriodeId);
         this.api(`instrumen.php?action=list_aturan_sejawat&periode_id=${this.state.selectedPeriodeId}`).done(res => {
             const data = res.data || [];
             if (!data.length) {
@@ -2623,7 +2714,7 @@ const Perf = {
                     <td>${i+1}</td>
                     <td><span class="pf-badge pf-badge-blue" style="font-size:13px;">${r.penilai_jenis}</span></td>
                     <td>${dinilaiBadges}</td>
-                    <td><button class="btn btn-outline btn-sm" onclick="Perf.hapusAturanSejawat('${r.penilai_jenis}')" style="color:var(--danger); border-color:var(--danger);">Hapus</button></td>
+                    <td>${!isLocked ? `<button class="btn btn-outline btn-sm" onclick="Perf.hapusAturanSejawat('${r.penilai_jenis}')" style="color:var(--danger); border-color:var(--danger);">Hapus</button>` : '<span class="pf-badge pf-badge-gray">Terkunci</span>'}</td>
                 </tr>`;
             });
             html += '</tbody></table>';
@@ -2633,9 +2724,10 @@ const Perf = {
 
     renderProgress($c) {
         this.api('periode.php?action=list', {method:'GET'}).done(pRes => {
+            this.setPeriodeListCache(pRes.data || []);
             let opts = '<option value="">-- Pilih Periode Penilaian --</option>';
             if(pRes.data) pRes.data.forEach(p => {
-                opts += `<option value="${p.id}">${p.nama_periode} (${p.tahun_ajaran} Sem ${p.semester})</option>`;
+                opts += `<option value="${p.id}">${p.nama_periode} (${p.tahun_ajaran} Sem ${p.semester})${p.status === 'selesai' ? ' [Selesai]' : ''}</option>`;
             });
             
             $c.html(`
@@ -2656,6 +2748,7 @@ const Perf = {
                         </button>
                     </div>
                     <div class="pf-card-body">
+                        <div id="progressLockedBanner" style="display:none;"></div>
                         <div id="progressFilterBar" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px; padding:12px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px;">
                             <div style="flex:1 1 220px; min-width:180px;">
                                 <input type="text" class="form-input" id="progressSearchName" placeholder="Cari nama atau username penilai..." style="width:100%;" autocomplete="off">
@@ -2708,6 +2801,11 @@ const Perf = {
 
     loadProgressPenilaian(periode_id) {
         if(!periode_id) return;
+        if (this.isPeriodeLocked(periode_id)) {
+            $('#progressLockedBanner').html(this.renderLockedBanner('Periode ini sudah <strong>Selesai</strong> dan terkunci. Data penilaian tidak dapat direset/dihapus.')).show();
+        } else {
+            $('#progressLockedBanner').hide().empty();
+        }
         this.state.progressRows = [];
         $('#progressTable').html('<div class="pf-empty">Memuat Progress...</div>');
         this.api(`instrumen.php?action=list_progress&periode_id=${periode_id}`, {method:'GET'}).done(res => {
@@ -2784,6 +2882,8 @@ const Perf = {
         const escHtml = (str) => String(str || '')
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+        const activePid = $('#progressPeriodeSelector').val() || this.state.selectedPeriodeId;
+        const isLocked = this.isPeriodeLocked(activePid);
         let html = '<table class="pf-table"><thead><tr><th width="40">No</th><th>Nama Penilai</th><th width="150">Role</th><th width="250">Progress</th><th width="80" style="text-align:right">Aksi</th></tr></thead><tbody>';
         filtered.forEach((r, i) => {
             const pct = r.percentage;
@@ -2809,7 +2909,7 @@ const Perf = {
                 <td><span class="pf-badge ${colorClass}">${escHtml(r.role)}</span></td>
                 <td>${barHtml}</td>
                 <td style="text-align:right">
-                    ${r.answered > 0 ? `<button class="btn btn-outline btn-sm" style="color:var(--danger-color); border-color:var(--danger-color);" onclick="Perf.resetPenilaian(${r.penilai_id}, '${r.penilai_type}', '${safeNameAttr}')">Hapus</button>` : ''}
+                    ${r.answered > 0 && !isLocked ? `<button class="btn btn-outline btn-sm" style="color:var(--danger-color); border-color:var(--danger-color);" onclick="Perf.resetPenilaian(${r.penilai_id}, '${r.penilai_type}', '${safeNameAttr}')">Hapus</button>` : (isLocked ? '<span class="pf-badge pf-badge-gray">Terkunci</span>' : '')}
                 </td>
             </tr>`;
         });
@@ -2888,11 +2988,11 @@ const Perf = {
 
     renderLaporan($c) {
         this.api('periode.php?action=list', {method:'GET'}).done(pRes => {
+            this.setPeriodeListCache(pRes.data || []);
             let opts = '<option value="">-- Pilih Periode Penilaian --</option>';
             if(pRes.data) {
-                this.state.periodesData = pRes.data;
                 pRes.data.forEach(p => {
-                    opts += `<option value="${p.id}">${p.nama_periode} (${p.tahun_ajaran} Sem ${p.semester})</option>`;
+                    opts += `<option value="${p.id}">${p.nama_periode} (${p.tahun_ajaran} Sem ${p.semester})${p.status === 'selesai' ? ' [Selesai]' : ''}</option>`;
                 });
             }
             
@@ -3443,13 +3543,20 @@ const Perf = {
         
         let d = this.currentManualData.saved || {};
         let instrumen = this.currentManualData.instrumen || {};
+        const isLocked = Boolean(this.currentManualData.is_locked);
+
+        if (isLocked) {
+            $('.pf-modal-footer .pf-btn-primary').hide();
+        } else {
+            $('.pf-modal-footer .pf-btn-primary').show();
+        }
 
         let rowsHtml = '';
         let no = 1;
         let categories = Object.keys(instrumen);
 
         if (categories.length === 0) {
-            $('#manualInputContainer').html('<div class="pf-empty">Tidak ada soal manual untuk tupoksi PTK ini. Tambahkan Soal Manual terlebih dahulu.</div>');
+            $('#manualInputContainer').html((isLocked ? this.renderLockedBanner() : '') + '<div class="pf-empty">Tidak ada soal manual untuk tupoksi PTK ini. Tambahkan Soal Manual terlebih dahulu.</div>');
             return;
         }
 
@@ -3469,7 +3576,7 @@ const Perf = {
                         <td></td>
                         <td>${q.pertanyaan}</td>
                         <td style="text-align:center; vertical-align:middle;">
-                            <input type="number" class="form-input" style="width:60px; text-align:center; height: 32px;" value="${val}" oninput="if (!Perf.currentManualData.saved) Perf.currentManualData.saved = {}; Perf.currentManualData.saved['${q.id}'] = parseFloat(this.value)||0; Perf.calcManualScores()">
+                            <input type="number" ${isLocked ? 'disabled readonly' : ''} class="form-input" style="width:60px; text-align:center; height: 32px; ${isLocked ? 'background:#F3F4F6; cursor:not-allowed;' : ''}" value="${val}" oninput="if (!Perf.currentManualData.saved) Perf.currentManualData.saved = {}; Perf.currentManualData.saved['${q.id}'] = parseFloat(this.value)||0; Perf.calcManualScores()">
                         </td>
                     </tr>
                 `;
@@ -3477,6 +3584,7 @@ const Perf = {
         });
 
         $('#manualInputContainer').html(`
+            ${isLocked ? this.renderLockedBanner('Periode penilaian ini sudah <strong>Selesai</strong> dan terkunci. Nilai hanya dapat dilihat.') : ''}
             <style>
                 .tbl-manual { width: 100%; border-collapse: collapse; font-size: 13px; font-family: sans-serif; }
                 .tbl-manual th, .tbl-manual td { border: 1px solid #ccc; padding: 6px 8px; vertical-align: middle; }
@@ -4080,28 +4188,51 @@ const Perf = {
     },
 
     activatePeriode(id, status) {
-        const label = status === 'aktif' ? 'mengaktifkan' : 'menyelesaikan';
+        if (status === 'selesai') {
+            return this.finishPeriode(id);
+        }
         EModal.confirm({
             title: 'Konfirmasi',
-            message: `Yakin ingin ${label} periode ini?`,
+            message: 'Yakin ingin mengaktifkan periode ini?',
             onConfirm: () => {
-                this.api('periode.php?action=activate', {method:'POST', data:{id, status}}).done(() => {
+                this.api('periode.php?action=activate', {method:'POST', data:{id, status}}).done(res => {
                     this.reloadCurrentPage();
-                    EModal.toast({type:'success', message:'Status periode diperbarui.'});
-                });
+                    EModal.toast({type:'success', message: res.message || 'Status periode diperbarui.'});
+                }).fail(xhr => EModal.toast({type:'error', message: xhr.responseJSON?.message || 'Gagal memperbarui status periode.'}));
+            }
+        });
+    },
+
+    finishPeriode(id) {
+        const p = this.getPeriodeById(id);
+        const nama = p ? this.escapeHtml(p.nama_periode) : 'ini';
+        EModal.confirm({
+            title: 'Selesaikan Periode Penilaian',
+            type: 'warning',
+            confirmText: 'Ya, Selesaikan & Kunci',
+            message: `Yakin ingin menyelesaikan periode <strong>${nama}</strong>?<br><br>Setelah diklik <strong>Selesai</strong>, periode ini akan terkunci permanen:<ul><li>Penilaian tidak dapat diisi atau diubah lagi oleh penilai maupun Kepala Sekolah.</li><li>Data periode, instrumen, dan penugasan tidak dapat diubah atau dihapus lagi.</li></ul>`,
+            onConfirm: () => {
+                this.api('periode.php?action=finish', {method:'POST', data:{id}}).done(res => {
+                    this.reloadCurrentPage();
+                    EModal.toast({type:'success', message: res.message || 'Periode berhasil diselesaikan dan dikunci.'});
+                }).fail(xhr => EModal.toast({type:'error', message: xhr.responseJSON?.message || 'Gagal menyelesaikan periode.'}));
             }
         });
     },
 
     deletePeriode(id) {
+        if (this.isPeriodeLocked(id)) {
+            EModal.toast({type:'error', message:'Periode yang sudah selesai dan terkunci tidak dapat dihapus.'});
+            return;
+        }
         EModal.confirm({
             title: 'Hapus Periode', type: 'danger',
             message: '<strong>PERINGATAN:</strong> Menghapus periode akan menghapus semua data penilaian, sampling, dan penugasan terkait. Yakin?',
             onConfirm: () => {
-                this.api('periode.php?action=delete', {method:'POST', data:{id}}).done(() => {
+                this.api('periode.php?action=delete', {method:'POST', data:{id}}).done(res => {
                     this.reloadCurrentPage();
-                    EModal.toast({type:'success', message:'Periode dihapus.'});
-                });
+                    EModal.toast({type:'success', message: res.message || 'Periode dihapus.'});
+                }).fail(xhr => EModal.toast({type:'error', message: xhr.responseJSON?.message || 'Gagal menghapus periode.'}));
             }
         });
     },
@@ -4810,10 +4941,12 @@ const Perf = {
                 $('#acakPeriodeSelector').html('<option value="">Tidak ada periode</option>');
                 return;
             }
+            this.setPeriodeListCache(res.data);
             
             const opts = res.data.map(p => {
                 let name = p.nama_periode;
                 if (p.tahun_ajaran) name += ` (${p.tahun_ajaran} (${p.semester == 1 ? 'Ganjil' : 'Genap'}))`;
+                if (p.status === 'selesai') name += ' [Selesai]';
                 return `<option value="${p.id}">${Perf.escapeHtml(name)}</option>`;
             }).join('');
             $('#acakPeriodeSelector').html('<option value="">-- Pilih Periode --</option>' + opts).val('');
@@ -4826,6 +4959,7 @@ const Perf = {
                 if(this.state.selectedPeriodeId) {
                     this.loadAcakData();
                 } else {
+                    $('#btnAcakPenilai').show();
                     $('#acakBannerNotice').hide();
                     $('#acakTable').html('<tr><td colspan="4" style="text-align:center; padding:30px;" class="text-muted">Silakan pilih Periode terlebih dahulu.</td></tr>');
                 }
@@ -4859,33 +4993,40 @@ const Perf = {
 
         const allData = this.state.acakData || [];
         const totalAssigned = allData.reduce((acc, d) => acc + (parseInt(d.jumlah_penilai) || 0), 0);
+        const isLocked = this.isPeriodeLocked(this.state.selectedPeriodeId);
 
-        if (totalAssigned === 0) {
-            $('#btnAcakPenilai').html(`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg> Acak Penilai Sekarang`);
-            $('#acakBannerNotice').html(`
-                <div style="background:#EFF6FF; border:1px solid #BFDBFE; border-radius:8px; padding:14px 18px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">
-                    <div style="display:flex; align-items:center; gap:12px;">
-                        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#2563EB" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                        <div>
-                            <strong style="color:#1E40AF; font-size:14px;">Penugasan Teman Sejawat Belum Diacak!</strong>
-                            <div style="font-size:13px; color:#3B82F6; margin-top:2px;">Aturan siapa menilai siapa sudah disetting. Silakan klik tombol <strong>Acak Penilai Sekarang</strong> untuk mendistribusikan penilai secara otomatis.</div>
+        if (isLocked) {
+            $('#btnAcakPenilai').hide();
+            $('#acakBannerNotice').html(this.renderLockedBanner('Periode ini sudah <strong>Selesai</strong> dan terkunci. Penugasan teman sejawat tidak dapat diacak atau diubah.')).show();
+        } else {
+            $('#btnAcakPenilai').show();
+            if (totalAssigned === 0) {
+                $('#btnAcakPenilai').html(`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg> Acak Penilai Sekarang`);
+                $('#acakBannerNotice').html(`
+                    <div style="background:#EFF6FF; border:1px solid #BFDBFE; border-radius:8px; padding:14px 18px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">
+                        <div style="display:flex; align-items:center; gap:12px;">
+                            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#2563EB" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                            <div>
+                                <strong style="color:#1E40AF; font-size:14px;">Penugasan Teman Sejawat Belum Diacak!</strong>
+                                <div style="font-size:13px; color:#3B82F6; margin-top:2px;">Aturan siapa menilai siapa sudah disetting. Silakan klik tombol <strong>Acak Penilai Sekarang</strong> untuk mendistribusikan penilai secara otomatis.</div>
+                            </div>
+                        </div>
+                        <button class="btn btn-primary btn-sm" onclick="Perf.generateAcakPenilai()">
+                            🎲 Acak Penilai Sekarang
+                        </button>
+                    </div>
+                `).show();
+            } else {
+                $('#btnAcakPenilai').html(`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Acak Ulang Penilai`);
+                $('#acakBannerNotice').html(`
+                    <div style="background:#F0FDF4; border:1px solid #BBF7D0; border-radius:8px; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">
+                        <div style="display:flex; align-items:center; gap:10px; font-size:13px; color:#166534;">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#16A34A" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                            <span>Total <strong>${totalAssigned}</strong> penugasan teman sejawat aktif. Anda dapat memindahkan tugas penilai dengan menggeser (drag & drop) kotak penilai ke baris guru lain.</span>
                         </div>
                     </div>
-                    <button class="btn btn-primary btn-sm" onclick="Perf.generateAcakPenilai()">
-                        🎲 Acak Penilai Sekarang
-                    </button>
-                </div>
-            `).show();
-        } else {
-            $('#btnAcakPenilai').html(`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Acak Ulang Penilai`);
-            $('#acakBannerNotice').html(`
-                <div style="background:#F0FDF4; border:1px solid #BBF7D0; border-radius:8px; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">
-                    <div style="display:flex; align-items:center; gap:10px; font-size:13px; color:#166534;">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#16A34A" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-                        <span>Total <strong>${totalAssigned}</strong> penugasan teman sejawat aktif. Anda dapat memindahkan tugas penilai dengan menggeser (drag & drop) kotak penilai ke baris guru lain.</span>
-                    </div>
-                </div>
-            `).show();
+                `).show();
+            }
         }
 
         const data = allData.filter(d => 
@@ -4918,17 +5059,17 @@ const Perf = {
                 targetHtml = `<div style="display:flex; flex-direction:column; gap:8px;">`;
                 d.detail_penilai.forEach(t => {
                     targetHtml += `
-                        <div draggable="true" ondragstart="Perf.dragStart(event, ${t.id}, '${Perf.escapeHtml(t.penilai_nama)}')" style="display:flex; justify-content:space-between; align-items:center; background:var(--bg-light); padding:8px 12px; border-radius:6px; border:1px solid var(--border-color); cursor:grab;">
+                        <div ${!isLocked ? `draggable="true" ondragstart="Perf.dragStart(event, ${t.id}, '${Perf.escapeHtml(t.penilai_nama)}')"` : ''} style="display:flex; justify-content:space-between; align-items:center; background:var(--bg-light); padding:8px 12px; border-radius:6px; border:1px solid var(--border-color); cursor:${isLocked ? 'default' : 'grab'};">
                             <div style="display:flex; align-items:center; gap:8px;">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" style="color:var(--text-muted); cursor:grab;"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>
+                                ${!isLocked ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" style="color:var(--text-muted); cursor:grab;"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>' : ''}
                                 <div>
                                     <strong>${Perf.escapeHtml(t.penilai_nama)}</strong>
                                     <div style="font-size:0.8rem; color:var(--text-muted);">${Perf.escapeHtml(t.penilai_jenis)}</div>
                                 </div>
                             </div>
-                            <button class="pf-btn-icon danger" onclick="Perf.deletePenugasanSejawat(${t.id})" title="Hapus Tugas Ini">
+                            ${!isLocked ? `<button class="pf-btn-icon danger" onclick="Perf.deletePenugasanSejawat(${t.id})" title="Hapus Tugas Ini">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                            </button>
+                            </button>` : ''}
                         </div>
                     `;
                 });
@@ -4936,7 +5077,7 @@ const Perf = {
             }
 
             html += `
-                <tr ondragover="Perf.dragOver(event)" ondragleave="Perf.dragLeave(event)" ondrop="Perf.drop(event, ${d.target_id})" style="transition: background-color 0.2s;">
+                <tr ${!isLocked ? `ondragover="Perf.dragOver(event)" ondragleave="Perf.dragLeave(event)" ondrop="Perf.drop(event, ${d.target_id})"` : ''} style="transition: background-color 0.2s;">
                     <td style="text-align:center;">${no++}</td>
                     <td>
                         <div style="font-weight:600;">${Perf.escapeHtml(d.target_nama)}</div>

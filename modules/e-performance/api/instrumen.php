@@ -37,6 +37,7 @@ try {
             $periode_id = (int)($input['periode_id'] ?? 0);
             
             if (!$periode_id) throw new Exception('Periode belum dipilih', 400);
+            perf_require_periode_not_finished($db, $periode_id);
             if (!$kategori || !$pertanyaan) {
                 throw new Exception('Kategori dan pertanyaan harus diisi', 400);
             }
@@ -65,7 +66,13 @@ try {
             if ($role !== 'admin' && $role !== 'superadmin') throw new Exception('Akses ditolak', 403);
             
             $input = get_input();
-            $id = $input['id'] ?? 0;
+            $id = (int)($input['id'] ?? 0);
+            $stmtPer = $db->prepare("SELECT periode_id FROM perf_instrumen WHERE id = ? LIMIT 1");
+            $stmtPer->execute([$id]);
+            $instPeriodeId = (int)$stmtPer->fetchColumn();
+            if ($instPeriodeId > 0) {
+                perf_require_periode_not_finished($db, $instPeriodeId);
+            }
             
             // Check if already assessed
             $chk = $db->prepare("SELECT COUNT(*) FROM perf_penilaian WHERE instrumen_id = ?");
@@ -88,6 +95,17 @@ try {
             $ids = $input['ids'] ?? [];
             if (!is_array($ids) || empty($ids)) {
                 throw new Exception('Tidak ada pertanyaan yang dipilih', 400);
+            }
+            $cleanIds = array_values(array_filter(array_map('intval', $ids), fn($v) => $v > 0));
+            if (!empty($cleanIds)) {
+                $phPer = implode(',', array_fill(0, count($cleanIds), '?'));
+                $stmtPer = $db->prepare("SELECT DISTINCT periode_id FROM perf_instrumen WHERE id IN ($phPer)");
+                $stmtPer->execute($cleanIds);
+                foreach ($stmtPer->fetchAll(PDO::FETCH_COLUMN) as $pId) {
+                    if ((int)$pId > 0) {
+                        perf_require_periode_not_finished($db, (int)$pId);
+                    }
+                }
             }
 
             $success = 0;
@@ -125,6 +143,7 @@ try {
             $periode_id = (int)($input['periode_id'] ?? 0);
             
             if (!$periode_id) throw new Exception('Periode belum dipilih', 400);
+            perf_require_periode_not_finished($db, $periode_id);
             if (empty($target_penilai)) throw new Exception('Pilih minimal satu penilai', 400);
             if (empty($target_dinilai)) throw new Exception('Pilih minimal satu dinilai', 400);
             
@@ -184,6 +203,7 @@ try {
             $periode_id = (int)($input['periode_id'] ?? 0);
             
             if (!$periode_id) throw new Exception('Periode belum dipilih', 400);
+            perf_require_periode_not_finished($db, $periode_id);
             if (!$jenis_penilai) {
                 throw new Exception('Penilai harus diisi', 400);
             }
@@ -199,7 +219,13 @@ try {
             if ($role !== 'admin' && $role !== 'superadmin') throw new Exception('Akses ditolak', 403);
             
             $input = get_input();
-            $id = $input['id'] ?? 0;
+            $id = (int)($input['id'] ?? 0);
+            $stmtPer = $db->prepare("SELECT periode_id FROM perf_jenis_penilai WHERE id = ? LIMIT 1");
+            $stmtPer->execute([$id]);
+            $jpPeriodeId = (int)$stmtPer->fetchColumn();
+            if ($jpPeriodeId > 0) {
+                perf_require_periode_not_finished($db, $jpPeriodeId);
+            }
             
             $stmt = $db->prepare("DELETE FROM perf_jenis_penilai WHERE id = ?");
             $stmt->execute([$id]);
@@ -485,6 +511,7 @@ try {
                 file_put_contents(__DIR__ . '/debug_reset.txt', "RAW: $raw\nINPUT: " . print_r($input, true) . "\nID: $penilai_id, TYPE: $penilai_type, PERIODE: $periode_id");
                 throw new Exception('Data tidak lengkap', 400);
             }
+            perf_require_periode_not_finished($db, $periode_id);
             
             $stmt = $db->prepare("DELETE FROM perf_penilaian WHERE penilai_id = ? AND penilai_type = ? AND periode_id = ?");
             $stmt->execute([$penilai_id, $penilai_type, $periode_id]);
@@ -632,6 +659,7 @@ try {
             
             if (!$from_id || !$to_id) throw new Exception('Periode asal dan tujuan harus dipilih', 400);
             if ($from_id === $to_id) throw new Exception('Periode asal dan tujuan tidak boleh sama', 400);
+            perf_require_periode_not_finished($db, $to_id, 'Periode tujuan sudah selesai dan terkunci. Tidak dapat menyalin instrumen ke periode tersebut.');
             
             // Check if to_id already has data
             $chk1 = $db->prepare("SELECT COUNT(*) FROM perf_instrumen WHERE periode_id = ?");
@@ -691,6 +719,7 @@ try {
             $periode_id = (int)($input['periode_id'] ?? 0);
             
             if (!$periode_id) throw new Exception('Periode belum dipilih', 400);
+            perf_require_periode_not_finished($db, $periode_id);
             if (empty($penilai)) throw new Exception('Pilih minimal satu penilai', 400);
             if (empty($dinilai)) throw new Exception('Pilih minimal satu target dinilai', 400);
             
@@ -718,6 +747,7 @@ try {
             $input = get_input();
             $penilai_jenis = $input['penilai_jenis'] ?? '';
             $periode_id = (int)($input['periode_id'] ?? 0);
+            perf_require_periode_not_finished($db, $periode_id);
             
             $stmt = $db->prepare("DELETE FROM perf_aturan_sejawat WHERE periode_id = ? AND penilai_jenis = ?");
             $stmt->execute([$periode_id, $penilai_jenis]);

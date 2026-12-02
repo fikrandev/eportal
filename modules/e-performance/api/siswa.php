@@ -205,6 +205,7 @@ function generateSampling() {
     $kelas = $input['kelas'] ?? '';
 
     if ($periodeId <= 0) json_response(400, false, 'Periode harus dipilih.');
+    perf_require_periode_not_finished(db(), $periodeId);
 
     try {
         // Get eligible siswa
@@ -736,6 +737,7 @@ function savePenugasan() {
     if (!$periode_id || !$tupoksi || !$kelas || empty($siswa_ids)) {
         json_response(400, false, 'Data tidak lengkap. Pastikan Kelas, Tupoksi, dan minimal 1 Siswa terpilih.');
     }
+    perf_require_periode_not_finished(db(), $periode_id);
     
     try {
         db()->beginTransaction();
@@ -827,6 +829,7 @@ function copyPenugasan() {
     if (!$periode_id || !$source_id || empty($target_ids)) {
         json_response(400, false, 'Data tidak lengkap. Pilih minimal 1 siswa target.');
     }
+    perf_require_periode_not_finished(db(), $periode_id);
     
     try {
         db()->beginTransaction();
@@ -923,6 +926,7 @@ function syncFromJadwal() {
             json_response(400, false, 'Periode ID wajib dipilih.');
         }
     }
+    perf_require_periode_not_finished($db, $periode_id);
     
     try {
         $db->beginTransaction();

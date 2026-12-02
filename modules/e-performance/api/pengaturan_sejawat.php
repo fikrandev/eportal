@@ -34,6 +34,7 @@ function movePenugasan() {
     if (!$penugasan) {
         json_response(404, false, 'Penugasan tidak ditemukan.');
     }
+    perf_require_periode_not_finished($db, (int)$penugasan['periode_id']);
 
     if ($penugasan['dinilai_ptk_id'] == $new_target_id) {
         json_response(400, false, 'Target penugasan sama dengan sebelumnya.');
@@ -158,6 +159,7 @@ function deletePenugasan() {
     if (!$penugasan) {
         json_response(404, false, 'Penugasan tidak ditemukan.');
     }
+    perf_require_periode_not_finished($db, (int)$penugasan['periode_id']);
     
     try {
         $db->beginTransaction();
@@ -196,6 +198,7 @@ function generatePenugasan() {
     }
     
     if (!$periode_id) json_response(400, false, 'Periode ID wajib diisi.');
+    perf_require_periode_not_finished(db(), $periode_id);
     
     $mode = isset($input['mode']) ? $input['mode'] : 'normal'; // 'normal' | 'force'
     
@@ -427,6 +430,7 @@ function resetPenugasan() {
     if (!$periode_id) json_response(400, false, 'Periode ID wajib diisi.');
     
     $db = db();
+    perf_require_periode_not_finished($db, $periode_id);
     try {
         $db->beginTransaction();
         

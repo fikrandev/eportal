@@ -57,12 +57,15 @@ if ($action === 'load') {
             $savedData = json_decode($row['data'], true);
         }
         
-        json_response(200, true, 'Data ditemukan', ['instrumen' => $grouped, 'saved' => $savedData]);
+        $isLocked = perf_is_periode_finished(db(), (int)$periode_id);
+        json_response(200, true, 'Data ditemukan', ['instrumen' => $grouped, 'saved' => $savedData, 'is_locked' => $isLocked]);
     } catch (PDOException $e) {
         json_response(500, false, 'Database error: ' . $e->getMessage());
     }
 } else if ($action === 'save') {
     try {
+        perf_require_periode_not_finished(db(), (int)$periode_id, 'Periode penilaian sudah selesai dan terkunci. Nilai tidak dapat diubah.');
+
         $dataRaw = file_get_contents('php://input');
         $data = json_decode($dataRaw, true);
         
@@ -147,10 +150,12 @@ if ($action === 'load') {
             }
         }
 
+        $isLocked = perf_is_periode_finished(db(), (int)$periode_id);
         json_response(200, true, 'Matrix data', [
             'tabs' => $tabs,
             'answers' => $answers,
-            'periode_id' => $periode_id
+            'periode_id' => $periode_id,
+            'is_locked' => $isLocked
         ]);
     } catch (PDOException $e) {
         json_response(500, false, 'Database error: ' . $e->getMessage());
@@ -176,6 +181,7 @@ if ($action === 'load') {
         }
 
         $p_id = (int)$data['periode_id'];
+        perf_require_periode_not_finished(db(), $p_id, 'Periode penilaian sudah selesai dan terkunci. Nilai tidak dapat diubah.');
         $t_id = (int)$data['target_id'];
         $i_id = (int)$data['instrumen_id'];
         $val = (float)$data['nilai'];
@@ -234,6 +240,7 @@ if ($action === 'load') {
         }
 
         $p_id = (int)$data['periode_id'];
+        perf_require_periode_not_finished(db(), $p_id, 'Periode penilaian sudah selesai dan terkunci. Nilai tidak dapat diubah.');
         $targets = $data['targets']; // array of ptk_id
         $i_id = (int)$data['instrumen_id'];
         $val = (float)$data['nilai'];

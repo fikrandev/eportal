@@ -83,11 +83,28 @@ function perf_resolve_siswa_context($db, $perf_user_id, string $username = ''): 
     return ['siswa_id' => $siswa_id, 'siswa_kelas' => $siswa_kelas];
 }
 
-function check_periode_active($db, $strict = true) {
-    $stmt = $db->query("SELECT id, tgl_mulai, tgl_selesai FROM perf_periode WHERE status = 'aktif' LIMIT 1");
-    $aktif = $stmt->fetch();
-    if (!$aktif) {
-        json_response(400, false, 'Tidak ada periode aktif.');
+function check_periode_active($db, $strict = true, $requestedPeriodeId = 0) {
+    $requestedPeriodeId = (int)$requestedPeriodeId;
+    if ($requestedPeriodeId > 0) {
+        $stmt = $db->prepare("SELECT id, status, tgl_mulai, tgl_selesai FROM perf_periode WHERE id = ? LIMIT 1");
+        $stmt->execute([$requestedPeriodeId]);
+        $aktif = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$aktif) {
+            json_response(404, false, 'Periode penilaian tidak ditemukan.');
+        }
+        $status = strtolower(trim((string)($aktif['status'] ?? '')));
+        if ($status === 'selesai') {
+            json_response(403, false, 'Periode penilaian sudah selesai dan terkunci. Tidak dapat dinilai atau diubah.');
+        }
+        if ($status !== 'aktif') {
+            json_response(400, false, 'Periode penilaian belum aktif.');
+        }
+    } else {
+        $stmt = $db->query("SELECT id, status, tgl_mulai, tgl_selesai FROM perf_periode WHERE status = 'aktif' LIMIT 1");
+        $aktif = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$aktif) {
+            json_response(400, false, 'Tidak ada periode aktif.');
+        }
     }
     
     if ($strict) {
@@ -100,7 +117,7 @@ function check_periode_active($db, $strict = true) {
         }
     }
     
-    return $aktif['id'];
+    return (int)$aktif['id'];
 }
 
 function listTarget() {
@@ -110,12 +127,14 @@ function listTarget() {
     $periode_id = isset($_GET['periode_id']) ? (int)$_GET['periode_id'] : 0;
     $is_open = true;
     $tgl_msg = '';
+    $periodeStatus = 'aktif';
     
     if (!$periode_id) {
-        $stmtP = $db->query("SELECT id, tgl_mulai, tgl_selesai FROM perf_periode WHERE status = 'aktif' LIMIT 1");
-        $aktif = $stmtP->fetch();
+        $stmtP = $db->query("SELECT id, status, tgl_mulai, tgl_selesai FROM perf_periode WHERE status = 'aktif' LIMIT 1");
+        $aktif = $stmtP->fetch(PDO::FETCH_ASSOC);
         if ($aktif) {
-            $periode_id = $aktif['id'];
+            $periode_id = (int)$aktif['id'];
+            $periodeStatus = strtolower(trim((string)($aktif['status'] ?? 'aktif')));
             $now = date('Y-m-d');
             if (!empty($aktif['tgl_mulai']) && $now < $aktif['tgl_mulai']) {
                 $is_open = false;
@@ -127,6 +146,29 @@ function listTarget() {
             }
         } else {
             json_response(400, false, 'Tidak ada periode aktif.');
+        }
+    } else {
+        $pRow = perf_get_periode($db, $periode_id);
+        if (!$pRow) {
+            json_response(404, false, 'Periode penilaian tidak ditemukan.');
+        }
+        $periodeStatus = strtolower(trim((string)($pRow['status'] ?? '')));
+        if ($periodeStatus === 'selesai') {
+            $is_open = false;
+            $tgl_msg = 'Periode Selesai (Terkunci)';
+        } elseif ($periodeStatus !== 'aktif') {
+            $is_open = false;
+            $tgl_msg = 'Periode Belum Aktif';
+        } else {
+            $now = date('Y-m-d');
+            if (!empty($pRow['tgl_mulai']) && $now < $pRow['tgl_mulai']) {
+                $is_open = false;
+                $tgl_msg = 'Belum Dimulai (Mulai: ' . date('d/m/Y', strtotime($pRow['tgl_mulai'])) . ')';
+            }
+            if (!empty($pRow['tgl_selesai']) && $now > $pRow['tgl_selesai']) {
+                $is_open = false;
+                $tgl_msg = 'Sudah Ditutup (Batas: ' . date('d/m/Y', strtotime($pRow['tgl_selesai'])) . ')';
+            }
         }
     }
 
@@ -362,7 +404,9 @@ function listTarget() {
     json_response(200, true, 'Daftar Target', [
         'targets' => $targets,
         'is_open' => $is_open,
-        'msg' => $tgl_msg
+        'msg' => $tgl_msg,
+        'periode_status' => $periodeStatus,
+        'is_locked' => ($periodeStatus === 'selesai')
     ]);
 }
 
@@ -373,6 +417,16 @@ function getForm() {
     $periode_id = isset($_GET['periode_id']) ? (int)$_GET['periode_id'] : 0;
     if (!$periode_id) {
         $periode_id = check_periode_active($db, false); // Don't block getForm strictly so users can view results
+    }
+    $periodeRow = perf_get_periode($db, (int)$periode_id);
+    $periodeStatus = $periodeRow ? strtolower(trim((string)($periodeRow['status'] ?? ''))) : '';
+    $isLocked = ($periodeStatus === 'selesai');
+    $isOpen = ($periodeStatus === 'aktif');
+    if ($isOpen && $periodeRow) {
+        $now = date('Y-m-d');
+        if ((!empty($periodeRow['tgl_mulai']) && $now < $periodeRow['tgl_mulai']) || (!empty($periodeRow['tgl_selesai']) && $now > $periodeRow['tgl_selesai'])) {
+            $isOpen = false;
+        }
     }
     
     $target_id = isset($_GET['target_id']) ? (int)$_GET['target_id'] : 0;
@@ -451,7 +505,10 @@ function getForm() {
     json_response(200, true, 'Formulir Penilaian', [
         'questions' => $questions,
         'answers' => $answers,
-        'penilai_type' => $penilai_type
+        'penilai_type' => $penilai_type,
+        'is_locked' => $isLocked,
+        'is_open' => $isOpen,
+        'periode_status' => $periodeStatus
     ]);
 }
 
@@ -462,9 +519,7 @@ function submitPenilaian() {
     
     $input = get_input();
     $periode_id = (int)($input['periode_id'] ?? 0);
-    if (!$periode_id) {
-        $periode_id = check_periode_active($db, true);
-    }
+    $periode_id = check_periode_active($db, true, $periode_id);
     
     $target_id = (int)($input['target_id'] ?? 0);
     $penilai_type = strtolower(sanitize($input['penilai_type'] ?? ''));
@@ -708,10 +763,16 @@ function getMatrixKepsek() {
         $answers[$key] = (int)$row['nilai'];
     }
 
+    $periodeRow = perf_get_periode($db, (int)$periode_id);
+    $periodeStatus = $periodeRow ? strtolower(trim((string)($periodeRow['status'] ?? ''))) : '';
+    $isLocked = ($periodeStatus === 'selesai');
+
     json_response(200, true, 'Matrix data', [
         'tabs' => $tabs,
         'answers' => $answers,
-        'periode_id' => $periode_id
+        'periode_id' => $periode_id,
+        'is_locked' => $isLocked,
+        'periode_status' => $periodeStatus
     ]);
     } catch (Exception $e) {
         json_response(500, false, 'Error Matrix: ' . $e->getMessage() . ' on line ' . $e->getLine());
@@ -735,8 +796,8 @@ function submitMatrixSingle() {
 
     $periode_id = (int)$data['periode_id'];
     
-    // Validasi tanggal periode (Kepsek bisa simpan meski periode ditutup, sesuai logic di get_matrix_kepsek)
-    check_periode_active($db, false);
+    // Validasi periode (Kepsek bisa simpan meski tgl_selesai lewat selama status aktif, tapi terkunci jika sudah selesai)
+    $periode_id = check_periode_active($db, false, $periode_id);
     $target_id = (int)$data['target_id'];
     $instrumen_id = (int)$data['instrumen_id'];
     $nilai = (int)$data['nilai'];
@@ -787,8 +848,8 @@ function submitMatrixMassal() {
 
     $periode_id = (int)$data['periode_id'];
     
-    // Validasi tanggal periode (Kepsek bisa simpan meski periode ditutup, sesuai logic di get_matrix_kepsek)
-    check_periode_active($db, false);
+    // Validasi periode (Kepsek bisa simpan meski tgl_selesai lewat selama status aktif, tapi terkunci jika sudah selesai)
+    $periode_id = check_periode_active($db, false, $periode_id);
     $targets = $data['targets']; // array of target_ids
     $instrumen_id = (int)$data['instrumen_id'];
     $nilai = (int)$data['nilai'];
