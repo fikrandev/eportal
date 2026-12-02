@@ -27,7 +27,9 @@
         queuedModalIds: {},
         modalEl: null,
         inboxPollTimer: null,
-        lastInboxFetchAt: 0
+        lastInboxFetchAt: 0,
+        lastSyncCheckAt: 0,
+        swMessageBound: false
     };
 
     const DISMISS_KEY = 'eportal_push_banner_dismissed_at';
@@ -122,17 +124,17 @@
 
     async function ensureServiceWorker() {
         if (!('serviceWorker' in navigator)) return null;
-        if (STATE.registration) return STATE.registration;
+        if (STATE.registration && STATE.registration.active) return STATE.registration;
         try {
-            const existing = await navigator.serviceWorker.getRegistration(STATE.swScope || undefined);
-            if (existing) {
-                try { existing.update(); } catch (e) {}
-                STATE.registration = existing;
+            const opts = STATE.swScope ? { scope: STATE.swScope } : undefined;
+            const reg = await navigator.serviceWorker.register(STATE.swPath, opts);
+            try { reg.update(); } catch (e) {}
+            if (!reg.active) {
+                const readyReg = await navigator.serviceWorker.ready;
+                STATE.registration = readyReg || reg;
             } else {
-                const opts = STATE.swScope ? { scope: STATE.swScope } : undefined;
-                STATE.registration = await navigator.serviceWorker.register(STATE.swPath, opts);
+                STATE.registration = reg;
             }
-            STATE.registration = await navigator.serviceWorker.ready;
             return STATE.registration;
         } catch (err) {
             console.warn('[EPortalPush] SW register/ready error:', err);
@@ -673,13 +675,37 @@
         // Defer sync slightly so boot critical requests complete first
         setTimeout(() => { syncSubscription(false); }, 350);
 
+        if (!STATE.swMessageBound && 'serviceWorker' in navigator) {
+            STATE.swMessageBound = true;
+            navigator.serviceWorker.addEventListener('message', (event) => {
+                if (event && event.data && event.data.type === 'EPORTAL_PUSH_RECEIVED') {
+                    if (getCurrentToken()) {
+                        fetchInbox(true);
+                    }
+                }
+            });
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+                STATE.registration = null;
+                syncSubscription(false);
+            });
+        }
+
         if (!STATE.inboxPollTimer) {
             window.addEventListener('focus', () => {
                 if (getCurrentToken()) fetchInbox(false);
             });
+            window.addEventListener('online', () => {
+                syncSubscription(false);
+            });
             document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState === 'visible' && getCurrentToken()) {
-                    fetchInbox(false);
+                if (document.visibilityState === 'visible') {
+                    const now = Date.now();
+                    if ((now - STATE.lastSyncCheckAt) >= 30000) {
+                        STATE.lastSyncCheckAt = now;
+                        syncSubscription(false);
+                    } else if (getCurrentToken()) {
+                        fetchInbox(false);
+                    }
                 }
             });
             STATE.inboxPollTimer = setInterval(() => {

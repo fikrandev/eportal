@@ -498,6 +498,7 @@ switch ($action) {
 
     case 'inbox':
         notif_ensure_tables();
+        webpush_tick_opportunistic();
         $actor = webpush_resolve_actor();
         if (!$actor['user_id'] && !$actor['student_id']) {
             json_response(200, true, 'Inbox kosong', [

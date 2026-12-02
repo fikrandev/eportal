@@ -107,6 +107,9 @@
                     this.academicYear = res.data.academic_year;
                     localStorage.setItem('guru_user', JSON.stringify(res.data.user));
                     localStorage.setItem('guru_school', JSON.stringify(res.data.school));
+                    if (window.EPortalPush) {
+                        window.EPortalPush.syncSubscription(false);
+                    }
                     return true;
                 }
                 this.clear();
@@ -4259,22 +4262,22 @@
             Router.init();
 
             // Register service worker & background Web Push client
-            if ('serviceWorker' in navigator) {
-                navigator.serviceWorker.register('sw.js').catch(err => {
-                    console.warn('SW registration failed:', err);
-                });
-            }
             if (window.EPortalPush) {
                 window.EPortalPush.init({
                     portal: 'guru',
                     apiBase: BASE_URL,
                     swPath: 'sw.js',
+                    swScope: './',
                     getToken: () => Auth.token || localStorage.getItem('guru_token'),
                     onStateChange: () => {
                         if (window.GuruApp && window.GuruApp.refreshPushStatusUI) {
                             window.GuruApp.refreshPushStatusUI();
                         }
                     }
+                });
+            } else if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.register('sw.js', { scope: './' }).catch(err => {
+                    console.warn('SW registration failed:', err);
                 });
             }
         },
@@ -4855,6 +4858,12 @@
             const activeItems = items.filter(n => !this._notifDismissed[today + '_' + n.id]);
 
             this._updateNotifBadge(activeItems.length);
+
+            // Only fire fallback local notifications when background Web Push is not subscribed
+            const bgPushSubscribed = Boolean(window.EPortalPush && window.EPortalPush.getStatus && window.EPortalPush.getStatus().subscribed);
+            if (bgPushSubscribed) {
+                return;
+            }
 
             // Push notification for each active item (only once per item per day)
             const pushSentKey = 'guru_push_sent';

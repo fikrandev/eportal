@@ -119,6 +119,7 @@ function webpush_get_vapid_keys(): array {
     if ($pub !== '' && $privPem !== '' && strlen(webpush_b64url_decode($pub)) === 65) {
         $pkey = @openssl_pkey_get_private($privPem);
         if ($pkey !== false) {
+            webpush_capture_public_context();
             return [
                 'publicKey' => $pub,
                 'privatePem' => $privPem,
@@ -151,6 +152,8 @@ function webpush_get_vapid_keys(): array {
     upsert_setting('vapid_public_key', $pub, 'text', 'VAPID Public Key Web Push');
     upsert_setting('vapid_private_key_pem', $privOut, 'text', 'VAPID Private Key PEM Web Push');
 
+    webpush_capture_public_context();
+
     return [
         'publicKey' => $pub,
         'privatePem' => $privOut,
@@ -158,13 +161,130 @@ function webpush_get_vapid_keys(): array {
     ];
 }
 
-function webpush_get_vapid_subject(): string {
-    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-    $host = preg_replace('/:\d+$/', '', $host);
-    if ($host === '' || $host === 'localhost' || filter_var($host, FILTER_VALIDATE_IP)) {
-        $host = 'eportal.local';
+/**
+ * Capture and persist real public host/origin & base path from non-CLI web requests
+ * so CLI cron jobs sign APNs/FCM VAPID JWTs with the live HTTPS domain instead of eportal.local.
+ */
+function webpush_is_public_host(string $host): bool {
+    $host = strtolower(trim((string)preg_replace('/:\d+$/', '', $host)));
+    if ($host === '' || $host === 'localhost' || substr($host, -6) === '.local') {
+        return false;
     }
-    return 'mailto:admin@' . $host;
+    if (filter_var($host, FILTER_VALIDATE_IP)) {
+        return false;
+    }
+    return strpos($host, '.') !== false;
+}
+
+function webpush_capture_public_context(): void {
+    if (PHP_SAPI === 'cli') {
+        return;
+    }
+    try {
+        $rawHost = trim((string)($_SERVER['HTTP_HOST'] ?? ($_SERVER['SERVER_NAME'] ?? '')));
+        $cleanHost = strtolower((string)preg_replace('/:\d+$/', '', $rawHost));
+        if (!webpush_is_public_host($cleanHost)) {
+            return;
+        }
+        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https')
+            || ((int)($_SERVER['SERVER_PORT'] ?? 0) === 443);
+        $scheme = $isHttps ? 'https' : 'http';
+        $origin = $scheme . '://' . $rawHost;
+        $basePath = defined('BASE_URL') ? BASE_URL : '/';
+        if (!preg_match('/^https?:\/\//i', $basePath)) {
+            $basePath = '/' . ltrim($basePath, '/');
+        } else {
+            $parsed = parse_url($basePath);
+            $basePath = $parsed['path'] ?? '/';
+        }
+
+        if (get_setting('webpush_vapid_host', '') !== $cleanHost) {
+            upsert_setting('webpush_vapid_host', $cleanHost, 'text', 'Host domain publik untuk VAPID subject');
+        }
+        if (get_setting('webpush_public_origin', '') !== $origin) {
+            upsert_setting('webpush_public_origin', $origin, 'text', 'Origin HTTPS publik untuk Web Push');
+        }
+        if (get_setting('webpush_public_base_path', '') !== $basePath) {
+            upsert_setting('webpush_public_base_path', $basePath, 'text', 'Base path URL aplikasi untuk Web Push');
+        }
+    } catch (Exception $e) {}
+}
+
+function webpush_get_public_origin(): string {
+    if (PHP_SAPI !== 'cli' && !empty($_SERVER['HTTP_HOST'])) {
+        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https')
+            || ((int)($_SERVER['SERVER_PORT'] ?? 0) === 443);
+        return ($isHttps ? 'https' : 'http') . '://' . $_SERVER['HTTP_HOST'];
+    }
+    if (defined('BASE_URL_OVERRIDE') && preg_match('/^(https?:\/\/[^\/]+)/i', BASE_URL_OVERRIDE, $m)) {
+        return rtrim($m[1], '/');
+    }
+    try {
+        $saved = trim((string)get_setting('webpush_public_origin', ''));
+        if (preg_match('/^https?:\/\/[^\/]+$/i', $saved)) {
+            return $saved;
+        }
+    } catch (Exception $e) {}
+    return '';
+}
+
+function webpush_get_public_base_url(): string {
+    if (defined('BASE_URL') && preg_match('/^https?:\/\//i', BASE_URL)) {
+        return rtrim(BASE_URL, '/') . '/';
+    }
+    $origin = webpush_get_public_origin();
+    if (PHP_SAPI === 'cli') {
+        $savedBase = '';
+        try {
+            $savedBase = trim((string)get_setting('webpush_public_base_path', ''));
+        } catch (Exception $e) {}
+        if ($savedBase === '') {
+            $savedBase = defined('BASE_URL') ? BASE_URL : '/';
+        }
+        $savedBase = '/' . ltrim($savedBase, '/');
+        return $origin !== '' ? ($origin . rtrim($savedBase, '/') . '/') : $savedBase;
+    }
+    $base = defined('BASE_URL') ? ('/' . ltrim(BASE_URL, '/')) : '/';
+    return $origin !== '' ? ($origin . rtrim($base, '/') . '/') : $base;
+}
+
+function webpush_log_error(string $message): void {
+    try {
+        $logDir = dirname(__DIR__) . '/logs';
+        if (!is_dir($logDir)) {
+            @mkdir($logDir, 0755, true);
+        }
+        $logFile = $logDir . '/webpush_errors.log';
+        if (is_file($logFile) && @filesize($logFile) > 256 * 1024) {
+            @file_put_contents($logFile, '');
+        }
+        @file_put_contents($logFile, '[' . date('Y-m-d H:i:s') . '] ' . $message . "\n", FILE_APPEND);
+    } catch (Exception $e) {}
+}
+
+function webpush_get_vapid_subject(): string {
+    if (PHP_SAPI !== 'cli') {
+        $host = trim((string)($_SERVER['HTTP_HOST'] ?? ''));
+        $host = preg_replace('/:\d+$/', '', $host);
+        if (webpush_is_public_host($host)) {
+            return 'mailto:admin@' . strtolower($host);
+        }
+    }
+    if (defined('BASE_URL_OVERRIDE') && BASE_URL_OVERRIDE !== '') {
+        $ovHost = (string)parse_url(BASE_URL_OVERRIDE, PHP_URL_HOST);
+        if (webpush_is_public_host($ovHost)) {
+            return 'mailto:admin@' . strtolower($ovHost);
+        }
+    }
+    try {
+        $savedHost = trim((string)get_setting('webpush_vapid_host', ''));
+        if (webpush_is_public_host($savedHost)) {
+            return 'mailto:admin@' . strtolower($savedHost);
+        }
+    } catch (Exception $e) {}
+    return 'mailto:admin@eportal.local';
 }
 
 /**
@@ -308,8 +428,10 @@ function webpush_encrypt_aes128gcm(string $payload, string $userPubB64, string $
  */
 function webpush_save_subscription(array $data): array {
     webpush_ensure_tables();
+    webpush_capture_public_context();
     $portal = in_array($data['portal'] ?? '', ['eportal', 'guru', 'siswa'], true) ? $data['portal'] : 'eportal';
     $endpoint = trim((string)($data['endpoint'] ?? ''));
+    $oldEndpoint = trim((string)($data['old_endpoint'] ?? ''));
     $p256dh = trim((string)($data['p256dh'] ?? ''));
     $authToken = trim((string)($data['auth_token'] ?? ''));
     $encoding = trim((string)($data['content_encoding'] ?? 'aes128gcm'));
@@ -329,6 +451,27 @@ function webpush_save_subscription(array $data): array {
     $userRole = substr(trim((string)($data['user_role'] ?? '')), 0, 50) ?: null;
     $subKey = substr(trim((string)($data['subscriber_key'] ?? '')), 0, 100) ?: null;
     $ua = substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 250) ?: null;
+
+    // Inherit actor identity when browser rotates subscription in SW pushsubscriptionchange without a Bearer token
+    if ($oldEndpoint !== '' && $oldEndpoint !== $endpoint) {
+        $oldHash = hash('sha256', $oldEndpoint);
+        $stmtOld = db()->prepare("SELECT portal, user_id, student_id, subscriber_key, user_role FROM push_subscriptions WHERE endpoint_hash = ? LIMIT 1");
+        $stmtOld->execute([$oldHash]);
+        $oldRow = $stmtOld->fetch(PDO::FETCH_ASSOC);
+        if ($oldRow) {
+            if ($userId === null && !empty($oldRow['user_id'])) $userId = (int)$oldRow['user_id'];
+            if ($studentId === null && !empty($oldRow['student_id'])) $studentId = (int)$oldRow['student_id'];
+            if (($subKey === null || strpos($subKey, 'g_') === 0) && !empty($oldRow['subscriber_key'])) {
+                $subKey = $oldRow['subscriber_key'];
+            }
+            if (($userRole === null || $userRole === 'guest') && !empty($oldRow['user_role'])) {
+                $userRole = $oldRow['user_role'];
+            }
+            if (empty($data['portal']) && !empty($oldRow['portal'])) {
+                $portal = $oldRow['portal'];
+            }
+        }
+    }
 
     $stmt = db()->prepare("
         INSERT INTO push_subscriptions
@@ -350,6 +493,10 @@ function webpush_save_subscription(array $data): array {
         $portal, $userId, $studentId, $subKey, $userRole,
         $endpoint, $hash, $p256dh, $authToken, $encoding, $ua
     ]);
+
+    if ($oldEndpoint !== '' && $oldEndpoint !== $endpoint) {
+        db()->prepare("DELETE FROM push_subscriptions WHERE endpoint_hash = ?")->execute([hash('sha256', $oldEndpoint)]);
+    }
 
     return ['endpoint_hash' => $hash, 'portal' => $portal];
 }
@@ -384,12 +531,12 @@ function webpush_send_batch(array $subscriptions, array $payloadData, int $ttl =
                 $encryptedBody = webpush_encrypt_aes128gcm($payloadJson, $sub['p256dh'], $sub['auth_token']);
 
                 $ch = curl_init($sub['endpoint']);
-                curl_setopt_array($ch, [
+                $curlOpts = [
                     CURLOPT_POST => true,
                     CURLOPT_POSTFIELDS => $encryptedBody,
                     CURLOPT_RETURNTRANSFER => true,
                     CURLOPT_HEADER => false,
-                    CURLOPT_CONNECTTIMEOUT => 5,
+                    CURLOPT_CONNECTTIMEOUT => 6,
                     CURLOPT_TIMEOUT => 12,
                     CURLOPT_HTTPHEADER => [
                         'Content-Type: application/octet-stream',
@@ -397,9 +544,16 @@ function webpush_send_batch(array $subscriptions, array $payloadData, int $ttl =
                         'Content-Length: ' . strlen($encryptedBody),
                         'TTL: ' . max(60, $ttl),
                         'Urgency: high',
-                        'Authorization: ' . $authHeader
+                        'Authorization: ' . $authHeader,
+                        'Expect:'
                     ]
-                ]);
+                ];
+                if (defined('CURL_HTTP_VERSION_2TLS')) {
+                    $curlOpts[CURLOPT_HTTP_VERSION] = CURL_HTTP_VERSION_2TLS;
+                } elseif (defined('CURL_HTTP_VERSION_2_0')) {
+                    $curlOpts[CURLOPT_HTTP_VERSION] = CURL_HTTP_VERSION_2_0;
+                }
+                curl_setopt_array($ch, $curlOpts);
                 curl_multi_add_handle($mh, $ch);
                 $handles[(int)$ch] = ['ch' => $ch, 'sub' => $sub];
             } catch (Exception $ex) {
@@ -427,7 +581,11 @@ function webpush_send_batch(array $subscriptions, array $payloadData, int $ttl =
 
             if ($httpCode >= 200 && $httpCode < 300) {
                 $sent++;
-            } elseif ($httpCode === 404 || $httpCode === 410) {
+            } elseif (
+                $httpCode === 404
+                || $httpCode === 410
+                || ($httpCode === 400 && preg_match('/BadDeviceToken|Unregistered|DeviceTokenNotForTopic/i', (string)$body))
+            ) {
                 $failed++;
                 $pruned++;
                 if (!empty($sub['id'])) {
@@ -435,8 +593,11 @@ function webpush_send_batch(array $subscriptions, array $payloadData, int $ttl =
                 }
             } else {
                 $failed++;
+                $host = parse_url((string)($sub['endpoint'] ?? ''), PHP_URL_HOST) ?: 'unknown';
+                $errMsg = "HTTP {$httpCode} ({$host})" . ($curlErr ? " ({$curlErr})" : ($body ? ': ' . substr(trim((string)$body), 0, 140) : ''));
+                webpush_log_error('Send failed portal=' . ($sub['portal'] ?? '') . ' sub_id=' . ($sub['id'] ?? 0) . ' ' . $errMsg);
                 if (count($errors) < 10) {
-                    $errors[] = "HTTP {$httpCode}" . ($curlErr ? " ({$curlErr})" : ($body ? ': ' . substr(trim($body), 0, 120) : ''));
+                    $errors[] = $errMsg;
                 }
             }
             curl_multi_remove_handle($mh, $ch);
@@ -616,6 +777,16 @@ function webpush_portal_meta(string $portal): array {
     $schoolName = get_setting('nama_sekolah', 'E-Portal');
     $schoolIconRaw = (string)get_setting('icon_sekolah', '');
     $schoolIconRel = webpush_resolve_existing_rel_path([$schoolIconRaw], 'assets/icons/icon-192.png');
+    $pubBase = webpush_get_public_base_url();
+
+    $badgeFull = webpush_get_or_create_badge_icon($schoolIconRel);
+    if ($pubBase !== '' && preg_match('/^https?:\/\//i', $pubBase) && !preg_match('/^https?:\/\//i', $badgeFull)) {
+        $badgeRel = ltrim(substr($badgeFull, strlen(BASE_URL)), '/');
+        if ($badgeRel === '' || strpos($badgeFull, BASE_URL) !== 0) {
+            $badgeRel = ltrim($badgeFull, '/');
+        }
+        $badgeFull = $pubBase . $badgeRel;
+    }
 
     if ($portal === 'guru') {
         $iconRel = webpush_resolve_existing_rel_path(
@@ -624,9 +795,9 @@ function webpush_portal_meta(string $portal): array {
         );
         return [
             'title_prefix' => get_setting('app_name_guru', 'Portal Guru'),
-            'icon' => BASE_URL . $iconRel,
-            'badge' => webpush_get_or_create_badge_icon($schoolIconRel),
-            'url' => BASE_URL . 'guru/#/home',
+            'icon' => $pubBase . $iconRel,
+            'badge' => $badgeFull,
+            'url' => $pubBase . 'guru/#/home',
             'school' => $schoolName
         ];
     }
@@ -637,17 +808,17 @@ function webpush_portal_meta(string $portal): array {
         );
         return [
             'title_prefix' => get_setting('app_name_siswa', 'Portal Murid'),
-            'icon' => BASE_URL . $iconRel,
-            'badge' => webpush_get_or_create_badge_icon($schoolIconRel),
-            'url' => BASE_URL . 'siswa/#/kehadiran',
+            'icon' => $pubBase . $iconRel,
+            'badge' => $badgeFull,
+            'url' => $pubBase . 'siswa/#/kehadiran',
             'school' => $schoolName
         ];
     }
     return [
         'title_prefix' => $schoolName ?: 'E-Portal',
-        'icon' => BASE_URL . $schoolIconRel,
-        'badge' => webpush_get_or_create_badge_icon($schoolIconRel),
-        'url' => BASE_URL . '#/dashboard',
+        'icon' => $pubBase . $schoolIconRel,
+        'badge' => $badgeFull,
+        'url' => $pubBase . '#/dashboard',
         'school' => $schoolName
     ];
 }
@@ -815,6 +986,129 @@ function webpush_send_attendance_reminder_for_portal(
 }
 
 /**
+ * Send targeted Portal Guru background reminders (e.g., Tugas Piket Hari Ini, Isi Jurnal Mengajar)
+ * strictly to teachers who match today's schedule/assignment so unrelated users are not spammed.
+ */
+function webpush_send_guru_targeted_reminder(
+    string $reminderKey,
+    string $title,
+    string $body,
+    ?string $tanggal = null
+): array {
+    webpush_ensure_tables();
+    $tanggal = $tanggal ?: date('Y-m-d');
+    $pdo = db();
+
+    $stmt = $pdo->query("SELECT * FROM push_subscriptions WHERE portal = 'guru' AND user_id IS NOT NULL");
+    $subs = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    if (empty($subs)) {
+        return ['sent' => 0, 'failed' => 0, 'pruned' => 0, 'skipped' => 0, 'total_subs' => 0];
+    }
+
+    $targetUserIds = [];
+    $targetHashRoute = '#/home';
+
+    try {
+        if ($reminderKey === 'piket_hari_ini') {
+            $targetHashRoute = '#/jadwal';
+            $stmtP = $pdo->prepare("SELECT DISTINCT guru_id FROM acad_piket WHERE tanggal = ? AND guru_id IS NOT NULL");
+            $stmtP->execute([$tanggal]);
+            while ($gid = $stmtP->fetchColumn()) {
+                $targetUserIds[(int)$gid] = true;
+            }
+        } elseif ($reminderKey === 'isi_jurnal') {
+            $targetHashRoute = '#/jurnal';
+            $dayMap = [1 => 'Senin', 2 => 'Selasa', 3 => 'Rabu', 4 => 'Kamis', 5 => 'Jumat', 6 => 'Sabtu', 7 => 'Minggu'];
+            $hari = $dayMap[(int)date('N', strtotime($tanggal))] ?? '';
+            if ($hari !== '' && $hari !== 'Minggu') {
+                $stmtSched = $pdo->prepare("
+                    SELECT DISTINCT sg.kode_guru, sg.singkatan, sg.nama_guru
+                    FROM sch_jadwal j
+                    JOIN sch_jam_belajar jb ON j.jam_belajar_id = jb.id
+                    JOIN sch_distribusi d ON j.distribusi_id = d.id
+                    JOIN sch_guru sg ON d.guru_id = sg.id
+                    WHERE jb.hari = ?
+                ");
+                $stmtSched->execute([$hari]);
+                $schedTeachers = $stmtSched->fetchAll(PDO::FETCH_ASSOC);
+                if (!empty($schedTeachers)) {
+                    $stmtUsers = $pdo->query("SELECT id, username, kode_guru, nama_lengkap FROM users WHERE role = 'guru' AND status = 1");
+                    $usersList = $stmtUsers->fetchAll(PDO::FETCH_ASSOC);
+
+                    $filledUsers = [];
+                    $activeYear = function_exists('get_active_academic_year') ? get_active_academic_year() : null;
+                    $yearId = (int)($activeYear['id'] ?? 0);
+                    if ($yearId > 0) {
+                        $stmtJ = $pdo->prepare("SELECT DISTINCT guru_id FROM acad_jurnal WHERE tanggal = ? AND academic_year_id = ?");
+                        $stmtJ->execute([$tanggal, $yearId]);
+                    } else {
+                        $stmtJ = $pdo->prepare("SELECT DISTINCT guru_id FROM acad_jurnal WHERE tanggal = ?");
+                        $stmtJ->execute([$tanggal]);
+                    }
+                    while ($jid = $stmtJ->fetchColumn()) {
+                        $filledUsers[(int)$jid] = true;
+                    }
+
+                    foreach ($schedTeachers as $st) {
+                        $kode = strtolower(trim((string)($st['kode_guru'] ?? '')));
+                        $sing = strtolower(trim((string)($st['singkatan'] ?? '')));
+                        $nama = strtolower(trim((string)($st['nama_guru'] ?? '')));
+                        foreach ($usersList as $u) {
+                            $uid = (int)$u['id'];
+                            if (isset($filledUsers[$uid])) continue;
+                            $ukode = strtolower(trim((string)($u['kode_guru'] ?? '')));
+                            $uname = strtolower(trim((string)($u['username'] ?? '')));
+                            $unama = strtolower(trim((string)($u['nama_lengkap'] ?? '')));
+                            if (
+                                ($kode !== '' && ($kode === $ukode || $kode === $uname))
+                                || ($sing !== '' && ($sing === $ukode || $sing === $uname))
+                                || ($nama !== '' && $nama === $unama)
+                            ) {
+                                $targetUserIds[$uid] = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } catch (Exception $e) {}
+
+    $filtered = [];
+    foreach ($subs as $s) {
+        if (isset($targetUserIds[(int)$s['user_id']])) {
+            $filtered[] = $s;
+        }
+    }
+    $skipped = count($subs) - count($filtered);
+
+    if (empty($filtered)) {
+        return ['sent' => 0, 'failed' => 0, 'pruned' => 0, 'skipped' => $skipped, 'total_subs' => count($subs)];
+    }
+
+    $meta = webpush_portal_meta('guru');
+    $targetUrl = preg_replace('/#.*$/', '', $meta['url']) . $targetHashRoute;
+    $payload = [
+        'title' => $title,
+        'body' => $body,
+        'icon' => $meta['icon'],
+        'badge' => $meta['badge'],
+        'tag' => "guru_{$reminderKey}_{$tanggal}",
+        'renotify' => true,
+        'silent' => false,
+        'url' => $targetUrl,
+        'hasCustomUrl' => true,
+        'portal' => 'guru',
+        'reminder_key' => $reminderKey,
+        'timestamp' => time() * 1000
+    ];
+
+    $res = webpush_send_batch($filtered, $payload, 7200);
+    $res['skipped'] = $skipped;
+    $res['total_subs'] = count($subs);
+    return $res;
+}
+
+/**
  * Automatic time-window attendance reminder dispatcher across Guru, Siswa, and Web E-Portal.
  * Safe to invoke frequently (cron or traffic tick): uses DB lock + push_dispatch_logs deduplication.
  */
@@ -930,6 +1224,22 @@ function webpush_dispatch_attendance_reminders(?string $tanggal = null, ?string 
             'title' => 'Pengingat Absen Pulang (E-Portal)',
             'body' => 'Waktunya pulang! Pastikan absensi pulang hari ini sudah tercatat di sistem.'
         ],
+        [
+            'portal' => 'guru',
+            'key' => 'piket_hari_ini',
+            'start' => max(375, $toMin($jamMasuk)), // Mulai jam masuk (min 06:15)
+            'end' => 630,                           // s.d. 10:30
+            'title' => 'Tugas Piket Guru Hari Ini',
+            'body' => 'Anda terjadwal sebagai Guru Piket hari ini. Buka Portal Guru untuk melihat rincian jam dan kelas.'
+        ],
+        [
+            'portal' => 'guru',
+            'key' => 'isi_jurnal',
+            'start' => 690, // 11:30
+            'end' => 960,   // 16:00
+            'title' => 'Pengingat Isi Jurnal Mengajar',
+            'body' => 'Jangan lupa mengisi jurnal mengajar untuk kelas yang Anda ajar hari ini.'
+        ],
     ];
 
     $due = [];
@@ -970,14 +1280,20 @@ function webpush_dispatch_attendance_reminders(?string $tanggal = null, ?string 
                 continue;
             }
 
-            $res = webpush_send_attendance_reminder_for_portal(
-                $item['portal'],
-                $item['key'],
-                $item['title'],
-                $item['body'],
-                $tanggal,
-                true
-            );
+            if ($item['key'] === 'piket_hari_ini') {
+                $res = webpush_send_guru_targeted_reminder('piket_hari_ini', $item['title'], $item['body'], $tanggal);
+            } elseif ($item['key'] === 'isi_jurnal') {
+                $res = webpush_send_guru_targeted_reminder('isi_jurnal', $item['title'], $item['body'], $tanggal);
+            } else {
+                $res = webpush_send_attendance_reminder_for_portal(
+                    $item['portal'],
+                    $item['key'],
+                    $item['title'],
+                    $item['body'],
+                    $tanggal,
+                    true
+                );
+            }
 
             $stmtUpd = $pdo->prepare("
                 UPDATE push_dispatch_logs

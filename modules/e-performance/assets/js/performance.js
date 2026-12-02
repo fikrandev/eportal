@@ -2649,13 +2649,34 @@ const Perf = {
                 </div>
 
                 <div class="pf-card" id="progressContainer" style="display: none;">
-                    <div class="pf-card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                    <div class="pf-card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                         <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg> Progress Pengisian Penilai</h3>
                         <button class="btn btn-outline btn-sm" onclick="Perf.copyLinkPenilaian()" title="Copy Link Universal">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px; vertical-align:middle;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy Link Login
                         </button>
                     </div>
                     <div class="pf-card-body">
+                        <div id="progressFilterBar" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px; padding:12px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px;">
+                            <div style="flex:1 1 220px; min-width:180px;">
+                                <input type="text" class="form-input" id="progressSearchName" placeholder="Cari nama atau username penilai..." style="width:100%;" autocomplete="off">
+                            </div>
+                            <div style="flex:0 1 210px; min-width:160px;">
+                                <select class="form-input" id="progressFilterRole" style="width:100%;">
+                                    <option value="">Semua Role</option>
+                                </select>
+                            </div>
+                            <div style="flex:0 1 220px; min-width:170px;">
+                                <select class="form-input" id="progressFilterStatus" style="width:100%;">
+                                    <option value="">Semua Status Pengisian</option>
+                                    <option value="filled">Sudah Mengisi (&gt; 0 form)</option>
+                                    <option value="complete">Selesai (100%)</option>
+                                    <option value="partial">Sebagian (1% - 99%)</option>
+                                    <option value="empty">Belum Mengisi (0%)</option>
+                                </select>
+                            </div>
+                            <button type="button" class="btn btn-outline btn-sm" id="progressResetFilterBtn" style="display:none; white-space:nowrap;">Reset</button>
+                            <div id="progressFilterCount" style="margin-left:auto; font-size:12px; font-weight:600; color:var(--text-muted); white-space:nowrap;"></div>
+                        </div>
                         <div class="pf-table-wrapper" id="progressTable">
                             <div class="pf-empty">Memuat Progress...</div>
                         </div>
@@ -2673,50 +2694,127 @@ const Perf = {
                     this.loadProgressPenilaian(pid);
                 }
             });
+
+            $('#progressSearchName').on('input', () => this.applyProgressFilters());
+            $('#progressFilterRole, #progressFilterStatus').on('change', () => this.applyProgressFilters());
+            $('#progressResetFilterBtn').on('click', () => {
+                $('#progressSearchName').val('');
+                $('#progressFilterRole').val('');
+                $('#progressFilterStatus').val('');
+                this.applyProgressFilters();
+            });
         });
     },
 
     loadProgressPenilaian(periode_id) {
         if(!periode_id) return;
+        this.state.progressRows = [];
+        $('#progressTable').html('<div class="pf-empty">Memuat Progress...</div>');
         this.api(`instrumen.php?action=list_progress&periode_id=${periode_id}`, {method:'GET'}).done(res => {
             const data = res.data || [];
+            this.state.progressRows = data;
+
+            // Populate unique Role dropdown options while preserving current selection if still valid
+            const $roleSel = $('#progressFilterRole');
+            const prevRole = $roleSel.val() || '';
+            const roles = Array.from(new Set(data.map(r => String(r.role || '').trim()).filter(Boolean)))
+                .sort((a, b) => a.localeCompare(b, 'id'));
+            let roleOpts = '<option value="">Semua Role</option>';
+            roles.forEach(roleName => {
+                const esc = roleName.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                roleOpts += `<option value="${esc}">${esc}</option>`;
+            });
+            $roleSel.html(roleOpts);
+            if (prevRole && roles.includes(prevRole)) {
+                $roleSel.val(prevRole);
+            }
+
             if (!data.length) {
+                $('#progressFilterCount').text('0 penilai');
                 $('#progressTable').html('<div class="pf-empty" style="padding:20px;"><p>Belum ada data penilai yang terdaftar.</p></div>');
                 return;
             }
 
-            let html = '<table class="pf-table"><thead><tr><th width="40">No</th><th>Nama Penilai</th><th width="150">Role</th><th width="250">Progress</th><th width="80" style="text-align:right">Aksi</th></tr></thead><tbody>';
-            data.forEach((r, i) => {
-                // Progress Bar styling
-                const pct = r.percentage;
-                let colorClass = 'pf-badge-gray';
-                let barColor = '#9CA3AF'; // gray
-                if (pct > 0 && pct < 100) { colorClass = 'pf-badge-blue'; barColor = '#3B82F6'; }
-                if (pct === 100) { colorClass = 'pf-badge-green'; barColor = '#10B981'; }
-
-                const barHtml = `
-                    <div style="display:flex; align-items:center; gap:10px;">
-                        <div style="flex-grow:1; background:#E5E7EB; height:8px; border-radius:4px; overflow:hidden;">
-                            <div style="width:${pct}%; background:${barColor}; height:100%; border-radius:4px; transition: width 0.3s ease;"></div>
-                        </div>
-                        <span style="font-size:12px; font-weight:600; min-width:35px; text-align:right;">${pct}%</span>
-                    </div>
-                    <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">Diselesaikan: ${r.answered} dari ${r.total} form</div>
-                `;
-
-                html += `<tr>
-                    <td>${i+1}</td>
-                    <td><strong>${r.nama}</strong><br><small style="color:var(--text-muted)">Username: ${r.username}</small></td>
-                    <td><span class="pf-badge ${colorClass}">${r.role}</span></td>
-                    <td>${barHtml}</td>
-                    <td style="text-align:right">
-                        ${r.answered > 0 ? `<button class="btn btn-outline btn-sm" style="color:var(--danger-color); border-color:var(--danger-color);" onclick="Perf.resetPenilaian(${r.penilai_id}, '${r.penilai_type}', '${r.nama.replace(/'/g, "\\'")}')">Hapus</button>` : ''}
-                    </td>
-                </tr>`;
-            });
-            html += '</tbody></table>';
-            $('#progressTable').html(html);
+            this.applyProgressFilters();
         });
+    },
+
+    applyProgressFilters() {
+        const allRows = Array.isArray(this.state.progressRows) ? this.state.progressRows : [];
+        const q = ($('#progressSearchName').val() || '').trim().toLowerCase();
+        const roleFilter = ($('#progressFilterRole').val() || '').trim();
+        const statusFilter = ($('#progressFilterStatus').val() || '').trim();
+
+        const hasActiveFilter = Boolean(q || roleFilter || statusFilter);
+        $('#progressResetFilterBtn').toggle(hasActiveFilter);
+
+        const filtered = allRows.filter(r => {
+            if (q) {
+                const nama = String(r.nama || '').toLowerCase();
+                const username = String(r.username || '').toLowerCase();
+                if (!nama.includes(q) && !username.includes(q)) return false;
+            }
+            if (roleFilter && String(r.role || '').trim() !== roleFilter) {
+                return false;
+            }
+            const answered = parseInt(r.answered || 0, 10);
+            const pct = parseFloat(r.percentage || 0);
+            if (statusFilter === 'filled' && answered <= 0) return false;
+            if (statusFilter === 'complete' && !(pct >= 100 && answered > 0)) return false;
+            if (statusFilter === 'partial' && !(answered > 0 && pct < 100)) return false;
+            if (statusFilter === 'empty' && answered > 0) return false;
+            return true;
+        });
+
+        $('#progressFilterCount').text(
+            hasActiveFilter
+                ? `Menampilkan ${filtered.length} dari ${allRows.length} penilai`
+                : `Total ${allRows.length} penilai`
+        );
+
+        if (!allRows.length) {
+            $('#progressTable').html('<div class="pf-empty" style="padding:20px;"><p>Belum ada data penilai yang terdaftar.</p></div>');
+            return;
+        }
+        if (!filtered.length) {
+            $('#progressTable').html('<div class="pf-empty" style="padding:24px;"><p>Tidak ada penilai yang cocok dengan filter pencarian.</p></div>');
+            return;
+        }
+
+        const escHtml = (str) => String(str || '')
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+        let html = '<table class="pf-table"><thead><tr><th width="40">No</th><th>Nama Penilai</th><th width="150">Role</th><th width="250">Progress</th><th width="80" style="text-align:right">Aksi</th></tr></thead><tbody>';
+        filtered.forEach((r, i) => {
+            const pct = r.percentage;
+            let colorClass = 'pf-badge-gray';
+            let barColor = '#9CA3AF';
+            if (pct > 0 && pct < 100) { colorClass = 'pf-badge-blue'; barColor = '#3B82F6'; }
+            if (pct === 100) { colorClass = 'pf-badge-green'; barColor = '#10B981'; }
+
+            const barHtml = `
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <div style="flex-grow:1; background:#E5E7EB; height:8px; border-radius:4px; overflow:hidden;">
+                        <div style="width:${pct}%; background:${barColor}; height:100%; border-radius:4px; transition: width 0.3s ease;"></div>
+                    </div>
+                    <span style="font-size:12px; font-weight:600; min-width:35px; text-align:right;">${pct}%</span>
+                </div>
+                <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">Diselesaikan: ${r.answered} dari ${r.total} form</div>
+            `;
+
+            const safeNameAttr = String(r.nama || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+            html += `<tr>
+                <td>${i+1}</td>
+                <td><strong>${escHtml(r.nama)}</strong><br><small style="color:var(--text-muted)">Username: ${escHtml(r.username)}</small></td>
+                <td><span class="pf-badge ${colorClass}">${escHtml(r.role)}</span></td>
+                <td>${barHtml}</td>
+                <td style="text-align:right">
+                    ${r.answered > 0 ? `<button class="btn btn-outline btn-sm" style="color:var(--danger-color); border-color:var(--danger-color);" onclick="Perf.resetPenilaian(${r.penilai_id}, '${r.penilai_type}', '${safeNameAttr}')">Hapus</button>` : ''}
+                </td>
+            </tr>`;
+        });
+        html += '</tbody></table>';
+        $('#progressTable').html(html);
     },
 
     resetPenilaian(penilai_id, penilai_type, nama) {
@@ -4343,7 +4441,11 @@ const Perf = {
 
                     <!-- TAB USERS -->
                     <div id="tab-users" class="pf-tab-content pf-fade-in" style="display:none;">
-                        <div style="display:flex; justify-content:flex-end; margin-bottom:12px;">
+                        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+                            <div style="display:flex; align-items:center; gap:8px; flex:1 1 260px; max-width:420px;">
+                                <input type="text" class="form-input" id="userSearchName" placeholder="Cari nama lengkap atau username..." style="width:100%;" autocomplete="off">
+                                <span id="userFilterCount" style="font-size:12px; font-weight:600; color:var(--text-muted); white-space:nowrap;"></span>
+                            </div>
                             <button class="btn btn-primary btn-sm" onclick="Perf.formUser()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah Akun</button>
                         </div>
                         <div class="pf-table-wrapper" id="usersTable"><div class="pf-empty">Memuat data akun...</div></div>
@@ -4360,6 +4462,8 @@ const Perf = {
             $('.pf-tab-content').hide();
             $('#' + $(this).data('tab')).fadeIn(200);
         });
+
+        $('#userSearchName').on('input', () => this.renderUsersTable());
 
         // Load data for both tabs
         this.loadRoles();
@@ -4487,35 +4591,61 @@ const Perf = {
 
     loadUsers() {
         this.api('pengguna.php?action=list').done(res => {
-            if (!res.data || res.data.length === 0) {
-                $('#usersTable').html('<div class="pf-empty">Tidak ada data pengguna.</div>');
-                return;
-            }
-            this.state.usersData = res.data;
-            const rows = res.data.map((u, i) => `
-                <tr>
-                    <td>${i+1}</td>
-                    <td><strong>${u.username}</strong></td>
-                    <td>${u.nama_lengkap}</td>
-                    <td><span class="pf-badge pf-badge-blue">${u.role_name || u.role}</span></td>
-                    <td>${u.last_login ? u.last_login : '-'}</td>
-                    <td>
-                        <div class="pf-actions">
-                            <button class="pf-btn-icon primary" onclick="Perf.formUser(${u.id})" title="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
-                            <button class="pf-btn-icon" style="color:#F59E0B; background:#FEF3C7; border:none;" onclick="Perf.changePasswordModal(${u.id})" title="Ganti Password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></button>
-                            <button class="pf-btn-icon danger" onclick="Perf.deleteUser(${u.id})" title="Hapus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
-                        </div>
-                    </td>
-                </tr>
-            `).join('');
-
-            $('#usersTable').html(`
-                <table class="pf-table">
-                    <thead><tr><th width="40">No</th><th>Username</th><th>Nama Lengkap</th><th>Role</th><th>Terakhir Login</th><th width="120">Aksi</th></tr></thead>
-                    <tbody>${rows}</tbody>
-                </table>
-            `);
+            this.state.usersData = res.data || [];
+            this.renderUsersTable();
         });
+    },
+
+    renderUsersTable() {
+        const allUsers = Array.isArray(this.state.usersData) ? this.state.usersData : [];
+        if (!allUsers.length) {
+            $('#userFilterCount').text('');
+            $('#usersTable').html('<div class="pf-empty">Tidak ada data pengguna.</div>');
+            return;
+        }
+
+        const q = ($('#userSearchName').val() || '').trim().toLowerCase();
+        const filtered = q
+            ? allUsers.filter(u => {
+                const nama = String(u.nama_lengkap || '').toLowerCase();
+                const username = String(u.username || '').toLowerCase();
+                return nama.includes(q) || username.includes(q);
+            })
+            : allUsers;
+
+        $('#userFilterCount').text(q ? `${filtered.length} / ${allUsers.length}` : `${allUsers.length} akun`);
+
+        if (!filtered.length) {
+            $('#usersTable').html('<div class="pf-empty" style="padding:24px;">Tidak ada akun yang cocok dengan pencarian.</div>');
+            return;
+        }
+
+        const escHtml = (str) => String(str || '')
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+        const rows = filtered.map((u, i) => `
+            <tr>
+                <td>${i+1}</td>
+                <td><strong>${escHtml(u.username)}</strong></td>
+                <td>${escHtml(u.nama_lengkap)}</td>
+                <td><span class="pf-badge pf-badge-blue">${escHtml(u.role_name || u.role)}</span></td>
+                <td>${escHtml(u.last_login ? u.last_login : '-')}</td>
+                <td>
+                    <div class="pf-actions">
+                        <button class="pf-btn-icon primary" onclick="Perf.formUser(${u.id})" title="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+                        <button class="pf-btn-icon" style="color:#F59E0B; background:#FEF3C7; border:none;" onclick="Perf.changePasswordModal(${u.id})" title="Ganti Password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></button>
+                        <button class="pf-btn-icon danger" onclick="Perf.deleteUser(${u.id})" title="Hapus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+                    </div>
+                </td>
+            </tr>
+        `).join('');
+
+        $('#usersTable').html(`
+            <table class="pf-table">
+                <thead><tr><th width="40">No</th><th>Username</th><th>Nama Lengkap</th><th>Role</th><th>Terakhir Login</th><th width="120">Aksi</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        `);
     },
 
     formUser(id = null) {

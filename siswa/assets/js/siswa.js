@@ -25,6 +25,7 @@ const App = {
                 portal: 'siswa',
                 apiBase: root,
                 swPath: './sw.js',
+                swScope: './',
                 getToken: () => this.state.token || localStorage.getItem('siswa_token') || this.getCookie('siswa_token'),
                 onStateChange: () => this.refreshPushStatusUI()
             });
@@ -1622,6 +1623,12 @@ const App = {
         const activeItems = items.filter(n => !this._notifDismissed[today + '_' + n.id]);
 
         this._updateNotifBadge(activeItems.length);
+
+        // Only fire fallback local notifications when background Web Push is not subscribed
+        const bgPushSubscribed = Boolean(window.EPortalPush && window.EPortalPush.getStatus && window.EPortalPush.getStatus().subscribed);
+        if (bgPushSubscribed) {
+            return;
+        }
 
         // Push notification for each active item (only once per item per day)
         const pushSentKey = 'siswa_push_sent';

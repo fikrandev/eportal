@@ -16,6 +16,10 @@ $icon_url = !empty($app_icon)
     ? BASE_URL . $app_icon 
     : BASE_URL . 'assets/icons/icon-192.png';
 
+$basePath = parse_url(BASE_URL, PHP_URL_PATH) ?: '/';
+$basePath = '/' . trim($basePath, '/') . '/';
+if ($basePath === '//') $basePath = '/';
+
 header('Content-Type: application/json');
 echo json_encode([
     'name' => $app_name,
@@ -23,7 +27,7 @@ echo json_encode([
     'description' => $app_name . ' - Absensi & Izin',
     'start_url' => './',
     'scope' => './',
-    'id' => '/eportal/siswa/',
+    'id' => $basePath . 'siswa/',
     'display' => 'standalone',
     'background_color' => '#FFFFFF',
     'theme_color' => '#1565C0',

@@ -85,6 +85,7 @@ function handlePushSubscribe(): void {
 
     $sub = $input['subscription'] ?? $input;
     $endpoint = trim((string)($sub['endpoint'] ?? ''));
+    $oldEndpoint = trim((string)($input['old_endpoint'] ?? ($sub['old_endpoint'] ?? '')));
     $keys = $sub['keys'] ?? [];
     $p256dh = trim((string)($keys['p256dh'] ?? ($input['p256dh'] ?? '')));
     $auth = trim((string)($keys['auth'] ?? ($input['auth'] ?? '')));
@@ -103,6 +104,7 @@ function handlePushSubscribe(): void {
             'subscriber_key' => $actor['subscriber_key'],
             'user_role' => $actor['user_role'],
             'endpoint' => $endpoint,
+            'old_endpoint' => $oldEndpoint,
             'p256dh' => $p256dh,
             'auth_token' => $auth,
             'content_encoding' => $encoding

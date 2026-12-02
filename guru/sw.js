@@ -1,7 +1,7 @@
 /**
  * Service Worker for Guru App PWA
  */
-const CACHE_NAME = 'guru-app-v10';
+const CACHE_NAME = 'guru-app-v11';
 const SHELL_ASSETS = [
     './',
     './assets/css/guru.css',
@@ -72,6 +72,29 @@ self.addEventListener('fetch', event => {
     );
 });
 
+function resolvePushUrl(raw, fallback) {
+    try {
+        if (!raw) return fallback ? new URL(fallback, self.registration.scope).href : self.registration.scope;
+        if (/^https?:\/\//i.test(raw) || raw.startsWith('/')) {
+            return new URL(raw, self.location.origin).href;
+        }
+        return new URL(raw, self.registration.scope).href;
+    } catch (e) {
+        return self.registration.scope;
+    }
+}
+
+function urlBase64ToUint8ArraySw(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = atob(base64);
+    const out = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+        out[i] = rawData.charCodeAt(i);
+    }
+    return out;
+}
+
 // Background Web Push handler (uses device default notification sound via silent: false)
 self.addEventListener('push', (event) => {
     let data = {};
@@ -79,20 +102,24 @@ self.addEventListener('push', (event) => {
         try {
             data = event.data.json();
         } catch (e) {
-            data = { body: event.data.text() };
+            try {
+                data = { body: event.data.text() };
+            } catch (e2) {
+                data = {};
+            }
         }
     }
 
-    const title = data.title || 'Pengingat Absen Guru';
-    const icon = data.icon || '../assets/icons/icon-192.png';
-    const badge = data.badge || icon;
-    const tag = data.tag || ('guru-push-' + Date.now());
+    const title = String(data.title || 'Pengingat Absen Guru');
+    const bodyText = String(data.body || 'Jangan lupa melakukan presensi hari ini.');
+    const icon = resolvePushUrl(data.icon, '../assets/icons/icon-192.png');
+    const badge = data.badge ? resolvePushUrl(data.badge, icon) : icon;
+    const tag = String(data.tag || ('guru-push-' + Date.now()));
     const targetUrl = (data.data && data.data.url) ? data.data.url : (data.url || './');
-
     const hasCustomUrl = Boolean(data.hasCustomUrl || (data.data && data.data.hasCustomUrl));
 
     const options = {
-        body: data.body || 'Jangan lupa melakukan presensi hari ini.',
+        body: bodyText,
         icon: icon,
         badge: badge,
         tag: tag,
@@ -103,7 +130,19 @@ self.addEventListener('push', (event) => {
         data: Object.assign({}, data.data || {}, { url: targetUrl, hasCustomUrl: hasCustomUrl })
     };
 
-    event.waitUntil(self.registration.showNotification(title, options));
+    const showPromise = self.registration.showNotification(title, options).catch(() => {
+        return self.registration.showNotification(title, { body: bodyText, tag: tag });
+    });
+
+    const notifyClientsPromise = clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+        list.forEach((client) => {
+            try {
+                client.postMessage({ type: 'EPORTAL_PUSH_RECEIVED', payload: data });
+            } catch (e) {}
+        });
+    }).catch(() => {});
+
+    event.waitUntil(Promise.all([showPromise, notifyClientsPromise]));
 });
 
 self.addEventListener('notificationclick', (event) => {
@@ -147,18 +186,34 @@ self.addEventListener('pushsubscriptionchange', (event) => {
     event.waitUntil(
         (async () => {
             try {
-                const appKey = event.oldSubscription && event.oldSubscription.options
+                const oldEndpoint = (event.oldSubscription && event.oldSubscription.endpoint)
+                    ? event.oldSubscription.endpoint
+                    : '';
+                let appKey = event.oldSubscription && event.oldSubscription.options
                     ? event.oldSubscription.options.applicationServerKey
                     : null;
+                if (!appKey) {
+                    const cfgRes = await fetch('../api/push.php?action=config&portal=guru', { cache: 'no-store' });
+                    const cfgJson = await cfgRes.json();
+                    if (cfgJson && cfgJson.success && cfgJson.data && cfgJson.data.public_key) {
+                        appKey = urlBase64ToUint8ArraySw(cfgJson.data.public_key);
+                    }
+                }
                 if (!appKey) return;
-                const newSub = await self.registration.pushManager.subscribe({
-                    userVisibleOnly: true,
-                    applicationServerKey: appKey
-                });
+                const newSub = (event.newSubscription && event.newSubscription.endpoint)
+                    ? event.newSubscription
+                    : await self.registration.pushManager.subscribe({
+                        userVisibleOnly: true,
+                        applicationServerKey: appKey
+                    });
                 await fetch('../api/push.php?action=subscribe', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ portal: 'guru', subscription: newSub.toJSON() })
+                    body: JSON.stringify({
+                        portal: 'guru',
+                        old_endpoint: oldEndpoint,
+                        subscription: newSub.toJSON()
+                    })
                 });
             } catch (e) {}
         })()
