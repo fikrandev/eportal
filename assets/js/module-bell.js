@@ -442,6 +442,9 @@
                 if (STATE.panelOpen) positionPanel();
             }, true);
         }
+        // Render badge & daftar notifikasi segera jika data sudah ada di STATE (misal saat perpindahan halaman SPA)
+        renderList();
+        fetchInbox(false);
     }
 
     function autoInit(customOpts) {
@@ -451,7 +454,7 @@
         STATE.moduleSlug = opts.moduleSlug || ctx.slug;
 
         const targetContainer = opts.container
-            || document.querySelector('.ea-topbar-right, .acad-topbar-right, .ex-topbar-right, .sp-topbar-right, .pf-topbar-right, .sch-topbar-right');
+            || document.querySelector('.admin-topbar-right, .ea-topbar-right, .acad-topbar-right, .ex-topbar-right, .sp-topbar-right, .pf-topbar-right, .sch-topbar-right');
         if (targetContainer) {
             targetContainer.style.display = 'inline-flex';
             targetContainer.style.alignItems = 'center';

@@ -167,6 +167,18 @@ const Admin = {
             </main>
         </div>`;
 
+        if (window.EPortalModuleBell) {
+            const adminTopbarRight = document.querySelector('.admin-topbar-right');
+            if (adminTopbarRight) {
+                window.EPortalModuleBell.init({
+                    baseUrl: App.baseUrl || '/',
+                    moduleSlug: 'eportal',
+                    container: adminTopbarRight,
+                    prepend: true
+                });
+            }
+        }
+
         this.loadSection(section);
     },
 
