@@ -105,6 +105,7 @@ const Exam = {
         return $.ajax({
             url: url,
             method: options.method || 'GET',
+            cache: false,
             headers: {
                 'Authorization': 'Bearer ' + this.state.token
             },

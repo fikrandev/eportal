@@ -5,6 +5,10 @@
 require_once __DIR__ . '/config_exam.php';
 
 $action = $_GET['action'] ?? '';
+if (!in_array($action, ['export_excel', 'cetak_laporan'], true)) {
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+}
 
 try {
     switch ($action) {

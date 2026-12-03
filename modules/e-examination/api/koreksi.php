@@ -8,6 +8,8 @@ if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
 require_once __DIR__ . '/../../../api/notifications.php';
 
 header('Content-Type: application/json; charset=UTF-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
 
 if (!function_exists('koreksi_ensure_columns')) {
     /**
@@ -239,6 +241,13 @@ if (!empty($action)) {
             if ($method !== 'POST') throw new Exception('Method not allowed', 405);
 
             $data = get_input();
+            if (empty($data)) {
+                $rawBody = file_get_contents('php://input');
+                $decodedBody = json_decode((string)$rawBody, true);
+                if (is_array($decodedBody)) {
+                    $data = $decodedBody;
+                }
+            }
             if (!is_array($data)) $data = [];
             $session_id = (int)($data['sesi_id'] ?? 0);
             $scores = $data['scores'] ?? [];
