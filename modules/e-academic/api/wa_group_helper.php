@@ -118,8 +118,12 @@ function wa_get_guru_kesediaan_days_map()
 
 /**
  * Direct function to generate & send Teacher Attendance Report to configured WA Group
+ * @param string|null $tanggal       YYYY-MM-DD (default today)
+ * @param string      $tipe          'masuk' | 'istirahat' | 'pulang'
+ * @param string|null $maxScanTime   Optional HH:MM:SS upper bound for absen_logs (e.g. '06:31:59' for automatic morning cutoff)
+ * @param bool        $allowDuplicate True for manual admin resend; false for automatic scheduled batch
  */
-function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk')
+function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScanTime = null, $allowDuplicate = true)
 {
     if (!$tanggal)
         $tanggal = date('Y-m-d');
@@ -190,14 +194,24 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk')
     ");
     $teachers = $stmtG->fetchAll();
 
-    // Fetch logs from absen_logs for date:
-    $stmtLogs = db()->prepare("
-        SELECT TRIM(LEADING '0' FROM mesin_pin) COLLATE utf8mb4_unicode_ci as clean_pin, TIME(waktu_absen) as jam 
-        FROM absen_logs 
-        WHERE DATE(waktu_absen) = ? 
-        ORDER BY waktu_absen ASC
-    ");
-    $stmtLogs->execute([$tanggal]);
+    // Fetch logs from absen_logs for date (strictly bounded by $maxScanTime when set, e.g. morning cutoff 06:31:59):
+    if ($maxScanTime !== null && trim((string)$maxScanTime) !== '') {
+        $stmtLogs = db()->prepare("
+            SELECT TRIM(LEADING '0' FROM mesin_pin) COLLATE utf8mb4_unicode_ci as clean_pin, TIME(waktu_absen) as jam 
+            FROM absen_logs 
+            WHERE DATE(waktu_absen) = ? AND TIME(waktu_absen) <= ?
+            ORDER BY waktu_absen ASC
+        ");
+        $stmtLogs->execute([$tanggal, $maxScanTime]);
+    } else {
+        $stmtLogs = db()->prepare("
+            SELECT TRIM(LEADING '0' FROM mesin_pin) COLLATE utf8mb4_unicode_ci as clean_pin, TIME(waktu_absen) as jam 
+            FROM absen_logs 
+            WHERE DATE(waktu_absen) = ? 
+            ORDER BY waktu_absen ASC
+        ");
+        $stmtLogs->execute([$tanggal]);
+    }
 
     $rawLogs = [];
     while ($row = $stmtLogs->fetch()) {
@@ -412,10 +426,14 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk')
     $fullMessage = $header . $body . $footer;
 
     // Send via cURL to WA Gateway
-    $postData = json_encode([
+    $payloadArr = [
         'number' => $groupId,
         'message' => $fullMessage
-    ]);
+    ];
+    if (!$allowDuplicate) {
+        $payloadArr['dedup_key'] = "wa_guru_absensi_{$tipe}_{$tanggal}";
+    }
+    $postData = json_encode($payloadArr);
 
     $ch = curl_init($sendUrl);
     curl_setopt($ch, CURLOPT_CUSTOMREQUEST, "POST");
@@ -425,21 +443,44 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk')
     curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
     curl_setopt($ch, CURLOPT_TIMEOUT, 75);
     $response = curl_exec($ch);
+    $curlErrno = curl_errno($ch);
     $curlErr = curl_error($ch);
+    $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
+
+    // Hanya dianggap "belum sempat dicoba kirim" jika gagal koneksi ke WA Gateway atau WA Client 503 belum tersambung.
+    // Jika sudah masuk ke proses kirim (misal timeout 60s/75s saat menunggu ACK grup), JANGAN dianggap gagal kirim agar tidak double-send!
+    $connectFailureErrnos = [5, 6, 7]; // CURLE_COULDNT_RESOLVE_PROXY, CURLE_COULDNT_RESOLVE_HOST, CURLE_COULDNT_CONNECT
+    $preSendHttpCodes = [400, 401, 403, 503];
 
     if ($response) {
         $resData = json_decode($response, true);
         if ($resData && !empty($resData['success'])) {
             $labelSesi = ($tipe === 'masuk') ? 'Absen Pagi' : (($tipe === 'istirahat') ? 'Absen Istirahat' : 'Absen Pulang');
-            return ['success' => true, 'message' => "Laporan {$labelSesi} berhasil terkirim ke Grup WA!"];
+            return [
+                'success' => true,
+                'not_attempted' => false,
+                'http_code' => $httpCode,
+                'message' => "Laporan {$labelSesi} berhasil terkirim ke Grup WA!"
+            ];
         } else {
             $msg = isset($resData['message']) ? $resData['message'] : 'Gagal mengirim ke WA Gateway.';
-            return ['success' => false, 'message' => $msg];
+            return [
+                'success' => false,
+                'not_attempted' => in_array($httpCode, $preSendHttpCodes, true),
+                'http_code' => $httpCode,
+                'message' => $msg
+            ];
         }
     } else {
         $errDetail = $curlErr ? (' (' . $curlErr . ')') : '';
-        return ['success' => false, 'message' => 'Server WA Gateway tidak merespon' . $errDetail . '.'];
+        return [
+            'success' => false,
+            'not_attempted' => in_array($curlErrno, $connectFailureErrnos, true),
+            'http_code' => $httpCode,
+            'curl_errno' => $curlErrno,
+            'message' => 'Server WA Gateway tidak merespon' . $errDetail . '.'
+        ];
     }
 }
 
@@ -552,23 +593,32 @@ function checkAndSendWaGroupGuruAbsensiBatch($tanggal = null)
             return false;
         }
 
-        // Catat timestamp percobaan terlebih dahulu agar tidak terjadi spam retry paralel
+        // KUNCI TANGGAL SEGERA SEBELUM KIRIM: Menjamin maksimal 1x kirim per hari (tidak akan pernah spam berulang
+        // walau WhatsApp Web lambat mengembalikan ACK setelah pesan sudah terkirim ke grup).
+        upsert_setting($dateKey, $tanggal, 'text', "Tanggal terakhir WA absen {$tipe} guru dikirim");
+        upsert_setting($timeKey, date('Y-m-d H:i:s'), 'text', "Waktu pengiriman WA absen {$tipe} guru");
         upsert_setting($attemptKey, (string) time(), 'number', "Timestamp percobaan terakhir WA absen {$tipe} guru");
 
-        // Kirim laporan WA absen
-        $result = sendWaGroupAbsensiGuruDirect($tanggal, $tipe);
+        // Untuk laporan pagi otomatis, batasi log scan hanya sampai menit cutoff (misal 06:31 -> 06:31:59)
+        $maxScanTime = $isPagi ? (substr($cutoffMasuk, 0, 5) . ':59') : null;
+
+        // Kirim laporan WA absen (allowDuplicate = false agar gateway juga menolak duplikat sesi hari ini)
+        $result = sendWaGroupAbsensiGuruDirect($tanggal, $tipe, $maxScanTime, false);
 
         if (!empty($result['success'])) {
-            // KUNCI TANGGAL HANYA SETELAH BERHASIL TERKIRIM!
-            upsert_setting($dateKey, $tanggal, 'text', "Tanggal terakhir WA absen {$tipe} guru dikirim");
-            upsert_setting($timeKey, date('Y-m-d H:i:s'), 'text', "Waktu pengiriman WA absen {$tipe} guru");
             upsert_setting($errorKey, '', 'text', "Error terakhir WA absen {$tipe} guru");
             return true;
         }
 
         $errMsg = isset($result['message']) ? (string) $result['message'] : 'Gagal mengirim laporan WA grup.';
         upsert_setting($errorKey, date('Y-m-d H:i:s') . ' - ' . $errMsg, 'text', "Error terakhir WA absen {$tipe} guru");
-        error_log("[WA Group Broadcast {$tipe}] Failed for {$tanggal}: {$errMsg}");
+        error_log("[WA Group Broadcast {$tipe}] Result for {$tanggal}: {$errMsg}");
+
+        // HANYA buka kunci tanggal jika WA Gateway benar-benar tidak terjangkau / 503 belum terhubung
+        // (pesan 100% pasti belum sempat dikirim ke WhatsApp).
+        if (!empty($result['not_attempted'])) {
+            upsert_setting($dateKey, '', 'text', "Tanggal terakhir WA absen {$tipe} guru dikirim");
+        }
         return false;
     } finally {
         if ($lockAcquired) {

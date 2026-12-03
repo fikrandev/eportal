@@ -574,7 +574,7 @@ app.post('/send', requireWaSecret, async (req, res) => {
         return res.status(503).json({ success: false, message: 'WhatsApp Client belum terhubung. Harap scan QR Code terlebih dahulu.' });
     }
 
-    const { number, message } = req.body;
+    const { number, message, dedup_key } = req.body;
     
     if (!number || !message) {
         return res.status(400).json({ success: false, message: 'Nomor tujuan atau pesan tidak boleh kosong.' });
@@ -603,27 +603,39 @@ app.post('/send', requireWaSecret, async (req, res) => {
         }
 
         // Anti-Duplicate & Anti-Storm Guard:
-        // Cegah pengiriman double-click dalam rentang 5 detik
-        const dedupKey = `${chatId}:::${message}`;
+        // 1) Jika caller menyertakan dedup_key (misal broadcast harian wa_guru_absensi_masuk_YYYY-MM-DD),
+        //    tolak pengiriman ulang otomatis untuk kunci yang sama selama 12 jam.
         const now = Date.now();
+        const customDedupKey = dedup_key ? `custom:::${chatId}:::${String(dedup_key).trim()}` : '';
+        if (customDedupKey && recentMessages.has(customDedupKey) && (now - recentMessages.get(customDedupKey)) < 12 * 60 * 60 * 1000) {
+            console.log(`[WA Dedup] Broadcast otomatis dengan kunci ${dedup_key} sudah pernah dikirim ke ${chatId}. Melewati duplikat.`);
+            return res.json({ success: true, message: 'Broadcast harian sudah terkirim sebelumnya.' });
+        }
+
+        // 2) Cegah pengiriman double-click pesan identik dalam rentang 5 detik
+        const dedupKey = `${chatId}:::${message}`;
         if (recentMessages.has(dedupKey) && (now - recentMessages.get(dedupKey)) < 5000) {
             console.log(`[WA Dedup] Double-click terdeteksi ke ${chatId}. Melewati pengiriman.`);
             return res.json({ success: true, message: 'Pesan sedang dalam proses pengiriman.' });
         }
 
         // Cek juga apakah pesan serupa saat ini sedang menunggu dalam antrean (sendQueue)
-        const alreadyInQueue = sendQueue.some(item => item.chatId === chatId && item.message === message);
+        const alreadyInQueue = sendQueue.some(item => item.chatId === chatId && (item.message === message || (customDedupKey && item.customDedupKey === customDedupKey)));
         if (alreadyInQueue) {
             console.log(`[WA Dedup] Pesan yang sama sudah berada dalam antrean untuk ${chatId}.`);
             return res.json({ success: true, message: 'Pesan serupa sudah dalam antrean.' });
         }
 
         recentMessages.set(dedupKey, now);
+        if (customDedupKey) {
+            recentMessages.set(customDedupKey, now);
+        }
 
-        // Pembersihan berkala jika cache dedup melebihi 100 entri
-        if (recentMessages.size > 100) {
+        // Pembersihan berkala jika cache dedup melebihi 200 entri (pertahankan custom dedup selama 12 jam)
+        if (recentMessages.size > 200) {
             for (const [k, ts] of recentMessages.entries()) {
-                if (now - ts > 60000) {
+                const maxAge = k.startsWith('custom:::') ? (12 * 60 * 60 * 1000) : 60000;
+                if (now - ts > maxAge) {
                     recentMessages.delete(k);
                 }
             }
@@ -634,6 +646,7 @@ app.post('/send', requireWaSecret, async (req, res) => {
             sendQueue.push({
                 chatId,
                 message,
+                customDedupKey,
                 resolve,
                 reject
             });
