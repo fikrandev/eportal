@@ -42,7 +42,12 @@ if (!$isAdmin) {
 
 // 2. Get PTK Biodata (from perf_ptk and users)
 $stmtPTK = $db->prepare("
-    SELECT pt.*, u.tmt, COALESCE(u.nama_lengkap, pt.nama) as nama_lengkap, pt.niy, COALESCE(u.tupoksi, pt.jenis_ptk) as tupoksi, u.jabatan 
+    SELECT pt.*, u.tmt,
+           COALESCE(u.nama_lengkap, pt.nama) as nama_lengkap,
+           pt.niy,
+           COALESCE(NULLIF(TRIM(u.tupoksi), ''), pt.jenis_ptk) as tupoksi,
+           COALESCE(NULLIF(TRIM(pt.jabatan), ''), NULLIF(TRIM(u.jabatan), ''), '') as jabatan,
+           COALESCE(NULLIF(TRIM(pt.mata_pelajaran), ''), NULLIF(TRIM(u.mapel), ''), '') as mata_pelajaran
     FROM perf_ptk pt
     LEFT JOIN users u ON pt.niy COLLATE utf8mb4_unicode_ci = u.username COLLATE utf8mb4_unicode_ci
     WHERE pt.id = ?

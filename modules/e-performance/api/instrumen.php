@@ -254,8 +254,18 @@ try {
             $roles = $stmt->fetchAll(PDO::FETCH_COLUMN);
 
             // Preload shared lookups once so expected counts match perfGetInstrumenForTarget() consistently
+            perf_reconcile_all_jadwal_siswa($db, (int)$periode_id);
             $allPeriodInstrumen = perfLoadPeriodInstrumen($db, $periode_id);
             $qIdCache = [];
+
+            $stmtPsgAll = $db->prepare("SELECT DISTINCT perf_siswa_id, perf_ptk_id FROM perf_siswa_guru WHERE periode_id = ?");
+            $stmtPsgAll->execute([$periode_id]);
+            $psgBySiswa = [];
+            $assignedPtkIdSet = [];
+            while ($psgRow = $stmtPsgAll->fetch(PDO::FETCH_ASSOC)) {
+                $psgBySiswa[(int)$psgRow['perf_siswa_id']][] = (int)$psgRow['perf_ptk_id'];
+                $assignedPtkIdSet[(int)$psgRow['perf_ptk_id']] = true;
+            }
 
             $ptkById = [];
             $ptkByNiy = [];
@@ -270,7 +280,7 @@ try {
                     if ($niyKey !== '') {
                         $ptkByNiy[$niyKey] = $pr;
                     }
-                    if (perfIsSiswaOpenStaffRole($pr['jenis_ptk'] ?? '', $pr['jabatan'] ?? '', $pr['mata_pelajaran'] ?? '')) {
+                    if (perfIsSiswaOpenTarget($pr, $assignedPtkIdSet)) {
                         $openStaffIds[$pid] = true;
                     }
                     if (strtolower(trim((string)($pr['jenis_ptk'] ?? ''))) !== 'kepala sekolah') {
@@ -312,9 +322,6 @@ try {
             
             foreach ($roles as $role) {
                 if (strtolower($role) === 'siswa') {
-                    // Reconcile any newly added/re-added scheduled PTK into perf_siswa_guru before computing progress
-                    perf_reconcile_all_jadwal_siswa($db, (int)$periode_id);
-
                     $openStaffSpecs = [];
                     foreach ($openStaffIds as $staffPid => $_true) {
                         $info = $ptkById[$staffPid];
@@ -325,14 +332,6 @@ try {
                             'jabatan' => $info['jabatan'] ?? '',
                             'mata_pelajaran' => $info['mata_pelajaran'] ?? '',
                         ];
-                    }
-
-                    // Preload perf_siswa_guru pairs for this periode
-                    $stmtPsgAll = $db->prepare("SELECT DISTINCT perf_siswa_id, perf_ptk_id FROM perf_siswa_guru WHERE periode_id = ?");
-                    $stmtPsgAll->execute([$periode_id]);
-                    $psgBySiswa = [];
-                    while ($psgRow = $stmtPsgAll->fetch(PDO::FETCH_ASSOC)) {
-                        $psgBySiswa[(int)$psgRow['perf_siswa_id']][] = (int)$psgRow['perf_ptk_id'];
                     }
 
                     $stmtS = $db->query("SELECT id, perf_user_id, username, nama_siswa as nama FROM perf_siswa WHERE status = 1");
@@ -543,8 +542,24 @@ try {
                 $total_kepsek = (int)$stmtK->fetchColumn();
             }
 
-            // Sync active PTK roles/mapel & get all PTK
-            perfSyncPtkFromPortalMaster($db, false);
+            // Sync active PTK roles/mapel & class student links, then preload perf_siswa_guru counts
+            if ($has_siswa) {
+                perf_reconcile_all_jadwal_siswa($db, (int)$periode_id);
+            } else {
+                perfSyncPtkFromPortalMaster($db, false);
+            }
+            $psgCountByPtk = [];
+            $assignedPtkIdSet = [];
+            $stmtPsgCnt = $db->prepare("SELECT perf_ptk_id, COUNT(DISTINCT perf_siswa_id) AS cnt FROM perf_siswa_guru WHERE periode_id = ? GROUP BY perf_ptk_id");
+            $stmtPsgCnt->execute([$periode_id]);
+            while ($pcRow = $stmtPsgCnt->fetch(PDO::FETCH_ASSOC)) {
+                $pid = (int)$pcRow['perf_ptk_id'];
+                $psgCountByPtk[$pid] = (int)$pcRow['cnt'];
+                if ((int)$pcRow['cnt'] > 0) {
+                    $assignedPtkIdSet[$pid] = true;
+                }
+            }
+
             $stmtP = $db->query("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE status = 1 ORDER BY nama ASC");
             $ptks = $stmtP->fetchAll(PDO::FETCH_ASSOC);
             $allPeriodInstrumen = perfLoadPeriodInstrumen($db, (int)$periode_id);
@@ -554,7 +569,7 @@ try {
                 $total_expected = 0;
                 $ptk_id = (int)$p['id'];
                 $jenis_ptk = $p['jenis_ptk'];
-                $ptkInfo = ['jenis_ptk' => $jenis_ptk, 'jabatan' => $p['jabatan'] ?? '', 'mata_pelajaran' => $p['mata_pelajaran'] ?? ''];
+                $ptkInfo = ['id' => $ptk_id, 'jenis_ptk' => $jenis_ptk, 'jabatan' => $p['jabatan'] ?? '', 'mata_pelajaran' => $p['mata_pelajaran'] ?? ''];
                 $kepsekExpectedQuestions = [];
 
                 if (strtolower($jenis_ptk) === 'kepala sekolah') {
@@ -566,12 +581,10 @@ try {
                     if ($has_siswa) {
                         $siswaQ = perfGetInstrumenForTarget($db, (int)$periode_id, 'siswa', $ptkInfo, 'Siswa', $allPeriodInstrumen);
                         if (count($siswaQ) > 0) {
-                            if (perfIsSiswaOpenStaffRole($jenis_ptk, $p['jabatan'] ?? '', $p['mata_pelajaran'] ?? '')) {
+                            if (perfIsSiswaOpenTarget($ptkInfo, $assignedPtkIdSet)) {
                                 $total_expected += $total_siswa;
                             } else {
-                                $stmtS = $db->prepare("SELECT COUNT(*) FROM perf_siswa_guru WHERE perf_ptk_id = ? AND periode_id = ?");
-                                $stmtS->execute([$ptk_id, $periode_id]);
-                                $total_expected += (int)$stmtS->fetchColumn();
+                                $total_expected += (int)($psgCountByPtk[$ptk_id] ?? 0);
                             }
                         }
                     }

@@ -53,8 +53,11 @@ $penilai_list = [
 
 // 4. Get All Active PTKs
 $stmtPtk = $db->prepare("
-    SELECT pt.id, pt.nama, pt.niy, pt.jabatan, pt.jenis_ptk, pt.mata_pelajaran,
-           COALESCE(u.tupoksi, pt.jenis_ptk) as tupoksi
+    SELECT pt.id, pt.nama, pt.niy,
+           COALESCE(NULLIF(TRIM(pt.jabatan), ''), NULLIF(TRIM(u.jabatan), ''), '') as jabatan,
+           pt.jenis_ptk,
+           COALESCE(NULLIF(TRIM(pt.mata_pelajaran), ''), NULLIF(TRIM(u.mapel), ''), '') as mata_pelajaran,
+           COALESCE(NULLIF(TRIM(u.tupoksi), ''), pt.jenis_ptk) as tupoksi
     FROM perf_ptk pt
     LEFT JOIN users u ON pt.niy COLLATE utf8mb4_unicode_ci = u.username COLLATE utf8mb4_unicode_ci
     WHERE pt.status = 1 

@@ -261,7 +261,7 @@ if (!function_exists('perfNormalizeManualKategori')) {
         $kat = trim($kategori);
         $k_lower = strtolower($kat);
         // Check rapat/kedinasan BEFORE hadir because "Kehadiran rapat" contains both words
-        if (strpos($k_lower, 'perangkat') !== false) {
+        if (strpos($k_lower, 'perangkat') !== false || strpos($k_lower, 'administrasi mengajar') !== false || strpos($k_lower, 'kelengkapan mengajar') !== false) {
             return 'Perangkat Mengajar';
         } elseif (strpos($k_lower, 'rapat') !== false || strpos($k_lower, 'kedinasan') !== false) {
             return 'Keikutsertaan dalam rapat/kedinasan';
@@ -357,10 +357,23 @@ if (!function_exists('calculateManualGroups')) {
      * Group, deduplicate (legacy vs active instrument batches), and score manual items.
      */
     function calculateManualGroups($allManualInstRaw, $manualData, $ptkOrJenis, $is_staff) {
-        $resolvedInst = perfGetManualInstrumenForPtk($allManualInstRaw, $ptkOrJenis, true);
+        // Use positive-bobot rows if any exist per category, otherwise fall back cleanly to all matched rows
+        // (since UI-created manual questions omit bobot and rely on Guideline $bobot_map weights).
+        $resolvedInst = perfGetManualInstrumenForPtk($allManualInstRaw, $ptkOrJenis, false);
+        $hasPositiveByCat = [];
+        foreach ($resolvedInst as $inst) {
+            if (isset($inst['bobot']) && (float)$inst['bobot'] > 0) {
+                $ck = $inst['_clean_kat'] ?? perfNormalizeManualKategori((string)($inst['kategori'] ?? ''));
+                $hasPositiveByCat[$ck] = true;
+            }
+        }
         $batches = [];
         foreach ($resolvedInst as $inst) {
             $clean_kat = $inst['_clean_kat'] ?? perfNormalizeManualKategori((string)($inst['kategori'] ?? ''));
+            $hasSavedVal = is_array($manualData) && array_key_exists($inst['id'], $manualData);
+            if (!empty($hasPositiveByCat[$clean_kat]) && isset($inst['bobot']) && (float)$inst['bobot'] <= 0 && !$hasSavedVal) {
+                continue;
+            }
 
             $urutan = isset($inst['urutan']) ? (int)$inst['urutan'] : 0;
             if (!isset($batches[$clean_kat][$urutan])) {
@@ -692,8 +705,9 @@ if (!function_exists('perfIsBkRole')) {
         $combined = strtolower(trim((string)$jenisPtk . ' ' . (string)$jabatan . ' ' . (string)$mataPelajaran));
         if ($combined === '') return false;
         return (
-            preg_match('/\bbk\b/i', $combined) === 1 ||
-            preg_match('/\bbimbingan\s*(?:dan|&)?\s*konseling\b/i', $combined) === 1 ||
+            preg_match('/\b(bk|bp)\b/i', $combined) === 1 ||
+            strpos($combined, 'bimbingan') !== false ||
+            strpos($combined, 'konseling') !== false ||
             strpos($combined, 'konselor') !== false
         );
     }
@@ -714,6 +728,24 @@ if (!function_exists('perfIsSiswaOpenStaffRole')) {
         }
         $group = normalizeTupoksiGroup($jenisPtk);
         return in_array($group, ['Tenaga Administrasi', 'IT-Support', 'Pustakawan'], true);
+    }
+}
+
+if (!function_exists('perfIsSiswaOpenTarget')) {
+    /**
+     * Returns true when a PTK should be evaluated school-wide by all students:
+     * all TU/IT/Pustakawan/Guru BK, plus Wakil Kepala Sekolah without class-schedule student mappings.
+     */
+    function perfIsSiswaOpenTarget(array $ptk, array $assignedPtkIdSet = []): bool {
+        $jenis = (string)($ptk['jenis_ptk'] ?? '');
+        $jab = (string)($ptk['jabatan'] ?? '');
+        $mapel = (string)($ptk['mata_pelajaran'] ?? '');
+        if (perfIsSiswaOpenStaffRole($jenis, $jab, $mapel)) {
+            return true;
+        }
+        $flags = getPtkRoleFlags($ptk);
+        $pid = (int)($ptk['id'] ?? 0);
+        return !empty($flags['is_waka']) && ($pid <= 0 || empty($assignedPtkIdSet[$pid]));
     }
 }
 
@@ -1692,15 +1724,30 @@ if (!function_exists('perfGetSiswaTargets')) {
             }
         }
 
-        // Open rule: ALL students can evaluate active TU, IT-Support, Pustakawan, and Guru BK
+        // Open rule: ALL students evaluate active TU, IT-Support, Pustakawan, Guru BK, and unscheduled Wakil Kepala Sekolah
+        $assignedPtkIdSet = [];
+        try {
+            $stmtAssignedPtks = $db->prepare("SELECT DISTINCT perf_ptk_id FROM perf_siswa_guru WHERE periode_id = ?");
+            $stmtAssignedPtks->execute([$periodeId]);
+            foreach ($stmtAssignedPtks->fetchAll(PDO::FETCH_COLUMN) as $apid) {
+                $assignedPtkIdSet[(int)$apid] = true;
+            }
+        } catch (Exception $e) {}
+
         $stmtAll = $db->query("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE status = 1 ORDER BY jenis_ptk ASC, nama ASC");
         while ($row = $stmtAll->fetch(PDO::FETCH_ASSOC)) {
-            if (!perfIsSiswaOpenStaffRole($row['jenis_ptk'] ?? '', $row['jabatan'] ?? '', $row['mata_pelajaran'] ?? '')) {
+            if (!perfIsSiswaOpenTarget($row, $assignedPtkIdSet)) {
                 continue;
             }
             $pid = (int)$row['id'];
             if (!isset($byId[$pid])) {
-                $row['target_type'] = perfIsBkRole($row['jenis_ptk'] ?? '', $row['jabatan'] ?? '', $row['mata_pelajaran'] ?? '') ? 'Guru BK' : 'Staf / Layanan';
+                if (perfIsBkRole($row['jenis_ptk'] ?? '', $row['jabatan'] ?? '', $row['mata_pelajaran'] ?? '')) {
+                    $row['target_type'] = 'Guru BK';
+                } elseif (perfIsSiswaOpenStaffRole($row['jenis_ptk'] ?? '', $row['jabatan'] ?? '', $row['mata_pelajaran'] ?? '')) {
+                    $row['target_type'] = 'Staf / Layanan';
+                } else {
+                    $row['target_type'] = 'Wakil Kepala Sekolah';
+                }
                 $byId[$pid] = $row;
             }
         }
