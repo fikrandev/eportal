@@ -3530,7 +3530,7 @@ const Curriculum = {
             }).join('');
 
             $('#rekapAbsensiTableWrapper').html(`
-                <div class="data-table-wrapper" style="overflow-x:auto; padding:16px 20px; background:white; border-radius:12px; border:1px solid #e2e8f0;">
+                <div class="data-table-wrapper" style="padding:18px 20px; background:white; border-radius:12px; border:1px solid #e2e8f0;">
                     <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:16px; margin-bottom:16px;">
                         <div>
                             <div style="font-size:1.15rem; font-weight:800; color:#1e293b; letter-spacing:0.3px;">REKAPITULASI KEHADIRAN MURID</div>
@@ -3551,6 +3551,7 @@ const Curriculum = {
                         </div>
                     </div>
 
+                    <div class="table-responsive" style="overflow-x:auto; width:100%;">
                     <table class="data-table" id="tableExportRekapAbsensi" style="border-collapse:collapse; width:100%; min-width:980px; font-size:0.85rem; border:1px solid #cbd5e1;">
                         <thead>
                             <tr style="background:#f8fafc;">
@@ -3581,44 +3582,49 @@ const Curriculum = {
                         </thead>
                         <tbody>${rows}</tbody>
                     </table>
+                    </div>
 
-                    <div style="margin-top:24px; display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:24px; font-size:0.825rem; color:#334155; line-height:1.6;">
-                        <div style="flex:0 0 auto; min-width:190px;">
-                            <div style="font-weight:700; margin-bottom:6px; color:#1e293b;">Keterangan Singkatan :</div>
-                            <table style="border:none; margin:0; font-size:0.8rem; color:#334155; width:auto; border-collapse:collapse;">
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">WH</td><td style="padding:2px 0;">WAJIB HADIR</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">H</td><td style="padding:2px 0;">HADIR</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">T</td><td style="padding:2px 0;">TERLAMBAT</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">S</td><td style="padding:2px 0;">SAKIT</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">I</td><td style="padding:2px 0;">IZIN</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">A</td><td style="padding:2px 0;">ALPHA</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">D</td><td style="padding:2px 0;">DNS</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">TOT</td><td style="padding:2px 0;">TOTAL</td></tr>
+                    <div class="no-pagination-container" style="margin-top:20px; display:flex; justify-content:space-between; align-items:stretch; flex-wrap:wrap; gap:20px; font-size:0.825rem; color:#334155; line-height:1.55;">
+                        <div style="flex:0 1 220px; min-width:200px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px 16px;">
+                            <div style="font-weight:700; margin-bottom:10px; color:#1e293b; font-size:0.85rem;">Keterangan Singkatan</div>
+                            <table class="no-pagination" data-no-paginate="true" style="border:none; margin:0; font-size:0.8rem; color:#334155; width:100%; border-collapse:collapse;">
+                                <tbody>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a; width:46px;">WH</td><td style="padding:3px 0;">WAJIB HADIR</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">H</td><td style="padding:3px 0;">HADIR</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">T</td><td style="padding:3px 0;">TERLAMBAT</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">S</td><td style="padding:3px 0;">SAKIT</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">I</td><td style="padding:3px 0;">IZIN</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">A</td><td style="padding:3px 0;">ALPHA</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">D</td><td style="padding:3px 0;">DNS</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">TOT</td><td style="padding:3px 0;">TOTAL</td></tr>
+                                </tbody>
                             </table>
                         </div>
 
-                        <div style="flex:1; min-width:340px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px 16px;">
-                            <div style="font-weight:700; color:#1e293b; margin-bottom:10px;">Ketentuan Perhitungan</div>
-                            <div style="display:flex; gap:12px; align-items:flex-start; margin-bottom:12px;">
-                                <table style="border-collapse:collapse; font-size:0.72rem; text-align:center; background:#d9ead3; border:1px solid #6aa84f; flex-shrink:0;">
-                                    <tr><th colspan="3" style="padding:2px 8px; border:1px solid #6aa84f;">TOTAL</th></tr>
-                                    <tr><th style="padding:2px 8px; border:1px solid #6aa84f;">A</th><th style="padding:2px 8px; border:1px solid #6aa84f;">B</th><th style="padding:2px 8px; border:1px solid #6aa84f;">C</th></tr>
+                        <div style="flex:1 1 420px; min-width:300px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px 18px;">
+                            <div style="font-weight:700; color:#1e293b; margin-bottom:10px; font-size:0.85rem;">Ketentuan Perhitungan</div>
+                            <div style="display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; margin-bottom:14px; padding-bottom:12px; border-bottom:1px dashed #cbd5e1;">
+                                <table class="no-pagination" data-no-paginate="true" style="border-collapse:collapse; font-size:0.74rem; text-align:center; background:#d9ead3; border:1px solid #6aa84f; flex-shrink:0; width:auto; margin:0;">
+                                    <tbody>
+                                        <tr><th colspan="3" style="padding:3px 10px; border:1px solid #6aa84f; color:#1e3a1e;">TOTAL</th></tr>
+                                        <tr><th style="padding:3px 10px; border:1px solid #6aa84f; color:#1e3a1e;">A</th><th style="padding:3px 10px; border:1px solid #6aa84f; color:#1e3a1e;">B</th><th style="padding:3px 10px; border:1px solid #6aa84f; color:#1e3a1e;">C</th></tr>
+                                    </tbody>
                                 </table>
-                                <div style="font-size:0.8rem; line-height:1.45;">
-                                    Menghitung apakah absen datang, istirahat, dan pulang terisi<br>
-                                    Jika terisi dengan variabel apapun (H, S, I, A, T, DNS), maka akan terhitung<br>
-                                    Bagian ini berfungsi sebagai kontrol bahwa melakukan absensi 3x
+                                <div style="flex:1; min-width:220px; font-size:0.8rem; line-height:1.5; color:#334155;">
+                                    Menghitung apakah absen datang, istirahat, dan pulang terisi.<br>
+                                    Jika terisi dengan variabel apapun (H, S, I, A, T, DNS), maka akan terhitung.<br>
+                                    Bagian ini berfungsi sebagai kontrol bahwa melakukan absensi 3x.
                                 </div>
                             </div>
-                            <div style="display:grid; grid-template-columns:52px 12px 1fr; row-gap:6px; align-items:center; font-size:0.8rem;">
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">WH</div><div style="text-align:center;">:</div><div>Semua hari efektif pada rentang/bulan tersebut (selama tidak ditentukan libur, maka terhitung wajib hadir).</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">H</div><div style="text-align:center;">:</div><div>Dihitung jika A dan C terisi T, H, atau d</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">T</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi T</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">S</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi S, B dan C terisi otomatis sama</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">I</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi I, B dan C terisi otomatis sama</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">A</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi A, B dan C terisi otomatis sama</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">TH</div><div style="text-align:center;">:</div><div>Total Tidak Hadir (S + I + A)</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">%</div><div style="text-align:center;">:</div><div>(Hadir / Wajib Hadir) &times; 100%</div>
+                            <div style="display:grid; grid-template-columns:52px 12px 1fr; row-gap:7px; align-items:center; font-size:0.8rem;">
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">WH</div><div style="text-align:center;">:</div><div>Semua hari efektif pada rentang/bulan tersebut (selama tidak ditentukan libur, maka terhitung wajib hadir).</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">H</div><div style="text-align:center;">:</div><div>Dihitung jika A dan C terisi T, H, atau d</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">T</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi T</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">S</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi S, B dan C terisi otomatis sama</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">I</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi I, B dan C terisi otomatis sama</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">A</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi A, B dan C terisi otomatis sama</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">TH</div><div style="text-align:center;">:</div><div>Total Tidak Hadir (S + I + A)</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">%</div><div style="text-align:center;">:</div><div>(Hadir / Wajib Hadir) &times; 100%</div>
                             </div>
                         </div>
                     </div>
@@ -4648,7 +4654,7 @@ const Curriculum = {
             });
 
             $wrapper.html(`
-                <div class="data-table-wrapper" style="overflow-x:auto; padding:16px 20px; background:white; border-radius:12px; border:1px solid #e2e8f0;">
+                <div class="data-table-wrapper" style="padding:18px 20px; background:white; border-radius:12px; border:1px solid #e2e8f0;">
                     <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:16px; margin-bottom:16px;">
                         <div>
                             <div style="font-size:1.1rem; font-weight:800; color:#1e293b; letter-spacing:0.3px;">REKAPITULASI KEHADIRAN PENDIDIK DAN TENAGA KEPENDIDIKAN</div>
@@ -4667,6 +4673,7 @@ const Curriculum = {
                         </div>
                     </div>
 
+                    <div class="table-responsive" style="overflow-x:auto; width:100%;">
                     <table class="data-table" id="tableExportRekapAbsensiGuru" style="border-collapse:collapse; width:100%; min-width:980px; font-size:0.85rem; border:1px solid #cbd5e1;">
                         <thead>
                             <tr style="background:#f8fafc;">
@@ -4696,46 +4703,51 @@ const Curriculum = {
                         </thead>
                         <tbody>${trs}</tbody>
                     </table>
+                    </div>
 
-                    <div style="margin-top:24px; display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:24px; font-size:0.825rem; color:#334155; line-height:1.6;">
-                        <div style="flex:0 0 auto; min-width:190px;">
-                            <div style="font-weight:700; margin-bottom:6px; color:#1e293b;">Keterangan Singkatan :</div>
-                            <table style="border:none; margin:0; font-size:0.8rem; color:#334155; width:auto; border-collapse:collapse;">
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">WH</td><td style="padding:2px 0;">WAJIB HADIR</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">H</td><td style="padding:2px 0;">HADIR</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">T</td><td style="padding:2px 0;">TERLAMBAT</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">S</td><td style="padding:2px 0;">SAKIT</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">I</td><td style="padding:2px 0;">IZIN</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">A</td><td style="padding:2px 0;">ALPHA</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">D</td><td style="padding:2px 0;">DNS</td></tr>
-                                <tr><td style="padding:2px 12px 2px 0; font-weight:700;">TOT</td><td style="padding:2px 0;">TOTAL</td></tr>
+                    <div class="no-pagination-container" style="margin-top:20px; display:flex; justify-content:space-between; align-items:stretch; flex-wrap:wrap; gap:20px; font-size:0.825rem; color:#334155; line-height:1.55;">
+                        <div style="flex:0 1 220px; min-width:200px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px 16px;">
+                            <div style="font-weight:700; margin-bottom:10px; color:#1e293b; font-size:0.85rem;">Keterangan Singkatan</div>
+                            <table class="no-pagination" data-no-paginate="true" style="border:none; margin:0; font-size:0.8rem; color:#334155; width:100%; border-collapse:collapse;">
+                                <tbody>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a; width:46px;">WH</td><td style="padding:3px 0;">WAJIB HADIR</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">H</td><td style="padding:3px 0;">HADIR</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">T</td><td style="padding:3px 0;">TERLAMBAT</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">S</td><td style="padding:3px 0;">SAKIT</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">I</td><td style="padding:3px 0;">IZIN</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">A</td><td style="padding:3px 0;">ALPHA</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">D</td><td style="padding:3px 0;">DNS</td></tr>
+                                    <tr><td style="padding:3px 10px 3px 0; font-weight:700; color:#0f172a;">TOT</td><td style="padding:3px 0;">TOTAL</td></tr>
+                                </tbody>
                             </table>
                         </div>
 
-                        <div style="flex:1; min-width:360px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px 16px;">
-                            <div style="font-weight:700; color:#1e293b; margin-bottom:10px;">Ketentuan Perhitungan</div>
-                            <div style="display:flex; gap:12px; align-items:flex-start; margin-bottom:12px;">
-                                <table style="border-collapse:collapse; font-size:0.72rem; text-align:center; background:#d9ead3; border:1px solid #6aa84f; flex-shrink:0;">
-                                    <tr><th colspan="3" style="padding:2px 8px; border:1px solid #6aa84f;">TOTAL</th></tr>
-                                    <tr><th style="padding:2px 8px; border:1px solid #6aa84f;">A</th><th style="padding:2px 8px; border:1px solid #6aa84f;">B</th><th style="padding:2px 8px; border:1px solid #6aa84f;">C</th></tr>
+                        <div style="flex:1 1 420px; min-width:300px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px 18px;">
+                            <div style="font-weight:700; color:#1e293b; margin-bottom:10px; font-size:0.85rem;">Ketentuan Perhitungan</div>
+                            <div style="display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; margin-bottom:14px; padding-bottom:12px; border-bottom:1px dashed #cbd5e1;">
+                                <table class="no-pagination" data-no-paginate="true" style="border-collapse:collapse; font-size:0.74rem; text-align:center; background:#d9ead3; border:1px solid #6aa84f; flex-shrink:0; width:auto; margin:0;">
+                                    <tbody>
+                                        <tr><th colspan="3" style="padding:3px 10px; border:1px solid #6aa84f; color:#1e3a1e;">TOTAL</th></tr>
+                                        <tr><th style="padding:3px 10px; border:1px solid #6aa84f; color:#1e3a1e;">A</th><th style="padding:3px 10px; border:1px solid #6aa84f; color:#1e3a1e;">B</th><th style="padding:3px 10px; border:1px solid #6aa84f; color:#1e3a1e;">C</th></tr>
+                                    </tbody>
                                 </table>
-                                <div style="font-size:0.8rem; line-height:1.45;">
-                                    Menghitung apakah absen datang, istirahat, dan pulang terisi<br>
-                                    Jika terisi dengan variabel apapun (H, S, I, A, T, DNS), maka akan terhitung<br>
-                                    Bagian ini berfungsi sebagai kontrol bahwa melakukan absensi 3x
+                                <div style="flex:1; min-width:220px; font-size:0.8rem; line-height:1.5; color:#334155;">
+                                    Menghitung apakah absen datang, istirahat, dan pulang terisi.<br>
+                                    Jika terisi dengan variabel apapun (H, S, I, A, T, DNS), maka akan terhitung.<br>
+                                    Bagian ini berfungsi sebagai kontrol bahwa melakukan absensi 3x.
                                 </div>
                             </div>
-                            <div style="display:grid; grid-template-columns:52px 12px 1fr; row-gap:6px; align-items:center; font-size:0.8rem;">
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">TA</div><div style="text-align:center;">:</div><div>Terisi otomatis sesuai dengan <strong>DISTRIBUSI</strong> yang telah di tentukan pada e-jadwal</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">WH</div><div style="text-align:center;">:</div><div>Semua hari efektif pada bulan tersebut dikurangi dengan yang ada status TA (selama tidak ditentukan libur, terhitung wajib hadir).</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">H</div><div style="text-align:center;">:</div><div>Dihitung jika A dan C terisi T, H, atau d</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">T</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi T</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">S</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi S, B dan C terisi otomatis sama</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">I</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi I, B dan C terisi otomatis sama</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">A</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi A, B dan C terisi otomatis sama</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">DNS</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi D, B dan C terisi otomatis sama</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">TH</div><div style="text-align:center;">:</div><div>Total Tidak Hadir (S + I + A)</div>
-                                <div style="background:#fff2cc; border:1px solid #bf9000; text-align:center; font-weight:700; padding:1px 4px;">%</div><div style="text-align:center;">:</div><div>(Hadir / Wajib Hadir) &times; 100%</div>
+                            <div style="display:grid; grid-template-columns:52px 12px 1fr; row-gap:7px; align-items:center; font-size:0.8rem;">
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">TA</div><div style="text-align:center;">:</div><div>Terisi otomatis sesuai dengan <strong>DISTRIBUSI</strong> yang telah di tentukan pada e-jadwal</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">WH</div><div style="text-align:center;">:</div><div>Semua hari efektif pada bulan tersebut dikurangi dengan yang ada status TA (selama tidak ditentukan libur, terhitung wajib hadir).</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">H</div><div style="text-align:center;">:</div><div>Dihitung jika A dan C terisi T, H, atau d</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">T</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi T</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">S</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi S, B dan C terisi otomatis sama</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">I</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi I, B dan C terisi otomatis sama</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">A</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi A, B dan C terisi otomatis sama</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">DNS</div><div style="text-align:center;">:</div><div>Dihitung jika A terisi D, B dan C terisi otomatis sama</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">TH</div><div style="text-align:center;">:</div><div>Total Tidak Hadir (S + I + A)</div>
+                                <div style="background:#fff2cc; border:1px solid #bf9000; border-radius:4px; text-align:center; font-weight:700; padding:2px 4px; color:#713f12;">%</div><div style="text-align:center;">:</div><div>(Hadir / Wajib Hadir) &times; 100%</div>
                             </div>
                         </div>
                     </div>
