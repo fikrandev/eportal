@@ -57,10 +57,13 @@ if (!$session_id) {
             overflow: hidden; /* Prevent body scroll, layout handles scrolling */
             user-select: none; /* Anti-copy */
         }
-        audio, .exam-audio-player-box, .exam-audio-player-box * {
+        audio, .exam-audio-player-box {
             user-select: auto !important;
             -webkit-user-select: auto !important;
-            pointer-events: auto !important;
+        }
+        .exam-audio-track-locked {
+            pointer-events: none !important;
+            cursor: default !important;
         }
         /* Top Navigation Bar */
         .exam-header {
@@ -750,6 +753,10 @@ if (!$session_id) {
     <!-- Mobile Sidebar Helpers -->
     <script>
         function toggleSidebarMobile() {
+            if (window.ExamApp && typeof window.ExamApp.isAudioLocked === 'function' && window.ExamApp.isAudioLocked()) {
+                window.ExamApp.notifyAudioLocked();
+                return;
+            }
             const sb = document.getElementById('sidebar');
             const bd = document.getElementById('sidebarBackdrop');
             if (sb) sb.classList.toggle('mobile-open');

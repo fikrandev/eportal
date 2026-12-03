@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cbt-student-v5';
+const CACHE_NAME = 'cbt-student-v6';
 const ASSETS = [
     '../assets/css/examination.css',
     '../assets/js/student_exam.js'

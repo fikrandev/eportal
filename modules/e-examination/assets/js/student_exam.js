@@ -19,6 +19,14 @@ const ExamApp = {
     _fsExitTimeout: null,
     _blurTimeout: null,
     _visibilityTimeout: null,
+    activeAudioSoalId: null,
+    activeAudioLimit: 0,
+    isAudioPlaying: false,
+    _audioLastValidTime: 0,
+    _allowProgrammaticAudioPause: false,
+    _allowProgrammaticAudioReset: false,
+    _audioInterruptedNotice: false,
+    _audioToastLastShown: 0,
 
     init() {
         if (typeof EXAM_SESSION_ID === 'undefined' || !EXAM_SESSION_ID) {
@@ -31,6 +39,10 @@ const ExamApp = {
             .recording-active { background: #dc2626 !important; border-color: #dc2626 !important; color: white !important; }
             .pulse { animation: recordPulse 1s infinite alternate; }
             @keyframes recordPulse { from { opacity: 1; transform: scale(1); } to { opacity: 0.4; transform: scale(1.2); } }
+            .exam-audio-nav-locked { opacity: 0.45 !important; pointer-events: none !important; cursor: not-allowed !important; }
+            .exam-audio-btn-playing { background: #16a34a !important; cursor: not-allowed !important; box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.2) !important; }
+            .audio-wave-pulse { animation: audioWavePulse 1.1s ease-in-out infinite; }
+            @keyframes audioWavePulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
         `).appendTo('head');
 
         this.setupAntiCheat();
@@ -71,6 +83,7 @@ const ExamApp = {
 
         // Release lock and send lock signal on page unload if not submitted
         window.addEventListener('beforeunload', () => {
+            this.forceStopAllAudio({ countAttempt: false });
             clearInterval(this._lockInterval);
             if (this._heartbeatInterval) clearInterval(this._heartbeatInterval);
             localStorage.removeItem(lockKey);
@@ -82,6 +95,14 @@ const ExamApp = {
                     navigator.sendBeacon('../api/pengerjaan.php?action=lock_student', blob);
                 }
             }
+        });
+
+        // Stop any playing audio immediately when page is hidden / backgrounded (iOS Safari, Android, PWA)
+        window.addEventListener('pagehide', () => {
+            this.handleAppLeaveAudio();
+        });
+        document.addEventListener('freeze', () => {
+            this.handleAppLeaveAudio();
         });
 
         // Heartbeat interval (every 10 seconds)
@@ -96,10 +117,12 @@ const ExamApp = {
                         if (r && r.success && r.data) {
                             if (r.data.session_status === 'selesai') {
                                 this._examStopped = true;
+                                this.forceStopAllAudio({ countAttempt: false });
                                 window.location.href = 'dashboard.php';
                                 return;
                             }
                             if (r.data.is_locked == 1) {
+                                this.forceStopAllAudio({ countAttempt: false });
                                 window.location.reload();
                                 return;
                             }
@@ -169,10 +192,13 @@ const ExamApp = {
         };
         requestWakeLock();
 
-        // ===== 3. VISIBILITY CHANGE (Switch tab) =====
+        // ===== 3. VISIBILITY CHANGE (Switch tab / buka aplikasi lain) =====
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 this.isTabActive = false;
+                // Segera hentikan semua audio agar tidak terus berputar saat buka aplikasi lain / pindah tab
+                this.handleAppLeaveAudio();
+
                 // Jika tidak ada interaksi selama > 30 detik, kemungkinan layar redup/auto-sleep (abaikan)
                 if (Date.now() - this.lastInteraction >= 30000) {
                     return;
@@ -190,6 +216,17 @@ const ExamApp = {
                     this._visibilityTimeout = null;
                 }
                 this.isTabActive = true;
+                if (this._audioInterruptedNotice) {
+                    this._audioInterruptedNotice = false;
+                    if (window.EModal && typeof EModal.toast === 'function') {
+                        EModal.toast({
+                            type: 'warning',
+                            title: 'Audio Dihentikan',
+                            message: 'Pemutaran audio dihentikan otomatis karena Anda meninggalkan halaman ujian.',
+                            duration: 3200
+                        });
+                    }
+                }
                 requestWakeLock();
             }
         });
@@ -199,6 +236,9 @@ const ExamApp = {
             const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
             if (isMobile) return; // Abaikan di perangkat mobile (keyboard popup, status bar, dll)
             if (document.hidden) return; // Jika tab sedang hidden, visibilitychange yang menangani
+
+            // Di desktop, jika siswa membuka aplikasi lain (Alt-Tab / klik jendela lain), segera hentikan audio
+            this.handleAppLeaveAudio();
 
             if (this._blurTimeout) clearTimeout(this._blurTimeout);
             // Berikan jeda toleransi 3 detik untuk klik tak sengaja di luar area browser atau notifikasi
@@ -333,6 +373,7 @@ const ExamApp = {
                         // Session already ended, redirect to dashboard
                         $('#violationOverlay').remove();
                         this._examStopped = true;
+                        this.forceStopAllAudio({ countAttempt: false });
                         window.location.href = 'dashboard.php';
                         return;
                     }
@@ -346,6 +387,7 @@ const ExamApp = {
                     if (r.data.action === 'stop') {
                         // Fatal — exam terminated
                         this._examStopped = true;
+                        this.forceStopAllAudio({ countAttempt: false });
                         $('#violationOverlay').remove();
                         EModal.info({
                             title: 'UJIAN DIHENTIKAN',
@@ -530,6 +572,12 @@ const ExamApp = {
     renderSoal(index) {
         // Save current answer before switching (handled instantly on input, but good to ensure state)
         if (index < 0 || index >= this.soalList.length) return;
+
+        // Blokir perpindahan halaman/soal selama audio listening masih diputar
+        if (this.isAudioLocked() && index !== this.currentIndex) {
+            this.notifyAudioLocked();
+            return;
+        }
         
         // Remove active class from old
         $(`#navBtn_${this.currentIndex}`).removeClass('active');
@@ -558,7 +606,7 @@ const ExamApp = {
             'jawaban_singkat': 'Jawaban Singkat',
             'esai': 'Esai',
             'essai': 'Esai',
-            'jawaban_suara': 'Rekam Suara'
+            'jawaban_suara': 'Voice Answer'
         };
         $('#uiSoalTipe').text(tNames[s.tipe_soal] || 'Soal');
 
@@ -622,11 +670,11 @@ const ExamApp = {
                             </span>
                         </div>
 
-                        <!-- Custom Player Bar -->
+                        <!-- Custom Player Bar (Tanpa jeda, tanpa percepat/geser durasi, tanpa ulang di tengah putar) -->
                         <div style="display:flex; align-items:center; gap:12px; background:#ffffff; padding:10px 14px; border-radius:10px; border:1px solid #e2e8f0;">
-                            <button type="button" id="btn_custom_play_${s.id}" onclick="ExamApp.togglePlayAudio(${s.id})" title="Putar / Jeda" style="width:42px; height:42px; border-radius:50%; background:#2563eb; color:white; border:none; display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0; transition:all 0.15s; box-shadow:0 2px 6px rgba(37,99,235,0.3);">
-                                <svg id="icon_play_${s.id}" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                                <svg id="icon_pause_${s.id}" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="display:none;"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                            <button type="button" id="btn_custom_play_${s.id}" onclick="ExamApp.startAudioPlayback(${s.id})" title="Putar Audio" style="width:44px; height:44px; border-radius:50%; background:#2563eb; color:white; border:none; display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0; transition:all 0.15s; box-shadow:0 2px 6px rgba(37,99,235,0.3);">
+                                <svg id="icon_play_${s.id}" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                                <svg id="icon_playing_${s.id}" class="audio-wave-pulse" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
                             </button>
 
                             <div style="flex:1; display:flex; flex-direction:column; gap:6px; min-width:0;">
@@ -634,18 +682,19 @@ const ExamApp = {
                                     <span id="audio_time_curr_${s.id}">00:00</span>
                                     <span id="audio_time_dur_${s.id}">--:--</span>
                                 </div>
-                                <div style="position:relative; width:100%; height:8px; background:#e2e8f0; border-radius:4px; cursor:pointer;" onclick="ExamApp.seekAudio(${s.id}, event)" id="audio_track_${s.id}">
-                                    <div id="audio_progress_${s.id}" style="width:0%; height:100%; background:linear-gradient(90deg,#2563eb,#3b82f6); border-radius:4px; transition:width 0.1s linear;"></div>
+                                <div class="exam-audio-track-locked" id="audio_track_${s.id}" style="position:relative; width:100%; height:8px; background:#e2e8f0; border-radius:4px; cursor:default; overflow:hidden; pointer-events:none;">
+                                    <div id="audio_progress_${s.id}" style="width:0%; height:100%; background:linear-gradient(90deg,#2563eb,#3b82f6); border-radius:4px; transition:width 0.15s linear;"></div>
                                 </div>
                             </div>
-
-                            <button type="button" onclick="ExamApp.restartAudio(${s.id})" title="Putar dari awal" style="background:none; border:none; color:#64748b; cursor:pointer; padding:6px; border-radius:6px; display:flex; align-items:center; justify-content:center;">
-                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
-                            </button>
                         </div>
 
-                        <!-- Direct Native Audio Element (Provides full cross-browser audio controls) -->
-                        <audio id="audio_player_${s.id}" preload="auto" style="width:100%; height:36px; margin-top:10px;" controls controlsList="nodownload noplaybackrate">
+                        <div id="audio_lock_notice_${s.id}" style="display:none; margin-top:10px; padding:8px 12px; background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; color:#92400e; font-size:12px; font-weight:600; align-items:center; gap:6px;">
+                            <span>🔒</span>
+                            <span>Audio sedang diputar — tidak dapat dijeda, dipercepat, atau pindah soal hingga selesai.</span>
+                        </div>
+
+                        <!-- Hidden Audio Element (No native controls so student cannot pause, scrub, or change speed) -->
+                        <audio id="audio_player_${s.id}" preload="auto" playsinline style="display:none !important;">
                             <source src="${audioUrl}" type="${mimeType}">
                             Browser Anda tidak mendukung pemutar audio.
                         </audio>
@@ -667,65 +716,7 @@ const ExamApp = {
             setTimeout(() => {
                 const player = document.getElementById(`audio_player_${s.id}`);
                 if (player) {
-                    try { player.load(); } catch(e) {}
-
-                    player.addEventListener('loadedmetadata', () => {
-                        if (player.duration) {
-                            $(`#audio_time_dur_${s.id}`).text(this.formatTime(player.duration));
-                        }
-                    });
-
-                    player.addEventListener('timeupdate', () => {
-                        $(`#audio_time_curr_${s.id}`).text(this.formatTime(player.currentTime));
-                        if (player.duration) {
-                            const pct = Math.min(100, Math.max(0, (player.currentTime / player.duration) * 100));
-                            $(`#audio_progress_${s.id}`).css('width', pct + '%');
-                            $(`#audio_time_dur_${s.id}`).text(this.formatTime(player.duration));
-                        }
-                    });
-
-                    player.addEventListener('play', () => {
-                        $(`#icon_play_${s.id}`).hide();
-                        $(`#icon_pause_${s.id}`).show();
-                        $(`#btn_custom_play_${s.id}`).css('background', '#16a34a');
-                    });
-
-                    player.addEventListener('pause', () => {
-                        $(`#icon_play_${s.id}`).show();
-                        $(`#icon_pause_${s.id}`).hide();
-                        $(`#btn_custom_play_${s.id}`).css('background', '#2563eb');
-                    });
-
-                    player.addEventListener('error', () => {
-                        $(`#audio_error_${s.id}`).css('display', 'flex');
-                    });
-
-                    player.addEventListener('ended', () => {
-                        $(`#icon_play_${s.id}`).show();
-                        $(`#icon_pause_${s.id}`).hide();
-                        $(`#btn_custom_play_${s.id}`).css('background', '#2563eb');
-                        $(`#audio_progress_${s.id}`).css('width', '100%');
-
-                        if (audioLimit > 0) {
-                            this.audioPlayCount[s.id] = (this.audioPlayCount[s.id] || 0) + 1;
-                            const newCount = this.audioPlayCount[s.id];
-                            if (this.sessionId) {
-                                try {
-                                    localStorage.setItem('exam_audio_counts_' + this.sessionId, JSON.stringify(this.audioPlayCount));
-                                } catch (e) {}
-                            }
-                            if (newCount >= audioLimit) {
-                                $(`#audio_wrapper_${s.id}`).html(`
-                                    <div style="background:#fee2e2; border:1.5px solid #fca5a5; color:#991b1b; padding:14px 18px; border-radius:12px; font-weight:600; text-align:center; display:flex; align-items:center; justify-content:center; gap:10px;">
-                                        <span style="font-size:22px;">🔇</span>
-                                        <div>Audio listening telah diputar ${audioLimit}x (Batas maksimal pemutaran telah tercapai).</div>
-                                    </div>
-                                `);
-                            } else {
-                                $(`#audio_remaining_${s.id}`).text(audioLimit - newCount);
-                            }
-                        }
-                    });
+                    this.bindLockedAudioElement(player, s.id, audioLimit);
                 }
             }, 50);
         }
@@ -733,16 +724,49 @@ const ExamApp = {
         // Text
         $('#uiSoalText').html(s.pertanyaan);
 
-        // Ensure any embedded audio inside question text works
-        $('#uiSoalText audio').each(function() {
-            $(this).attr('controls', 'controls').attr('preload', 'auto').css({ 'max-width': '100%', 'display': 'block', 'margin': '10px 0' });
+        // Ensure any embedded audio inside question text uses locked custom controls (no pause/seek/speed)
+        $('#uiSoalText audio').each(function(embIdx) {
+            const embKey = `emb_${s.id}_${embIdx}`;
             let aSrc = $(this).attr('src') || $(this).find('source').attr('src');
             if (aSrc) {
                 const fixedUrl = ExamApp.formatAudioUrl(aSrc);
                 $(this).attr('src', fixedUrl);
                 $(this).find('source').attr('src', fixedUrl);
-                try { this.load(); } catch(e) {}
             }
+            $(this).removeAttr('controls').attr({
+                'id': `audio_player_${embKey}`,
+                'preload': 'auto',
+                'playsinline': ''
+            }).css({ 'display': 'none' });
+
+            const lockedBar = `
+                <div class="exam-audio-player-box" id="audio_wrapper_${embKey}" style="margin:10px 0; background:#f8fafc; padding:10px 12px; border-radius:10px; border:1px solid #cbd5e1;">
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <button type="button" id="btn_custom_play_${embKey}" onclick="ExamApp.startAudioPlayback('${embKey}')" title="Putar Audio" style="width:38px; height:38px; border-radius:50%; background:#2563eb; color:white; border:none; display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">
+                            <svg id="icon_play_${embKey}" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                            <svg id="icon_playing_${embKey}" class="audio-wave-pulse" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" style="display:none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                        </button>
+                        <div style="flex:1; display:flex; flex-direction:column; gap:5px; min-width:0;">
+                            <div style="display:flex; justify-content:space-between; font-size:11px; color:#64748b; font-family:monospace; font-weight:600;">
+                                <span id="audio_time_curr_${embKey}">00:00</span>
+                                <span id="audio_time_dur_${embKey}">--:--</span>
+                            </div>
+                            <div class="exam-audio-track-locked" id="audio_track_${embKey}" style="width:100%; height:7px; background:#e2e8f0; border-radius:4px; overflow:hidden; pointer-events:none;">
+                                <div id="audio_progress_${embKey}" style="width:0%; height:100%; background:#2563eb; border-radius:4px; transition:width 0.15s linear;"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="audio_lock_notice_${embKey}" style="display:none; margin-top:8px; font-size:11.5px; color:#92400e; font-weight:600;">
+                        🔒 Audio sedang diputar — tidak dapat dijeda, dipercepat, atau pindah soal hingga selesai.
+                    </div>
+                    <div id="audio_error_${embKey}" style="display:none; margin-top:8px; padding:6px 10px; background:#fee2e2; border-radius:6px; color:#b91c1c; font-size:11.5px; align-items:center; justify-content:space-between;">
+                        <span>⚠️ Audio gagal dimuat.</span>
+                        <button type="button" onclick="ExamApp.retryLoadAudio('${embKey}')" style="background:#b91c1c; color:white; border:none; border-radius:6px; padding:3px 8px; font-size:11px; cursor:pointer;">Coba Lagi</button>
+                    </div>
+                </div>
+            `;
+            $(this).after(lockedBar);
+            ExamApp.bindLockedAudioElement(this, embKey, 0);
         });
 
         // Options
@@ -1018,14 +1042,26 @@ const ExamApp = {
     },
 
     prevSoal() {
+        if (this.isAudioLocked()) {
+            this.notifyAudioLocked();
+            return;
+        }
         if (this.currentIndex > 0) this.renderSoal(this.currentIndex - 1);
     },
 
     nextSoal() {
+        if (this.isAudioLocked()) {
+            this.notifyAudioLocked();
+            return;
+        }
         if (this.currentIndex < this.soalList.length - 1) this.renderSoal(this.currentIndex + 1);
     },
 
     finishExam() {
+        if (this.isAudioLocked()) {
+            this.notifyAudioLocked();
+            return;
+        }
         // Flush pending debounced text save on active question before validating
         if (this.saveTimer) {
             clearTimeout(this.saveTimer);
@@ -1082,6 +1118,7 @@ const ExamApp = {
     },
 
     autoSubmit() {
+        this.forceStopAllAudio({ countAttempt: false });
         if (this.saveTimer) {
             clearTimeout(this.saveTimer);
             this.saveTimer = null;
@@ -1160,16 +1197,16 @@ const ExamApp = {
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px;">
                     <span style="font-size:13px;font-weight:600;color:#334155;display:flex;align-items:center;gap:6px;">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
-                        Jawaban Suara (Voice Answer)
+                        Voice Answer
                     </span>
                     <span id="voice_status_${soalId}" style="font-size:12px;color:${hasVoice ? '#059669' : '#2563eb'};font-weight:600;white-space:nowrap;">
-                        ${hasVoice ? 'Sudah terekam' : 'Siap rekam'}
+                        ${hasVoice ? 'Recorded' : 'Ready to record'}
                     </span>
                 </div>
                 <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
                     <button type="button" class="btn btn-outline" id="btn_record_${soalId}" onclick="ExamApp.toggleRecord(${soalId})" style="border-radius:24px;padding:8px 16px;font-size:13px;display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
                         <span class="record-dot" style="width:10px;height:10px;background:currentColor;border-radius:50%;display:inline-block;"></span>
-                        Rekam Suara
+                        Record Voice
                     </button>
                     <div id="voice_preview_${soalId}" style="flex:1;min-width:200px;display:${hasVoice ? 'block' : 'none'};">
                         <audio id="audio_voice_preview_${soalId}" preload="metadata" controls playsinline style="width:100%;height:36px;border-radius:18px;"${voiceUrl ? ` src="${this.esc(voiceUrl)}"` : ''}></audio>
@@ -1213,13 +1250,13 @@ const ExamApp = {
         if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
             // Stop recording
             this.mediaRecorder.stop();
-            $btn.html('<span class="record-dot" style="width:10px;height:10px;background:currentColor;border-radius:50%;display:inline-block;"></span> Rekam Suara').removeClass('recording-active');
-            $status.text('Mengupload rekaman...').css('color', '#2563eb');
+            $btn.html('<span class="record-dot" style="width:10px;height:10px;background:currentColor;border-radius:50%;display:inline-block;"></span> Record Voice').removeClass('recording-active');
+            $status.text('Uploading...').css('color', '#2563eb');
             return;
         }
 
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
-            EModal.alert('Perangkat Tidak Mendukung', 'Browser atau perangkat Anda tidak mendukung perekaman audio.');
+            EModal.alert('Unsupported Device', 'Your browser or device does not support audio recording.');
             return;
         }
 
@@ -1241,9 +1278,9 @@ const ExamApp = {
 
             this.mediaRecorder.onerror = () => {
                 try { stream.getTracks().forEach(track => track.stop()); } catch (e) {}
-                $btn.html('<span class="record-dot" style="width:10px;height:10px;background:currentColor;border-radius:50%;display:inline-block;"></span> Rekam Suara').removeClass('recording-active');
-                $status.text('Gagal merekam').css('color', '#dc2626');
-                EModal.alert('Gagal Merekam', 'Terjadi kesalahan saat merekam audio. Silakan coba lagi.');
+                $btn.html('<span class="record-dot" style="width:10px;height:10px;background:currentColor;border-radius:50%;display:inline-block;"></span> Record Voice').removeClass('recording-active');
+                $status.text('Recording failed').css('color', '#dc2626');
+                EModal.alert('Recording Failed', 'An error occurred while recording audio. Please try again.');
             };
 
             this.mediaRecorder.onstop = () => {
@@ -1256,8 +1293,8 @@ const ExamApp = {
                 const audioBlob = new Blob(this.audioChunks, { type: cleanMime });
 
                 if (!audioBlob || audioBlob.size <= 0) {
-                    $status.text('Rekaman kosong').css('color', '#dc2626');
-                    EModal.alert('Rekaman Kosong', 'Rekaman suara terlalu singkat atau mikrofon tidak menangkap suara. Silakan rekam ulang.');
+                    $status.text('Empty recording').css('color', '#dc2626');
+                    EModal.alert('Empty Recording', 'The recording is too short or no audio was captured. Please record again.');
                     return;
                 }
 
@@ -1271,10 +1308,10 @@ const ExamApp = {
             } catch (e) {
                 this.mediaRecorder.start();
             }
-            $btn.html('<span class="record-dot pulse" style="width:10px;height:10px;background:red;border-radius:50%;display:inline-block;"></span> Hentikan').addClass('recording-active');
-            $status.text('Sedang merekam...').css('color', '#dc2626');
+            $btn.html('<span class="record-dot pulse" style="width:10px;height:10px;background:red;border-radius:50%;display:inline-block;"></span> Stop Recording').addClass('recording-active');
+            $status.text('Recording...').css('color', '#dc2626');
         }).catch(() => {
-            EModal.alert('Mikrofon Gagal', 'Harap izinkan akses mikrofon untuk merekam jawaban suara.');
+            EModal.alert('Microphone Error', 'Please allow microphone access to record your voice answer.');
         });
     },
 
@@ -1299,7 +1336,7 @@ const ExamApp = {
             success: (r) => {
                 if (r && r.success && r.data && r.data.path) {
                     targetData.jawaban_voice = r.data.path;
-                    $(`#voice_status_${soalId}`).text('Sudah terekam').css('color', '#059669');
+                    $(`#voice_status_${soalId}`).text('Recorded').css('color', '#059669');
                     
                     // Refresh preview audio player cleanly across desktop & iOS Safari
                     $(`#voice_preview_${soalId}`).show();
@@ -1315,13 +1352,13 @@ const ExamApp = {
                     // Update nav status
                     this.updateNavGridStatus(targetIdx);
                 } else {
-                    $(`#voice_status_${soalId}`).text('Gagal upload').css('color', '#dc2626');
-                    EModal.alert('Gagal', (r && r.message) ? r.message : 'Gagal menyimpan rekaman suara.');
+                    $(`#voice_status_${soalId}`).text('Upload failed').css('color', '#dc2626');
+                    EModal.alert('Upload Failed', (r && r.message) ? r.message : 'Failed to save voice recording.');
                 }
             },
             error: (xhr) => {
-                $(`#voice_status_${soalId}`).text('Gagal upload').css('color', '#dc2626');
-                let msg = 'Gagal mengupload audio';
+                $(`#voice_status_${soalId}`).text('Upload failed').css('color', '#dc2626');
+                let msg = 'Failed to upload audio';
                 try {
                     if (xhr && xhr.responseJSON && xhr.responseJSON.message) {
                         msg = xhr.responseJSON.message;
@@ -1396,73 +1433,383 @@ const ExamApp = {
         return `${m}:${s}`;
     },
 
-    togglePlayAudio(soalId) {
-        const player = document.getElementById(`audio_player_${soalId}`);
-        if (!player) return;
-        if (player.paused) {
-            const playPromise = player.play();
-            if (playPromise !== undefined) {
-                playPromise.then(() => {
-                    $(`#icon_play_${soalId}`).hide();
-                    $(`#icon_pause_${soalId}`).show();
-                    $(`#btn_custom_play_${soalId}`).css('background', '#16a34a');
-                }).catch(err => {
-                    console.warn('Playback error, retrying with reload:', err);
-                    player.load();
-                    player.play().then(() => {
-                        $(`#icon_play_${soalId}`).hide();
-                        $(`#icon_pause_${soalId}`).show();
-                        $(`#btn_custom_play_${soalId}`).css('background', '#16a34a');
-                    }).catch(e => {
-                        $(`#audio_error_${soalId}`).css('display', 'flex');
-                    });
-                });
-            }
-        } else {
-            player.pause();
-            $(`#icon_play_${soalId}`).show();
-            $(`#icon_pause_${soalId}`).hide();
-            $(`#btn_custom_play_${soalId}`).css('background', '#2563eb');
+    isAudioLocked() {
+        return Boolean(this.isAudioPlaying && this.activeAudioSoalId !== null);
+    },
+
+    notifyAudioLocked() {
+        const now = Date.now();
+        if (now - this._audioToastLastShown < 1500) return;
+        this._audioToastLastShown = now;
+        if (window.EModal && typeof EModal.toast === 'function') {
+            EModal.toast({
+                type: 'warning',
+                title: 'Audio Sedang Diputar',
+                message: 'Tidak dapat berpindah halaman/soal sebelum audio selesai diputar.',
+                duration: 2500
+            });
         }
     },
 
-    seekAudio(soalId, event) {
-        const player = document.getElementById(`audio_player_${soalId}`);
-        const track = document.getElementById(`audio_track_${soalId}`);
-        if (!player || !track || !player.duration) return;
-        const rect = track.getBoundingClientRect();
-        const clickX = Math.max(0, Math.min(event.clientX - rect.left, rect.width));
-        const percent = clickX / rect.width;
-        player.currentTime = percent * player.duration;
+    setAudioNavigationLock(locked) {
+        const $navButtons = $('#uiNavGrid .nav-btn');
+        const $prev = $('#btnPrev');
+        const $next = $('#btnNext');
+        const $finish = $('#btnFinish');
+        const $mobToggle = $('#btnToggleNavMobile');
+
+        if (locked) {
+            if (typeof closeSidebarMobile === 'function') {
+                closeSidebarMobile();
+            }
+            $navButtons.addClass('exam-audio-nav-locked').prop('disabled', true);
+            $prev.addClass('exam-audio-nav-locked').prop('disabled', true);
+            $next.addClass('exam-audio-nav-locked').prop('disabled', true);
+            $finish.addClass('exam-audio-nav-locked').prop('disabled', true);
+            $mobToggle.addClass('exam-audio-nav-locked').prop('disabled', true);
+        } else {
+            $navButtons.removeClass('exam-audio-nav-locked').prop('disabled', false);
+            $prev.removeClass('exam-audio-nav-locked')
+                .prop('disabled', this.currentIndex === 0)
+                .css('opacity', this.currentIndex === 0 ? '0.5' : '1');
+            $next.removeClass('exam-audio-nav-locked').prop('disabled', false).css('opacity', '1');
+            $finish.removeClass('exam-audio-nav-locked').prop('disabled', false).css('opacity', '1');
+            $mobToggle.removeClass('exam-audio-nav-locked').prop('disabled', false);
+        }
     },
 
-    restartAudio(soalId) {
-        const player = document.getElementById(`audio_player_${soalId}`);
+    lockMediaSession() {
+        if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+            const blockedActions = ['pause', 'stop', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack'];
+            blockedActions.forEach(action => {
+                try {
+                    navigator.mediaSession.setActionHandler(action, () => {});
+                } catch (e) {}
+            });
+        }
+    },
+
+    clearMediaSession() {
+        if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+            try { navigator.mediaSession.playbackState = 'none'; } catch (e) {}
+            const blockedActions = ['play', 'pause', 'stop', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack'];
+            blockedActions.forEach(action => {
+                try { navigator.mediaSession.setActionHandler(action, null); } catch (e) {}
+            });
+        }
+    },
+
+    consumeAudioPlayCount(soalKey, audioLimit) {
+        if (!audioLimit || audioLimit <= 0) return;
+        this.audioPlayCount = this.audioPlayCount || {};
+        this.audioPlayCount[soalKey] = (this.audioPlayCount[soalKey] || 0) + 1;
+        const newCount = this.audioPlayCount[soalKey];
+        if (this.sessionId) {
+            try {
+                localStorage.setItem('exam_audio_counts_' + this.sessionId, JSON.stringify(this.audioPlayCount));
+            } catch (e) {}
+        }
+        if (newCount >= audioLimit) {
+            $(`#audio_wrapper_${soalKey}`).html(`
+                <div style="background:#fee2e2; border:1.5px solid #fca5a5; color:#991b1b; padding:14px 18px; border-radius:12px; font-weight:600; text-align:center; display:flex; align-items:center; justify-content:center; gap:10px;">
+                    <span style="font-size:22px;">🔇</span>
+                    <div>Audio listening telah diputar ${audioLimit}x (Batas maksimal pemutaran telah tercapai).</div>
+                </div>
+            `);
+        } else {
+            $(`#audio_remaining_${soalKey}`).text(audioLimit - newCount);
+        }
+    },
+
+    resetAudioPlayerVisual(soalKey, isFinished = false) {
+        $(`#icon_play_${soalKey}`).show();
+        $(`#icon_playing_${soalKey}`).hide();
+        $(`#btn_custom_play_${soalKey}`)
+            .removeClass('exam-audio-btn-playing')
+            .prop('disabled', false)
+            .attr('aria-disabled', 'false')
+            .attr('title', 'Putar Audio')
+            .css({ 'background': '#2563eb', 'cursor': 'pointer' });
+        $(`#audio_lock_notice_${soalKey}`).hide();
+        if (isFinished) {
+            $(`#audio_progress_${soalKey}`).css('width', '100%');
+        } else {
+            $(`#audio_progress_${soalKey}`).css('width', '0%');
+            $(`#audio_time_curr_${soalKey}`).text('00:00');
+        }
+    },
+
+    bindLockedAudioElement(player, soalKey, audioLimit) {
+        if (!player || player.dataset.examAudioBound === '1') return;
+        player.dataset.examAudioBound = '1';
+        player.dataset.examAudioLimit = String(audioLimit || 0);
+        player.playbackRate = 1;
+        player.defaultPlaybackRate = 1;
+        try { player.load(); } catch (e) {}
+
+        player.addEventListener('loadedmetadata', () => {
+            if (player.duration && isFinite(player.duration)) {
+                $(`#audio_time_dur_${soalKey}`).text(this.formatTime(player.duration));
+            }
+        });
+
+        player.addEventListener('ratechange', () => {
+            if (player.playbackRate !== 1) {
+                player.playbackRate = 1;
+            }
+        });
+
+        player.addEventListener('seeking', () => {
+            if (this.isAudioPlaying && String(this.activeAudioSoalId) === String(soalKey) && !this._allowProgrammaticAudioReset) {
+                if (Math.abs(player.currentTime - this._audioLastValidTime) > 0.75) {
+                    this._allowProgrammaticAudioReset = true;
+                    try { player.currentTime = this._audioLastValidTime; } catch (e) {}
+                    setTimeout(() => { this._allowProgrammaticAudioReset = false; }, 60);
+                }
+            }
+        });
+
+        player.addEventListener('timeupdate', () => {
+            if (this.isAudioPlaying && String(this.activeAudioSoalId) === String(soalKey)) {
+                this.lastInteraction = Date.now();
+                if (!player.seeking && !this._allowProgrammaticAudioReset) {
+                    const delta = player.currentTime - this._audioLastValidTime;
+                    if (delta >= 0 && delta < 2.5) {
+                        this._audioLastValidTime = player.currentTime;
+                    } else if (Math.abs(delta) >= 2.5) {
+                        this._allowProgrammaticAudioReset = true;
+                        try { player.currentTime = this._audioLastValidTime; } catch (e) {}
+                        setTimeout(() => { this._allowProgrammaticAudioReset = false; }, 60);
+                        return;
+                    }
+                }
+            }
+
+            $(`#audio_time_curr_${soalKey}`).text(this.formatTime(player.currentTime));
+            if (player.duration && isFinite(player.duration)) {
+                const pct = Math.min(100, Math.max(0, (player.currentTime / player.duration) * 100));
+                $(`#audio_progress_${soalKey}`).css('width', pct + '%');
+                $(`#audio_time_dur_${soalKey}`).text(this.formatTime(player.duration));
+            }
+        });
+
+        player.addEventListener('play', () => {
+            // Jika tab sedang di background (misal dipicu dari lockscreen), hentikan segera
+            if (document.hidden || this._examStopped) {
+                this._allowProgrammaticAudioPause = true;
+                try {
+                    player.muted = true;
+                    player.pause();
+                } catch (e) {}
+                setTimeout(() => { this._allowProgrammaticAudioPause = false; }, 60);
+                return;
+            }
+            player.muted = false;
+            player.playbackRate = 1;
+            this.isAudioPlaying = true;
+            this.activeAudioSoalId = soalKey;
+            this.activeAudioLimit = audioLimit || 0;
+            this._audioLastValidTime = player.currentTime || 0;
+            this.lastInteraction = Date.now();
+            this.setAudioNavigationLock(true);
+            this.lockMediaSession();
+
+            $(`#icon_play_${soalKey}`).hide();
+            $(`#icon_playing_${soalKey}`).show();
+            $(`#btn_custom_play_${soalKey}`)
+                .addClass('exam-audio-btn-playing')
+                .prop('disabled', true)
+                .attr('aria-disabled', 'true')
+                .attr('title', 'Audio sedang diputar (tidak dapat dijeda)');
+            $(`#audio_lock_notice_${soalKey}`).css('display', 'flex');
+        });
+
+        player.addEventListener('pause', () => {
+            // Cegah penghentian/jeda manual selama halaman ujian aktif dan audio belum selesai
+            // Tunda singkat (80ms) agar tidak bertabrakan dengan transisi app-switch OS (iOS/Android)
+            if (
+                this.isAudioPlaying &&
+                String(this.activeAudioSoalId) === String(soalKey) &&
+                !player.ended &&
+                !this._allowProgrammaticAudioPause &&
+                !document.hidden &&
+                !this._examStopped
+            ) {
+                setTimeout(() => {
+                    if (
+                        this.isAudioPlaying &&
+                        String(this.activeAudioSoalId) === String(soalKey) &&
+                        !player.ended &&
+                        !this._allowProgrammaticAudioPause &&
+                        !document.hidden &&
+                        !this._examStopped
+                    ) {
+                        player.play().catch(() => {});
+                    }
+                }, 80);
+            }
+        });
+
+        player.addEventListener('error', () => {
+            if (String(this.activeAudioSoalId) === String(soalKey)) {
+                this.isAudioPlaying = false;
+                this.activeAudioSoalId = null;
+                this._audioLastValidTime = 0;
+                this.setAudioNavigationLock(false);
+                this.clearMediaSession();
+            }
+            this.resetAudioPlayerVisual(soalKey, false);
+            $(`#audio_error_${soalKey}`).css('display', 'flex');
+        });
+
+        player.addEventListener('ended', () => {
+            this.isAudioPlaying = false;
+            this.activeAudioSoalId = null;
+            this._audioLastValidTime = 0;
+            this.setAudioNavigationLock(false);
+            this.clearMediaSession();
+            this.resetAudioPlayerVisual(soalKey, true);
+            this.consumeAudioPlayCount(soalKey, audioLimit);
+        });
+    },
+
+    startAudioPlayback(soalKey) {
+        const player = document.getElementById(`audio_player_${soalKey}`);
         if (!player) return;
-        player.currentTime = 0;
+
+        // Jika audio ini atau audio lain sedang diputar, tidak bisa dijeda atau diulang
+        if (this.isAudioLocked()) {
+            this.notifyAudioLocked();
+            return;
+        }
+
+        const audioLimit = parseInt(player.dataset.examAudioLimit || '0', 10) || 0;
+        const playedCount = (this.audioPlayCount && this.audioPlayCount[soalKey]) ? this.audioPlayCount[soalKey] : 0;
+        if (audioLimit > 0 && playedCount >= audioLimit) {
+            return;
+        }
+
+        $(`#audio_error_${soalKey}`).hide();
+        this._allowProgrammaticAudioReset = true;
+        try {
+            player.muted = false;
+            player.playbackRate = 1;
+            player.currentTime = 0;
+        } catch (e) {}
+        this._audioLastValidTime = 0;
+        setTimeout(() => { this._allowProgrammaticAudioReset = false; }, 60);
+
         const playPromise = player.play();
         if (playPromise !== undefined) {
-            playPromise.then(() => {
-                $(`#icon_play_${soalId}`).hide();
-                $(`#icon_pause_${soalId}`).show();
-                $(`#btn_custom_play_${soalId}`).css('background', '#16a34a');
-            }).catch(() => {});
+            playPromise.catch(err => {
+                console.warn('Playback error, retrying with reload:', err);
+                try { player.load(); } catch (e) {}
+                player.muted = false;
+                player.playbackRate = 1;
+                player.play().catch(() => {
+                    this.isAudioPlaying = false;
+                    this.activeAudioSoalId = null;
+                    this.setAudioNavigationLock(false);
+                    this.resetAudioPlayerVisual(soalKey, false);
+                    $(`#audio_error_${soalKey}`).css('display', 'flex');
+                });
+            });
         }
     },
 
-    retryLoadAudio(soalId) {
-        const player = document.getElementById(`audio_player_${soalId}`);
+    togglePlayAudio(soalKey) {
+        // Alias backward-compatible: hanya memulai pemutaran, tidak pernah menjeda
+        this.startAudioPlayback(soalKey);
+    },
+
+    seekAudio() {
+        // Dinonaktifkan: audio listening tidak boleh dipercepat atau digeser durasinya
+        return false;
+    },
+
+    restartAudio() {
+        // Dinonaktifkan: audio listening tidak boleh dihentikan atau diulang di tengah pemutaran
+        return false;
+    },
+
+    handleAppLeaveAudio() {
+        const hasAnyPlaying = this.isAudioLocked() || Array.from(document.querySelectorAll('audio')).some(el => !el.paused && !el.ended);
+        if (!hasAnyPlaying) return;
+        this._audioInterruptedNotice = true;
+        this.forceStopAllAudio({ countAttempt: true });
+    },
+
+    forceStopAllAudio(opts = {}) {
+        const countAttempt = Boolean(opts && opts.countAttempt);
+        this._allowProgrammaticAudioPause = true;
+        this._allowProgrammaticAudioReset = true;
+
+        const lockedSoalKey = this.activeAudioSoalId;
+        const lockedLimit = this.activeAudioLimit || 0;
+        let hadPlayed = false;
+
+        if (lockedSoalKey !== null) {
+            const activePlayer = document.getElementById(`audio_player_${lockedSoalKey}`);
+            if (activePlayer) {
+                hadPlayed = (activePlayer.currentTime > 0.5);
+                try {
+                    activePlayer.muted = true;
+                    activePlayer.pause();
+                    activePlayer.currentTime = 0;
+                } catch (e) {}
+            }
+            this.isAudioPlaying = false;
+            this.activeAudioSoalId = null;
+            this.activeAudioLimit = 0;
+            this._audioLastValidTime = 0;
+            this.setAudioNavigationLock(false);
+            this.resetAudioPlayerVisual(lockedSoalKey, false);
+            if (countAttempt && hadPlayed && lockedLimit > 0) {
+                this.consumeAudioPlayCount(lockedSoalKey, lockedLimit);
+            }
+        }
+
+        // Hentikan seluruh elemen <audio> lainnya (termasuk preview rekaman suara) agar tidak berbunyi di latar belakang
+        const pausedOthers = [];
+        document.querySelectorAll('audio').forEach(el => {
+            try {
+                if (!el.paused) {
+                    const wasMuted = el.muted;
+                    el.muted = true;
+                    el.pause();
+                    if (!wasMuted) pausedOthers.push(el);
+                }
+            } catch (e) {}
+        });
+
+        this.clearMediaSession();
+
+        setTimeout(() => {
+            pausedOthers.forEach(el => {
+                try {
+                    if (el.paused) el.muted = false;
+                } catch (e) {}
+            });
+            this._allowProgrammaticAudioPause = false;
+            this._allowProgrammaticAudioReset = false;
+        }, 120);
+    },
+
+    retryLoadAudio(soalKey) {
+        if (this.isAudioLocked()) return;
+        const player = document.getElementById(`audio_player_${soalKey}`);
         if (!player) return;
-        $(`#audio_error_${soalId}`).hide();
-        const currentSrc = player.getAttribute('src') || '';
-        const buster = (currentSrc.includes('?') ? '&' : '?') + 't=' + Date.now();
-        player.src = currentSrc.split('?')[0] + buster;
-        player.load();
-        player.play().then(() => {
-            $(`#icon_play_${soalId}`).hide();
-            $(`#icon_pause_${soalId}`).show();
-            $(`#btn_custom_play_${soalId}`).css('background', '#16a34a');
-        }).catch(() => {});
+        $(`#audio_error_${soalKey}`).hide();
+        const sourceEl = player.querySelector('source');
+        const currentSrc = player.getAttribute('src') || (sourceEl ? sourceEl.getAttribute('src') : '') || '';
+        if (currentSrc) {
+            const cleanSrc = currentSrc.replace(/([?&])t=\d+(&|$)/, '$1').replace(/[?&]$/, '');
+            const buster = cleanSrc + (cleanSrc.includes('?') ? '&' : '?') + 't=' + Date.now();
+            player.src = buster;
+            if (sourceEl) sourceEl.src = buster;
+        }
+        try { player.load(); } catch (e) {}
+        this.startAudioPlayback(soalKey);
     }
 };
 
