@@ -680,7 +680,38 @@ try {
             
             $data = json_decode(file_get_contents('php://input'), true);
             $session_id = (int)($data['session_id'] ?? 0);
+            $isAutoSubmit = !empty($data['auto_submit']);
             if (!$session_id) throw new Exception('Data tidak valid', 400);
+
+            if (!$isAutoSubmit) {
+                $stmtChkRows = db()->prepare("
+                    SELECT j.jawaban, j.jawaban_voice, j.is_ragu
+                    FROM exam_jawaban j
+                    JOIN exam_sesi s ON j.sesi_id = s.id
+                    WHERE j.sesi_id = ? AND s.student_id = ? AND s.status IN ('mengerjakan', 'berlangsung')
+                ");
+                $stmtChkRows->execute([$session_id, $student['id']]);
+                $rowsChk = $stmtChkRows->fetchAll(PDO::FETCH_ASSOC);
+                $unansweredCnt = 0;
+                $doubtCnt = 0;
+                foreach ($rowsChk as $rc) {
+                    if ((int)($rc['is_ragu'] ?? 0) === 1) {
+                        $doubtCnt++;
+                    }
+                    $hasVoice = trim((string)($rc['jawaban_voice'] ?? '')) !== '';
+                    $rawJ = trim((string)($rc['jawaban'] ?? ''));
+                    $hasAns = ($rawJ !== '' && $rawJ !== '[]' && $rawJ !== '{}' && strtolower($rawJ) !== 'null');
+                    if (!$hasVoice && !$hasAns) {
+                        $unansweredCnt++;
+                    }
+                }
+                if ($unansweredCnt > 0 || $doubtCnt > 0) {
+                    $msgs = [];
+                    if ($unansweredCnt > 0) $msgs[] = "{$unansweredCnt} soal belum dijawab";
+                    if ($doubtCnt > 0) $msgs[] = "{$doubtCnt} soal masih ditandai Ragu-ragu";
+                    throw new Exception('Ujian belum dapat diselesaikan karena masih terdapat ' . implode(' dan ', $msgs) . '.', 400);
+                }
+            }
 
             $stmt = db()->prepare("UPDATE exam_sesi SET status = 'selesai', waktu_selesai = NOW() WHERE id = ? AND student_id = ? AND status IN ('mengerjakan', 'berlangsung')");
             $stmt->execute([$session_id, $student['id']]);

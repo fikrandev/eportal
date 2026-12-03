@@ -1006,13 +1006,15 @@ const ExamApp = {
             ragu_ragu: currentData.ragu_ragu ? 1 : 0
         };
 
-        $.ajax({
+        const req = $.ajax({
             url: '../api/pengerjaan.php?action=save_jawaban',
             method: 'POST',
             data: JSON.stringify(payload),
             contentType: 'application/json',
             // Silently fail, user doesn't need constant toasts
         });
+        this._pendingSavePromise = req;
+        return req;
     },
 
     prevSoal() {
@@ -1024,75 +1026,123 @@ const ExamApp = {
     },
 
     finishExam() {
-        // Validations
-        let unanswered = 0;
-        let doubts = 0;
-        this.soalList.forEach(s => {
-            if (!this.hasQuestionAnswer(s)) unanswered++;
-            if (s.ragu_ragu) doubts++;
+        // Flush pending debounced text save on active question before validating
+        if (this.saveTimer) {
+            clearTimeout(this.saveTimer);
+            this.saveTimer = null;
+            this.saveCurrentAnswer();
+        }
+
+        // Validations: cannot finish if any question is unanswered or still marked Ragu-ragu
+        const unansweredNums = [];
+        const doubtNums = [];
+        let firstBlockedIdx = -1;
+
+        this.soalList.forEach((s, idx) => {
+            const no = idx + 1;
+            const isAnswered = this.hasQuestionAnswer(s);
+            const isDoubt = Boolean(s.ragu_ragu);
+            if (!isAnswered) {
+                unansweredNums.push(no);
+                if (firstBlockedIdx === -1) firstBlockedIdx = idx;
+            }
+            if (isDoubt) {
+                doubtNums.push(no);
+                if (firstBlockedIdx === -1) firstBlockedIdx = idx;
+            }
         });
 
-        let msg = 'Apakah Anda yakin ingin menyelesaikan ujian ini? Setelah selesai, Anda tidak bisa lagi mengubah jawaban.';
-        if (unanswered > 0) msg += `<br><br><span style="color:#b91c1c;">Terdapat <strong>${unanswered} soal</strong> yang belum dijawab.</span>`;
-        if (doubts > 0) msg += `<br><span style="color:#b91c1c;">Terdapat <strong>${doubts} soal</strong> yang masih ditandai Ragu-ragu.</span>`;
+        if (unansweredNums.length > 0 || doubtNums.length > 0) {
+            const parts = [];
+            if (unansweredNums.length > 0) {
+                parts.push(`<div style="color:#b91c1c;margin-bottom:6px;">• Terdapat <strong>${unansweredNums.length} soal</strong> yang belum dijawab (No. ${unansweredNums.join(', ')}).</div>`);
+            }
+            if (doubtNums.length > 0) {
+                parts.push(`<div style="color:#b45309;margin-bottom:6px;">• Terdapat <strong>${doubtNums.length} soal</strong> yang masih ditandai Ragu-ragu (No. ${doubtNums.join(', ')}).</div>`);
+            }
+            const msg = `Ujian belum dapat diselesaikan:<br><br>${parts.join('')}<br>Silakan lengkapi semua jawaban dan hapus centang <strong>Ragu-ragu</strong> terlebih dahulu.`;
+
+            EModal.alert('Belum Bisa Diselesaikan', msg, 'warning', () => {
+                if (firstBlockedIdx >= 0 && firstBlockedIdx !== this.currentIndex) {
+                    this.renderSoal(firstBlockedIdx);
+                }
+            });
+            return;
+        }
 
         EModal.confirm({
             title: 'Selesai Ujian',
-            message: msg,
+            message: 'Apakah Anda yakin ingin menyelesaikan ujian ini? Setelah selesai, Anda tidak bisa lagi mengubah jawaban.',
             type: 'primary',
             confirmText: 'Ya, Selesai',
             onConfirm: () => {
-                this.doSubmit();
+                this.doSubmit(false);
             }
         });
     },
 
     autoSubmit() {
+        if (this.saveTimer) {
+            clearTimeout(this.saveTimer);
+            this.saveTimer = null;
+            this.saveCurrentAnswer();
+        }
         EModal.info({
             title: 'Waktu Habis',
             message: 'Waktu pengerjaan ujian telah habis. Jawaban Anda akan disimpan secara otomatis.',
             type: 'warning',
             duration: 2000,
             onClose: () => {
-                this.doSubmit();
+                this.doSubmit(true);
             }
         });
     },
 
-    doSubmit() {
+    doSubmit(isAutoSubmit = false) {
         if (this._examStopped) {
             window.location.href = 'dashboard.php';
             return;
         }
         this.isSubmitting = true;
         const loader = EModal.loading('Menyimpan hasil ujian...');
-        $.ajax({
-            url: '../api/pengerjaan.php?action=submit',
-            method: 'POST',
-            data: JSON.stringify({ session_id: this.sessionId }),
-            contentType: 'application/json',
-            success: (r) => {
-                EModal.close(loader);
-                if (r.success) {
-                    this._examStopped = true;
-                    // Clean up anti-cheat intervals
-                    if (this._lockInterval) clearInterval(this._lockInterval);
-                    if (this._heartbeatInterval) clearInterval(this._heartbeatInterval);
-                    if (this._devtoolsCheckInterval) clearInterval(this._devtoolsCheckInterval);
-                    if (this.timerInterval) clearInterval(this.timerInterval);
-                    try { localStorage.removeItem('exam_audio_counts_' + this.sessionId); } catch(e) {}
-                    window.location.href = 'dashboard.php';
-                } else {
-                    EModal.alert('Gagal', r.message);
+
+        const sendSubmit = () => {
+            $.ajax({
+                url: '../api/pengerjaan.php?action=submit',
+                method: 'POST',
+                data: JSON.stringify({ session_id: this.sessionId, auto_submit: isAutoSubmit ? 1 : 0 }),
+                contentType: 'application/json',
+                success: (r) => {
+                    EModal.close(loader);
+                    if (r.success) {
+                        this._examStopped = true;
+                        // Clean up anti-cheat intervals
+                        if (this._lockInterval) clearInterval(this._lockInterval);
+                        if (this._heartbeatInterval) clearInterval(this._heartbeatInterval);
+                        if (this._devtoolsCheckInterval) clearInterval(this._devtoolsCheckInterval);
+                        if (this.timerInterval) clearInterval(this.timerInterval);
+                        try { localStorage.removeItem('exam_audio_counts_' + this.sessionId); } catch(e) {}
+                        window.location.href = 'dashboard.php';
+                    } else {
+                        EModal.alert('Belum Bisa Diselesaikan', r.message || 'Gagal menyelesaikan ujian', 'warning');
+                        this.isSubmitting = false;
+                    }
+                },
+                error: (xhr) => {
+                    EModal.close(loader);
+                    let errMsg = 'Gagal terhubung ke server';
+                    try {
+                        if (xhr && xhr.responseJSON && xhr.responseJSON.message) {
+                            errMsg = xhr.responseJSON.message;
+                        }
+                    } catch (e) {}
+                    EModal.alert(xhr && xhr.status === 400 ? 'Belum Bisa Diselesaikan' : 'Error', errMsg, xhr && xhr.status === 400 ? 'warning' : 'error');
                     this.isSubmitting = false;
                 }
-            },
-            error: () => {
-                EModal.close(loader);
-                EModal.alert('Error', 'Gagal terhubung ke server');
-                this.isSubmitting = false;
-            }
-        });
+            });
+        };
+
+        Promise.resolve(this._pendingSavePromise).then(sendSubmit, sendSubmit);
     },
 
     esc(str) {
