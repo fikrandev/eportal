@@ -261,7 +261,7 @@ try {
             $ptkByNiy = [];
             $openStaffIds = [];
             $nonKepsekActivePtks = [];
-            $stmtAllPtk = $db->query("SELECT id, niy, jenis_ptk, jabatan, status FROM perf_ptk");
+            $stmtAllPtk = $db->query("SELECT id, niy, jenis_ptk, jabatan, mata_pelajaran, status FROM perf_ptk");
             while ($pr = $stmtAllPtk->fetch(PDO::FETCH_ASSOC)) {
                 $pid = (int)$pr['id'];
                 $ptkById[$pid] = $pr;
@@ -270,7 +270,7 @@ try {
                     if ($niyKey !== '') {
                         $ptkByNiy[$niyKey] = $pr;
                     }
-                    if (perfIsSiswaOpenStaffRole($pr['jenis_ptk'] ?? '', $pr['jabatan'] ?? '')) {
+                    if (perfIsSiswaOpenStaffRole($pr['jenis_ptk'] ?? '', $pr['jabatan'] ?? '', $pr['mata_pelajaran'] ?? '')) {
                         $openStaffIds[$pid] = true;
                     }
                     if (strtolower(trim((string)($pr['jenis_ptk'] ?? ''))) !== 'kepala sekolah') {
@@ -323,6 +323,7 @@ try {
                             'mode' => 'siswa',
                             'jenis_ptk' => $info['jenis_ptk'] ?? 'Guru',
                             'jabatan' => $info['jabatan'] ?? '',
+                            'mata_pelajaran' => $info['mata_pelajaran'] ?? '',
                         ];
                     }
 
@@ -352,6 +353,7 @@ try {
                                     'mode' => 'siswa',
                                     'jenis_ptk' => $info['jenis_ptk'] ?? 'Guru',
                                     'jabatan' => $info['jabatan'] ?? '',
+                                    'mata_pelajaran' => $info['mata_pelajaran'] ?? '',
                                 ];
                             }
                         }
@@ -541,8 +543,9 @@ try {
                 $total_kepsek = (int)$stmtK->fetchColumn();
             }
 
-            // Get all PTK
-            $stmtP = $db->query("SELECT id, nama, jenis_ptk, jabatan FROM perf_ptk WHERE status = 1 ORDER BY nama ASC");
+            // Sync active PTK roles/mapel & get all PTK
+            perfSyncPtkFromPortalMaster($db, false);
+            $stmtP = $db->query("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE status = 1 ORDER BY nama ASC");
             $ptks = $stmtP->fetchAll(PDO::FETCH_ASSOC);
             $allPeriodInstrumen = perfLoadPeriodInstrumen($db, (int)$periode_id);
 
@@ -551,7 +554,7 @@ try {
                 $total_expected = 0;
                 $ptk_id = (int)$p['id'];
                 $jenis_ptk = $p['jenis_ptk'];
-                $ptkInfo = ['jenis_ptk' => $jenis_ptk, 'jabatan' => $p['jabatan'] ?? ''];
+                $ptkInfo = ['jenis_ptk' => $jenis_ptk, 'jabatan' => $p['jabatan'] ?? '', 'mata_pelajaran' => $p['mata_pelajaran'] ?? ''];
                 $kepsekExpectedQuestions = [];
 
                 if (strtolower($jenis_ptk) === 'kepala sekolah') {
@@ -563,7 +566,7 @@ try {
                     if ($has_siswa) {
                         $siswaQ = perfGetInstrumenForTarget($db, (int)$periode_id, 'siswa', $ptkInfo, 'Siswa', $allPeriodInstrumen);
                         if (count($siswaQ) > 0) {
-                            if (perfIsSiswaOpenStaffRole($jenis_ptk, $p['jabatan'] ?? '')) {
+                            if (perfIsSiswaOpenStaffRole($jenis_ptk, $p['jabatan'] ?? '', $p['mata_pelajaran'] ?? '')) {
                                 $total_expected += $total_siswa;
                             } else {
                                 $stmtS = $db->prepare("SELECT COUNT(*) FROM perf_siswa_guru WHERE perf_ptk_id = ? AND periode_id = ?");

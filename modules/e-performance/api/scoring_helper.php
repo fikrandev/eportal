@@ -256,36 +256,111 @@ if (!function_exists('normalizeAngketKategori')) {
     }
 }
 
+if (!function_exists('perfNormalizeManualKategori')) {
+    function perfNormalizeManualKategori(string $kategori): string {
+        $kat = trim($kategori);
+        $k_lower = strtolower($kat);
+        // Check rapat/kedinasan BEFORE hadir because "Kehadiran rapat" contains both words
+        if (strpos($k_lower, 'perangkat') !== false) {
+            return 'Perangkat Mengajar';
+        } elseif (strpos($k_lower, 'rapat') !== false || strpos($k_lower, 'kedinasan') !== false) {
+            return 'Keikutsertaan dalam rapat/kedinasan';
+        } elseif (strpos($k_lower, 'hadir') !== false) {
+            return 'Kehadiran';
+        } elseif (strpos($k_lower, 'partisipasi') !== false) {
+            return 'Partisipasi kegiatan sekolah';
+        }
+        return $kat;
+    }
+}
+
+if (!function_exists('perfGetManualInstrumenForPtk')) {
+    /**
+     * Resolve manual instruments for a target PTK with direct role match first
+     * and base Guru/Guru Mata Pelajaran fallback (e.g. Perangkat Mengajar for Waka/Guru BK).
+     */
+    function perfGetManualInstrumenForPtk(array $allManualInstRaw, $ptkOrJenis, bool $requirePositiveBobot = true): array {
+        $ptk = is_array($ptkOrJenis)
+            ? $ptkOrJenis
+            : ['jenis_ptk' => (string)$ptkOrJenis, 'jabatan' => '', 'mata_pelajaran' => ''];
+        $flags = getPtkRoleFlags($ptk);
+        $ptk_jenis = $flags['ptk_jenis'];
+        $is_staff = $flags['is_staff'];
+        $is_waka = $flags['is_waka'];
+        $is_bk = perfIsBkRole($ptk_jenis, $ptk['jabatan'] ?? '', $ptk['mata_pelajaran'] ?? '');
+
+        $directTargets = [$ptk_jenis];
+        if ($is_bk && !in_array('Guru BK', $directTargets, true)) {
+            $directTargets[] = 'Guru BK';
+        }
+        if ($is_waka && !in_array('Wakil Kepala Sekolah', $directTargets, true)) {
+            $directTargets[] = 'Wakil Kepala Sekolah';
+        }
+
+        $matched = [];
+        $matchedCats = [];
+        foreach ($allManualInstRaw as $inst) {
+            if ($requirePositiveBobot && isset($inst['bobot']) && (float)$inst['bobot'] <= 0) {
+                continue;
+            }
+            $targetsStr = trim(!empty($inst['target_dinilai']) ? (string)$inst['target_dinilai'] : 'Semua');
+            $hit = perfInCsv('Semua', $targetsStr);
+            if (!$hit) {
+                foreach ($directTargets as $dt) {
+                    if (perfInCsv($dt, $targetsStr)) {
+                        $hit = true;
+                        break;
+                    }
+                }
+            }
+            if ($hit) {
+                $clean_kat = perfNormalizeManualKategori((string)($inst['kategori'] ?? ''));
+                $inst['_clean_kat'] = $clean_kat;
+                $matched[(int)$inst['id']] = $inst;
+                $matchedCats[$clean_kat] = true;
+            }
+        }
+
+        $isKepsek = (!$is_waka && (stripos($ptk_jenis, 'kepala sekolah') !== false || stripos($ptk_jenis, 'kepsek') !== false));
+        if (!$is_staff && !$isKepsek) {
+            foreach (['Guru Mata Pelajaran', 'Guru'] as $fbRole) {
+                $addedCats = [];
+                foreach ($allManualInstRaw as $inst) {
+                    $id = (int)$inst['id'];
+                    if (isset($matched[$id])) continue;
+                    if ($requirePositiveBobot && isset($inst['bobot']) && (float)$inst['bobot'] <= 0) {
+                        continue;
+                    }
+                    $clean_kat = perfNormalizeManualKategori((string)($inst['kategori'] ?? ''));
+                    if (isset($matchedCats[$clean_kat])) {
+                        continue;
+                    }
+                    $targetsStr = trim(!empty($inst['target_dinilai']) ? (string)$inst['target_dinilai'] : 'Semua');
+                    if (perfInCsv($fbRole, $targetsStr)) {
+                        $inst['_clean_kat'] = $clean_kat;
+                        $matched[$id] = $inst;
+                        $addedCats[$clean_kat] = true;
+                    }
+                }
+                foreach ($addedCats as $ck => $_) {
+                    $matchedCats[$ck] = true;
+                }
+            }
+        }
+
+        return array_values($matched);
+    }
+}
+
 if (!function_exists('calculateManualGroups')) {
     /**
      * Group, deduplicate (legacy vs active instrument batches), and score manual items.
      */
-    function calculateManualGroups($allManualInstRaw, $manualData, $ptk_jenis, $is_staff) {
+    function calculateManualGroups($allManualInstRaw, $manualData, $ptkOrJenis, $is_staff) {
+        $resolvedInst = perfGetManualInstrumenForPtk($allManualInstRaw, $ptkOrJenis, true);
         $batches = [];
-        foreach ($allManualInstRaw as $inst) {
-            $targetsStr = trim(!empty($inst['target_dinilai']) ? $inst['target_dinilai'] : 'Semua');
-            $targets = array_map('trim', explode(',', $targetsStr));
-            if ($targetsStr !== 'Semua' && !in_array('Semua', $targets, true) && !in_array($ptk_jenis, $targets, true)) {
-                continue;
-            }
-            if ((float)$inst['bobot'] <= 0) {
-                continue;
-            }
-
-            $kat = trim((string)$inst['kategori']);
-            $k_lower = strtolower($kat);
-            $clean_kat = $kat;
-
-            // Check rapat/kedinasan BEFORE hadir because "Kehadiran rapat" contains both words
-            if (strpos($k_lower, 'perangkat') !== false) {
-                $clean_kat = 'Perangkat Mengajar';
-            } elseif (strpos($k_lower, 'rapat') !== false || strpos($k_lower, 'kedinasan') !== false) {
-                $clean_kat = 'Keikutsertaan dalam rapat/kedinasan';
-            } elseif (strpos($k_lower, 'hadir') !== false) {
-                $clean_kat = 'Kehadiran';
-            } elseif (strpos($k_lower, 'partisipasi') !== false) {
-                $clean_kat = 'Partisipasi kegiatan sekolah';
-            }
+        foreach ($resolvedInst as $inst) {
+            $clean_kat = $inst['_clean_kat'] ?? perfNormalizeManualKategori((string)($inst['kategori'] ?? ''));
 
             $urutan = isset($inst['urutan']) ? (int)$inst['urutan'] : 0;
             if (!isset($batches[$clean_kat][$urutan])) {
@@ -485,7 +560,8 @@ if (!function_exists('perfGetInstrumenForTarget')) {
 
         // 1. Direct target roles
         $directTargets = [$ptk_jenis];
-        if (perfIsBkRole($ptk_jenis, $target_ptk['jabatan'] ?? '') && !in_array('Guru BK', $directTargets, true)) $directTargets[] = 'Guru BK';
+        $isBkTarget = perfIsBkRole($ptk_jenis, $target_ptk['jabatan'] ?? '', $target_ptk['mata_pelajaran'] ?? '');
+        if ($isBkTarget && !in_array('Guru BK', $directTargets, true)) $directTargets[] = 'Guru BK';
         if ($is_waka && !in_array('Wakil Kepala Sekolah', $directTargets, true)) $directTargets[] = 'Wakil Kepala Sekolah';
         if ($is_ka_tu && !in_array('Kepala TU', $directTargets, true)) $directTargets[] = 'Kepala TU';
         if ($is_ka_perpus && !in_array('Kepala Perpus', $directTargets, true)) $directTargets[] = 'Kepala Perpus';
@@ -537,7 +613,7 @@ if (!function_exists('perfGetInstrumenForTarget')) {
             if (!empty($missingMainKats)) {
                 $fallbackTargets = [];
                 if (!$is_staff) {
-                    if (stripos($ptk_jenis, 'bk') !== false) {
+                    if ($isBkTarget) {
                         $fallbackTargets = ['Guru BK', 'Guru Mata Pelajaran', 'Guru'];
                     } else {
                         // Wakil Kepala Sekolah & Guru lainnya mewarisi instrumen Guru Mata Pelajaran / Guru
@@ -612,12 +688,12 @@ if (!function_exists('perfGetInstrumenForTarget')) {
 }
 
 if (!function_exists('perfIsBkRole')) {
-    function perfIsBkRole($jenisPtk, $jabatan = ''): bool {
-        $combined = strtolower(trim((string)$jenisPtk . ' ' . (string)$jabatan));
+    function perfIsBkRole($jenisPtk, $jabatan = '', $mataPelajaran = ''): bool {
+        $combined = strtolower(trim((string)$jenisPtk . ' ' . (string)$jabatan . ' ' . (string)$mataPelajaran));
         if ($combined === '') return false;
         return (
             preg_match('/\bbk\b/i', $combined) === 1 ||
-            strpos($combined, 'bimbingan konseling') !== false ||
+            preg_match('/\bbimbingan\s*(?:dan|&)?\s*konseling\b/i', $combined) === 1 ||
             strpos($combined, 'konselor') !== false
         );
     }
@@ -628,12 +704,12 @@ if (!function_exists('perfIsSiswaOpenStaffRole')) {
      * Returns true when PTK role is TU / Administrasi, IT-Support, Pustakawan, or Guru BK
      * (all students can evaluate these school-wide roles without class-schedule mapping).
      */
-    function perfIsSiswaOpenStaffRole($jenisPtk, $jabatan = ''): bool {
+    function perfIsSiswaOpenStaffRole($jenisPtk, $jabatan = '', $mataPelajaran = ''): bool {
         $raw = strtolower(trim((string)$jenisPtk));
         if ($raw === '' || strpos($raw, 'kebersihan') !== false || strpos($raw, 'keamanan') !== false || strpos($raw, 'satpam') !== false) {
             return false;
         }
-        if (perfIsBkRole($jenisPtk, $jabatan)) {
+        if (perfIsBkRole($jenisPtk, $jabatan, $mataPelajaran)) {
             return true;
         }
         $group = normalizeTupoksiGroup($jenisPtk);
@@ -1605,9 +1681,9 @@ if (!function_exists('perfGetSiswaTargets')) {
 
             foreach ($assignedPtks as $p) {
                 $pid = (int)$p['id'];
-                if (perfIsBkRole($p['jenis_ptk'] ?? '', $p['jabatan'] ?? '')) {
+                if (perfIsBkRole($p['jenis_ptk'] ?? '', $p['jabatan'] ?? '', $p['mata_pelajaran'] ?? '')) {
                     $p['target_type'] = 'Guru BK';
-                } elseif (perfIsSiswaOpenStaffRole($p['jenis_ptk'] ?? '', $p['jabatan'] ?? '')) {
+                } elseif (perfIsSiswaOpenStaffRole($p['jenis_ptk'] ?? '', $p['jabatan'] ?? '', $p['mata_pelajaran'] ?? '')) {
                     $p['target_type'] = 'Staf / Layanan';
                 } else {
                     $p['target_type'] = 'Guru/Staf';
@@ -1619,12 +1695,12 @@ if (!function_exists('perfGetSiswaTargets')) {
         // Open rule: ALL students can evaluate active TU, IT-Support, Pustakawan, and Guru BK
         $stmtAll = $db->query("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE status = 1 ORDER BY jenis_ptk ASC, nama ASC");
         while ($row = $stmtAll->fetch(PDO::FETCH_ASSOC)) {
-            if (!perfIsSiswaOpenStaffRole($row['jenis_ptk'] ?? '', $row['jabatan'] ?? '')) {
+            if (!perfIsSiswaOpenStaffRole($row['jenis_ptk'] ?? '', $row['jabatan'] ?? '', $row['mata_pelajaran'] ?? '')) {
                 continue;
             }
             $pid = (int)$row['id'];
             if (!isset($byId[$pid])) {
-                $row['target_type'] = perfIsBkRole($row['jenis_ptk'] ?? '', $row['jabatan'] ?? '') ? 'Guru BK' : 'Staf / Layanan';
+                $row['target_type'] = perfIsBkRole($row['jenis_ptk'] ?? '', $row['jabatan'] ?? '', $row['mata_pelajaran'] ?? '') ? 'Guru BK' : 'Staf / Layanan';
                 $byId[$pid] = $row;
             }
         }

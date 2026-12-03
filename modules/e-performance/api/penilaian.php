@@ -230,7 +230,7 @@ function listTarget() {
     } else {
         // Guru & Staf (TU, dll)
         // 1. Menilai Diri Sendiri
-        $stmt = $db->prepare("SELECT id, nama, jenis_ptk, mata_pelajaran FROM perf_ptk WHERE id = ? LIMIT 1");
+        $stmt = $db->prepare("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE id = ? LIMIT 1");
         $stmt->execute([$ptk_id]);
         $self = $stmt->fetch(PDO::FETCH_ASSOC);
         
@@ -239,6 +239,7 @@ function listTarget() {
                 'target_id' => $self['id'],
                 'nama' => $self['nama'],
                 'jenis_ptk' => $self['jenis_ptk'],
+                'jabatan' => $self['jabatan'] ?? '',
                 'mata_pelajaran' => $self['mata_pelajaran'] ?? null,
                 'target_type' => 'Diri Sendiri'
             ];
@@ -343,7 +344,7 @@ function listTarget() {
         }
         
         if ($peer_id) {
-            $stmt = $db->prepare("SELECT id, nama, jenis_ptk, mata_pelajaran FROM perf_ptk WHERE id = ? LIMIT 1");
+            $stmt = $db->prepare("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE id = ? LIMIT 1");
             $stmt->execute([$peer_id]);
             $peer = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($peer) {
@@ -351,6 +352,7 @@ function listTarget() {
                     'target_id' => $peer['id'],
                     'nama' => $peer['nama'],
                     'jenis_ptk' => $peer['jenis_ptk'],
+                    'jabatan' => $peer['jabatan'] ?? '',
                     'mata_pelajaran' => $peer['mata_pelajaran'] ?? null,
                     'target_type' => 'Teman Sejawat'
                 ];
@@ -376,7 +378,7 @@ function listTarget() {
             $db,
             (int)$periode_id,
             $raterMode,
-            ['jenis_ptk' => $t['jenis_ptk'], 'jabatan' => $t['jabatan'] ?? ''],
+            ['jenis_ptk' => $t['jenis_ptk'], 'jabatan' => $t['jabatan'] ?? '', 'mata_pelajaran' => $t['mata_pelajaran'] ?? ''],
             $actualTupoksi,
             $allPeriodInstrumen
         );
@@ -458,7 +460,7 @@ function getForm() {
     }
     $isKepsekRater = perf_is_kepsek_rater($auth, $actualTupoksi);
     
-    $stmtT = $db->prepare("SELECT jenis_ptk, jabatan FROM perf_ptk WHERE id = ?");
+    $stmtT = $db->prepare("SELECT jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE id = ?");
     $stmtT->execute([$target_id]);
     $target_ptk = $stmtT->fetch(PDO::FETCH_ASSOC);
 
@@ -602,21 +604,22 @@ function dashboardStats() {
             $targets[] = [
                 'target_id' => $sp['id'],
                 'jenis_ptk' => $sp['jenis_ptk'],
-                'jabatan' => $sp['jabatan'] ?? ''
+                'jabatan' => $sp['jabatan'] ?? '',
+                'mata_pelajaran' => $sp['mata_pelajaran'] ?? ''
             ];
         }
     } else if ($isKepsekRater) {
-        $stmt = $db->prepare("SELECT id as target_id, jenis_ptk, jabatan FROM perf_ptk WHERE status = 1 AND jenis_ptk != 'Kepala Sekolah'");
+        $stmt = $db->prepare("SELECT id as target_id, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE status = 1 AND jenis_ptk != 'Kepala Sekolah'");
         $stmt->execute();
         $targets = $stmt->fetchAll(PDO::FETCH_ASSOC);
     } else {
-        $stmtSelf = $db->prepare("SELECT id as target_id, jenis_ptk, jabatan FROM perf_ptk WHERE id = ?");
+        $stmtSelf = $db->prepare("SELECT id as target_id, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE id = ?");
         $stmtSelf->execute([$ptk_id]);
         if ($selfRow = $stmtSelf->fetch(PDO::FETCH_ASSOC)) {
             $targets[] = $selfRow;
         }
         
-        $stmt = $db->prepare("SELECT p.dinilai_ptk_id as target_id, pt.jenis_ptk, pt.jabatan FROM perf_penugasan_sejawat p JOIN perf_ptk pt ON p.dinilai_ptk_id = pt.id WHERE p.penilai_ptk_id = ? AND p.periode_id = ?");
+        $stmt = $db->prepare("SELECT p.dinilai_ptk_id as target_id, pt.jenis_ptk, pt.jabatan, pt.mata_pelajaran FROM perf_penugasan_sejawat p JOIN perf_ptk pt ON p.dinilai_ptk_id = pt.id WHERE p.penilai_ptk_id = ? AND p.periode_id = ?");
         $stmt->execute([$ptk_id, $periode_id]);
         $peers = $stmt->fetchAll(PDO::FETCH_ASSOC);
         foreach ($peers as $p) {
@@ -643,7 +646,7 @@ function dashboardStats() {
             $db,
             (int)$periode_id,
             $raterMode,
-            ['jenis_ptk' => $t['jenis_ptk'] ?? 'Guru', 'jabatan' => $t['jabatan'] ?? ''],
+            ['jenis_ptk' => $t['jenis_ptk'] ?? 'Guru', 'jabatan' => $t['jabatan'] ?? '', 'mata_pelajaran' => $t['mata_pelajaran'] ?? ''],
             $actualTupoksi,
             $allPeriodInstrumen
         );

@@ -136,7 +136,7 @@ $stmtManualInst = $db->prepare("SELECT id, kategori, pertanyaan, bobot, skor_ya,
 $stmtManualInst->execute([$periode_id]);
 $allManualInstRaw = $stmtManualInst->fetchAll(PDO::FETCH_ASSOC);
 
-$grouped_manual = calculateManualGroups($allManualInstRaw, $manualData, $ptk_jenis, $is_staff);
+$grouped_manual = calculateManualGroups($allManualInstRaw, $manualData, $ptk, $is_staff);
 $no_angket = count($grouped_manual) + 1;
 
 // Hitung Total Nilai Rapor Kinerja Utama

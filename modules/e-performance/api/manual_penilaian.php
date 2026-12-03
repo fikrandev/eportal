@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/config_perf.php';
+require_once __DIR__ . '/scoring_helper.php';
 
 // Auth & permission check
 $auth = perf_auth_check();
@@ -24,27 +25,23 @@ if ($action === 'load' || $action === 'save') {
 
 if ($action === 'load') {
     try {
-        // Get PTK jenis_ptk
-        $stmtPtk = db()->prepare("SELECT jenis_ptk FROM perf_ptk WHERE id = ?");
+        // Get PTK role traits (jenis_ptk, jabatan, mata_pelajaran)
+        $stmtPtk = db()->prepare("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE id = ?");
         $stmtPtk->execute([$ptk_id]);
-        $ptk = $stmtPtk->fetch(PDO::FETCH_ASSOC);
-        $jenis_ptk = $ptk ? trim($ptk['jenis_ptk']) : '';
+        $ptk = $stmtPtk->fetch(PDO::FETCH_ASSOC) ?: ['jenis_ptk' => '', 'jabatan' => '', 'mata_pelajaran' => ''];
 
         // Get manual instrumen
-        $stmtInst = db()->prepare("SELECT id, kategori, pertanyaan, target_dinilai FROM perf_instrumen WHERE periode_id = ? AND is_manual = 1");
+        $stmtInst = db()->prepare("SELECT id, kategori, pertanyaan, bobot, skor_ya, target_dinilai, urutan FROM perf_instrumen WHERE periode_id = ? AND is_manual = 1 ORDER BY urutan ASC, id ASC");
         $stmtInst->execute([$periode_id]);
         $instrumenAll = $stmtInst->fetchAll(PDO::FETCH_ASSOC);
 
+        $resolvedInst = perfGetManualInstrumenForPtk($instrumenAll, $ptk, false);
         $grouped = [];
-        foreach($instrumenAll as $row) {
-            $targets = array_map('trim', explode(',', $row['target_dinilai']));
-            if (in_array('Semua', $targets) || in_array($jenis_ptk, $targets)) {
-                $kat = trim($row['kategori']);
-                if(!isset($grouped[$kat])) $grouped[$kat] = [];
-                // Hapus target_dinilai dari respons untuk meminimalkan data
-                unset($row['target_dinilai']);
-                $grouped[$kat][] = $row;
-            }
+        foreach ($resolvedInst as $row) {
+            $kat = trim((string)$row['kategori']);
+            if (!isset($grouped[$kat])) $grouped[$kat] = [];
+            unset($row['target_dinilai'], $row['_clean_kat']);
+            $grouped[$kat][] = $row;
         }
 
         // Get saved data
@@ -98,7 +95,7 @@ if ($action === 'load') {
         }
 
         // 1. Fetch all targets (teachers)
-        $stmtT = db()->prepare("SELECT id, nama, jenis_ptk, mata_pelajaran FROM perf_ptk WHERE status = 1 ORDER BY jenis_ptk ASC, nama ASC");
+        $stmtT = db()->prepare("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE status = 1 ORDER BY jenis_ptk ASC, nama ASC");
         $stmtT->execute();
         $allTargets = $stmtT->fetchAll(PDO::FETCH_ASSOC);
 
@@ -114,25 +111,28 @@ if ($action === 'load') {
 
         // 2. Fetch all manual questions
         $stmtQ = db()->prepare("
-            SELECT id as instrumen_id, kategori, pertanyaan, target_dinilai, tipe_jawaban, skor_ya, skor_tidak
+            SELECT id as instrumen_id, id, kategori, pertanyaan, bobot, target_dinilai, tipe_jawaban, skor_ya, skor_tidak, urutan
             FROM perf_instrumen
             WHERE periode_id = ? AND is_manual = 1
-            ORDER BY kategori ASC, id ASC
+            ORDER BY kategori ASC, urutan ASC, id ASC
         ");
         $stmtQ->execute([$periode_id]);
         $allQuestions = $stmtQ->fetchAll(PDO::FETCH_ASSOC);
 
-        // Map questions to tabs
-        foreach ($allQuestions as $q) {
-            $targetsStr = trim($q['target_dinilai'] ?? 'Semua');
-            $targets = array_map('trim', explode(',', $targetsStr));
-            
-            foreach ($tabs as $jenis => &$tabData) {
-                if ($targetsStr === 'Semua' || in_array('Semua', $targets) || in_array($jenis, $targets)) {
-                    $tabData['questions'][] = $q;
+        // Map questions to tabs (including Guru BK & Wakil Kepala Sekolah base inheritance)
+        foreach ($tabs as $jenis => &$tabData) {
+            $seenQIds = [];
+            foreach ($tabData['teachers'] as $teacherRow) {
+                foreach (perfGetManualInstrumenForPtk($allQuestions, $teacherRow, false) as $qMatched) {
+                    $qid = (int)$qMatched['instrumen_id'];
+                    if (isset($seenQIds[$qid])) continue;
+                    $seenQIds[$qid] = true;
+                    unset($qMatched['id'], $qMatched['_clean_kat']);
+                    $tabData['questions'][] = $qMatched;
                 }
             }
         }
+        unset($tabData);
 
         // 3. Fetch all manual answers for this periode
         $answers = [];

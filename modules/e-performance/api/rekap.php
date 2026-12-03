@@ -52,7 +52,7 @@ function getRekapDiriSendiri() {
 
     try {
         // 1. Get PTK Details
-        $stmtPtk = $db->prepare("SELECT id, nama, jenis_ptk, jabatan, niy FROM perf_ptk WHERE id = ?");
+        $stmtPtk = $db->prepare("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran, niy FROM perf_ptk WHERE id = ?");
         $stmtPtk->execute([$ptk_id]);
         $ptk = $stmtPtk->fetch(PDO::FETCH_ASSOC);
         if (!$ptk) json_response(404, false, 'Data PTK tidak ditemukan.');
@@ -144,7 +144,7 @@ function getRekapSiswa() {
 
     try {
         // 1. Get PTK Details
-        $stmtPtk = $db->prepare("SELECT id, nama, jenis_ptk, jabatan, niy FROM perf_ptk WHERE id = ?");
+        $stmtPtk = $db->prepare("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran, niy FROM perf_ptk WHERE id = ?");
         $stmtPtk->execute([$ptk_id]);
         $ptk = $stmtPtk->fetch(PDO::FETCH_ASSOC);
         if (!$ptk) json_response(404, false, 'Data PTK tidak ditemukan.');

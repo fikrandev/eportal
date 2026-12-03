@@ -53,7 +53,7 @@ $penilai_list = [
 
 // 4. Get All Active PTKs
 $stmtPtk = $db->prepare("
-    SELECT pt.id, pt.nama, pt.niy, pt.jabatan, pt.jenis_ptk, 
+    SELECT pt.id, pt.nama, pt.niy, pt.jabatan, pt.jenis_ptk, pt.mata_pelajaran,
            COALESCE(u.tupoksi, pt.jenis_ptk) as tupoksi
     FROM perf_ptk pt
     LEFT JOIN users u ON pt.niy COLLATE utf8mb4_unicode_ci = u.username COLLATE utf8mb4_unicode_ci
@@ -79,7 +79,7 @@ foreach ($all_ptks as $ptk) {
     $manualRow = $stmtManual->fetch(PDO::FETCH_ASSOC);
     $manualData = ($manualRow && $manualRow['data']) ? json_decode($manualRow['data'], true) : [];
 
-    $grouped_manual = calculateManualGroups($allManualInst, $manualData, $ptk_jenis, $is_staff);
+    $grouped_manual = calculateManualGroups($allManualInst, $manualData, $ptk, $is_staff);
     $has_perangkat = isset($grouped_manual['Perangkat Mengajar']);
 
     $val_perangkat = '';
