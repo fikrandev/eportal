@@ -54,31 +54,6 @@ if (!$user) {
     exit;
 }
 
-// Fetch Dynamic Module Color
-$module_color = '#0F766E'; // Default Teal
-try {
-    $stmt = db()->prepare("SELECT color FROM modules WHERE slug = 'e-graduation'");
-    $stmt->execute();
-    if ($row = $stmt->fetch()) {
-        $module_color = $row['color'] ?: '#0F766E';
-    }
-} catch (PDOException $e) {}
-
-function getThemeShades($hex) {
-    $hex = ltrim($hex, '#');
-    if (strlen($hex) == 3) $hex = $hex[0].$hex[0].$hex[1].$hex[1].$hex[2].$hex[2];
-    $r = hexdec(substr($hex, 0, 2) ?: '00');
-    $g = hexdec(substr($hex, 2, 2) ?: '00');
-    $b = hexdec(substr($hex, 4, 2) ?: '00');
-    return [
-        'base' => sprintf("#%02x%02x%02x", $r, $g, $b),
-        'light' => sprintf("#%02x%02x%02x", min(255, $r + 30), min(255, $g + 30), min(255, $b + 30)),
-        'dark' => sprintf("#%02x%02x%02x", max(0, $r - 30), max(0, $g - 30), max(0, $b - 30)),
-        'darker' => sprintf("#%02x%02x%02x", max(0, $r - 50), max(0, $g - 50), max(0, $b - 50)),
-        'rgb' => "$r, $g, $b"
-    ];
-}
-$shades = getThemeShades($module_color);
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -86,7 +61,6 @@ $shades = getThemeShades($module_color);
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="E-Graduation - Sistem Manajemen Kelulusan Sekolah">
-    <meta name="theme-color" content="<?php echo htmlspecialchars($shades['base'], ENT_QUOTES, 'UTF-8'); ?>">
     <title>E-Graduation - Kelulusan</title>
 
     <?php if ($school_icon): ?>
@@ -100,35 +74,6 @@ $shades = getThemeShades($module_color);
     <link rel="stylesheet" href="<?php echo BASE_URL; ?>assets/css/app.css?v=<?php echo asset_ver('assets/css/app.css'); ?>">
     <link rel="stylesheet" href="../e-sarpras/assets/css/sarpras.css?v=<?php echo asset_ver('modules/e-sarpras/assets/css/sarpras.css'); ?>">
     <link rel="stylesheet" href="assets/css/graduation.css?v=<?php echo asset_ver('modules/e-graduation/assets/css/graduation.css'); ?>">
-
-    <style>
-        :root {
-            --primary: <?php echo $shades['base']; ?>;
-            --primary-light: <?php echo $shades['light']; ?>;
-            --primary-dark: <?php echo $shades['dark']; ?>;
-            --primary-gradient: linear-gradient(135deg, <?php echo $shades['base']; ?> 0%, <?php echo $shades['dark']; ?> 100%);
-            --shadow-primary: 0 4px 20px rgba(<?php echo $shades['rgb']; ?>, 0.3);
-        }
-        .grad-app .sp-sidebar {
-            background: linear-gradient(180deg, <?php echo $shades['base']; ?> 0%, <?php echo $shades['dark']; ?> 60%, <?php echo $shades['darker']; ?> 100%) !important;
-        }
-        .grad-year-pill {
-            color: <?php echo $shades['base']; ?> !important;
-            background: rgba(<?php echo $shades['rgb']; ?>, 0.1) !important;
-        }
-        .grad-dashboard-note {
-            background: radial-gradient(circle at 92% 12%, rgba(<?php echo $shades['rgb']; ?>, 0.14), transparent 26%), linear-gradient(135deg, #ffffff 0%, #f8fbff 52%, #ecfdf5 100%) !important;
-        }
-        .grad-score-scroll-control input[type="range"] {
-            accent-color: <?php echo $shades['base']; ?> !important;
-        }
-        .sp-btn-primary, .btn-primary {
-            background: linear-gradient(135deg, <?php echo $shades['light']; ?>, <?php echo $shades['base']; ?>) !important;
-        }
-        .loader-spinner circle {
-            stroke: <?php echo $shades['base']; ?> !important;
-        }
-    </style>
 
     <script>
         window.GRADUATION_CONFIG = <?php echo json_encode([

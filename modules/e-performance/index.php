@@ -161,7 +161,7 @@ $active_academic_year = get_active_academic_year();
         <div class="loader-content">
             <div class="loader-spinner">
                 <svg viewBox="0 0 50 50" class="spinner-svg">
-                    <circle cx="25" cy="25" r="20" fill="none" stroke-width="4" stroke="#10B981"></circle>
+                    <circle cx="25" cy="25" r="20" fill="none" stroke-width="4"></circle>
                 </svg>
             </div>
             <p class="loader-text">Memuat E-Performance...</p>

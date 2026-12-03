@@ -85,14 +85,14 @@ $active_academic_year = get_active_academic_year();
 </head>
 <body>
     <!-- Global Loading -->
-    <div id="globalLoader" class="global-loader" style="background:#7C3AED;">
+    <div id="globalLoader" class="global-loader">
         <div class="loader-content">
             <div class="loader-spinner">
                 <svg viewBox="0 0 50 50" class="spinner-svg">
-                    <circle cx="25" cy="25" r="20" fill="none" stroke-width="4" stroke="#ffffff"></circle>
+                    <circle cx="25" cy="25" r="20" fill="none" stroke-width="4"></circle>
                 </svg>
             </div>
-            <p class="loader-text" style="color:white;">Memuat E-Academic...</p>
+            <p class="loader-text">Memuat E-Academic...</p>
         </div>
     </div>
 

@@ -28,24 +28,31 @@ $config = [
 ?>
 <!DOCTYPE html>
 <html lang="id">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>E-Absen | <?php echo htmlspecialchars($config['school']['nama'], ENT_QUOTES, 'UTF-8'); ?></title>
-    
-<?php if($config['school']['icon']): ?>
-    <link rel="icon" href="<?php echo htmlspecialchars(BASE_URL . ltrim(str_replace('\\', '/', $config['school']['icon']), '/'), ENT_QUOTES, 'UTF-8'); ?>">
+
+    <?php if ($config['school']['icon']): ?>
+        <link rel="icon"
+            href="<?php echo htmlspecialchars(BASE_URL . ltrim(str_replace('\\', '/', $config['school']['icon']), '/'), ENT_QUOTES, 'UTF-8'); ?>">
     <?php endif; ?>
 
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-    
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@500;600;700;800;900&display=swap"
+        rel="stylesheet">
+
     <!-- Core Design System -->
-    <link rel="stylesheet" href="<?php echo BASE_URL; ?>assets/css/app.css?v=<?php echo asset_ver('assets/css/app.css'); ?>">
-    
+    <link rel="stylesheet"
+        href="<?php echo BASE_URL; ?>assets/css/app.css?v=<?php echo asset_ver('assets/css/app.css'); ?>">
+
     <!-- Absen Module Styles -->
-    <link rel="stylesheet" href="assets/css/absen.css?v=<?php echo asset_ver('modules/e-absen/assets/css/absen.css'); ?>">
+    <link rel="stylesheet"
+        href="assets/css/absen.css?v=<?php echo asset_ver('modules/e-absen/assets/css/absen.css'); ?>">
     <?php echo get_module_theme_css('e-absen'); ?>
 </head>
+
 <body>
 
     <!-- Global Loader -->
@@ -66,8 +73,10 @@ $config = [
         <div class="ea-sidebar-overlay" id="sidebarOverlay"></div>
         <aside class="ea-sidebar" id="eaSidebar">
             <div class="ea-sidebar-header">
-                <div class="ea-sidebar-logo" style="background: linear-gradient(135deg, #10B981, #059669);">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                <div class="ea-sidebar-logo">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+                        <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+                    </svg>
                 </div>
                 <div class="ea-sidebar-brand">
                     <h3>E-Absen</h3>
@@ -85,7 +94,12 @@ $config = [
                         <div class="ea-user-role" id="sidebarUserRole">Role</div>
                     </div>
                     <button class="ea-logout-btn" onclick="Absen.doLogout()" title="Keluar">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18"
+                            height="18">
+                            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                            <polyline points="16 17 21 12 16 7" />
+                            <line x1="21" y1="12" x2="9" y2="12" />
+                        </svg>
                     </button>
                 </div>
             </div>
@@ -97,7 +111,12 @@ $config = [
             <header class="ea-topbar" id="eaTopbar">
                 <div class="ea-topbar-left">
                     <button class="ea-menu-toggle" id="menuToggle">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="24" height="24"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="24"
+                            height="24">
+                            <line x1="3" y1="12" x2="21" y2="12" />
+                            <line x1="3" y1="6" x2="21" y2="6" />
+                            <line x1="3" y1="18" x2="21" y2="18" />
+                        </svg>
                     </button>
                     <div>
                         <h1 class="ea-page-title" id="pageTitle">Dashboard</h1>
@@ -106,7 +125,9 @@ $config = [
                 </div>
                 <div class="ea-topbar-right">
                     <a href="<?php echo BASE_URL; ?>#/dashboard" class="ea-back-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="15 18 9 12 15 6" />
+                        </svg>
                         <span>Portal Utama</span>
                     </a>
                 </div>
@@ -122,15 +143,20 @@ $config = [
 
     <!-- Scripts -->
     <script src="<?php echo BASE_URL; ?>assets/vendor/jquery-3.7.1.min.js"></script>
-    <script src="<?php echo BASE_URL; ?>assets/vendor/xlsx.full.min.js?v=<?php echo asset_ver('assets/vendor/xlsx.full.min.js'); ?>"></script>
-    <script>if(!window.XLSX){document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"><\/script>');}</script>
-    <script src="<?php echo BASE_URL; ?>assets/js/core-utils.js?v=<?php echo asset_ver('assets/js/core-utils.js'); ?>"></script>
+    <script
+        src="<?php echo BASE_URL; ?>assets/vendor/xlsx.full.min.js?v=<?php echo asset_ver('assets/vendor/xlsx.full.min.js'); ?>"></script>
+    <script>if (!window.XLSX) { document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"><\/script>'); }</script>
+    <script
+        src="<?php echo BASE_URL; ?>assets/js/core-utils.js?v=<?php echo asset_ver('assets/js/core-utils.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/modal.js?v=<?php echo asset_ver('assets/js/modal.js'); ?>"></script>
     <script>
         window.ABSEN_CONFIG = <?php echo json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE); ?>;
     </script>
-    <script src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
-    <script src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
+    <script
+        src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
+    <script
+        src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
     <script src="assets/js/absen.js?v=<?php echo asset_ver('modules/e-absen/assets/js/absen.js'); ?>"></script>
 </body>
+
 </html>

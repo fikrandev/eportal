@@ -27,31 +27,6 @@ function xam_auth_from_token($token)
     return $user;
 }
 
-// Fetch Dynamic Module Color
-$module_color = '#0F766E'; // Default Teal
-try {
-    $stmt = db()->prepare("SELECT color FROM modules WHERE slug = 'e-xam-card'");
-    $stmt->execute();
-    if ($row = $stmt->fetch()) {
-        $module_color = $row['color'] ?: '#0F766E';
-    }
-} catch (PDOException $e) {}
-
-function getThemeShades($hex) {
-    $hex = ltrim($hex, '#');
-    if (strlen($hex) == 3) $hex = $hex[0].$hex[0].$hex[1].$hex[1].$hex[2].$hex[2];
-    $r = hexdec(substr($hex, 0, 2) ?: '00');
-    $g = hexdec(substr($hex, 2, 2) ?: '00');
-    $b = hexdec(substr($hex, 4, 2) ?: '00');
-    return [
-        'base' => sprintf("#%02x%02x%02x", $r, $g, $b),
-        'light' => sprintf("#%02x%02x%02x", min(255, $r + 30), min(255, $g + 30), min(255, $b + 30)),
-        'dark' => sprintf("#%02x%02x%02x", max(0, $r - 30), max(0, $g - 30), max(0, $b - 30)),
-        'darker' => sprintf("#%02x%02x%02x", max(0, $r - 50), max(0, $g - 50), max(0, $b - 50)),
-        'rgb' => "$r, $g, $b"
-    ];
-}
-$shades = getThemeShades($module_color);
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -59,7 +34,6 @@ $shades = getThemeShades($module_color);
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="E-Xam Card - Manajemen Kartu Ujian Sekolah">
-    <meta name="theme-color" content="<?php echo htmlspecialchars($shades['base'], ENT_QUOTES, 'UTF-8'); ?>">
     <title>E-Xam Card - Kartu Ujian</title>
 
     <?php if ($school_icon): ?>
@@ -73,27 +47,6 @@ $shades = getThemeShades($module_color);
     <link rel="stylesheet" href="<?php echo BASE_URL; ?>assets/css/app.css?v=<?php echo asset_ver('assets/css/app.css'); ?>">
     <link rel="stylesheet" href="<?php echo BASE_URL; ?>modules/e-sarpras/assets/css/sarpras.css?v=<?php echo asset_ver('modules/e-sarpras/assets/css/sarpras.css'); ?>">
     <link rel="stylesheet" href="assets/css/examcard.css?v=<?php echo asset_ver('modules/e-xam-card/assets/css/examcard.css'); ?>">
-
-    <style>
-        :root {
-            --primary: <?php echo $shades['base']; ?>;
-            --primary-light: <?php echo $shades['light']; ?>;
-            --primary-dark: <?php echo $shades['dark']; ?>;
-            --primary-gradient: linear-gradient(135deg, <?php echo $shades['base']; ?> 0%, <?php echo $shades['dark']; ?> 100%);
-            --shadow-primary: 0 4px 20px rgba(<?php echo $shades['rgb']; ?>, 0.3);
-            
-            --exam-primary: <?php echo $shades['base']; ?>;
-            --exam-primary-strong: <?php echo $shades['dark']; ?>;
-            --exam-primary-soft: rgba(<?php echo $shades['rgb']; ?>, 0.1);
-            --exam-accent: <?php echo $shades['base']; ?>;
-        }
-        .exam-app .sp-sidebar {
-            background: linear-gradient(180deg, <?php echo $shades['light']; ?> 0%, <?php echo $shades['base']; ?> 45%, <?php echo $shades['dark']; ?> 100%) !important;
-        }
-        .loader-spinner circle {
-            stroke: <?php echo $shades['base']; ?> !important;
-        }
-    </style>
 
     <script>
         window.EXAMCARD_CONFIG = <?php echo json_encode([

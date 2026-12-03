@@ -84,7 +84,7 @@ $active_academic_year = get_active_academic_year();
     <div id="globalLoader" class="global-loader">
         <div class="loader-content">
             <div class="loader-spinner">
-                <svg viewBox="0 0 50 50" class="spinner-svg" style="stroke: #FF8F00">
+                <svg viewBox="0 0 50 50" class="spinner-svg">
                     <circle cx="25" cy="25" r="20" fill="none" stroke-width="4"></circle>
                 </svg>
             </div>

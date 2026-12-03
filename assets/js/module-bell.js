@@ -136,7 +136,7 @@
             '.ep-mod-bell-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:10px;border:1px solid #cbd5e1;background:#ffffff;color:#334155;cursor:pointer;transition:all .18s ease;padding:0;flex-shrink:0;}',
             '.ep-mod-bell-btn:hover{background:#f1f5f9;border-color:#94a3b8;color:#0f172a;}',
             '.ep-mod-bell-badge{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#ef4444;color:#ffffff;font-size:10.5px;font-weight:800;line-height:18px;text-align:center;border:2px solid #ffffff;display:none;box-sizing:border-box;}',
-            '.ep-mod-bell-panel{position:absolute;top:calc(100% + 10px);right:0;width:360px;max-width:calc(100vw - 24px);background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 18px 45px rgba(15,23,42,.18);z-index:9999;display:none;overflow:hidden;text-align:left;}',
+            '.ep-mod-bell-panel{position:fixed;top:64px;right:12px;width:360px;max-width:calc(100vw - 24px);background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 18px 45px rgba(15,23,42,.22);z-index:99999;display:none;overflow:hidden;text-align:left;}',
             '.ep-mod-bell-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid #f1f5f9;background:#f8fafc;}',
             '.ep-mod-bell-tabs{display:flex;gap:6px;padding:8px 14px;border-bottom:1px solid #f1f5f9;background:#ffffff;}',
             '.ep-mod-bell-tab{border:1px solid #e2e8f0;background:#f8fafc;color:#475569;font-size:11.5px;font-weight:600;padding:4px 10px;border-radius:999px;cursor:pointer;}',
@@ -283,12 +283,38 @@
         } catch (e) {}
     }
 
+    function positionPanel() {
+        const panel = document.getElementById('epModBellPanel');
+        const btn = document.getElementById('epModBellBtn');
+        if (!panel || !btn) return;
+        const rect = btn.getBoundingClientRect();
+        const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+        const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+
+        if (vw <= 640) {
+            panel.style.top = Math.max(12, Math.min(rect.bottom + 10, vh - 220)) + 'px';
+            panel.style.left = '12px';
+            panel.style.right = '12px';
+            panel.style.width = 'auto';
+            return;
+        }
+
+        const panelWidth = Math.min(360, vw - 24);
+        const top = Math.max(12, Math.min(rect.bottom + 10, vh - 180));
+        const left = Math.max(12, Math.min(rect.right - panelWidth, vw - panelWidth - 12));
+        panel.style.width = panelWidth + 'px';
+        panel.style.top = top + 'px';
+        panel.style.left = left + 'px';
+        panel.style.right = 'auto';
+    }
+
     function togglePanel(forceOpen) {
         const panel = document.getElementById('epModBellPanel');
         if (!panel) return;
         STATE.panelOpen = typeof forceOpen === 'boolean' ? forceOpen : !STATE.panelOpen;
         panel.style.display = STATE.panelOpen ? 'block' : 'none';
         if (STATE.panelOpen) {
+            positionPanel();
             fetchInbox(true);
             renderList();
         }
@@ -297,6 +323,13 @@
     function mountInto(containerEl, prependMode) {
         if (!containerEl || document.getElementById('epModBellWrap')) return;
         ensureStyles();
+
+        // Bersihkan panel lama jika SPA baru saja merender ulang halaman
+        const oldPanel = document.getElementById('epModBellPanel');
+        if (oldPanel && oldPanel.parentNode) {
+            oldPanel.parentNode.removeChild(oldPanel);
+        }
+        STATE.panelOpen = false;
 
         const wrap = document.createElement('div');
         wrap.id = 'epModBellWrap';
@@ -311,20 +344,25 @@
                     '<path d="M13.73 21a2 2 0 0 1-3.46 0"/>' +
                 '</svg>' +
                 '<span id="epModBellBadge" class="ep-mod-bell-badge">0</span>' +
-            '</button>' +
-            '<div id="epModBellPanel" class="ep-mod-bell-panel">' +
-                '<div class="ep-mod-bell-head">' +
-                    '<div style="font-size:13px;font-weight:800;color:#0f172a;">🔔 Notifikasi Proses</div>' +
-                    '<button type="button" id="epModBellMarkAll" style="border:none;background:none;color:#1d4ed8;font-size:11.5px;font-weight:700;cursor:pointer;padding:2px 4px;">Tandai Dibaca</button>' +
-                '</div>' +
-                (showModuleTab
-                    ? '<div class="ep-mod-bell-tabs">' +
-                        '<button type="button" class="ep-mod-bell-tab active" data-bell-scope="all">Semua</button>' +
-                        '<button type="button" class="ep-mod-bell-tab" data-bell-scope="module">' + escapeHtml(modLabel) + '</button>' +
-                      '</div>'
-                    : '') +
-                '<div id="epModBellList" class="ep-mod-bell-list"><div style="padding:20px;text-align:center;color:#94a3b8;font-size:12px;">Memuat notifikasi...</div></div>' +
-            '</div>';
+            '</button>';
+
+        // Pasang panel langsung ke document.body (position:fixed, z-index:99999) agar tidak pernah tertindih stacking context/card
+        const panel = document.createElement('div');
+        panel.id = 'epModBellPanel';
+        panel.className = 'ep-mod-bell-panel';
+        panel.innerHTML =
+            '<div class="ep-mod-bell-head">' +
+                '<div style="font-size:13px;font-weight:800;color:#0f172a;">🔔 Notifikasi Proses</div>' +
+                '<button type="button" id="epModBellMarkAll" style="border:none;background:none;color:#1d4ed8;font-size:11.5px;font-weight:700;cursor:pointer;padding:2px 4px;">Tandai Dibaca</button>' +
+            '</div>' +
+            (showModuleTab
+                ? '<div class="ep-mod-bell-tabs">' +
+                    '<button type="button" class="ep-mod-bell-tab active" data-bell-scope="all">Semua</button>' +
+                    '<button type="button" class="ep-mod-bell-tab" data-bell-scope="module">' + escapeHtml(modLabel) + '</button>' +
+                  '</div>'
+                : '') +
+            '<div id="epModBellList" class="ep-mod-bell-list"><div style="padding:20px;text-align:center;color:#94a3b8;font-size:12px;">Memuat notifikasi...</div></div>';
+        document.body.appendChild(panel);
 
         if (prependMode) {
             containerEl.insertBefore(wrap, containerEl.firstChild);
@@ -348,11 +386,11 @@
             });
         }
 
-        wrap.querySelectorAll('[data-bell-scope]').forEach(tab => {
+        panel.querySelectorAll('[data-bell-scope]').forEach(tab => {
             tab.addEventListener('click', (ev) => {
                 ev.stopPropagation();
                 STATE.filterScope = tab.getAttribute('data-bell-scope') || 'all';
-                wrap.querySelectorAll('[data-bell-scope]').forEach(t => t.classList.toggle('active', t === tab));
+                panel.querySelectorAll('[data-bell-scope]').forEach(t => t.classList.toggle('active', t === tab));
                 renderList();
             });
         });
@@ -390,10 +428,19 @@
             STATE.boundDocClick = true;
             document.addEventListener('click', (ev) => {
                 const w = document.getElementById('epModBellWrap');
-                if (w && STATE.panelOpen && !w.contains(ev.target)) {
+                const p = document.getElementById('epModBellPanel');
+                const insideWrap = w && w.contains(ev.target);
+                const insidePanel = p && p.contains(ev.target);
+                if (STATE.panelOpen && !insideWrap && !insidePanel) {
                     togglePanel(false);
                 }
             });
+            window.addEventListener('resize', () => {
+                if (STATE.panelOpen) positionPanel();
+            });
+            window.addEventListener('scroll', () => {
+                if (STATE.panelOpen) positionPanel();
+            }, true);
         }
     }
 
