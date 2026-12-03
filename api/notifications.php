@@ -317,6 +317,7 @@ function notif_persist_and_push_campaign(
     }
     $sendModal = isset($opts['send_modal']) ? ((int)$opts['send_modal'] ? 1 : 0) : 1;
     $sendPush = isset($opts['send_push']) ? ((int)$opts['send_push'] ? 1 : 0) : 1;
+    $pushOnly = !empty($opts['push_only']);
     $targetGroup = (string)($opts['target_group'] ?? (!empty($studentIds) && empty($userIds) ? 'siswa' : (!empty($userIds) && !empty($studentIds) ? 'all' : 'user')));
     if (!in_array($targetGroup, ['all', 'guru', 'siswa', 'user'], true)) $targetGroup = 'user';
     $targetMode = (string)($opts['target_mode'] ?? 'individual');
@@ -326,54 +327,60 @@ function notif_persist_and_push_campaign(
     $recTypeUser = $userRecipientType === 'guru' ? 'guru' : 'user';
 
     $pdo = db();
-    $pdo->beginTransaction();
-    try {
-        $stmtC = $pdo->prepare("
-            INSERT INTO notification_campaigns
-                (title, message, link_url, link_label, send_modal, send_push, target_group, target_mode, target_summary, source_module, total_targets, created_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ");
-        $stmtC->execute([
-            $title,
-            $message,
-            $linkUrl !== '' ? $linkUrl : null,
-            $linkLabel !== '' ? substr($linkLabel, 0, 80) : null,
-            $sendModal,
-            $sendPush,
-            $targetGroup,
-            $targetMode,
-            $targetSummary,
-            $sourceModule,
-            $totalTargets,
-            $createdBy
-        ]);
-        $campaignId = (int)$pdo->lastInsertId();
+    $campaignId = 0;
 
-        $rows = [];
-        foreach ($userIds as $uid) {
-            $rows[] = [$campaignId, $recTypeUser, $uid, null];
-        }
-        foreach ($studentIds as $sid) {
-            $rows[] = [$campaignId, 'siswa', null, $sid];
-        }
+    // Jika push_only = true (misal pengingat rutin seperti Sholat), kirim push notification saja
+    // tanpa memenuhi kotak masuk / lonceng Notifikasi Proses.
+    if (!$pushOnly) {
+        $pdo->beginTransaction();
+        try {
+            $stmtC = $pdo->prepare("
+                INSERT INTO notification_campaigns
+                    (title, message, link_url, link_label, send_modal, send_push, target_group, target_mode, target_summary, source_module, total_targets, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ");
+            $stmtC->execute([
+                $title,
+                $message,
+                $linkUrl !== '' ? $linkUrl : null,
+                $linkLabel !== '' ? substr($linkLabel, 0, 80) : null,
+                $sendModal,
+                $sendPush,
+                $targetGroup,
+                $targetMode,
+                $targetSummary,
+                $sourceModule,
+                $totalTargets,
+                $createdBy
+            ]);
+            $campaignId = (int)$pdo->lastInsertId();
 
-        foreach (array_chunk($rows, 300) as $chunk) {
-            $placeholders = implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?)'));
-            $flat = [];
-            foreach ($chunk as $r) {
-                $flat[] = $r[0];
-                $flat[] = $r[1];
-                $flat[] = $r[2];
-                $flat[] = $r[3];
+            $rows = [];
+            foreach ($userIds as $uid) {
+                $rows[] = [$campaignId, $recTypeUser, $uid, null];
             }
-            $stmtIns = $pdo->prepare("INSERT INTO notification_recipients (campaign_id, recipient_type, user_id, student_id) VALUES {$placeholders}");
-            $stmtIns->execute($flat);
-        }
+            foreach ($studentIds as $sid) {
+                $rows[] = [$campaignId, 'siswa', null, $sid];
+            }
 
-        $pdo->commit();
-    } catch (Exception $e) {
-        $pdo->rollBack();
-        throw $e;
+            foreach (array_chunk($rows, 300) as $chunk) {
+                $placeholders = implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?)'));
+                $flat = [];
+                foreach ($chunk as $r) {
+                    $flat[] = $r[0];
+                    $flat[] = $r[1];
+                    $flat[] = $r[2];
+                    $flat[] = $r[3];
+                }
+                $stmtIns = $pdo->prepare("INSERT INTO notification_recipients (campaign_id, recipient_type, user_id, student_id) VALUES {$placeholders}");
+                $stmtIns->execute($flat);
+            }
+
+            $pdo->commit();
+        } catch (Exception $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
     }
 
     $pushSent = 0;
@@ -409,7 +416,7 @@ function notif_persist_and_push_campaign(
                 'body' => $message,
                 'icon' => $meta['icon'],
                 'badge' => $meta['badge'],
-                'tag' => ($sourceModule ?: 'notif') . '_' . $campaignId,
+                'tag' => ($sourceModule ?: 'notif') . '_' . ($campaignId > 0 ? $campaignId : time()),
                 'renotify' => true,
                 'silent' => false,
                 'vibrate' => [150, 80, 150],
@@ -425,8 +432,10 @@ function notif_persist_and_push_campaign(
             $pushSent = (int)$batchRes['sent'];
             $pushFailed = (int)$batchRes['failed'];
 
-            $pdo->prepare("UPDATE notification_campaigns SET push_sent = ?, push_failed = ? WHERE id = ?")
-                ->execute([$pushSent, $pushFailed, $campaignId]);
+            if ($campaignId > 0) {
+                $pdo->prepare("UPDATE notification_campaigns SET push_sent = ?, push_failed = ? WHERE id = ?")
+                    ->execute([$pushSent, $pushFailed, $campaignId]);
+            }
         }
     }
 
@@ -689,11 +698,14 @@ switch ($action) {
         $recCondition = $isStudent ? "r.recipient_type = 'siswa' AND r.student_id = ?" : "r.recipient_type IN ('guru','user') AND r.user_id = ?";
         $pdo = db();
 
+        // Kecualikan pengingat rutin non-proses (seperti Pengingat Sholat) agar kotak lonceng hanya berisi notifikasi penting
+        $excludeRoutineSql = " AND c.title NOT LIKE '%Pengingat Sholat%' AND (c.target_summary IS NULL OR c.target_summary NOT LIKE 'Pengingat Sholat%')";
+
         $stmtModals = $pdo->prepare("
             SELECT c.id AS campaign_id, r.id AS recipient_id, c.title, c.message, c.link_url, c.link_label, c.source_module, c.created_at
             FROM notification_recipients r
             JOIN notification_campaigns c ON r.campaign_id = c.id
-            WHERE {$recCondition} AND r.is_read = 0 AND c.is_active = 1 AND c.send_modal = 1
+            WHERE {$recCondition} AND r.is_read = 0 AND c.is_active = 1 AND c.send_modal = 1{$excludeRoutineSql}
             ORDER BY c.id ASC
             LIMIT 10
         ");
@@ -705,7 +717,7 @@ switch ($action) {
                    c.send_modal, c.send_push, r.is_read, c.created_at
             FROM notification_recipients r
             JOIN notification_campaigns c ON r.campaign_id = c.id
-            WHERE {$recCondition} AND c.is_active = 1
+            WHERE {$recCondition} AND c.is_active = 1{$excludeRoutineSql}
             ORDER BY c.id DESC
             LIMIT 25
         ");

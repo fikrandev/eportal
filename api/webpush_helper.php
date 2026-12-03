@@ -1836,6 +1836,7 @@ function webpush_dispatch_scheduled_default_rules(
                 'link_url' => '',
                 'send_modal' => 0,
                 'send_push' => 1,
+                'push_only' => true,
                 'target_group' => 'all',
                 'target_mode' => 'all',
                 'target_summary' => "Pengingat {$sl['label']} WIB",
