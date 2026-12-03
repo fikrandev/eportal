@@ -5,7 +5,8 @@
  * Integrated with E-Curriculum verification & approval
  */
 require_once __DIR__ . '/auth_helper.php';
-if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+if (!defined('NOTIF_LIB_ONLY'))
+    define('NOTIF_LIB_ONLY', true);
 require_once __DIR__ . '/../../api/notifications.php';
 $user = guru_auth();
 
@@ -32,7 +33,8 @@ switch ($action) {
 /**
  * List master document / perangkat types
  */
-function listDocumentTypesGuru() {
+function listDocumentTypesGuru()
+{
     try {
         $stmt = db()->query("SELECT id, nama_tipe, deskripsi, urutan FROM acad_document_types ORDER BY urutan ASC, id ASC");
         $types = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -66,7 +68,8 @@ function listDocumentTypesGuru() {
 /**
  * List documents uploaded by the authenticated teacher
  */
-function listTeacherDocuments($user) {
+function listTeacherDocuments($user)
+{
     try {
         $stmt = db()->prepare("
             SELECT d.id, d.user_id, d.academic_year_id, d.judul, d.tipe_dokumen, 
@@ -106,7 +109,8 @@ function listTeacherDocuments($user) {
 /**
  * Handle document upload by teacher
  */
-function uploadTeacherDocument($user) {
+function uploadTeacherDocument($user)
+{
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         json_response(405, false, 'Method not allowed.');
     }
@@ -129,10 +133,15 @@ function uploadTeacherDocument($user) {
     $file = $_FILES['file'];
     $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
 
-    // Validated file extensions
-    $allowed_exts = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'zip'];
-    if (!in_array($ext, $allowed_exts)) {
-        json_response(400, false, 'Format file tidak diizinkan. Gunakan format PDF, Word (DOC/DOCX), Excel (XLS/XLSX), PowerPoint (PPT/PPTX), atau ZIP.');
+    // Validate PDF-only extension and file signature
+    $allowed_exts = ['pdf'];
+    if (!in_array($ext, $allowed_exts, true)) {
+        json_response(400, false, 'Hanya file PDF yang diperbolehkan untuk diunggah.');
+    }
+
+    $header = @file_get_contents($file['tmp_name'], false, null, 0, 16);
+    if (!is_string($header) || strpos($header, '%PDF-') === false) {
+        json_response(400, false, 'File tidak valid. Pastikan berkas benar-benar berformat PDF.');
     }
 
     // Max 15MB
@@ -167,7 +176,7 @@ function uploadTeacherDocument($user) {
 
         // Get active academic year
         $activeYear = get_active_academic_year();
-        $academicYearId = (!empty($activeYear) && !empty($activeYear['id'])) ? (int)$activeYear['id'] : 0;
+        $academicYearId = (!empty($activeYear) && !empty($activeYear['id'])) ? (int) $activeYear['id'] : 0;
 
         try {
             $stmt = db()->prepare("
@@ -177,7 +186,7 @@ function uploadTeacherDocument($user) {
             $stmt->execute([$user['user_id'], $academicYearId, $judul, $tipe, $dbPath]);
             $insertedId = db()->lastInsertId();
 
-            $admins = notif_resolve_module_managers('e-academic', (int)$user['user_id']);
+            $admins = notif_resolve_module_managers('e-academic', (int) $user['user_id']);
             if (!empty($admins)) {
                 $guruNama = $user['nama_lengkap'] ?? $user['username'] ?? 'Guru';
                 notif_emit_safe([
@@ -188,7 +197,7 @@ function uploadTeacherDocument($user) {
                     'source_module' => 'e-academic',
                     'send_modal' => 0,
                     'send_push' => 1
-                ], $admins, [], (int)$user['user_id']);
+                ], $admins, [], (int) $user['user_id']);
             }
 
             json_response(201, true, 'Dokumen berhasil diunggah dan sedang menunggu persetujuan Akademik.', [
@@ -219,13 +228,14 @@ function uploadTeacherDocument($user) {
 /**
  * Handle document deletion by teacher (only allowed if not approved yet)
  */
-function deleteTeacherDocument($user) {
+function deleteTeacherDocument($user)
+{
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         json_response(405, false, 'Method not allowed.');
     }
 
     $input = get_input();
-    $id = isset($input['id']) ? (int)$input['id'] : 0;
+    $id = isset($input['id']) ? (int) $input['id'] : 0;
 
     if ($id <= 0) {
         json_response(400, false, 'ID dokumen tidak valid.');
@@ -250,7 +260,7 @@ function deleteTeacherDocument($user) {
 
         // Delete local file if exists (supports both uploads/academic and legacy uploads/curriculum)
         if (!empty($doc['file_path'])) {
-            $subDir = (strpos((string)$doc['file_path'], 'uploads/academic/') === 0) ? 'uploads/academic' : 'uploads/curriculum';
+            $subDir = (strpos((string) $doc['file_path'], 'uploads/academic/') === 0) ? 'uploads/academic' : 'uploads/curriculum';
             safe_unlink_in_dir($doc['file_path'], $subDir);
         }
 

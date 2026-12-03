@@ -252,87 +252,120 @@ try {
             $stmt = $db->prepare("SELECT jenis_penilai FROM perf_jenis_penilai WHERE periode_id = ?");
             $stmt->execute([$periode_id]);
             $roles = $stmt->fetchAll(PDO::FETCH_COLUMN);
+
+            // Preload shared lookups once so expected counts match perfGetInstrumenForTarget() consistently
+            $allPeriodInstrumen = perfLoadPeriodInstrumen($db, $periode_id);
+            $qIdCache = [];
+
+            $ptkById = [];
+            $ptkByNiy = [];
+            $openStaffIds = [];
+            $nonKepsekActivePtks = [];
+            $stmtAllPtk = $db->query("SELECT id, niy, jenis_ptk, jabatan, status FROM perf_ptk");
+            while ($pr = $stmtAllPtk->fetch(PDO::FETCH_ASSOC)) {
+                $pid = (int)$pr['id'];
+                $ptkById[$pid] = $pr;
+                if ((int)$pr['status'] === 1) {
+                    $niyKey = strtolower(trim((string)($pr['niy'] ?? '')));
+                    if ($niyKey !== '') {
+                        $ptkByNiy[$niyKey] = $pr;
+                    }
+                    if (perfIsSiswaOpenStaffRole($pr['jenis_ptk'] ?? '', $pr['jabatan'] ?? '')) {
+                        $openStaffIds[$pid] = true;
+                    }
+                    if (strtolower(trim((string)($pr['jenis_ptk'] ?? ''))) !== 'kepala sekolah') {
+                        $nonKepsekActivePtks[] = $pr;
+                    }
+                }
+            }
+
+            $perfUsersByUsername = [];
+            $stmtPUAll = $db->query("SELECT id, username FROM perf_users");
+            while ($pur = $stmtPUAll->fetch(PDO::FETCH_ASSOC)) {
+                $uKey = strtolower(trim((string)($pur['username'] ?? '')));
+                if ($uKey !== '') {
+                    $perfUsersByUsername[$uKey] = (int)$pur['id'];
+                }
+            }
+
+            // Preload distinct answered (dinilai_ptk_id, instrumen_id) pairs per penilai_id
+            $ansSetByPenilai = [];
+            $stmtAnsAll = $db->prepare("
+                SELECT DISTINCT penilai_id, dinilai_ptk_id, instrumen_id
+                FROM perf_penilaian
+                WHERE periode_id = ?
+            ");
+            $stmtAnsAll->execute([$periode_id]);
+            while ($ar = $stmtAnsAll->fetch(PDO::FETCH_ASSOC)) {
+                $ansSetByPenilai[(int)$ar['penilai_id']][(int)$ar['dinilai_ptk_id'] . '_' . (int)$ar['instrumen_id']] = true;
+            }
+
+            // Preload peer assignments for this periode
+            $peersByPenilaiPtk = [];
+            $stmtPeerAll = $db->prepare("SELECT DISTINCT penilai_ptk_id, dinilai_ptk_id FROM perf_penugasan_sejawat WHERE periode_id = ?");
+            $stmtPeerAll->execute([$periode_id]);
+            while ($peerRow = $stmtPeerAll->fetch(PDO::FETCH_ASSOC)) {
+                $peersByPenilaiPtk[(int)$peerRow['penilai_ptk_id']][] = (int)$peerRow['dinilai_ptk_id'];
+            }
             
             $progress_data = [];
             
             foreach ($roles as $role) {
-                $role_fallback = (stripos($role, 'Guru') !== false || stripos($role, 'Wali Kelas') !== false) ? 'Guru' : $role;
-                
-                // Get total questions for this role in this period
-                $stmtQ = $db->prepare("SELECT COUNT(*) FROM perf_instrumen WHERE (FIND_IN_SET(?, target_jabatan) > 0 OR FIND_IN_SET(?, target_jabatan) > 0) AND periode_id = ? AND is_manual = 0");
-                $stmtQ->execute([$role, $role_fallback, $periode_id]);
-                $total_questions = (int)$stmtQ->fetchColumn();
-                
                 if (strtolower($role) === 'siswa') {
                     // Reconcile any newly added/re-added scheduled PTK into perf_siswa_guru before computing progress
                     perf_reconcile_all_jadwal_siswa($db, (int)$periode_id);
-                    // Cache open staff (TU, IT-Support, Pustakawan) question counts once per request
-                    $allPeriodInstrumenSiswa = perfLoadPeriodInstrumen($db, (int)$periode_id);
-                    $stmtAllPtkS = $db->query("SELECT id, jenis_ptk, jabatan FROM perf_ptk WHERE status = 1");
-                    $openStaffIds = [];
-                    $openStaffQuestionsTotal = 0;
-                    $qCountByRoleKey = [];
-                    $getQCountSiswa = function (string $jenisPtk, string $jabatan = '') use ($db, $periode_id, $allPeriodInstrumenSiswa, &$qCountByRoleKey): int {
-                        $rk = $jenisPtk . '|' . $jabatan;
-                        if (!isset($qCountByRoleKey[$rk])) {
-                            $qCountByRoleKey[$rk] = count(perfGetInstrumenForTarget(
-                                $db,
-                                (int)$periode_id,
-                                'siswa',
-                                ['jenis_ptk' => $jenisPtk ?: 'Guru', 'jabatan' => $jabatan],
-                                'Siswa',
-                                $allPeriodInstrumenSiswa
-                            ));
-                        }
-                        return $qCountByRoleKey[$rk];
-                    };
 
-                    $ptkInfoMap = [];
-                    while ($pr = $stmtAllPtkS->fetch(PDO::FETCH_ASSOC)) {
-                        $pid = (int)$pr['id'];
-                        $ptkInfoMap[$pid] = $pr;
-                        if (perfIsSiswaOpenStaffRole($pr['jenis_ptk'] ?? '', $pr['jabatan'] ?? '')) {
-                            $openStaffIds[$pid] = true;
-                            $openStaffQuestionsTotal += $getQCountSiswa($pr['jenis_ptk'] ?? '', $pr['jabatan'] ?? '');
-                        }
+                    $openStaffSpecs = [];
+                    foreach ($openStaffIds as $staffPid => $_true) {
+                        $info = $ptkById[$staffPid];
+                        $openStaffSpecs[] = [
+                            'target_id' => $staffPid,
+                            'mode' => 'siswa',
+                            'jenis_ptk' => $info['jenis_ptk'] ?? 'Guru',
+                            'jabatan' => $info['jabatan'] ?? '',
+                        ];
                     }
 
                     // Preload perf_siswa_guru pairs for this periode
-                    $stmtPsgAll = $db->prepare("SELECT perf_siswa_id, perf_ptk_id FROM perf_siswa_guru WHERE periode_id = ?");
+                    $stmtPsgAll = $db->prepare("SELECT DISTINCT perf_siswa_id, perf_ptk_id FROM perf_siswa_guru WHERE periode_id = ?");
                     $stmtPsgAll->execute([$periode_id]);
                     $psgBySiswa = [];
                     while ($psgRow = $stmtPsgAll->fetch(PDO::FETCH_ASSOC)) {
                         $psgBySiswa[(int)$psgRow['perf_siswa_id']][] = (int)$psgRow['perf_ptk_id'];
                     }
 
-                    // Preload answered counts per penilai_id for this periode
-                    $stmtAnsAll = $db->prepare("SELECT penilai_id, COUNT(*) AS cnt FROM perf_penilaian WHERE periode_id = ? GROUP BY penilai_id");
-                    $stmtAnsAll->execute([$periode_id]);
-                    $ansByPenilai = [];
-                    while ($ar = $stmtAnsAll->fetch(PDO::FETCH_ASSOC)) {
-                        $ansByPenilai[(int)$ar['penilai_id']] = (int)$ar['cnt'];
-                    }
-
-                    // Fetch from perf_siswa
                     $stmtS = $db->query("SELECT id, perf_user_id, username, nama_siswa as nama FROM perf_siswa WHERE status = 1");
                     $users = $stmtS->fetchAll(PDO::FETCH_ASSOC);
 
                     foreach ($users as $u) {
                         $p_id = (int)$u['perf_user_id'];
-                        $total_expected = $openStaffQuestionsTotal;
+                        $targetSpecs = $openStaffSpecs;
 
                         if (!empty($psgBySiswa[$u['id']])) {
                             foreach ($psgBySiswa[$u['id']] as $assignedPtkId) {
-                                if (isset($openStaffIds[$assignedPtkId]) || !isset($ptkInfoMap[$assignedPtkId])) {
+                                if (isset($openStaffIds[$assignedPtkId]) || !isset($ptkById[$assignedPtkId]) || (int)$ptkById[$assignedPtkId]['status'] !== 1) {
                                     continue;
                                 }
-                                $info = $ptkInfoMap[$assignedPtkId];
-                                $total_expected += $getQCountSiswa($info['jenis_ptk'] ?? 'Guru', $info['jabatan'] ?? '');
+                                $info = $ptkById[$assignedPtkId];
+                                $targetSpecs[] = [
+                                    'target_id' => $assignedPtkId,
+                                    'mode' => 'siswa',
+                                    'jenis_ptk' => $info['jenis_ptk'] ?? 'Guru',
+                                    'jabatan' => $info['jabatan'] ?? '',
+                                ];
                             }
                         }
 
-                        if ($total_expected === 0) $total_expected = 1;
-                        $answered = $ansByPenilai[$p_id] ?? 0;
+                        $stats = perfComputeEvaluatorProgressStats(
+                            $db,
+                            $periode_id,
+                            'Siswa',
+                            $p_id,
+                            $targetSpecs,
+                            $ansSetByPenilai,
+                            $qIdCache,
+                            $allPeriodInstrumen
+                        );
 
                         $progress_data[] = [
                             'id' => $u['id'],
@@ -341,154 +374,109 @@ try {
                             'nama' => $u['nama'],
                             'role' => 'Siswa',
                             'username' => $u['username'],
-                            'answered' => $answered,
-                            'total' => $total_expected,
-                            'percentage' => min(100, (int)round(($answered / $total_expected) * 100))
+                            'answered' => $stats['answered'],
+                            'total' => $stats['total'],
+                            'percentage' => $stats['percentage']
                         ];
                     }
                 } else if (strtolower($role) === 'kepsek' || strtolower($role) === 'kepala sekolah') {
-                    // Hitung target expected termasuk pewarisan instrumen Sebagai Guru untuk Wakil Kepala Sekolah
-                    $stmtTargets = $db->prepare("SELECT jenis_ptk, jabatan, COUNT(id) as jml FROM perf_ptk WHERE status = 1 AND jenis_ptk != 'Kepala Sekolah' GROUP BY jenis_ptk, jabatan");
-                    $stmtTargets->execute();
-                    $target_groups = $stmtTargets->fetchAll(PDO::FETCH_ASSOC);
-                    $allPeriodInstrumen = perfLoadPeriodInstrumen($db, (int)$periode_id);
-                    
-                    $total_expected = 0;
-                    foreach ($target_groups as $tg) {
-                        $matchedQ = perfGetInstrumenForTarget(
-                            $db,
-                            (int)$periode_id,
-                            'kepsek',
-                            ['jenis_ptk' => $tg['jenis_ptk'] ?: 'Guru', 'jabatan' => $tg['jabatan'] ?? ''],
-                            'Kepala Sekolah',
-                            $allPeriodInstrumen
-                        );
-                        $total_expected += (count($matchedQ) * (int)$tg['jml']);
+                    $kepsekSpecs = [];
+                    foreach ($nonKepsekActivePtks as $tg) {
+                        $kepsekSpecs[] = [
+                            'target_id' => (int)$tg['id'],
+                            'mode' => 'kepsek',
+                            'jenis_ptk' => $tg['jenis_ptk'] ?: 'Guru',
+                            'jabatan' => $tg['jabatan'] ?? '',
+                        ];
                     }
-                    
-                    if ($total_expected === 0) $total_expected = 1;
-                    
+
                     $stmtU = $db->prepare("SELECT id as portal_id, username, nama_lengkap as nama FROM users WHERE tupoksi = ? AND status = 1");
                     $stmtU->execute([$role]);
                     $users = $stmtU->fetchAll(PDO::FETCH_ASSOC);
                     
                     foreach ($users as $u) {
-                        // Cari id dari tabel perf_users
-                        $stmtPU = $db->prepare("SELECT id FROM perf_users WHERE username = ? LIMIT 1");
-                        $stmtPU->execute([$u['username']]);
-                        $perfUser = $stmtPU->fetch(PDO::FETCH_ASSOC);
-                        
-                        $answered = 0;
-                        if ($perfUser) {
-                            $perf_user_id = $perfUser['id'];
-                            $stmtAns = $db->prepare("SELECT COUNT(*) FROM perf_penilaian WHERE penilai_id = ? AND periode_id = ?");
-                            $stmtAns->execute([$perf_user_id, $periode_id]);
-                            $answered = (int)$stmtAns->fetchColumn();
-                        }
+                        $uKey = strtolower(trim((string)$u['username']));
+                        $perf_user_id = $perfUsersByUsername[$uKey] ?? 0;
+
+                        $stats = perfComputeEvaluatorProgressStats(
+                            $db,
+                            $periode_id,
+                            'Kepala Sekolah',
+                            $perf_user_id,
+                            $kepsekSpecs,
+                            $ansSetByPenilai,
+                            $qIdCache,
+                            $allPeriodInstrumen
+                        );
                         
                         $progress_data[] = [
                             'id' => $u['portal_id'],
-                            'penilai_id' => $perf_user_id ?? 0,
+                            'penilai_id' => $perf_user_id,
                             'penilai_type' => 'kepsek',
                             'nama' => $u['nama'],
                             'role' => $role,
                             'username' => $u['username'],
-                            'answered' => $answered,
-                            'total' => $total_expected,
-                            'percentage' => round(($answered / $total_expected) * 100)
+                            'answered' => $stats['answered'],
+                            'total' => $stats['total'],
+                            'percentage' => $stats['percentage']
                         ];
                     }
                 } else {
                     // Guru / Staf
-                    $stmtU = $db->prepare("SELECT id as portal_id, username, nama_lengkap as nama FROM users WHERE tupoksi = ? AND status = 1");
+                    $stmtU = $db->prepare("SELECT id as portal_id, username, nama_lengkap as nama, jabatan FROM users WHERE tupoksi = ? AND status = 1");
                     $stmtU->execute([$role]);
                     $users = $stmtU->fetchAll(PDO::FETCH_ASSOC);
                     
                     foreach ($users as $u) {
-                        $total_expected = 0;
-                        $rater_str = $role;
-                        $rater_fallback = (stripos($role, 'Guru') !== false || stripos($role, 'Wali Kelas') !== false) ? 'Guru' : $role;
-                        
-                        // 1. Diri Sendiri
-                        $stmtSelf = $db->prepare("
-                            SELECT COUNT(id) FROM perf_instrumen WHERE periode_id = ? AND is_manual = 0 AND (
-                                (
-                                    (FIND_IN_SET(?, target_jabatan) > 0 OR FIND_IN_SET(?, target_jabatan) > 0)
-                                    AND (target_dinilai = 'Semua' OR FIND_IN_SET(?, target_dinilai) > 0)
-                                )
-                                OR
-                                (
-                                    FIND_IN_SET('Diri Sendiri', target_jabatan) > 0 
-                                    AND (target_dinilai = 'Semua' OR FIND_IN_SET(?, target_dinilai) > 0 OR FIND_IN_SET('Diri Sendiri', target_dinilai) > 0)
-                                )
-                                OR
-                                (FIND_IN_SET(?, target_jabatan) > 0 AND FIND_IN_SET('Diri Sendiri', target_dinilai) > 0)
-                            )
-                        ");
-                        $stmtSelf->execute([
-                            $periode_id, 
-                            $rater_str, $rater_fallback, $role,
-                            $role,
-                            $role
-                        ]);
-                        $total_expected += (int)$stmtSelf->fetchColumn();
-                        
-                        // 2. Teman Sejawat
-                        $stmtPeerList = $db->prepare("SELECT p.jenis_ptk FROM perf_penugasan_sejawat ps JOIN perf_ptk p ON p.id = ps.dinilai_ptk_id WHERE ps.penilai_ptk_id = (SELECT id FROM perf_ptk WHERE niy = ? LIMIT 1) AND ps.periode_id = ?");
-                        $stmtPeerList->execute([$u['username'], $periode_id]);
-                        $peers = $stmtPeerList->fetchAll(PDO::FETCH_ASSOC);
-                        
-                        foreach ($peers as $peer) {
-                            $stmtPeerQ = $db->prepare("
-                                SELECT COUNT(id) FROM perf_instrumen WHERE periode_id = ? AND is_manual = 0 AND (
-                                    (
-                                        (FIND_IN_SET(?, target_jabatan) > 0 OR FIND_IN_SET(?, target_jabatan) > 0)
-                                        AND (target_dinilai = 'Semua' OR FIND_IN_SET(?, target_dinilai) > 0)
-                                    )
-                                    OR
-                                    (
-                                        FIND_IN_SET('Teman Sejawat', target_jabatan) > 0 
-                                        AND (target_dinilai = 'Semua' OR FIND_IN_SET(?, target_dinilai) > 0 OR FIND_IN_SET('Teman Sejawat', target_dinilai) > 0)
-                                    )
-                                    OR
-                                    (FIND_IN_SET(?, target_jabatan) > 0 AND FIND_IN_SET('Teman Sejawat', target_dinilai) > 0)
-                                )
-                            ");
-                            $stmtPeerQ->execute([
-                                $periode_id, 
-                                $rater_str, $rater_fallback, $peer['jenis_ptk'],
-                                $peer['jenis_ptk'],
-                                $peer['jenis_ptk']
-                            ]);
-                            $total_expected += (int)$stmtPeerQ->fetchColumn();
-                        }
-                        
-                        if ($total_expected === 0) $total_expected = 1;
+                        $uKey = strtolower(trim((string)$u['username']));
+                        $selfPtk = $ptkByNiy[$uKey] ?? null;
+                        $perf_user_id = $perfUsersByUsername[$uKey] ?? 0;
+                        $targetSpecs = [];
 
-                        // Cari id dari tabel perf_users berdasarkan username (karena penilai_id menyimpan perf_users.id)
-                        $stmtPU = $db->prepare("SELECT id FROM perf_users WHERE username = ? LIMIT 1");
-                        $stmtPU->execute([$u['username']]);
-                        $perfUser = $stmtPU->fetch(PDO::FETCH_ASSOC);
-                        
-                        $answered = 0;
-                        if ($perfUser) {
-                            $perf_user_id = $perfUser['id'];
-                            // penilai_type bervariasi (bisa strtolower(jenis_ptk)), jadi hapus pengecekan penilai_type yang hardcode
-                            $stmtAns = $db->prepare("SELECT COUNT(*) FROM perf_penilaian WHERE penilai_id = ? AND periode_id = ?");
-                            $stmtAns->execute([$perf_user_id, $periode_id]);
-                            $answered = (int)$stmtAns->fetchColumn();
+                        if ($selfPtk) {
+                            $selfPtkId = (int)$selfPtk['id'];
+                            $targetSpecs[] = [
+                                'target_id' => $selfPtkId,
+                                'mode' => 'self',
+                                'jenis_ptk' => $selfPtk['jenis_ptk'] ?: $role,
+                                'jabatan' => trim((string)($selfPtk['jabatan'] ?? '')) !== '' ? $selfPtk['jabatan'] : ($u['jabatan'] ?? ''),
+                            ];
+
+                            foreach ($peersByPenilaiPtk[$selfPtkId] ?? [] as $peerPtkId) {
+                                $peerPtk = $ptkById[$peerPtkId] ?? null;
+                                if (!$peerPtk || (int)$peerPtk['status'] !== 1) {
+                                    continue;
+                                }
+                                $targetSpecs[] = [
+                                    'target_id' => $peerPtkId,
+                                    'mode' => 'peer',
+                                    'jenis_ptk' => $peerPtk['jenis_ptk'] ?: 'Guru',
+                                    'jabatan' => $peerPtk['jabatan'] ?? '',
+                                ];
+                            }
                         }
+
+                        $stats = perfComputeEvaluatorProgressStats(
+                            $db,
+                            $periode_id,
+                            $role,
+                            $perf_user_id,
+                            $targetSpecs,
+                            $ansSetByPenilai,
+                            $qIdCache,
+                            $allPeriodInstrumen
+                        );
                         
                         $progress_data[] = [
                             'id' => $u['portal_id'],
-                            'penilai_id' => $perf_user_id ?? 0,
+                            'penilai_id' => $perf_user_id,
                             'penilai_type' => 'guru',
                             'nama' => $u['nama'],
                             'role' => $role,
                             'username' => $u['username'],
-                            'answered' => $answered,
-                            'total' => $total_expected,
-                            'percentage' => round(($answered / $total_expected) * 100)
+                            'answered' => $stats['answered'],
+                            'total' => $stats['total'],
+                            'percentage' => $stats['percentage']
                         ];
                     }
                 }

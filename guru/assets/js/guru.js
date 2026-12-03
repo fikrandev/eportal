@@ -4073,15 +4073,15 @@
                                 <label class="jurnal-form-label" style="font-weight:700; font-size:0.8rem; color:var(--text-primary); margin-bottom:6px; display:block;">
                                     Pilih Berkas File <span style="color:#ef4444;">*</span>
                                 </label>
-                                <input type="file" id="dokumenFileInput" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip" style="display:none;" onchange="GuruApp.onDokumenFileSelect(this)" required>
+                                <input type="file" id="dokumenFileInput" accept=".pdf,application/pdf" style="display:none;" onchange="GuruApp.onDokumenFileSelect(this)" required>
                                 
                                 <label class="dokumen-dropzone" id="dokumenDropzone" for="dokumenFileInput" style="cursor:pointer; display:flex;">
                                     <div style="font-size:2.2rem; line-height:1; pointer-events:none;">📤</div>
                                     <div style="font-weight:700; font-size:0.875rem; color:#1e293b; pointer-events:none;" id="dokumenFileLabel">
-                                        Klik untuk memilih berkas file
+                                        Klik untuk memilih berkas PDF
                                     </div>
                                     <div style="font-size:0.72rem; color:#64748b; pointer-events:none;" id="dokumenFileSubLabel">
-                                        Format PDF, Word, Excel, PowerPoint, ZIP (Maks 15MB)
+                                        Hanya format PDF (Maks 15MB)
                                     </div>
                                 </label>
                             </div>
@@ -4128,21 +4128,36 @@
         },
 
         onDokumenFileSelect(input) {
-            const file = input.files[0];
+            const file = input?.files?.[0];
             const labelEl = $('#dokumenFileLabel');
             const subLabelEl = $('#dokumenFileSubLabel');
             const dropzone = $('#dokumenDropzone');
+            const resetSelection = () => {
+                if (labelEl) labelEl.textContent = 'Klik untuk memilih berkas PDF';
+                if (subLabelEl) subLabelEl.textContent = 'Hanya format PDF (Maks 15MB)';
+                if (dropzone) dropzone.style.borderColor = '#93c5fd';
+            };
 
             if (file) {
+                if (!file.name.toLowerCase().endsWith('.pdf')) {
+                    input.value = '';
+                    resetSelection();
+                    Toast.show('Hanya file PDF yang diperbolehkan untuk diunggah.', 'error');
+                    return;
+                }
+                if (file.size > 15 * 1024 * 1024) {
+                    input.value = '';
+                    resetSelection();
+                    Toast.show('Ukuran file terlalu besar. Maksimal ukuran file PDF adalah 15MB.', 'error');
+                    return;
+                }
                 const kb = Math.round(file.size / 1024);
                 const sizeText = kb > 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB';
                 if (labelEl) labelEl.innerHTML = `<span style="color:#2563eb;">📄 ${escapeHtml(file.name)}</span>`;
                 if (subLabelEl) subLabelEl.textContent = `Ukuran: ${sizeText}`;
                 if (dropzone) dropzone.style.borderColor = '#2563eb';
             } else {
-                if (labelEl) labelEl.textContent = 'Klik untuk memilih berkas file';
-                if (subLabelEl) subLabelEl.textContent = 'Format PDF, Word, Excel, PowerPoint, ZIP (Maks 15MB)';
-                if (dropzone) dropzone.style.borderColor = '#93c5fd';
+                resetSelection();
             }
         },
 
@@ -4156,7 +4171,15 @@
 
             if (!judul) { Toast.show('Judul dokumen wajib diisi.', 'error'); return; }
             if (!tipe) { Toast.show('Pilih tipe dokumen.', 'error'); return; }
-            if (!file) { Toast.show('Silakan pilih berkas yang ingin diunggah.', 'error'); return; }
+            if (!file) { Toast.show('Silakan pilih berkas PDF yang ingin diunggah.', 'error'); return; }
+            if (!file.name.toLowerCase().endsWith('.pdf')) {
+                Toast.show('Hanya file PDF yang diperbolehkan untuk diunggah.', 'error');
+                return;
+            }
+            if (file.size > 15 * 1024 * 1024) {
+                Toast.show('Ukuran file terlalu besar. Maksimal ukuran file PDF adalah 15MB.', 'error');
+                return;
+            }
 
             const formData = new FormData();
             formData.append('judul', judul);

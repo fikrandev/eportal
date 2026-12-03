@@ -3,8 +3,10 @@
  * E-Portal Users API
  * CRUD operations for user management (Superadmin only)
  */
-require_once __DIR__ . '/config.php';
-require_once __DIR__ . '/migration_helper.php';
+if (!defined('USERS_LIB_ONLY')) {
+    require_once __DIR__ . '/config.php';
+    require_once __DIR__ . '/migration_helper.php';
+}
 
 function portal_users_sync_downstream(): void {
     try {
@@ -20,6 +22,7 @@ function portal_users_sync_downstream(): void {
     }
 }
 
+if (!defined('USERS_LIB_ONLY')) {
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
 switch ($action) {
@@ -58,6 +61,7 @@ switch ($action) {
         break;
     default:
         json_response(400, false, 'Action tidak valid.');
+}
 }
 
 /**
@@ -582,6 +586,169 @@ function resetPassword() {
 }
 
 /**
+ * Normalize class / grade token into numeric grade string (e.g. '10', '11', '12')
+ */
+function portal_extract_tingkat_kelas(string $kelasName, ?string $refTingkat = null): string {
+    $candidates = [];
+    if ($refTingkat !== null && trim($refTingkat) !== '') {
+        $candidates[] = trim($refTingkat);
+    }
+    $candidates[] = trim($kelasName);
+
+    $romanMap = [
+        'XII' => '12', 'XI' => '11', 'X' => '10',
+        'IX' => '9', 'VIII' => '8', 'VII' => '7',
+        'VI' => '6', 'V' => '5', 'IV' => '4', 'III' => '3', 'II' => '2', 'I' => '1'
+    ];
+
+    foreach ($candidates as $raw) {
+        if ($raw === '') continue;
+        $cleaned = preg_replace('/^kelas\s+/i', '', $raw);
+        if (preg_match('/^(XII|XI|X|IX|VIII|VII|VI|V|IV|III|II|I)(?=\b|[\s.\-_0-9]|$)/i', $cleaned, $m)) {
+            $key = strtoupper($m[1]);
+            if (isset($romanMap[$key])) {
+                return $romanMap[$key];
+            }
+        }
+        if (preg_match('/^(\d{1,2})(?=\b|[\s.\-_a-zA-Z]|$)/', $cleaned, $m)) {
+            return (string)((int)$m[1]);
+        }
+    }
+
+    return 'Lainnya';
+}
+
+/**
+ * Normalize gender code ('L', 'P', or 'unknown')
+ */
+function portal_normalize_rombel_gender(?string $raw): string {
+    $v = strtoupper(trim((string)$raw));
+    if ($v === '') return 'unknown';
+    if (in_array($v, ['L', 'LAKI-LAKI', 'LAKI', 'PRIA', 'M'], true) || strpos($v, 'LAKI') !== false) {
+        return 'L';
+    }
+    if (in_array($v, ['P', 'PEREMPUAN', 'WANITA', 'W', 'F'], true) || strpos($v, 'PEREMPUAN') !== false || strpos($v, 'WANITA') !== false) {
+        return 'P';
+    }
+    return 'unknown';
+}
+
+/**
+ * Aggregate active rombel count and student L/P/Total per grade level (10, 11, 12, etc.).
+ */
+function portal_build_rombel_summary(array $students, array $refKelas = []): array {
+    $refTingkatMap = [];
+    foreach ($refKelas as $rk) {
+        $nama = strtolower(trim((string)($rk['nama_kelas'] ?? '')));
+        $t = trim((string)($rk['tingkat'] ?? ''));
+        if ($nama !== '' && $t !== '') {
+            $refTingkatMap[$nama] = $t;
+        }
+    }
+
+    $levels = [];
+    foreach (['10', '11', '12'] as $defaultGrade) {
+        $levels[$defaultGrade] = [
+            'tingkat' => $defaultGrade,
+            'label' => 'Rombel Kelas ' . $defaultGrade,
+            'laki_laki' => 0,
+            'perempuan' => 0,
+            'belum_diisi_jk' => 0,
+            'total' => 0,
+            'classes' => []
+        ];
+    }
+
+    $summary = [
+        'total_rombel' => 0,
+        'laki_laki' => 0,
+        'perempuan' => 0,
+        'belum_diisi_jk' => 0,
+        'total' => 0,
+        'belum_ada_kelas' => 0
+    ];
+
+    foreach ($students as $st) {
+        $jk = portal_normalize_rombel_gender($st['jenis_kelamin'] ?? null);
+        if ($jk === 'L') $summary['laki_laki']++;
+        elseif ($jk === 'P') $summary['perempuan']++;
+        else $summary['belum_diisi_jk']++;
+        $summary['total']++;
+
+        $kelas = trim((string)($st['kelas'] ?? ''));
+        if ($kelas === '') {
+            $summary['belum_ada_kelas']++;
+            continue;
+        }
+
+        $kKey = strtolower($kelas);
+        $tingkat = portal_extract_tingkat_kelas($kelas, $refTingkatMap[$kKey] ?? null);
+
+        if (!isset($levels[$tingkat])) {
+            $levels[$tingkat] = [
+                'tingkat' => $tingkat,
+                'label' => $tingkat === 'Lainnya' ? 'Rombel Kelas Lainnya' : ('Rombel Kelas ' . $tingkat),
+                'laki_laki' => 0,
+                'perempuan' => 0,
+                'belum_diisi_jk' => 0,
+                'total' => 0,
+                'classes' => []
+            ];
+        }
+
+        if (!isset($levels[$tingkat]['classes'][$kKey])) {
+            $levels[$tingkat]['classes'][$kKey] = [
+                'nama_kelas' => $kelas,
+                'laki_laki' => 0,
+                'perempuan' => 0,
+                'belum_diisi_jk' => 0,
+                'total' => 0
+            ];
+        }
+
+        if ($jk === 'L') {
+            $levels[$tingkat]['laki_laki']++;
+            $levels[$tingkat]['classes'][$kKey]['laki_laki']++;
+        } elseif ($jk === 'P') {
+            $levels[$tingkat]['perempuan']++;
+            $levels[$tingkat]['classes'][$kKey]['perempuan']++;
+        } else {
+            $levels[$tingkat]['belum_diisi_jk']++;
+            $levels[$tingkat]['classes'][$kKey]['belum_diisi_jk']++;
+        }
+        $levels[$tingkat]['total']++;
+        $levels[$tingkat]['classes'][$kKey]['total']++;
+    }
+
+    $levelRows = [];
+    foreach ($levels as $tKey => $lvl) {
+        if ($tKey === 'Lainnya' && $lvl['total'] === 0) {
+            continue;
+        }
+        $classRows = array_values($lvl['classes']);
+        usort($classRows, static fn($a, $b) => strnatcasecmp($a['nama_kelas'], $b['nama_kelas']));
+        $lvl['jumlah_rombel'] = count($classRows);
+        $lvl['classes'] = $classRows;
+        $summary['total_rombel'] += $lvl['jumlah_rombel'];
+        $levelRows[] = $lvl;
+    }
+
+    usort($levelRows, static function ($a, $b) {
+        $ta = $a['tingkat'];
+        $tb = $b['tingkat'];
+        $na = is_numeric($ta) ? (int)$ta : 999;
+        $nb = is_numeric($tb) ? (int)$tb : 999;
+        if ($na !== $nb) return $na <=> $nb;
+        return strnatcasecmp($ta, $tb);
+    });
+
+    return [
+        'levels' => $levelRows,
+        'summary' => $summary
+    ];
+}
+
+/**
  * Get stats for admin dashboard
  */
 function getStats() {
@@ -602,39 +769,34 @@ function getStats() {
         $stmt = db()->query("SELECT COUNT(*) as total FROM modules WHERE status = 1");
         $stats['total_modules'] = (int)$stmt->fetch()['total'];
 
-        // Total students (active in current academic year)
+        // Total students & rombel breakdown (active in current academic year)
         $activeYear = get_active_academic_year();
-        $activeYearId = $activeYear['id'] ?? 0;
+        $activeYearId = (int)($activeYear['id'] ?? 0);
         if ($activeYearId > 0) {
-            $stmt = db()->prepare("SELECT COUNT(*) as total FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
-            $stmt->execute([$activeYearId]);
-            $stats['total_students'] = (int)$stmt->fetch()['total'];
+            $stmtStu = db()->prepare("SELECT kelas, jenis_kelamin FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
+            $stmtStu->execute([$activeYearId]);
         } else {
-            $stmt = db()->query("SELECT COUNT(*) as total FROM students WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
-            $stats['total_students'] = (int)$stmt->fetch()['total'];
+            $stmtStu = db()->query("SELECT kelas, jenis_kelamin FROM students WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
         }
+        $activeStudentsRows = $stmtStu->fetchAll(PDO::FETCH_ASSOC);
+        $stats['total_students'] = count($activeStudentsRows);
+
+        $refKelasRows = [];
+        try {
+            $refKelasRows = db()->query("SELECT tingkat, nama_kelas FROM ref_kelas")->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Exception $e) {
+            $refKelasRows = [];
+        }
+        $stats['rombel'] = portal_build_rombel_summary($activeStudentsRows, $refKelasRows);
 
         // Total teachers
         $stmt = db()->query("SELECT COUNT(*) as total FROM users WHERE role = 'guru'");
         $stats['total_teachers'] = (int)$stmt->fetch()['total'];
 
         // Total classes
-        try {
-            $stmt = db()->query("SELECT COUNT(*) as total FROM ref_kelas");
-            $totalClasses = (int)$stmt->fetch()['total'];
-            if ($totalClasses === 0) {
-                $stmtStd = db()->query("SELECT COUNT(DISTINCT kelas) as total FROM students WHERE status = 1 AND kelas IS NOT NULL AND kelas != ''");
-                $totalClasses = (int)$stmtStd->fetch()['total'];
-            }
-            $stats['total_classes'] = $totalClasses;
-        } catch (Exception $e) {
-            try {
-                $stmtStd = db()->query("SELECT COUNT(DISTINCT kelas) as total FROM students WHERE status = 1 AND kelas IS NOT NULL AND kelas != ''");
-                $stats['total_classes'] = (int)$stmtStd->fetch()['total'];
-            } catch (Exception $e2) {
-                $stats['total_classes'] = 0;
-            }
-        }
+        $stats['total_classes'] = !empty($stats['rombel']['summary']['total_rombel'])
+            ? (int)$stats['rombel']['summary']['total_rombel']
+            : count($refKelasRows);
 
         // Total journals today
         try {

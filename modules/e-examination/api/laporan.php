@@ -29,7 +29,7 @@ try {
             $stmtCountUraian = db()->prepare("
                 SELECT COUNT(*) 
                 FROM exam_soal 
-                WHERE bank_soal_id = ? AND tipe_soal IN ('esai', 'essai', 'jawaban_singkat')
+                WHERE bank_soal_id = ? AND tipe_soal IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara')
             ");
             $stmtCountUraian->execute([$ujian['bank_soal_id']]);
             $countUraian = (int)$stmtCountUraian->fetchColumn();
@@ -62,12 +62,12 @@ try {
             $stmtBreakdown = db()->prepare("
                 SELECT 
                     j.sesi_id,
-                    SUM(CASE WHEN s.tipe_soal NOT IN ('esai', 'essai', 'jawaban_singkat') THEN j.skor ELSE 0 END) as skor_pg,
-                    SUM(CASE WHEN s.tipe_soal NOT IN ('esai', 'essai', 'jawaban_singkat') THEN s.bobot ELSE 0 END) as max_pg,
-                    SUM(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat') THEN j.skor ELSE 0 END) as skor_uraian,
-                    SUM(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat') THEN s.bobot ELSE 0 END) as max_uraian,
-                    COUNT(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat') THEN 1 END) as total_uraian,
-                    COUNT(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat') AND j.is_koreksi_manual = 1 THEN 1 END) as uraian_dinilai
+                    SUM(CASE WHEN s.tipe_soal NOT IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara') THEN j.skor ELSE 0 END) as skor_pg,
+                    SUM(CASE WHEN s.tipe_soal NOT IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara') THEN s.bobot ELSE 0 END) as max_pg,
+                    SUM(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara') THEN j.skor ELSE 0 END) as skor_uraian,
+                    SUM(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara') THEN s.bobot ELSE 0 END) as max_uraian,
+                    COUNT(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara') THEN 1 END) as total_uraian,
+                    COUNT(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara') AND j.is_koreksi_manual = 1 THEN 1 END) as uraian_dinilai
                 FROM exam_jawaban j
                 JOIN exam_soal s ON j.soal_id = s.id
                 JOIN exam_sesi es ON j.sesi_id = es.id
@@ -192,7 +192,7 @@ try {
             $isPsikologi = ($ujian['jenis'] === 'psikologi');
 
             // Cek apakah ada soal uraian
-            $stmtCountUraian = db()->prepare("SELECT COUNT(*) FROM exam_soal WHERE bank_soal_id = ? AND tipe_soal IN ('esai', 'essai', 'jawaban_singkat')");
+            $stmtCountUraian = db()->prepare("SELECT COUNT(*) FROM exam_soal WHERE bank_soal_id = ? AND tipe_soal IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara')");
             $stmtCountUraian->execute([$ujian['bank_soal_id']]);
             $countUraian = (int)$stmtCountUraian->fetchColumn();
 
@@ -221,10 +221,10 @@ try {
             $stmtBreakdown = db()->prepare("
                 SELECT 
                     j.sesi_id,
-                    SUM(CASE WHEN s.tipe_soal NOT IN ('esai', 'essai', 'jawaban_singkat') THEN j.skor ELSE 0 END) as skor_pg,
-                    SUM(CASE WHEN s.tipe_soal NOT IN ('esai', 'essai', 'jawaban_singkat') THEN s.bobot ELSE 0 END) as max_pg,
-                    SUM(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat') THEN j.skor ELSE 0 END) as skor_uraian,
-                    SUM(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat') THEN s.bobot ELSE 0 END) as max_uraian
+                    SUM(CASE WHEN s.tipe_soal NOT IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara') THEN j.skor ELSE 0 END) as skor_pg,
+                    SUM(CASE WHEN s.tipe_soal NOT IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara') THEN s.bobot ELSE 0 END) as max_pg,
+                    SUM(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara') THEN j.skor ELSE 0 END) as skor_uraian,
+                    SUM(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara') THEN s.bobot ELSE 0 END) as max_uraian
                 FROM exam_jawaban j
                 JOIN exam_soal s ON j.soal_id = s.id
                 JOIN exam_sesi es ON j.sesi_id = es.id
@@ -300,10 +300,10 @@ try {
             }
 
             foreach ($soalList as $i => $soal) {
-                $tipeLabel = in_array($soal['tipe_soal'], ['esai', 'essai', 'jawaban_singkat']) ? 'Uraian' : 'PG';
+                $tipeLabel = in_array($soal['tipe_soal'], ['esai', 'essai', 'jawaban_singkat', 'jawaban_suara']) ? 'Uraian' : 'PG';
                 $headers[] = "Soal " . ($i + 1) . " [$tipeLabel] (Jawaban)";
                 $headers[] = "Soal " . ($i + 1) . " (Skor/" . round($soal['bobot'], 1) . ")";
-                if (in_array($soal['tipe_soal'], ['esai', 'essai', 'jawaban_singkat'])) {
+                if (in_array($soal['tipe_soal'], ['esai', 'essai', 'jawaban_singkat', 'jawaban_suara'])) {
                     $headers[] = "Soal " . ($i + 1) . " (Catatan Guru)";
                 }
             }
@@ -377,7 +377,7 @@ try {
                     $jawabanSiswa = '-';
                     $skorSoal = '0';
                     $catatanSoal = '-';
-                    $isUraianSoal = in_array($soal['tipe_soal'], ['esai', 'essai', 'jawaban_singkat']);
+                    $isUraianSoal = in_array($soal['tipe_soal'], ['esai', 'essai', 'jawaban_singkat', 'jawaban_suara']);
 
                     if ($sesi_id && isset($ansMap[$sesi_id][$soal['id']])) {
                         $ansData = $ansMap[$sesi_id][$soal['id']];
@@ -423,7 +423,7 @@ try {
             $school_icon = get_setting('icon_sekolah', '');
 
             // Cek soal uraian
-            $stmtCountUraian = db()->prepare("SELECT COUNT(*) FROM exam_soal WHERE bank_soal_id = ? AND tipe_soal IN ('esai', 'essai', 'jawaban_singkat')");
+            $stmtCountUraian = db()->prepare("SELECT COUNT(*) FROM exam_soal WHERE bank_soal_id = ? AND tipe_soal IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara')");
             $stmtCountUraian->execute([$ujian['bank_soal_id']]);
             $countUraian = (int)$stmtCountUraian->fetchColumn();
 
@@ -452,8 +452,8 @@ try {
             $stmtBreakdown = db()->prepare("
                 SELECT 
                     j.sesi_id,
-                    SUM(CASE WHEN s.tipe_soal NOT IN ('esai', 'essai', 'jawaban_singkat') THEN j.skor ELSE 0 END) as skor_pg,
-                    SUM(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat') THEN j.skor ELSE 0 END) as skor_uraian
+                    SUM(CASE WHEN s.tipe_soal NOT IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara') THEN j.skor ELSE 0 END) as skor_pg,
+                    SUM(CASE WHEN s.tipe_soal IN ('esai', 'essai', 'jawaban_singkat', 'jawaban_suara') THEN j.skor ELSE 0 END) as skor_uraian
                 FROM exam_jawaban j
                 JOIN exam_soal s ON j.soal_id = s.id
                 JOIN exam_sesi es ON j.sesi_id = es.id

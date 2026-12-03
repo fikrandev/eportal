@@ -145,8 +145,26 @@ const Exam = {
                 return;
             }
 
+            const resolveExtFromFile = () => {
+                const rawName = (file.name || '').trim();
+                const dotPart = rawName.includes('.') ? rawName.split('.').pop().toLowerCase() : '';
+                if (dotPart && dotPart !== 'blob') return dotPart;
+                const mimeMap = {
+                    'image/png': 'png', 'image/x-png': 'png',
+                    'image/jpeg': 'jpg', 'image/pjpeg': 'jpg',
+                    'image/gif': 'gif', 'image/webp': 'webp',
+                    'image/bmp': 'bmp', 'image/avif': 'avif',
+                    'audio/mpeg': 'mp3', 'audio/mp3': 'mp3',
+                    'audio/wav': 'wav', 'audio/ogg': 'ogg',
+                    'audio/webm': 'webm', 'audio/mp4': 'm4a'
+                };
+                const mime = (file.type || '').toLowerCase();
+                if (mime && mimeMap[mime]) return mimeMap[mime];
+                return mediaType === 'audio' ? 'mp3' : 'png';
+            };
+
             const sendChunked = async () => {
-                const ext = ((file.name || '').split('.').pop() || (mediaType === 'audio' ? 'mp3' : 'jpg')).toLowerCase();
+                const ext = resolveExtFromFile();
                 const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
                 const uploadId = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12);
 
@@ -238,6 +256,7 @@ const Exam = {
         let hash = (window.location.hash || '#/dashboard').replace('#/', '');
         let parts = hash.split('/');
         let route = parts[0] || 'dashboard';
+        this.state.params = {};
         if (parts[1]) this.state.params.id = parts[1];
         this.state.currentRoute = route;
         this.renderRoute(route);
@@ -278,7 +297,13 @@ const Exam = {
             case 'detail_bank': this.renderDetailBank($c); break;
             case 'ujian': this.renderUjian($c); break;
             case 'proktor': this.renderProktor($c); break;
-            case 'laporan': this.renderLaporan($c); break;
+            case 'laporan':
+                if (this.state.params && this.state.params.id) {
+                    this.detailLaporan(this.state.params.id, this.state.params.judul || '', { skipNavigate: true });
+                } else {
+                    this.renderLaporan($c);
+                }
+                break;
             case 'akses_modul': this.renderAksesModul($c); break;
             default: this.renderDashboard($c);
         }
@@ -730,6 +755,43 @@ const Exam = {
                             <span>${this.esc(o.text || o.teks)} ${scoreLabel}</span>
                         </div>`;
                     }).join('') + '</div>';
+                } else if (s.tipe_soal === 'benar_salah_tabel') {
+                    let opsiObj = {};
+                    try { opsiObj = typeof s.opsi === 'string' ? JSON.parse(s.opsi || '{}') : (s.opsi || {}); } catch(e) { opsiObj = {}; }
+                    let kunciObj = {};
+                    try { kunciObj = typeof s.kunci_jawaban === 'string' ? JSON.parse(s.kunci_jawaban || '{}') : (s.kunci_jawaban || {}); } catch(e) { kunciObj = {}; }
+                    const stmtHeader = opsiObj.statement_header || 'Pernyataan';
+                    const kolom = Array.isArray(opsiObj.kolom) && opsiObj.kolom.length >= 2 ? opsiObj.kolom : ['Benar', 'Salah'];
+                    const stmts = Array.isArray(opsiObj.pernyataan) ? opsiObj.pernyataan : [];
+                    if (stmts.length > 0) {
+                        opsiHtml = `
+                            <div class="ex-soal-opsi" style="padding-left:44px; overflow-x:auto;">
+                                <table style="width:100%; border-collapse:collapse; font-size:13px; background:#fff; border:1px solid #e2e8f0; border-radius:8px; overflow:hidden;">
+                                    <thead>
+                                        <tr style="background:#f8fafc; border-bottom:1px solid #cbd5e1;">
+                                            <th style="padding:8px 12px; text-align:left; font-weight:700; color:#334155;">${this.esc(stmtHeader)}</th>
+                                            ${kolom.map(k => `<th style="padding:8px 14px; text-align:center; font-weight:700; color:#334155; width:95px;">${this.esc(k)}</th>`).join('')}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${stmts.map((st, idx) => {
+                                            const stId = String(st.id || (idx + 1));
+                                            const expected = String(st.kunci || (kunciObj && kunciObj[stId]) || '');
+                                            return `
+                                                <tr style="border-bottom:1px solid #f1f5f9;">
+                                                    <td style="padding:8px 12px; color:#1e293b;">${idx + 1}. ${this.esc(st.text || st.teks || '')}</td>
+                                                    ${kolom.map(k => {
+                                                        const isKey = expected.toLowerCase() === String(k).toLowerCase();
+                                                        return `<td style="padding:8px 14px; text-align:center;">${isKey ? '<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#dcfce7;color:#15803d;font-weight:800;font-size:12px;">✓</span>' : '<span style="display:inline-block;width:16px;height:16px;border-radius:50%;border:1.5px solid #cbd5e1;"></span>'}</td>`;
+                                                    }).join('')}
+                                                </tr>
+                                            `;
+                                        }).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                        `;
+                    }
                 }
 
                 return `
@@ -773,6 +835,15 @@ const Exam = {
                     <div class="ex-soal-meta">
                         ${tipeBadge}
                         <span class="ex-badge ex-badge-gray">Bobot: ${s.bobot}</span>
+                        ${(() => {
+                            try {
+                                const parsedOpsi = typeof s.opsi === 'string' ? JSON.parse(s.opsi || 'null') : s.opsi;
+                                if (s.tipe_soal !== 'jawaban_suara' && parsedOpsi && !Array.isArray(parsedOpsi) && parsedOpsi.allow_voice) {
+                                    return '<span class="ex-badge ex-badge-purple">🎙️ Opsi Rekam Suara Aktif</span>';
+                                }
+                            } catch (e) {}
+                            return '';
+                        })()}
                         ${s.audio ? `<span class="ex-badge ex-badge-purple">🔊 Audio (${parseInt(s.audio_play_limit) > 0 ? s.audio_play_limit + 'x putar' : 'Bebas'})</span>` : ''}
                     </div>
                 </div>`;
@@ -836,11 +907,13 @@ const Exam = {
     tipeSoalBadge(tipe) {
         const map = {
             benar_salah: ['Benar/Salah', 'blue'],
+            benar_salah_tabel: ['Benar/Salah Tabel', 'purple'],
             menjodohkan: ['Menjodohkan', 'purple'],
             pilihan_satu: ['Pilihan Ganda', 'blue'],
             pilihan_banyak: ['Pilihan Banyak', 'purple'],
             jawaban_singkat: ['Jawaban Singkat', 'yellow'],
-            esai: ['Esai', 'green']
+            esai: ['Esai', 'green'],
+            jawaban_suara: ['Rekam Suara', 'purple']
         };
         const [label, color] = map[tipe] || [tipe, 'gray'];
         return `<span class="ex-badge ex-badge-${color}">${label}</span>`;
@@ -853,6 +926,69 @@ const Exam = {
         this.showSoalForm(bankId, null);
     },
 
+    duplicateSoalModal(bankId, snapshot) {
+        this.showSoalForm(bankId, snapshot || null);
+    },
+
+    insertQuillImage(quill, savedRange, url) {
+        if (!quill || !url) return;
+        try { quill.focus(); } catch (e) {}
+        const currentSel = quill.getSelection();
+        let insertIndex = 0;
+        if (currentSel && typeof currentSel.index === 'number') {
+            insertIndex = currentSel.index;
+        } else if (savedRange && typeof savedRange.index === 'number') {
+            insertIndex = Math.min(savedRange.index, Math.max(0, quill.getLength() - 1));
+        } else {
+            insertIndex = Math.max(0, quill.getLength() - 1);
+        }
+        quill.insertEmbed(insertIndex, 'image', url, 'user');
+        quill.setSelection(insertIndex + 1, 0);
+    },
+
+    showPostCreateSoalDialog(bankId, savedSnapshot) {
+        const container = document.getElementById('modalContainer');
+        if (!container) return;
+
+        const html = `
+        <div class="emodal-overlay" id="emodal-post-soal-${Date.now()}">
+            <div class="emodal-card emodal-confirm" style="max-width:460px;">
+                <div class="emodal-icon-wrapper">
+                    <svg class="modal-status-icon success" viewBox="0 0 80 80">
+                        <circle cx="40" cy="40" r="36" fill="none" stroke="#10B981" stroke-width="3" class="circle-anim"/>
+                        <path d="M24 42 L35 53 L56 28" fill="none" stroke="#10B981" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" class="check-anim"/>
+                    </svg>
+                </div>
+                <h3 class="emodal-title">Tambah soal lagi?</h3>
+                <p class="emodal-message" style="margin-bottom:14px;">Soal berhasil disimpan ke bank soal.</p>
+                <div style="text-align:left; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; font-size:12.5px; color:#475569; margin-bottom:18px; line-height:1.6;">
+                    <div><strong>Ya</strong>: lembar kosong</div>
+                    <div><strong>Tidak</strong>: kembali ke bank soal</div>
+                    <div><strong>Duplikat</strong>: soal yang barusan diduplikat</div>
+                </div>
+                <div class="emodal-actions" style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-ghost" data-choice="tidak" style="min-width:95px;">Tidak</button>
+                    <button type="button" class="btn btn-outline" data-choice="duplikat" style="min-width:110px; border-color:#7C3AED; color:#7C3AED; background:#F5F3FF; font-weight:600;">Duplikat</button>
+                    <button type="button" class="btn btn-accent" data-choice="ya" style="min-width:95px;">Ya</button>
+                </div>
+            </div>
+        </div>`;
+
+        container.insertAdjacentHTML('beforeend', html);
+        const overlay = container.lastElementChild;
+        requestAnimationFrame(() => overlay.classList.add('show'));
+
+        $(overlay).on('click', '[data-choice]', (e) => {
+            const choice = $(e.currentTarget).data('choice');
+            EModal.close(overlay);
+            if (choice === 'ya') {
+                this.addSoalModal(bankId);
+            } else if (choice === 'duplikat') {
+                this.duplicateSoalModal(bankId, savedSnapshot);
+            }
+        });
+    },
+
     editSoal(soalId, bankId) {
         this.api('bank_soal.php?action=list_soal&bank_soal_id=' + bankId).then(r => {
             const soal = (r.data || []).find(s => s.id == soalId);
@@ -862,7 +998,8 @@ const Exam = {
     },
 
     showSoalForm(bankId, existing) {
-        const isEdit = !!existing;
+        const isEdit = Boolean(existing && existing.id);
+        const isDuplicate = Boolean(existing && !existing.id);
         const isPsikologi = (this.state.currentBankJenis === 'psikologi');
         
         const tipe = existing ? existing.tipe_soal : 'pilihan_satu';
@@ -882,15 +1019,17 @@ const Exam = {
             ['pilihan_satu', 'Pilihan Ganda (1 benar)'],
             ['pilihan_banyak', 'Pilihan Ganda (> 1 benar)'],
             ['benar_salah', 'Benar / Salah'],
+            ['benar_salah_tabel', 'Benar / Salah (Tabel Pernyataan)'],
             ['jawaban_singkat', 'Jawaban Singkat'],
             ['esai', 'Esai'],
+            ['jawaban_suara', 'Rekam Suara (Jawaban Audio)'],
             ['menjodohkan', 'Menjodohkan'],
         ];
 
         const tipeSelect = tipeOptions.map(([v,l]) => `<option value="${v}" ${v===tipe?'selected':''}>${l}</option>`).join('');
 
         const formOverlay = EModal.form({
-            title: isEdit ? 'Edit Soal' : 'Tambah Soal',
+            title: isEdit ? 'Edit Soal' : (isDuplicate ? 'Duplikat Soal Baru' : 'Tambah Soal'),
             size: 'lg',
             form: `
                 <div class="ex-form-row">
@@ -987,29 +1126,33 @@ const Exam = {
                                 container: toolbarOptions,
                                 handlers: {
                                     image: function() {
+                                        const savedRange = quill.getSelection() || { index: Math.max(0, quill.getLength() - 1) };
                                         const fileInput = document.createElement('input');
                                         fileInput.setAttribute('type', 'file');
                                         fileInput.setAttribute('accept', 'image/*');
-                                        fileInput.click();
+                                        fileInput.style.display = 'none';
+                                        document.body.appendChild(fileInput);
                                         fileInput.onchange = () => {
-                                            const file = fileInput.files[0];
+                                            const file = fileInput.files && fileInput.files[0];
+                                            fileInput.remove();
                                             if (file) {
                                                 const ldr = EModal.loading('Mengunggah gambar...');
                                                 Exam.uploadFile(file, 'image').then(res => {
                                                     EModal.close(ldr);
-                                                    if (res.success && res.data && res.data.url) {
-                                                        const range = quill.getSelection(true);
-                                                        quill.insertEmbed(range.index, 'image', res.data.url);
-                                                        quill.setSelection(range.index + 1);
+                                                    if (res && res.success && res.data && (res.data.path || res.data.url)) {
+                                                        const imgUrl = Exam.formatImageUrl(res.data.path || res.data.url);
+                                                        Exam.insertQuillImage(quill, savedRange, imgUrl);
                                                     } else {
-                                                        EModal.toast({ type: 'error', title: 'Gagal', message: res.message || 'Gagal mengunggah gambar' });
+                                                        EModal.toast({ type: 'error', title: 'Gagal', message: (res && res.message) ? res.message : 'Gagal mengunggah gambar' });
                                                     }
-                                                }).catch(() => {
+                                                }).catch((err) => {
                                                     EModal.close(ldr);
-                                                    EModal.toast({ type: 'error', title: 'Error', message: 'Gagal mengunggah gambar' });
+                                                    const msg = (err && err.message) ? err.message : (typeof err === 'string' ? err : 'Gagal mengunggah gambar');
+                                                    EModal.toast({ type: 'error', title: 'Gagal Upload Gambar', message: msg });
                                                 });
                                             }
                                         };
+                                        fileInput.click();
                                     }
                                 }
                             }
@@ -1021,29 +1164,51 @@ const Exam = {
                         quill.root.innerHTML = pertanyaan;
                     }
 
+                    const handleInlineImageFile = (file, loadingMsg) => {
+                        if (!file) return;
+                        const savedRange = quill.getSelection() || { index: Math.max(0, quill.getLength() - 1) };
+                        const ldr = EModal.loading(loadingMsg || 'Mengunggah gambar...');
+                        Exam.uploadFile(file, 'image').then(res => {
+                            EModal.close(ldr);
+                            if (res && res.success && res.data && (res.data.path || res.data.url)) {
+                                const imgUrl = Exam.formatImageUrl(res.data.path || res.data.url);
+                                Exam.insertQuillImage(quill, savedRange, imgUrl);
+                            } else {
+                                EModal.toast({ type: 'error', title: 'Gagal', message: (res && res.message) ? res.message : 'Gagal mengunggah gambar' });
+                            }
+                        }).catch((err) => {
+                            EModal.close(ldr);
+                            const msg = (err && err.message) ? err.message : (typeof err === 'string' ? err : 'Gagal mengunggah gambar');
+                            EModal.toast({ type: 'error', title: 'Gagal Upload Gambar', message: msg });
+                        });
+                    };
+
                     // Handle paste of image from clipboard
                     quill.root.addEventListener('paste', function(e) {
                         const items = (e.clipboardData || window.clipboardData)?.items;
                         if (items) {
                             for (let i = 0; i < items.length; i++) {
-                                if (items[i].type.indexOf('image') !== -1) {
+                                if (items[i].type && items[i].type.indexOf('image') !== -1) {
                                     const file = items[i].getAsFile();
                                     if (file) {
                                         e.preventDefault();
-                                        const ldr = EModal.loading('Mengunggah gambar yang di-paste...');
-                                        Exam.uploadFile(file, 'image').then(res => {
-                                            EModal.close(ldr);
-                                            if (res.success && res.data && res.data.url) {
-                                                const range = quill.getSelection(true);
-                                                quill.insertEmbed(range.index, 'image', res.data.url);
-                                                quill.setSelection(range.index + 1);
-                                            }
-                                        }).catch(() => {
-                                            EModal.close(ldr);
-                                        });
+                                        handleInlineImageFile(file, 'Mengunggah gambar yang di-paste...');
                                         break;
                                     }
                                 }
+                            }
+                        }
+                    });
+
+                    // Handle drag & drop of image into question editor
+                    quill.root.addEventListener('drop', function(e) {
+                        const files = e.dataTransfer?.files;
+                        if (files && files.length > 0) {
+                            const imgFile = Array.from(files).find(f => f.type && f.type.startsWith('image/'));
+                            if (imgFile) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                handleInlineImageFile(imgFile, 'Mengunggah gambar yang dijatuhkan...');
                             }
                         }
                     });
@@ -1061,17 +1226,21 @@ const Exam = {
                 data.bank_soal_id = bankId;
                 if (isEdit) {
                     data.id = existing.id;
+                    data.urutan = existing.urutan;
                     data.gambar = existing.gambar;
                     data.audio = existing.audio;
+                } else if (existing) {
+                    data.gambar = existing.gambar || null;
+                    data.audio = existing.audio || null;
                 }
 
                 if (window._examDeleteGambar) {
                     data.delete_gambar = 1;
-                    data.gambar = 'DELETE';
+                    data.gambar = isEdit ? 'DELETE' : null;
                 }
                 if (window._examDeleteAudio) {
                     data.delete_audio = 1;
-                    data.audio = 'DELETE';
+                    data.audio = isEdit ? 'DELETE' : null;
                 }
 
                 const imgFile = document.getElementById('fSoalGambarFile')?.files[0];
@@ -1110,22 +1279,27 @@ const Exam = {
                     this.api('bank_soal.php?action=' + action, { method:'POST', data }).then(r => {
                         EModal.close(loader);
                         if (r.success) {
+                            const savedSnapshot = !isEdit ? {
+                                tipe_soal: data.tipe_soal,
+                                pertanyaan: data.pertanyaan,
+                                opsi: data.opsi ? JSON.parse(JSON.stringify(data.opsi)) : null,
+                                kunci_jawaban: data.kunci_jawaban !== undefined && data.kunci_jawaban !== null
+                                    ? JSON.parse(JSON.stringify(data.kunci_jawaban))
+                                    : null,
+                                pembahasan: data.pembahasan || '',
+                                bobot: data.bobot,
+                                gambar: (data.gambar && data.gambar !== 'DELETE') ? data.gambar : null,
+                                audio: (data.audio && data.audio !== 'DELETE') ? data.audio : null,
+                                audio_play_limit: data.audio_play_limit || 0
+                            } : null;
+
                             EModal.toast({type:'success', title:'Berhasil', message: r.message || 'Soal berhasil disimpan'});
                             window._examQuillPertanyaan = null;
                             if (formOverlay && formOverlay.parentNode) formOverlay.remove();
                             this.navigate('detail_bank', {id: bankId});
 
                             if (!isEdit) {
-                                EModal.confirm({
-                                    title: 'Tambah soal lagi?',
-                                    message: 'Soal berhasil disimpan ke bank soal.',
-                                    type: 'warning',
-                                    confirmText: 'Ya, lembar kosong',
-                                    cancelText: 'Tidak, kembali ke bank soal',
-                                    onConfirm: () => {
-                                        this.addSoalModal(bankId);
-                                    }
-                                });
+                                this.showPostCreateSoalDialog(bankId, savedSnapshot);
                             }
                         } else {
                             EModal.toast({type:'error', title:'Gagal', message:r.message});
@@ -1156,7 +1330,7 @@ const Exam = {
 
         if (['pilihan_satu','pilihan_banyak'].includes(tipe)) {
             const labels = ['A','B','C','D','E'];
-            const defaultOpsi = opsi.length > 0 ? opsi : labels.map(l => ({label:l, text:'', score: 0}));
+            const defaultOpsi = (Array.isArray(opsi) && opsi.length > 0) ? opsi : labels.map(l => ({label:l, text:'', score: 0}));
             opsiHtml = '<div class="form-group"><label class="form-label">Pilihan Jawaban</label>';
             defaultOpsi.forEach(o => {
                 const scoreValue = o.score !== undefined ? o.score : (o.nilai !== undefined ? o.nilai : 0);
@@ -1188,12 +1362,99 @@ const Exam = {
                 <option value="True" ${kunci==='True'?'selected':''}>True</option>
                 <option value="False" ${kunci==='False'?'selected':''}>False</option>
             </select></div>`;
-        } else if (tipe === 'jawaban_singkat') {
-            kunciHtml = `<div class="form-group"><label class="form-label">Kunci Jawaban *</label><input type="text" class="form-input" id="fSoalKunci" value="${this.esc(typeof kunci === 'string' ? kunci : '')}" placeholder="Jawaban yang benar"></div>`;
-        } else if (tipe === 'esai') {
-            kunciHtml = `<div class="form-group"><label class="form-label">Kunci / Rubrik Jawaban (untuk referensi AI koreksi)</label><textarea class="form-input" id="fSoalKunci" rows="3" placeholder="Tulis poin-poin jawaban yang diharapkan...">${this.esc(typeof kunci === 'string' ? kunci : '')}</textarea></div>`;
+        } else if (tipe === 'jawaban_singkat' || tipe === 'esai') {
+            const allowVoiceChecked = (opsi && !Array.isArray(opsi) && typeof opsi === 'object' && opsi.allow_voice === true);
+            const voiceToggleHtml = `
+                <div class="form-group" style="margin-top:8px;">
+                    <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:0.86rem;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;padding:8px 12px;border-radius:8px;">
+                        <input type="checkbox" id="fSoalAllowVoice" ${allowVoiceChecked ? 'checked' : ''} style="width:16px;height:16px;accent-color:#7c3aed;">
+                        <span>🎙️ Izinkan siswa menjawab dengan Rekam Suara (Audio) selain teks</span>
+                    </label>
+                </div>
+            `;
+            if (tipe === 'jawaban_singkat') {
+                kunciHtml = `<div class="form-group"><label class="form-label">Kunci Jawaban *</label><input type="text" class="form-input" id="fSoalKunci" value="${this.esc(typeof kunci === 'string' ? kunci : '')}" placeholder="Jawaban yang benar"></div>${voiceToggleHtml}`;
+            } else {
+                kunciHtml = `<div class="form-group"><label class="form-label">Kunci / Rubrik Jawaban (untuk referensi AI koreksi)</label><textarea class="form-input" id="fSoalKunci" rows="3" placeholder="Tulis poin-poin jawaban yang diharapkan...">${this.esc(typeof kunci === 'string' ? kunci : '')}</textarea></div>${voiceToggleHtml}`;
+            }
+        } else if (tipe === 'jawaban_suara') {
+            opsiHtml = `
+                <div class="form-group" style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:12px 14px;color:#5b21b6;font-size:0.85rem;">
+                    <strong>🎙️ Soal Jawaban Audio (Rekam Suara):</strong> Siswa akan menjawab soal ini langsung dengan merekam suara menggunakan mikrofon perangkatnya.
+                </div>
+            `;
+            kunciHtml = `<div class="form-group"><label class="form-label">Kunci / Rubrik Penilaian Suara (untuk referensi guru / AI koreksi)</label><textarea class="form-input" id="fSoalKunci" rows="3" placeholder="Tulis pelafalan, poin jawaban lisan, atau rubrik penilaian yang diharapkan...">${this.esc(typeof kunci === 'string' ? kunci : '')}</textarea></div>`;
+        } else if (tipe === 'benar_salah_tabel') {
+            const isMatrixObj = (opsi && !Array.isArray(opsi) && typeof opsi === 'object');
+            const stmtHeader = (isMatrixObj && opsi.statement_header) ? opsi.statement_header : 'Statements';
+            const cols = (isMatrixObj && Array.isArray(opsi.kolom) && opsi.kolom.length >= 2) ? opsi.kolom : ['True', 'False'];
+            const stmts = (isMatrixObj && Array.isArray(opsi.pernyataan) && opsi.pernyataan.length > 0)
+                ? opsi.pernyataan
+                : [
+                    { id: '1', text: '', kunci: cols[0], score: 1 },
+                    { id: '2', text: '', kunci: cols[0], score: 1 },
+                    { id: '3', text: '', kunci: cols[0], score: 1 },
+                    { id: '4', text: '', kunci: cols[0], score: 1 }
+                ];
+
+            opsiHtml = `
+                <div class="form-group" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+                        <label class="form-label" style="margin:0;">Tabel Pernyataan (Benar / Salah Kompleks)</label>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-ghost btn-sm" style="font-size:11px; padding:3px 8px; border:1px solid #cbd5e1; background:#fff;" onclick="Exam.applyMatrixPreset('Statements','True','False')">Preset: True / False</button>
+                            <button type="button" class="btn btn-ghost btn-sm" style="font-size:11px; padding:3px 8px; border:1px solid #cbd5e1; background:#fff;" onclick="Exam.applyMatrixPreset('Pernyataan','Benar','Salah')">Preset: Benar / Salah</button>
+                            <button type="button" class="btn btn-ghost btn-sm" style="font-size:11px; padding:3px 8px; border:1px solid #cbd5e1; background:#fff;" onclick="Exam.applyMatrixPreset('Pernyataan','Sesuai','Tidak Sesuai')">Preset: Sesuai / Tidak</button>
+                        </div>
+                    </div>
+                    <div style="display:grid; grid-template-columns:2fr 1fr 1fr; gap:8px; margin-bottom:14px;">
+                        <div>
+                            <label style="font-size:11px; color:#64748b; font-weight:600; display:block; margin-bottom:4px;">Judul Kolom Pernyataan</label>
+                            <input type="text" class="form-input" id="fMatrixHeader" value="${this.esc(stmtHeader)}" placeholder="Statements / Pernyataan">
+                        </div>
+                        <div>
+                            <label style="font-size:11px; color:#64748b; font-weight:600; display:block; margin-bottom:4px;">Label Pilihan 1</label>
+                            <input type="text" class="form-input" id="fMatrixCol1" value="${this.esc(cols[0])}" placeholder="True / Benar" oninput="Exam.syncMatrixColSelects()">
+                        </div>
+                        <div>
+                            <label style="font-size:11px; color:#64748b; font-weight:600; display:block; margin-bottom:4px;">Label Pilihan 2</label>
+                            <input type="text" class="form-input" id="fMatrixCol2" value="${this.esc(cols[1])}" placeholder="False / Salah" oninput="Exam.syncMatrixColSelects()">
+                        </div>
+                    </div>
+                    <div style="font-size:12px; font-weight:600; color:#475569; margin-bottom:6px; display:grid; grid-template-columns:28px 1fr 130px 76px 32px; gap:8px; align-items:center;">
+                        <span>No</span>
+                        <span>Pernyataan</span>
+                        <span>Kunci</span>
+                        <span>Skor</span>
+                        <span></span>
+                    </div>
+                    <div id="fMatrixStatements">
+                        ${stmts.map((st, idx) => {
+                            const stId = String(st.id || (idx + 1));
+                            const keyVal = st.kunci || (kunci && typeof kunci === 'object' ? (kunci[stId] || cols[0]) : cols[0]);
+                            const scoreVal = st.score !== undefined ? st.score : 1;
+                            return `
+                                <div class="ex-matrix-row" style="display:grid; grid-template-columns:28px 1fr 130px 76px 32px; gap:8px; align-items:center; margin-bottom:8px;">
+                                    <span class="ex-matrix-num" style="font-weight:700; color:#475569; text-align:center;">${idx + 1}.</span>
+                                    <input type="text" class="form-input ex-matrix-text" value="${this.esc(st.text || st.teks || '')}" placeholder="Tulis pernyataan ke-${idx + 1}...">
+                                    <select class="form-select ex-matrix-kunci">
+                                        <option value="${this.esc(cols[0])}" ${String(keyVal).toLowerCase() === String(cols[0]).toLowerCase() ? 'selected' : ''}>${this.esc(cols[0])}</option>
+                                        <option value="${this.esc(cols[1])}" ${String(keyVal).toLowerCase() === String(cols[1]).toLowerCase() ? 'selected' : ''}>${this.esc(cols[1])}</option>
+                                    </select>
+                                    <input type="number" class="form-input ex-matrix-score" value="${scoreVal}" min="0" step="0.1" oninput="Exam.updateMatrixTotalBobot()">
+                                    <button type="button" class="ex-btn-icon danger" title="Hapus baris" onclick="$(this).closest('.ex-matrix-row').remove(); Exam.renumberMatrixRows(); Exam.updateMatrixTotalBobot();" style="width:30px;height:30px;">×</button>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="Exam.addMatrixStatementRow()" style="margin-top:4px;">+ Tambah Pernyataan</button>
+                </div>
+            `;
+            kunciHtml = `<div class="form-group"><span class="text-muted" style="font-size:0.83rem;">Kunci jawaban tiap pernyataan dipilih langsung pada kolom <strong>Kunci</strong> di tabel di atas. Total bobot dihitung otomatis dari jumlah skor pernyataan.</span></div>`;
+            const sumInit = stmts.reduce((acc, s) => acc + (parseFloat(s.score) || 0), 0);
+            $('#fSoalBobot').val(sumInit > 0 ? sumInit : 1).prop('disabled', true).attr('title', 'Bobot dihitung otomatis dari total skor pernyataan');
         } else if (tipe === 'menjodohkan') {
-            const pairs = opsi.length > 0 ? opsi : [{left:'',right:'', score:0},{left:'',right:'', score:0},{left:'',right:'', score:0}];
+            const pairs = (Array.isArray(opsi) && opsi.length > 0) ? opsi : [{left:'',right:'', score:0},{left:'',right:'', score:0},{left:'',right:'', score:0}];
             opsiHtml = `<div class="form-group"><label class="form-label">Pasangan (Kiri → Kanan)</label><div id="fMenjodohkanPairs">`;
             pairs.forEach((p, i) => {
                 const scoreValue = p.score !== undefined ? p.score : 0;
@@ -1208,12 +1469,65 @@ const Exam = {
             $('#fSoalBobot').prop('disabled', true).attr('title', 'Bobot dihitung otomatis dari total skor pasangan');
         }
 
-        if (tipe !== 'pilihan_banyak' && tipe !== 'menjodohkan') {
+        if (!['pilihan_banyak', 'menjodohkan', 'benar_salah_tabel'].includes(tipe)) {
             $('#fSoalBobot').prop('disabled', false).removeAttr('title');
         }
 
         $('#fSoalOpsiContainer').html(opsiHtml);
         $('#fSoalKunciContainer').html(kunciHtml);
+    },
+
+    applyMatrixPreset(header, col1, col2) {
+        $('#fMatrixHeader').val(header);
+        $('#fMatrixCol1').val(col1);
+        $('#fMatrixCol2').val(col2);
+        this.syncMatrixColSelects();
+    },
+
+    syncMatrixColSelects() {
+        const c1 = ($('#fMatrixCol1').val() || '').trim() || 'Benar';
+        const c2 = ($('#fMatrixCol2').val() || '').trim() || 'Salah';
+        $('#fMatrixStatements .ex-matrix-row').each(function() {
+            const $sel = $(this).find('.ex-matrix-kunci');
+            const prevIdx = $sel.prop('selectedIndex') === 1 ? 1 : 0;
+            $sel.html(`<option value="${Exam.esc(c1)}">${Exam.esc(c1)}</option><option value="${Exam.esc(c2)}">${Exam.esc(c2)}</option>`);
+            $sel.prop('selectedIndex', prevIdx);
+        });
+    },
+
+    renumberMatrixRows() {
+        $('#fMatrixStatements .ex-matrix-row').each(function(idx) {
+            $(this).find('.ex-matrix-num').text((idx + 1) + '.');
+        });
+    },
+
+    updateMatrixTotalBobot() {
+        let total = 0;
+        $('#fMatrixStatements .ex-matrix-score').each(function() {
+            total += Math.max(0, parseFloat($(this).val()) || 0);
+        });
+        if (total > 0) {
+            $('#fSoalBobot').val(Math.round(total * 100) / 100);
+        }
+    },
+
+    addMatrixStatementRow() {
+        const idx = $('#fMatrixStatements .ex-matrix-row').length + 1;
+        const c1 = ($('#fMatrixCol1').val() || '').trim() || 'Benar';
+        const c2 = ($('#fMatrixCol2').val() || '').trim() || 'Salah';
+        $('#fMatrixStatements').append(`
+            <div class="ex-matrix-row" style="display:grid; grid-template-columns:28px 1fr 130px 76px 32px; gap:8px; align-items:center; margin-bottom:8px;">
+                <span class="ex-matrix-num" style="font-weight:700; color:#475569; text-align:center;">${idx}.</span>
+                <input type="text" class="form-input ex-matrix-text" placeholder="Tulis pernyataan ke-${idx}...">
+                <select class="form-select ex-matrix-kunci">
+                    <option value="${this.esc(c1)}">${this.esc(c1)}</option>
+                    <option value="${this.esc(c2)}">${this.esc(c2)}</option>
+                </select>
+                <input type="number" class="form-input ex-matrix-score" value="1" min="0" step="0.1" oninput="Exam.updateMatrixTotalBobot()">
+                <button type="button" class="ex-btn-icon danger" title="Hapus baris" onclick="$(this).closest('.ex-matrix-row').remove(); Exam.renumberMatrixRows(); Exam.updateMatrixTotalBobot();" style="width:30px;height:30px;">×</button>
+            </div>
+        `);
+        this.updateMatrixTotalBobot();
     },
 
     addPairRow() {
@@ -1288,10 +1602,45 @@ const Exam = {
             } else {
                 opsi = [{label:'True',text:'True'},{label:'False',text:'False'}];
             }
-        } else if (tipe === 'jawaban_singkat') {
+        } else if (tipe === 'jawaban_singkat' || tipe === 'esai') {
             kunci_jawaban = $('#fSoalKunci').val().trim();
-        } else if (tipe === 'esai') {
+            opsi = $('#fSoalAllowVoice').is(':checked') ? { allow_voice: true } : [];
+        } else if (tipe === 'jawaban_suara') {
             kunci_jawaban = $('#fSoalKunci').val().trim();
+            opsi = { allow_voice: true, voice_only: true };
+        } else if (tipe === 'benar_salah_tabel') {
+            const stmtHeader = ($('#fMatrixHeader').val() || '').trim() || 'Pernyataan';
+            const col1 = ($('#fMatrixCol1').val() || '').trim() || 'Benar';
+            const col2 = ($('#fMatrixCol2').val() || '').trim() || 'Salah';
+            if (col1.toLowerCase() === col2.toLowerCase()) {
+                EModal.toast({type:'error', title:'Label Pilihan 1 dan Pilihan 2 tidak boleh sama'});
+                return null;
+            }
+            const pernyataan = [];
+            const kunciMap = {};
+            let totalScore = 0;
+            $('#fMatrixStatements .ex-matrix-row').each(function() {
+                const text = $(this).find('.ex-matrix-text').val().trim();
+                const selKunci = ($(this).find('.ex-matrix-kunci').val() || col1).trim();
+                const score = Math.max(0, parseFloat($(this).find('.ex-matrix-score').val()) || 0);
+                if (text) {
+                    const rowId = String(pernyataan.length + 1);
+                    pernyataan.push({ id: rowId, text, kunci: selKunci, score });
+                    kunciMap[rowId] = selKunci;
+                    totalScore += score;
+                }
+            });
+            if (pernyataan.length < 1) {
+                EModal.toast({type:'error', title:'Minimal 1 pernyataan harus diisi'});
+                return null;
+            }
+            opsi = {
+                statement_header: stmtHeader,
+                kolom: [col1, col2],
+                pernyataan
+            };
+            kunci_jawaban = kunciMap;
+            bobot = totalScore > 0 ? totalScore : bobot;
         } else if (tipe === 'menjodohkan') {
             opsi = [];
             let totalScore = 0;
@@ -1882,8 +2231,20 @@ const Exam = {
         });
     },
 
-    detailLaporan(ujianId, judul) {
-        this.navigate('laporan', { id: ujianId, judul: judul });
+    detailLaporan(ujianId, judul, opts = {}) {
+        const cleanId = parseInt(ujianId, 10) || ujianId;
+        this.state.params = { id: cleanId, judul: judul || '' };
+        this.state.currentRoute = 'laporan';
+        $('.ex-nav-item').removeClass('active');
+        $(`.ex-nav-item[data-route="laporan"]`).addClass('active');
+        $('#pageTitle').text('Laporan & Hasil Ujian');
+        $('#breadcrumbCurrent').text('Laporan & Hasil Ujian');
+        if (!opts.skipNavigate && cleanId) {
+            const targetHash = '#/laporan/' + cleanId;
+            if (window.location.hash !== targetHash && window.history && typeof window.history.replaceState === 'function') {
+                window.history.replaceState(null, '', targetHash);
+            }
+        }
         const $c = $('#mainContent');
         $c.html('<div style="text-align:center;padding:60px;"><div class="loading-spinner"></div></div>');
         
@@ -2206,11 +2567,23 @@ const Exam = {
 
                     const currentVal = item.skor !== null ? item.skor : '';
 
+                    const tipeLabelText = item.tipe_soal === 'jawaban_suara'
+                        ? 'Rekam Suara (Audio)'
+                        : ((item.tipe_soal === 'esai' || item.tipe_soal === 'essai') ? 'Esai / Uraian' : 'Jawaban Singkat');
+                    const textAnswerBlock = (item.tipe_soal === 'jawaban_suara' && !item.jawaban)
+                        ? ''
+                        : `
+                        <!-- Jawaban Siswa -->
+                        <div style="background:#eff6ff; border-left:3px solid #2563eb; padding:12px; border-radius:4px; margin-bottom:12px;">
+                            <div style="font-weight:600; color:#1e40af; margin-bottom:4px; font-size:12px;">✏️ Jawaban Teks Siswa:</div>
+                            <div style="color:#1e293b; font-size:14px; white-space:pre-wrap; word-break:break-word;">${item.jawaban ? this.esc(item.jawaban) : '<em style="color:#94a3b8;">(Siswa tidak mengisi jawaban teks)</em>'}</div>
+                        </div>`;
+
                     return `
                     <div class="koreksi-item-card" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:18px; margin-bottom:20px; box-shadow:0 1px 3px rgba(0,0,0,0.05);">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #f1f5f9; padding-bottom:8px;">
                             <span style="font-weight:700; font-size:14px; color:#1e293b;">
-                                Soal #${item.urutan || (idx+1)} <span class="ex-badge ex-badge-blue" style="font-size:11px; margin-left:6px;">${item.tipe_soal === 'esai' ? 'Esai / Uraian' : 'Jawaban Singkat'}</span>
+                                Soal #${item.urutan || (idx+1)} <span class="ex-badge ex-badge-blue" style="font-size:11px; margin-left:6px;">${tipeLabelText}</span>
                             </span>
                             <span style="font-size:12px; font-weight:600; color:#475569; background:#f1f5f9; padding:3px 8px; border-radius:6px;">
                                 Bobot Maks: <strong>${item.bobot}</strong>
@@ -2229,11 +2602,7 @@ const Exam = {
                             <div style="color:#334155;">${item.kunci_jawaban ? this.esc(item.kunci_jawaban) : '<em style="color:#94a3b8;">Tidak ada kunci/rubrik khusus</em>'}</div>
                         </div>
 
-                        <!-- Jawaban Siswa -->
-                        <div style="background:#eff6ff; border-left:3px solid #2563eb; padding:12px; border-radius:4px; margin-bottom:12px;">
-                            <div style="font-weight:600; color:#1e40af; margin-bottom:4px; font-size:12px;">✏️ Jawaban Teks Siswa:</div>
-                            <div style="color:#1e293b; font-size:14px; white-space:pre-wrap; word-break:break-word;">${item.jawaban ? this.esc(item.jawaban) : '<em style="color:#94a3b8;">(Siswa tidak mengisi jawaban teks)</em>'}</div>
-                        </div>
+                        ${textAnswerBlock}
 
                         ${voiceHtml}
                         ${aiFeedbackHtml}
@@ -2278,15 +2647,29 @@ const Exam = {
                         <table style="width:100%; border-collapse:collapse;">
                             <thead><tr style="border-bottom:1px solid #cbd5e1; text-align:left;"><th style="padding:4px 8px;">No</th><th style="padding:4px 8px;">Pertanyaan</th><th style="padding:4px 8px;">Kunci</th><th style="padding:4px 8px;">Jawaban Siswa</th><th style="padding:4px 8px;">Skor</th></tr></thead>
                             <tbody>
-                                ${soalPg.map((p, pidx) => `
+                                ${soalPg.map((p, pidx) => {
+                                    const fmtVal = (raw) => {
+                                        if (!raw) return '-';
+                                        if (p.tipe_soal === 'benar_salah_tabel') {
+                                            try {
+                                                const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                                                if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+                                                    return Object.keys(obj).map(k => `${k}:${obj[k]}`).join(', ') || '-';
+                                                }
+                                            } catch(e) {}
+                                        }
+                                        return String(raw);
+                                    };
+                                    const plainQ = $('<div>').html(p.pertanyaan || '').text().trim();
+                                    return `
                                     <tr style="border-bottom:1px solid #f1f5f9;">
                                         <td style="padding:6px 8px;">${p.urutan || (pidx+1)}</td>
-                                        <td style="padding:6px 8px;">${this.esc(p.pertanyaan.substring(0, 60))}...</td>
-                                        <td style="padding:6px 8px;"><span class="ex-badge ex-badge-green" style="font-size:10px;">${this.esc(p.kunci_jawaban || '-')}</span></td>
-                                        <td style="padding:6px 8px;"><span class="ex-badge ${p.skor > 0 ? 'ex-badge-green' : 'ex-badge-red'}" style="font-size:10px;">${this.esc(p.jawaban || '-')}</span></td>
+                                        <td style="padding:6px 8px;">${this.esc(plainQ.substring(0, 60))}${plainQ.length > 60 ? '...' : ''}</td>
+                                        <td style="padding:6px 8px;"><span class="ex-badge ex-badge-green" style="font-size:10px;">${this.esc(fmtVal(p.kunci_jawaban))}</span></td>
+                                        <td style="padding:6px 8px;"><span class="ex-badge ${p.skor > 0 ? 'ex-badge-green' : 'ex-badge-red'}" style="font-size:10px;">${this.esc(fmtVal(p.jawaban))}</span></td>
                                         <td style="padding:6px 8px; font-weight:bold;">${p.skor}/${p.bobot}</td>
-                                    </tr>
-                                `).join('')}
+                                    </tr>`;
+                                }).join('')}
                             </tbody>
                         </table>
                     </div>
@@ -2318,6 +2701,7 @@ const Exam = {
                         <div style="text-align:center;">
                             <div style="font-size:10px; color:#64748b; font-weight:600; text-transform:uppercase;">Nilai Akhir (0-100)</div>
                             <div style="font-size:18px; font-weight:900; color:#16a34a;"><span id="koreksiLiveTotal">${sesi.nilai_akhir !== null ? sesi.nilai_akhir : 0}</span></div>
+                            <div style="font-size:10px; color:#64748b;">(${summary.skor_pg || 0} + Uraian) / ${summary.total_bobot || 0} × 100</div>
                         </div>
                     </div>
                 </div>
@@ -2396,19 +2780,26 @@ const Exam = {
                 },
                 onConfirm: () => {
                     const $overlay = $(modalOverlay);
+                    const $fields = $overlay.find('.koreksi-skor-field');
+                    if ($fields.length === 0) {
+                        EModal.close(modalOverlay);
+                        return false;
+                    }
                     const scores = [];
                     let hasEmpty = false;
 
-                    $overlay.find('.koreksi-skor-field').each(function() {
+                    $fields.each(function() {
                         const $inp = $(this);
-                        const jId = parseInt($inp.data('jawaban-id'));
-                        const valStr = $inp.val();
-                        if (valStr === '' || isNaN(parseFloat(valStr))) {
+                        const jId = parseInt($inp.data('jawaban-id'), 10);
+                        const rawStr = String($inp.val() ?? '').trim().replace(',', '.');
+                        const parsed = parseFloat(rawStr);
+                        if (rawStr === '' || isNaN(parsed)) {
                             hasEmpty = true;
                             $inp.focus().css('border-color', '#ef4444');
                             return false;
                         }
-                        const scoreVal = parseFloat(valStr);
+                        const bobot = parseFloat($inp.data('bobot'));
+                        const scoreVal = (!isNaN(bobot) && bobot > 0) ? Math.max(0, Math.min(bobot, parsed)) : Math.max(0, parsed);
                         const catatanVal = $overlay.find(`.koreksi-catatan-field[data-jawaban-id="${jId}"]`).val() || '';
                         scores.push({
                             jawaban_id: jId,
@@ -2422,6 +2813,8 @@ const Exam = {
                         return false;
                     }
 
+                    const targetUjianId = sesi.ujian_id || this.state.params.id || (this._currentLaporan && this._currentLaporan.ujianId);
+                    const targetJudul = this.state.params.judul || (this._currentLaporan && this._currentLaporan.judul) || sesi.judul_ujian || '';
                     const saveLoader = EModal.loading('Menyimpan skor...');
                     this.api('koreksi.php?action=simpan_koreksi_manual', {
                         method: 'POST',
@@ -2431,17 +2824,18 @@ const Exam = {
                         }
                     }).then(res => {
                         EModal.close(saveLoader);
-                        if (res.success) {
+                        if (res && res.success) {
                             EModal.close(modalOverlay);
                             EModal.toast({ type: 'success', title: 'Skoring Berhasil Disimpan', message: `Nilai akhir siswa: ${res.data.nilai_akhir}` });
-                            // Refresh detail laporan
-                            this.detailLaporan(this.state.params.id, this.state.params.judul || '');
+                            if (targetUjianId) {
+                                this.detailLaporan(targetUjianId, targetJudul, { skipNavigate: true });
+                            }
                         } else {
-                            EModal.alert('Gagal Menyimpan', res.message || 'Terjadi kesalahan server');
+                            EModal.alert('Gagal Menyimpan', (res && res.message) ? res.message : 'Terjadi kesalahan server');
                         }
-                    }).catch(err => {
+                    }).catch(xhr => {
                         EModal.close(saveLoader);
-                        EModal.alert('Error', 'Gagal menghubungi server');
+                        EModal.alert('Gagal Menyimpan', this.extractAjaxError(xhr, 'Gagal menghubungi server'));
                     });
 
                     return false; // prevent premature close

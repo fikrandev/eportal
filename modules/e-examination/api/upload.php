@@ -23,7 +23,7 @@ function exam_media_spec($mediaType) {
         ];
     }
     return [
-        'allowed'   => ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+        'allowed'   => ['jpg', 'jpeg', 'jfif', 'png', 'gif', 'webp', 'bmp', 'avif'],
         'max_size'  => 10 * 1024 * 1024, // 10 MB
         'dir'       => __DIR__ . '/../uploads/images/',
         'rel_dir'   => 'uploads/images/'
@@ -95,9 +95,17 @@ function exam_validate_media_file($filePath, $mediaType) {
             throw new Exception('Isi file audio tidak valid (' . $detectedMime . '). Pastikan file benar-benar file musik/audio.', 400);
         }
     } else {
-        $allowedImageMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
-        if (!$detectedMime || !in_array($detectedMime, $allowedImageMimes, true) || !@getimagesize($filePath)) {
-            throw new Exception('File bukan gambar valid (JPG, PNG, GIF, WebP).', 400);
+        $allowedImageMimes = [
+            'image/jpeg', 'image/pjpeg', 'image/png', 'image/x-png',
+            'image/gif', 'image/webp', 'image/bmp', 'image/x-ms-bmp', 'image/avif'
+        ];
+        $imgInfo = @getimagesize($filePath);
+        if (!$imgInfo || empty($imgInfo[0]) || empty($imgInfo[1])) {
+            throw new Exception('File bukan gambar valid (JPG, PNG, GIF, WebP, BMP).', 400);
+        }
+        $imgMime = strtolower((string)($imgInfo['mime'] ?? $detectedMime ?? ''));
+        if ($imgMime !== '' && !in_array($imgMime, $allowedImageMimes, true) && strpos($imgMime, 'image/') !== 0) {
+            throw new Exception('Format gambar tidak didukung (' . $imgMime . '). Gunakan JPG, PNG, GIF, atau WebP.', 400);
         }
     }
 }
@@ -184,7 +192,7 @@ try {
             }
         }
 
-        $userId = (int)($user['id'] ?? 0);
+        $userId = (int)($user['user_id'] ?? $user['id'] ?? 0);
         $partFile = $chunkDir . 'u' . $userId . '_' . $uploadId . '.part';
 
         $chunkData = @file_get_contents($_FILES['chunk']['tmp_name']);
@@ -278,6 +286,24 @@ try {
     $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
     $mediaType = ($action === 'audio') ? 'audio' : 'image';
     $spec = exam_media_spec($mediaType);
+
+    if ($mediaType === 'image' && ($ext === '' || $ext === 'blob')) {
+        $mimeType = strtolower((string)($file['type'] ?? ''));
+        $mimeExtMap = [
+            'image/png' => 'png', 'image/x-png' => 'png',
+            'image/jpeg' => 'jpg', 'image/pjpeg' => 'jpg',
+            'image/gif' => 'gif', 'image/webp' => 'webp',
+            'image/bmp' => 'bmp', 'image/x-ms-bmp' => 'bmp', 'image/avif' => 'avif'
+        ];
+        if (isset($mimeExtMap[$mimeType])) {
+            $ext = $mimeExtMap[$mimeType];
+        } else {
+            $gi = @getimagesize($file['tmp_name']);
+            if ($gi && isset($gi['mime']) && isset($mimeExtMap[strtolower($gi['mime'])])) {
+                $ext = $mimeExtMap[strtolower($gi['mime'])];
+            }
+        }
+    }
 
     if (!in_array($ext, $spec['allowed'], true)) {
         throw new Exception('Tipe file .' . $ext . ' tidak diizinkan. Gunakan format: ' . implode(', ', $spec['allowed']), 400);

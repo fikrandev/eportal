@@ -10910,12 +10910,17 @@ title: 'Gagal Mengunci',
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px">
                             <div id="dokumenAdminSummary" style="font-size:0.85rem;color:var(--text-muted,#64748b)">Memuat ringkasan...</div>
                             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-                                <div style="width:190px;min-width:160px">
+                                <div style="width:200px;min-width:160px">
+                                    <select class="form-select-acad" id="dokFilterGuru" style="padding:7px 12px;font-size:13px;height:38px;border-radius:6px">
+                                        <option value="">Semua Guru</option>
+                                    </select>
+                                </div>
+                                <div style="width:185px;min-width:155px">
                                     <select class="form-select-acad" id="dokFilterTipe" style="padding:7px 12px;font-size:13px;height:38px;border-radius:6px">
                                         <option value="">Semua Jenis Perangkat</option>
                                     </select>
                                 </div>
-                                <div style="width:150px;min-width:130px">
+                                <div style="width:145px;min-width:125px">
                                     <select class="form-select-acad" id="dokFilterStatus" style="padding:7px 12px;font-size:13px;height:38px;border-radius:6px">
                                         <option value="">Semua Status</option>
                                         <option value="pending">⏳ Pending</option>
@@ -10923,9 +10928,10 @@ title: 'Gagal Mengunci',
                                         <option value="rejected">❌ Ditolak</option>
                                     </select>
                                 </div>
-                                <div style="width:220px;min-width:170px">
-                                    <input type="text" class="form-input-acad" id="dokSearchInput" placeholder="Cari judul / guru..." style="padding:7px 12px;font-size:13px;height:38px;border-radius:6px">
+                                <div style="width:230px;min-width:180px">
+                                    <input type="text" class="form-input-acad" id="dokSearchInput" placeholder="Cari nama guru / judul..." style="padding:7px 12px;font-size:13px;height:38px;border-radius:6px">
                                 </div>
+                                <button type="button" id="dokFilterResetBtn" class="btn-acad btn-acad-outline" style="display:none;padding:7px 12px;font-size:12.5px;height:38px;border-radius:6px" onclick="Curriculum.resetDokumenAdminFilters()">Reset</button>
                             </div>
                         </div>
                         <div id="dokumenAdminTable">
@@ -10936,7 +10942,12 @@ title: 'Gagal Mengunci',
             `);
             this._loadDokumenAdmin();
             this._populateDokumenTypeFilter('#dokFilterTipe');
-            $('#dokFilterTipe, #dokFilterStatus, #dokSearchInput').on('input change', () => this._renderDokumenAdminTable());
+            $('#dokFilterGuru, #dokFilterTipe, #dokFilterStatus, #dokSearchInput').on('input change', () => this._renderDokumenAdminTable());
+            $('#dokumenAdminTable').off('click.filterGuru').on('click.filterGuru', '.dok-filter-guru-link', function() {
+                const name = $(this).attr('data-guru') || '';
+                const $sel = $('#dokFilterGuru');
+                $sel.val($sel.val() === name ? '' : name).trigger('change');
+            });
         } else if (isTeacher) {
             // ========== GURU VIEW: Card-based with upload ==========
             $content.html(`
@@ -11131,22 +11142,55 @@ title: 'Gagal Mengunci',
         this.api('documents.php?action=list').done(res => {
             if (!res.success) { $('#dokumenAdminTable').html('<div style="text-align:center;padding:40px;color:#94a3b8">Gagal memuat data.</div>'); return; }
             this._dokumenAdminCache = Array.isArray(res.data) ? res.data : [];
+            this._populateDokumenGuruFilter();
             this._renderDokumenAdminTable();
         });
     },
 
+    _populateDokumenGuruFilter() {
+        const $sel = $('#dokFilterGuru');
+        if (!$sel.length) return;
+        const prev = $sel.val() || '';
+        const names = Array.from(new Set(
+            (this._dokumenAdminCache || [])
+                .map(d => String(d.nama_guru || '').trim())
+                .filter(Boolean)
+        )).sort((a, b) => a.localeCompare(b, 'id'));
+        let html = '<option value="">Semua Guru</option>';
+        names.forEach(name => {
+            html += `<option value="${this.escapeHtml(name)}">${this.escapeHtml(name)}</option>`;
+        });
+        $sel.html(html);
+        if (prev && names.includes(prev)) {
+            $sel.val(prev);
+        }
+    },
+
+    resetDokumenAdminFilters() {
+        $('#dokFilterGuru').val('');
+        $('#dokFilterTipe').val('');
+        $('#dokFilterStatus').val('');
+        $('#dokSearchInput').val('');
+        this._renderDokumenAdminTable();
+    },
+
     _renderDokumenAdminTable() {
         const data = this._dokumenAdminCache || [];
+        const filterGuru = ($('#dokFilterGuru').val() || '').trim().toLowerCase();
         const filterStatus = ($('#dokFilterStatus').val() || '').toLowerCase();
         const filterTipe = ($('#dokFilterTipe').val() || '').trim().toLowerCase();
         const searchQuery = ($('#dokSearchInput').val() || '').trim().toLowerCase();
+        const searchTokens = searchQuery ? searchQuery.split(/\s+/).filter(Boolean) : [];
+
+        $('#dokFilterResetBtn').toggle(Boolean(filterGuru || filterStatus || filterTipe || searchQuery));
 
         const filtered = data.filter(d => {
+            if (filterGuru && String(d.nama_guru || '').trim().toLowerCase() !== filterGuru) return false;
             if (filterStatus && (d.status || '').toLowerCase() !== filterStatus) return false;
             if (filterTipe && (d.tipe_dokumen || '').trim().toLowerCase() !== filterTipe) return false;
-            if (searchQuery) {
+            if (searchTokens.length > 0) {
                 const haystack = [d.judul, d.nama_guru, d.tipe_dokumen].filter(Boolean).join(' ').toLowerCase();
-                if (!haystack.includes(searchQuery)) return false;
+                if (!searchTokens.every(tok => haystack.includes(tok))) return false;
             }
             return true;
         });
@@ -11194,7 +11238,7 @@ title: 'Gagal Mengunci',
             return `<tr>
                 <td>${i + 1}</td>
                 <td>${(d.created_at||'').split(' ')[0]}</td>
-                <td>${this.escapeHtml(d.nama_guru || '-')}</td>
+                <td><a href="javascript:void(0)" class="dok-filter-guru-link" data-guru="${this.escapeHtml(d.nama_guru || '')}" title="Klik untuk filter dokumen guru ini" style="color:var(--text-color,#1e293b);font-weight:500;text-decoration:none;border-bottom:1px dashed #cbd5e1;">${this.escapeHtml(d.nama_guru || '-')}</a></td>
                 <td><strong>${this.escapeHtml(d.judul)}</strong>${catatan}</td>
                 <td>${this.escapeHtml(d.tipe_dokumen)}</td>
                 <td><span class="badge ${statusBadge}">${statusText}</span></td>
@@ -11243,8 +11287,8 @@ title: 'Gagal Mengunci',
                     </select>
                 </div>
                 <div class="form-group-acad mb-3">
-                    <label class="form-label-acad">File (PDF/Word/Excel/PPT/ZIP, maks 10MB)</label>
-                    <input type="file" class="form-input-acad" id="dokumenFile" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip">
+                    <label class="form-label-acad">File (Hanya PDF, maks 10MB)</label>
+                    <input type="file" class="form-input-acad" id="dokumenFile" accept=".pdf,application/pdf">
                 </div>
                 <div style="font-size:12px;color:var(--text-muted,#94a3b8);background:#f8fafc;padding:10px;border-radius:6px;border:1px solid #e2e8f0">
                     <strong>ℹ️ Info:</strong> Dokumen yang diunggah akan menunggu persetujuan admin kurikulum sebelum dianggap valid.
@@ -11279,8 +11323,8 @@ title: 'Gagal Mengunci',
                     </select>
                 </div>
                 <div class="form-group-acad mb-3">
-                    <label class="form-label-acad">File (PDF/Word/Excel/PPT/ZIP, maks 10MB)</label>
-                    <input type="file" class="form-input-acad" id="dokumenFile" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip">
+                    <label class="form-label-acad">File (Hanya PDF, maks 10MB)</label>
+                    <input type="file" class="form-input-acad" id="dokumenFile" accept=".pdf,application/pdf">
                 </div>
                 <div style="font-size:12px;color:var(--text-muted,#94a3b8);background:#f8fafc;padding:10px;border-radius:6px;border:1px solid #e2e8f0">
                     <strong>ℹ️ Info:</strong> Dokumen yang diunggah akan menunggu persetujuan admin kurikulum sebelum dianggap valid.
@@ -11303,7 +11347,18 @@ title: 'Gagal Mengunci',
         const fileInput = document.getElementById('dokumenFile');
         
         if (!judul || !tipe || fileInput.files.length === 0) {
-            this.toast('Gagal', 'Judul, Tipe, dan File wajib diisi!', 'error');
+            this.toast('Gagal', 'Judul, Tipe, dan File PDF wajib diisi!', 'error');
+            return;
+        }
+        const selectedFile = fileInput.files[0];
+        if (!selectedFile.name.toLowerCase().endsWith('.pdf')) {
+            fileInput.value = '';
+            this.toast('Gagal', 'Hanya file PDF yang diperbolehkan untuk diunggah.', 'error');
+            return;
+        }
+        if (selectedFile.size > 10 * 1024 * 1024) {
+            fileInput.value = '';
+            this.toast('Gagal', 'Ukuran file maksimal 10MB.', 'error');
             return;
         }
 

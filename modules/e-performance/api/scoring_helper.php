@@ -1812,3 +1812,87 @@ if (!function_exists('formatPerfNumber')) {
         return $formatted;
     }
 }
+
+if (!function_exists('perfComputeEvaluatorProgressStats')) {
+    /**
+     * Compute exact (answered, total, percentage) for one evaluator in a period
+     * using perfGetInstrumenForTarget() and distinct (dinilai_ptk_id, instrumen_id) answers.
+     * Guarantees 0 <= answered <= total and 0 <= percentage <= 100.
+     *
+     * @param array<int, array{target_id:int, mode:string, jenis_ptk:string, jabatan?:string}> $targetSpecs
+     * @param array<int, array<string, bool>> $ansSetByPenilai Map [penilai_user_id => ["targetId_instrumenId" => true]]
+     */
+    function perfComputeEvaluatorProgressStats(
+        $db,
+        int $periodeId,
+        string $raterTupoksi,
+        int $penilaiUserId,
+        array $targetSpecs,
+        array $ansSetByPenilai,
+        array &$qIdCache,
+        ?array $allPeriodInstrumen = null
+    ): array {
+        if ($allPeriodInstrumen === null) {
+            $allPeriodInstrumen = perfLoadPeriodInstrumen($db, $periodeId);
+        }
+
+        $seenTargets = [];
+        $totalExpected = 0;
+        $answered = 0;
+        $ansSet = $penilaiUserId > 0 ? ($ansSetByPenilai[$penilaiUserId] ?? []) : [];
+
+        foreach ($targetSpecs as $spec) {
+            $targetId = (int)($spec['target_id'] ?? 0);
+            $mode = trim((string)($spec['mode'] ?? ''));
+            if ($targetId <= 0 || $mode === '') {
+                continue;
+            }
+            $dedupKey = $mode . '_' . $targetId;
+            if (isset($seenTargets[$dedupKey])) {
+                continue;
+            }
+            $seenTargets[$dedupKey] = true;
+
+            $tJenis = trim((string)($spec['jenis_ptk'] ?? 'Guru')) ?: 'Guru';
+            $tJab = trim((string)($spec['jabatan'] ?? ''));
+            $cacheKey = $mode . '|' . strtolower($tJenis) . '|' . strtolower($tJab) . '|' . strtolower(trim($raterTupoksi));
+
+            if (!isset($qIdCache[$cacheKey])) {
+                $qs = perfGetInstrumenForTarget(
+                    $db,
+                    $periodeId,
+                    $mode,
+                    ['jenis_ptk' => $tJenis, 'jabatan' => $tJab],
+                    $raterTupoksi,
+                    $allPeriodInstrumen
+                );
+                $qIdCache[$cacheKey] = array_values(array_unique(array_map(fn($q) => (int)$q['instrumen_id'], $qs)));
+            }
+
+            $qIds = $qIdCache[$cacheKey];
+            $totalExpected += count($qIds);
+
+            if (!empty($ansSet)) {
+                foreach ($qIds as $qId) {
+                    if (isset($ansSet[$targetId . '_' . $qId])) {
+                        $answered++;
+                    }
+                }
+            }
+        }
+
+        if ($totalExpected <= 0) {
+            return ['answered' => 0, 'total' => 0, 'percentage' => 0];
+        }
+
+        $answered = min($answered, $totalExpected);
+        $pct = min(100, (int)round(($answered / $totalExpected) * 100));
+
+        return [
+            'answered' => $answered,
+            'total' => $totalExpected,
+            'percentage' => $pct,
+        ];
+    }
+}
+

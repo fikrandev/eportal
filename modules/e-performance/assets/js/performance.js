@@ -2886,11 +2886,11 @@ const Perf = {
         const isLocked = this.isPeriodeLocked(activePid);
         let html = '<table class="pf-table"><thead><tr><th width="40">No</th><th>Nama Penilai</th><th width="150">Role</th><th width="250">Progress</th><th width="80" style="text-align:right">Aksi</th></tr></thead><tbody>';
         filtered.forEach((r, i) => {
-            const pct = r.percentage;
+            const pct = Math.min(100, Math.max(0, parseFloat(r.percentage || 0)));
             let colorClass = 'pf-badge-gray';
             let barColor = '#9CA3AF';
             if (pct > 0 && pct < 100) { colorClass = 'pf-badge-blue'; barColor = '#3B82F6'; }
-            if (pct === 100) { colorClass = 'pf-badge-green'; barColor = '#10B981'; }
+            if (pct >= 100) { colorClass = 'pf-badge-green'; barColor = '#10B981'; }
 
             const barHtml = `
                 <div style="display:flex; align-items:center; gap:10px;">

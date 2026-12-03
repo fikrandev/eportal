@@ -4,6 +4,7 @@
  * CRUD: Mapel, Bank Soal, Soal, Import
  */
 require_once __DIR__ . '/config_exam.php';
+require_once __DIR__ . '/../../../api/migration_helper.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 
@@ -240,6 +241,9 @@ try {
                 throw new Exception('Data soal tidak lengkap', 400);
             }
             exam_require_bank_access($bank_id, $user);
+            if (in_array($tipe, ['benar_salah_tabel', 'jawaban_suara'], true) && function_exists('mig_ensure_exam_matrix_enum')) {
+                mig_ensure_exam_matrix_enum(db());
+            }
 
             $opsi = isset($data['opsi']) ? json_encode($data['opsi'], JSON_UNESCAPED_UNICODE) : null;
             $kunci = isset($data['kunci_jawaban']) ? json_encode($data['kunci_jawaban'], JSON_UNESCAPED_UNICODE) : null;
@@ -276,12 +280,16 @@ try {
             $id = (int)($data['id'] ?? 0);
             if (!$id) throw new Exception('ID tidak valid', 400);
 
-            // Fetch existing question to inspect bank ownership and old media files
-            $stmtOld = db()->prepare("SELECT bank_soal_id, gambar, audio FROM exam_soal WHERE id = ?");
+            // Fetch existing question to inspect bank ownership, order, and old media files
+            $stmtOld = db()->prepare("SELECT bank_soal_id, gambar, audio, urutan FROM exam_soal WHERE id = ?");
             $stmtOld->execute([$id]);
             $oldSoal = $stmtOld->fetch();
             if (!$oldSoal) throw new Exception('Soal tidak ditemukan', 404);
             exam_require_bank_access((int)$oldSoal['bank_soal_id'], $user);
+            $updTipe = $data['tipe_soal'] ?? 'pilihan_satu';
+            if (in_array($updTipe, ['benar_salah_tabel', 'jawaban_suara'], true) && function_exists('mig_ensure_exam_matrix_enum')) {
+                mig_ensure_exam_matrix_enum(db());
+            }
 
             $opsi = isset($data['opsi']) ? json_encode($data['opsi'], JSON_UNESCAPED_UNICODE) : null;
             $kunci = isset($data['kunci_jawaban']) ? json_encode($data['kunci_jawaban'], JSON_UNESCAPED_UNICODE) : null;
@@ -302,21 +310,34 @@ try {
                 $newAudio = !empty($data['delete_audio']) ? null : ($oldSoal['audio'] ?? null);
             }
 
-            // Unlink old gambar if removed or replaced
+            // Unlink old gambar if removed or replaced and not shared by another duplicated soal
             if ($oldSoal && !empty($oldSoal['gambar']) && $oldSoal['gambar'] !== $newGambar) {
-                $cleanPath = ltrim(str_replace(['..', '\\'], ['', '/'], (string)$oldSoal['gambar']), '/');
-                if ($cleanPath !== '') {
-                    safe_unlink_in_dir('modules/e-examination/' . $cleanPath, 'modules/e-examination/uploads');
+                $stmtRefImg = db()->prepare("SELECT COUNT(*) FROM exam_soal WHERE status = 1 AND id != ? AND gambar = ?");
+                $stmtRefImg->execute([$id, $oldSoal['gambar']]);
+                if ((int)$stmtRefImg->fetchColumn() === 0) {
+                    $cleanPath = ltrim(str_replace(['..', '\\'], ['', '/'], (string)$oldSoal['gambar']), '/');
+                    if ($cleanPath !== '') {
+                        safe_unlink_in_dir('modules/e-examination/' . $cleanPath, 'modules/e-examination/uploads');
+                    }
                 }
             }
 
-            // Unlink old audio if removed or replaced
+            // Unlink old audio if removed or replaced and not shared by another duplicated soal
             if ($oldSoal && !empty($oldSoal['audio']) && $oldSoal['audio'] !== $newAudio) {
-                $cleanPath = ltrim(str_replace(['..', '\\'], ['', '/'], (string)$oldSoal['audio']), '/');
-                if ($cleanPath !== '') {
-                    safe_unlink_in_dir('modules/e-examination/' . $cleanPath, 'modules/e-examination/uploads');
+                $stmtRefAud = db()->prepare("SELECT COUNT(*) FROM exam_soal WHERE status = 1 AND id != ? AND audio = ?");
+                $stmtRefAud->execute([$id, $oldSoal['audio']]);
+                if ((int)$stmtRefAud->fetchColumn() === 0) {
+                    $cleanPath = ltrim(str_replace(['..', '\\'], ['', '/'], (string)$oldSoal['audio']), '/');
+                    if ($cleanPath !== '') {
+                        safe_unlink_in_dir('modules/e-examination/' . $cleanPath, 'modules/e-examination/uploads');
+                    }
                 }
             }
+
+            // Preserve existing order unless a positive urutan is explicitly provided
+            $preservedUrutan = (isset($data['urutan']) && (int)$data['urutan'] > 0)
+                ? (int)$data['urutan']
+                : (int)($oldSoal['urutan'] ?? 0);
 
             $stmt = db()->prepare("
                 UPDATE exam_soal SET 
@@ -325,7 +346,7 @@ try {
                 WHERE id = ?
             ");
             $stmt->execute([
-                $data['tipe_soal'] ?? 'pilihan_satu',
+                $updTipe,
                 trim($data['pertanyaan'] ?? ''),
                 $opsi,
                 $kunci,
@@ -334,7 +355,7 @@ try {
                 $newGambar,
                 $newAudio,
                 max(0, (int)($data['audio_play_limit'] ?? 0)),
-                (int)($data['urutan'] ?? 0),
+                $preservedUrutan,
                 $id
             ]);
             json_response(200, true, 'Soal berhasil diperbarui');
@@ -358,9 +379,14 @@ try {
 
             $filePath = $type === 'gambar' ? $soal['gambar'] : $soal['audio'];
             if (!empty($filePath)) {
-                $cleanPath = ltrim(str_replace(['..', '\\'], ['', '/'], (string)$filePath), '/');
-                if ($cleanPath !== '') {
-                    safe_unlink_in_dir('modules/e-examination/' . $cleanPath, 'modules/e-examination/uploads');
+                $colName = $type === 'gambar' ? 'gambar' : 'audio';
+                $stmtRefMedia = db()->prepare("SELECT COUNT(*) FROM exam_soal WHERE status = 1 AND id != ? AND {$colName} = ?");
+                $stmtRefMedia->execute([$id, $filePath]);
+                if ((int)$stmtRefMedia->fetchColumn() === 0) {
+                    $cleanPath = ltrim(str_replace(['..', '\\'], ['', '/'], (string)$filePath), '/');
+                    if ($cleanPath !== '') {
+                        safe_unlink_in_dir('modules/e-examination/' . $cleanPath, 'modules/e-examination/uploads');
+                    }
                 }
             }
 
@@ -496,6 +522,9 @@ try {
 
                 foreach ($rows as $row) {
                     $tipe = $row['tipe_soal'] ?? 'pilihan_satu';
+                    if (in_array($tipe, ['benar_salah_tabel', 'jawaban_suara'], true) && function_exists('mig_ensure_exam_matrix_enum')) {
+                        mig_ensure_exam_matrix_enum(db());
+                    }
                     $pertanyaan = trim($row['pertanyaan'] ?? '');
                     if (empty($pertanyaan)) continue;
 

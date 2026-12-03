@@ -208,13 +208,40 @@ function mig_ensure_student_resignation_table(PDO $pdo, bool $force = false): bo
 }
 }
 
+if (!function_exists('mig_ensure_exam_matrix_enum')) {
+function mig_ensure_exam_matrix_enum(PDO $pdo): bool {
+    static $done = null;
+    if ($done !== null) return $done;
+    try {
+        if (!mig_has_table($pdo, 'exam_soal')) {
+            $done = false;
+            return false;
+        }
+        $stmtCol = $pdo->query("SHOW COLUMNS FROM `exam_soal` LIKE 'tipe_soal'");
+        $colInfo = $stmtCol ? $stmtCol->fetch(PDO::FETCH_ASSOC) : null;
+        $colType = strtolower((string)($colInfo['Type'] ?? ''));
+        if (strpos($colType, "'benar_salah_tabel'") === false || strpos($colType, "'jawaban_suara'") === false) {
+            $pdo->exec("
+                ALTER TABLE `exam_soal`
+                MODIFY COLUMN `tipe_soal` ENUM('benar_salah','benar_salah_tabel','menjodohkan','pilihan_satu','pilihan_banyak','jawaban_singkat','esai','jawaban_suara') NOT NULL
+            ");
+        }
+        $done = true;
+        return true;
+    } catch (Exception $e) {
+        error_log('mig_ensure_exam_matrix_enum: ' . $e->getMessage());
+        return false;
+    }
+}
+}
+
 if (!function_exists('run_auto_migrations')) {
 function run_auto_migrations() {
     static $ran = false;
     if ($ran) return;
     $ran = true;
 
-    $target_version = 34;
+    $target_version = 36;
     
     // 1. Get current version (default to 0 if not set or if table settings doesn't exist yet)
     $current_version = 0;
@@ -728,7 +755,7 @@ function run_auto_migrations() {
                 CREATE TABLE IF NOT EXISTS `exam_soal` (
                   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
                   `bank_soal_id` INT UNSIGNED NOT NULL,
-                  `tipe_soal` ENUM('benar_salah','menjodohkan','pilihan_satu','pilihan_banyak','jawaban_singkat','esai') NOT NULL,
+                  `tipe_soal` ENUM('benar_salah','benar_salah_tabel','menjodohkan','pilihan_satu','pilihan_banyak','jawaban_singkat','esai','jawaban_suara') NOT NULL,
                   `pertanyaan` LONGTEXT NOT NULL,
                   `opsi` JSON DEFAULT NULL,
                   `kunci_jawaban` JSON DEFAULT NULL,
@@ -1648,6 +1675,15 @@ function run_auto_migrations() {
             mig_ensure_student_resignation_table($pdo, true);
         } catch (Exception $e) {
             error_log('Migration v34 error: ' . $e->getMessage());
+        }
+    }
+
+    // Version 35 & 36: Ensure exam_soal.tipe_soal supports benar_salah_tabel and jawaban_suara
+    if ($current_version < 36) {
+        try {
+            mig_ensure_exam_matrix_enum($pdo);
+        } catch (Exception $e) {
+            error_log('Migration v36 error: ' . $e->getMessage());
         }
     }
 

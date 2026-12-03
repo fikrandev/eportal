@@ -491,7 +491,7 @@ const ExamApp = {
         
         this.soalList.forEach((s, i) => {
             let classes = ['nav-btn'];
-            if (this.hasAnswer(s.jawaban)) classes.push('answered');
+            if (this.hasQuestionAnswer(s)) classes.push('answered');
             if (s.ragu_ragu) classes.push('doubt');
             
             $grid.append(`<button class="${classes.join(' ')}" id="navBtn_${i}" onclick="ExamApp.renderSoal(${i})">${i + 1}</button>`);
@@ -503,18 +503,25 @@ const ExamApp = {
         const $btn = $(`#navBtn_${index}`);
         
         $btn.removeClass('answered doubt active');
-        if (this.hasAnswer(s.jawaban)) $btn.addClass('answered');
+        if (this.hasQuestionAnswer(s)) $btn.addClass('answered');
         if (s.ragu_ragu) $btn.addClass('doubt');
         if (this.currentIndex === index) $btn.addClass('active');
+    },
+
+    hasQuestionAnswer(item) {
+        if (!item) return false;
+        return this.hasAnswer(item.jawaban) || Boolean(item.jawaban_voice && String(item.jawaban_voice).trim() !== '');
     },
 
     hasAnswer(ans) {
         if (ans === null || ans === undefined || ans === '') return false;
         if (Array.isArray(ans) && ans.length === 0) return false;
+        if (typeof ans === 'object' && Object.keys(ans).length === 0) return false;
         if (typeof ans === 'string') {
             try {
                 let parsed = JSON.parse(ans);
                 if (Array.isArray(parsed) && parsed.length === 0) return false;
+                if (parsed && typeof parsed === 'object' && Object.keys(parsed).length === 0) return false;
             } catch(e) {}
         }
         return true;
@@ -546,9 +553,12 @@ const ExamApp = {
             'pilihan_satu': 'Pilihan Ganda',
             'pilihan_banyak': 'Pilihan Ganda Kompleks',
             'benar_salah': 'Benar / Salah',
+            'benar_salah_tabel': 'Benar / Salah (Tabel Pernyataan)',
             'menjodohkan': 'Menjodohkan',
             'jawaban_singkat': 'Jawaban Singkat',
-            'essai': 'Esai'
+            'esai': 'Esai',
+            'essai': 'Esai',
+            'jawaban_suara': 'Rekam Suara'
         };
         $('#uiSoalTipe').text(tNames[s.tipe_soal] || 'Soal');
 
@@ -807,6 +817,57 @@ const ExamApp = {
                 });
             }
         }
+        else if (s.tipe_soal === 'benar_salah_tabel') {
+            const opsiObj = (opsiList && typeof opsiList === 'object' && !Array.isArray(opsiList)) ? opsiList : {};
+            const stmtHeader = opsiObj.statement_header || 'Pernyataan';
+            const kolom = (Array.isArray(opsiObj.kolom) && opsiObj.kolom.length >= 2) ? opsiObj.kolom : ['Benar', 'Salah'];
+            const stmts = Array.isArray(opsiObj.pernyataan) ? opsiObj.pernyataan : [];
+            const ansObj = (currentAns && typeof currentAns === 'object' && !Array.isArray(currentAns)) ? currentAns : {};
+
+            let rowsHtml = '';
+            stmts.forEach((st, idx) => {
+                const stId = String(st.id !== undefined ? st.id : (idx + 1));
+                const stText = st.text || st.teks || '';
+                const selectedVal = ansObj[stId] !== undefined ? String(ansObj[stId]) : '';
+                let cellsHtml = '';
+                kolom.forEach((colLabel, cIdx) => {
+                    const checked = (selectedVal.toLowerCase() === String(colLabel).toLowerCase()) ? 'checked' : '';
+                    const uid = `mat_${s.id}_${idx}_${cIdx}`;
+                    cellsHtml += `
+                        <td style="padding:12px 10px; text-align:center; vertical-align:middle;">
+                            <label for="${uid}" style="display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:50%; cursor:pointer; transition:background 0.15s;" onmouseover="this.style.background='#f1f5f9'" onmouseout="this.style.background='transparent'">
+                                <input type="radio" class="ex-student-matrix-radio" name="ans_${s.id}_row_${this.esc(stId)}" id="${uid}" data-stmt-id="${this.esc(stId)}" value="${this.esc(colLabel)}" ${checked} onchange="ExamApp.handleInput()" style="width:18px; height:18px; accent-color:var(--primary, #2563eb); cursor:pointer;">
+                            </label>
+                        </td>
+                    `;
+                });
+
+                rowsHtml += `
+                    <tr class="ex-matrix-ans-row" style="border-bottom:1px solid #e2e8f0; background:#fff;">
+                        <td style="padding:14px 12px; color:#1e293b; font-size:15px; line-height:1.5;">
+                            <span style="font-weight:600; margin-right:6px;">${idx + 1}.</span>${this.esc(stText)}
+                        </td>
+                        ${cellsHtml}
+                    </tr>
+                `;
+            });
+
+            $opts.html(`
+                <div style="width:100%; overflow-x:auto; border:1px solid #e2e8f0; border-radius:10px; background:#fff;">
+                    <table style="width:100%; border-collapse:collapse; text-align:left;">
+                        <thead>
+                            <tr style="border-bottom:2px solid #cbd5e1; background:#f8fafc;">
+                                <th style="padding:14px 12px; font-weight:700; color:#0f172a; font-size:14.5px;">${this.esc(stmtHeader)}</th>
+                                ${kolom.map(k => `<th style="padding:14px 12px; text-align:center; font-weight:700; color:#0f172a; font-size:14.5px; width:100px; white-space:nowrap;">${this.esc(k)}</th>`).join('')}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${rowsHtml}
+                        </tbody>
+                    </table>
+                </div>
+            `);
+        }
         else if (s.tipe_soal === 'menjodohkan') {
             // Options contain "kiri" and "kanan" arrays or list of pairs
             let kiri = [];
@@ -824,8 +885,8 @@ const ExamApp = {
 
             let html = '<div style="display:flex; flex-direction:column; gap:16px;">';
             kiri.forEach((kItem, i) => {
-                let selHtml = `<select class="form-input" style="width:100%;max-width:300px;" name="ans_${s.id}_${i}" data-kiri="${this.esc(kItem)}" onchange="ExamApp.handleInput()">`;
-                selHtml += `<option value="">-- Pilih Pasangan --</option>`;
+                let selHtml = `<select class="form-input" style="width:auto;min-width:54px;max-width:100%;" name="ans_${s.id}_${i}" data-kiri="${this.esc(kItem)}" aria-label="Pilih pasangan untuk ${this.esc(kItem)}" onchange="ExamApp.handleInput()">`;
+                selHtml += `<option value=""></option>`;
                 kanan.forEach(knItem => {
                     let sel = (ansObj[kItem] === knItem) ? 'selected' : '';
                     selHtml += `<option value="${this.esc(knItem)}" ${sel}>${this.esc(knItem)}</option>`;
@@ -833,79 +894,34 @@ const ExamApp = {
                 selHtml += `</select>`;
 
                 html += `
-                    <div style="display:flex; gap:16px; align-items:center; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid var(--border-color);">
+                    <div style="display:flex; gap:12px; align-items:center; justify-content:space-between; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid var(--border-color);">
                         <div style="flex:1; font-weight:500;">${this.esc(kItem)}</div>
-                        <div style="flex:1;">${selHtml}</div>
+                        <div style="flex:0 1 48%; display:flex; justify-content:flex-end; min-width:54px;">${selHtml}</div>
                     </div>
                 `;
             });
             html += '</div>';
             $opts.html(html);
         }
-        else if (s.tipe_soal === 'jawaban_singkat') {
-            const voiceHtml = `
-                <div class="voice-recorder-wrapper" style="margin-top:16px;padding:16px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
-                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-                        <span style="font-size:13px;font-weight:600;color:#334155;display:flex;align-items:center;gap:6px;">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
-                            Jawaban Suara (Listening/Voice Answer)
-                        </span>
-                        <span id="voice_status_${s.id}" style="font-size:12px;color:#2563eb;font-weight:500;">
-                            ${data.jawaban_voice ? 'Sudah terekam' : 'Ready'}
-                        </span>
-                    </div>
-                    
-                    <div style="display:flex;gap:12px;align-items:center;">
-                        <button type="button" class="btn btn-outline" id="btn_record_${s.id}" onclick="ExamApp.toggleRecord(${s.id})" style="border-radius:24px;padding:8px 16px;font-size:13px;display:inline-flex;align-items:center;gap:6px;">
-                            <span class="record-dot" style="width:10px;height:10px;background:currentColor;border-radius:50%;display:inline-block;"></span>
-                            Rekam Suara
-                        </button>
-                        
-                        <div id="voice_preview_${s.id}" style="flex:1;display:${data.jawaban_voice ? 'block' : 'none'};">
-                            <audio id="audio_voice_preview_${s.id}" preload="auto" controls style="width:100%;height:36px;border-radius:18px;">
-                                <source src="${this.formatAudioUrl(data.jawaban_voice)}" type="audio/webm">
-                            </audio>
-                        </div>
-                    </div>
-                </div>
-            `;
-            $opts.html(`
-                <input type="text" class="input-short" id="ans_${s.id}" placeholder="Ketik jawaban singkat Anda..." value="${this.esc(currentAns || '')}" oninput="ExamApp.handleDebouncedInput()">
-                ${voiceHtml}
-            `);
-        }
-        else if (s.tipe_soal === 'esai' || s.tipe_soal === 'essai') {
-            const voiceHtml = `
-                <div class="voice-recorder-wrapper" style="margin-top:16px;padding:16px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
-                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-                        <span style="font-size:13px;font-weight:600;color:#334155;display:flex;align-items:center;gap:6px;">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
-                            Jawaban Suara (Listening/Voice Answer)
-                        </span>
-                        <span id="voice_status_${s.id}" style="font-size:12px;color:#2563eb;font-weight:500;">
-                            ${data.jawaban_voice ? 'Sudah terekam' : 'Ready'}
-                        </span>
-                    </div>
-                    
-                    <div style="display:flex;gap:12px;align-items:center;">
-                        <button type="button" class="btn btn-outline" id="btn_record_${s.id}" onclick="ExamApp.toggleRecord(${s.id})" style="border-radius:24px;padding:8px 16px;font-size:13px;display:inline-flex;align-items:center;gap:6px;">
-                            <span class="record-dot" style="width:10px;height:10px;background:currentColor;border-radius:50%;display:inline-block;"></span>
-                            Rekam Suara
-                        </button>
-                        
-                        <div id="voice_preview_${s.id}" style="flex:1;display:${data.jawaban_voice ? 'block' : 'none'};">
-                            <audio id="audio_voice_preview_${s.id}" preload="auto" controls style="width:100%;height:36px;border-radius:18px;">
-                                <source src="${this.formatAudioUrl(data.jawaban_voice)}" type="audio/webm">
-                            </audio>
-                        </div>
-                    </div>
-                </div>
-            `;
-            $opts.html(`
-                <textarea class="input-essay" id="ans_${s.id}" placeholder="Ketik jawaban Anda dengan jelas dan lengkap...">${this.esc(currentAns || '')}</textarea>
-                ${voiceHtml}
-            `);
-            $(`#ans_${s.id}`).on('input', () => this.handleDebouncedInput());
+        else if (s.tipe_soal === 'jawaban_singkat' || s.tipe_soal === 'esai' || s.tipe_soal === 'essai' || s.tipe_soal === 'jawaban_suara') {
+            const allowVoiceOpt = (opsiList && !Array.isArray(opsiList) && typeof opsiList === 'object' && opsiList.allow_voice === true);
+            const showVoiceRecorder = (s.tipe_soal === 'jawaban_suara') || allowVoiceOpt || Boolean(data.jawaban_voice);
+            const voiceHtml = showVoiceRecorder ? this.buildVoiceRecorderHtml(s.id, data.jawaban_voice) : '';
+
+            if (s.tipe_soal === 'jawaban_suara') {
+                $opts.html(voiceHtml);
+            } else if (s.tipe_soal === 'jawaban_singkat') {
+                $opts.html(`
+                    <input type="text" class="input-short" id="ans_${s.id}" placeholder="Ketik jawaban singkat Anda..." value="${this.esc(currentAns || '')}" oninput="ExamApp.handleDebouncedInput()">
+                    ${voiceHtml}
+                `);
+            } else {
+                $opts.html(`
+                    <textarea class="input-essay" id="ans_${s.id}" placeholder="Ketik jawaban Anda dengan jelas dan lengkap...">${this.esc(currentAns || '')}</textarea>
+                    ${voiceHtml}
+                `);
+                $(`#ans_${s.id}`).on('input', () => this.handleDebouncedInput());
+            }
         }
     },
 
@@ -939,6 +955,14 @@ const ExamApp = {
             // Update UI class
             $(`input[name="ans_${s.id}[]"]`).closest('.option-item').removeClass('selected');
             $(`input[name="ans_${s.id}[]"]:checked`).closest('.option-item').addClass('selected');
+        }
+        else if (s.tipe_soal === 'benar_salah_tabel') {
+            const ansMap = {};
+            $(`input.ex-student-matrix-radio[name^="ans_${s.id}_row_"]:checked`).each(function() {
+                const stId = String($(this).data('stmt-id'));
+                ansMap[stId] = $(this).val();
+            });
+            newAns = Object.keys(ansMap).length > 0 ? ansMap : null;
         }
         else if (s.tipe_soal === 'menjodohkan') {
             newAns = {};
@@ -1004,7 +1028,7 @@ const ExamApp = {
         let unanswered = 0;
         let doubts = 0;
         this.soalList.forEach(s => {
-            if (!this.hasAnswer(s.jawaban)) unanswered++;
+            if (!this.hasQuestionAnswer(s)) unanswered++;
             if (s.ragu_ragu) doubts++;
         });
 
@@ -1078,6 +1102,60 @@ const ExamApp = {
         return div.innerHTML;
     },
 
+    buildVoiceRecorderHtml(soalId, voicePath) {
+        const hasVoice = Boolean(voicePath && String(voicePath).trim() !== '');
+        const voiceUrl = hasVoice ? this.formatAudioUrl(voicePath) : '';
+        return `
+            <div class="voice-recorder-wrapper" style="margin-top:16px;padding:16px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px;">
+                    <span style="font-size:13px;font-weight:600;color:#334155;display:flex;align-items:center;gap:6px;">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+                        Jawaban Suara (Voice Answer)
+                    </span>
+                    <span id="voice_status_${soalId}" style="font-size:12px;color:${hasVoice ? '#059669' : '#2563eb'};font-weight:600;white-space:nowrap;">
+                        ${hasVoice ? 'Sudah terekam' : 'Siap rekam'}
+                    </span>
+                </div>
+                <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-outline" id="btn_record_${soalId}" onclick="ExamApp.toggleRecord(${soalId})" style="border-radius:24px;padding:8px 16px;font-size:13px;display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
+                        <span class="record-dot" style="width:10px;height:10px;background:currentColor;border-radius:50%;display:inline-block;"></span>
+                        Rekam Suara
+                    </button>
+                    <div id="voice_preview_${soalId}" style="flex:1;min-width:200px;display:${hasVoice ? 'block' : 'none'};">
+                        <audio id="audio_voice_preview_${soalId}" preload="metadata" controls playsinline style="width:100%;height:36px;border-radius:18px;"${voiceUrl ? ` src="${this.esc(voiceUrl)}"` : ''}></audio>
+                    </div>
+                </div>
+            </div>
+        `;
+    },
+
+    getPreferredVoiceMimeType() {
+        if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+            return '';
+        }
+        const ua = navigator.userAgent || '';
+        const isApple = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || /^((?!chrome|android).)*safari/i.test(ua);
+        const candidates = isApple
+            ? ['audio/mp4', 'audio/mp4;codecs=mp4a.40.2', 'audio/aac', 'audio/webm;codecs=opus', 'audio/webm']
+            : ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+        for (const c of candidates) {
+            try {
+                if (MediaRecorder.isTypeSupported(c)) return c;
+            } catch (e) {}
+        }
+        return '';
+    },
+
+    getVoiceExtensionForMime(mimeType) {
+        const clean = String(mimeType || '').split(';')[0].trim().toLowerCase();
+        if (clean === 'audio/mp4' || clean === 'video/mp4' || clean === 'audio/m4a' || clean === 'audio/x-m4a') return 'm4a';
+        if (clean === 'audio/aac' || clean === 'audio/x-aac') return 'aac';
+        if (clean === 'audio/ogg' || clean === 'application/ogg' || clean === 'audio/opus') return 'ogg';
+        if (clean === 'audio/wav' || clean === 'audio/x-wav') return 'wav';
+        if (clean === 'audio/mpeg' || clean === 'audio/mp3') return 'mp3';
+        return 'webm';
+    },
+
     toggleRecord(soalId) {
         const $btn = $(`#btn_record_${soalId}`);
         const $status = $(`#voice_status_${soalId}`);
@@ -1086,41 +1164,81 @@ const ExamApp = {
             // Stop recording
             this.mediaRecorder.stop();
             $btn.html('<span class="record-dot" style="width:10px;height:10px;background:currentColor;border-radius:50%;display:inline-block;"></span> Rekam Suara').removeClass('recording-active');
-            $status.text('Mengupload rekaman...');
-        } else {
-            // Start recording
-            navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
-                this.audioChunks = [];
-                this.recordingSoalId = soalId;
-                this.mediaRecorder = new MediaRecorder(stream);
-                
-                this.mediaRecorder.ondataavailable = event => {
-                    this.audioChunks.push(event.data);
-                };
-                
-                this.mediaRecorder.onstop = () => {
-                    const audioBlob = new Blob(this.audioChunks, { type: 'audio/webm' });
-                    this.uploadVoiceBlob(soalId, audioBlob);
-                    
-                    // Stop tracks to release mic
-                    stream.getTracks().forEach(track => track.stop());
-                };
-                
-                this.mediaRecorder.start();
-                $btn.html('<span class="record-dot pulse" style="width:10px;height:10px;background:red;border-radius:50%;display:inline-block;"></span> Hentikan').addClass('recording-active');
-                $status.text('Sedang merekam...');
-            }).catch(err => {
-                EModal.alert('Mikrofon Gagal', 'Harap izinkan akses mikrofon untuk merekam jawaban suara.');
-            });
+            $status.text('Mengupload rekaman...').css('color', '#2563eb');
+            return;
         }
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+            EModal.alert('Perangkat Tidak Mendukung', 'Browser atau perangkat Anda tidak mendukung perekaman audio.');
+            return;
+        }
+
+        navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+            this.audioChunks = [];
+            this.recordingSoalId = soalId;
+            const preferredMime = this.getPreferredVoiceMimeType();
+            try {
+                this.mediaRecorder = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
+            } catch (e) {
+                this.mediaRecorder = new MediaRecorder(stream);
+            }
+
+            this.mediaRecorder.ondataavailable = event => {
+                if (event.data && event.data.size > 0) {
+                    this.audioChunks.push(event.data);
+                }
+            };
+
+            this.mediaRecorder.onerror = () => {
+                try { stream.getTracks().forEach(track => track.stop()); } catch (e) {}
+                $btn.html('<span class="record-dot" style="width:10px;height:10px;background:currentColor;border-radius:50%;display:inline-block;"></span> Rekam Suara').removeClass('recording-active');
+                $status.text('Gagal merekam').css('color', '#dc2626');
+                EModal.alert('Gagal Merekam', 'Terjadi kesalahan saat merekam audio. Silakan coba lagi.');
+            };
+
+            this.mediaRecorder.onstop = () => {
+                // Stop tracks immediately to release mic
+                try { stream.getTracks().forEach(track => track.stop()); } catch (e) {}
+
+                const firstChunkMime = (this.audioChunks[0] && this.audioChunks[0].type) ? this.audioChunks[0].type : '';
+                const rawMime = (this.mediaRecorder && this.mediaRecorder.mimeType) || firstChunkMime || preferredMime || 'audio/webm';
+                const cleanMime = rawMime.split(';')[0].trim().toLowerCase() || 'audio/webm';
+                const audioBlob = new Blob(this.audioChunks, { type: cleanMime });
+
+                if (!audioBlob || audioBlob.size <= 0) {
+                    $status.text('Rekaman kosong').css('color', '#dc2626');
+                    EModal.alert('Rekaman Kosong', 'Rekaman suara terlalu singkat atau mikrofon tidak menangkap suara. Silakan rekam ulang.');
+                    return;
+                }
+
+                const ext = this.getVoiceExtensionForMime(cleanMime);
+                this.uploadVoiceBlob(soalId, audioBlob, ext);
+            };
+
+            // Use 250ms timeslice so mobile browsers flush audio frames reliably before stop()
+            try {
+                this.mediaRecorder.start(250);
+            } catch (e) {
+                this.mediaRecorder.start();
+            }
+            $btn.html('<span class="record-dot pulse" style="width:10px;height:10px;background:red;border-radius:50%;display:inline-block;"></span> Hentikan').addClass('recording-active');
+            $status.text('Sedang merekam...').css('color', '#dc2626');
+        }).catch(() => {
+            EModal.alert('Mikrofon Gagal', 'Harap izinkan akses mikrofon untuk merekam jawaban suara.');
+        });
     },
 
-    uploadVoiceBlob(soalId, blob) {
-        const currentData = this.soalList[this.currentIndex];
+    uploadVoiceBlob(soalId, blob, ext) {
+        let targetIdx = this.soalList.findIndex(item => item && item.soal && String(item.soal.id) === String(soalId));
+        if (targetIdx < 0) targetIdx = this.currentIndex;
+        const targetData = this.soalList[targetIdx];
+        if (!targetData) return;
+
+        const fileExt = ext || this.getVoiceExtensionForMime(blob.type);
         const formData = new FormData();
-        formData.append('voice', blob, `voice_${currentData.jawaban_id}.webm`);
+        formData.append('voice', blob, `voice_${targetData.jawaban_id}.${fileExt}`);
         formData.append('session_id', this.sessionId);
-        formData.append('jawaban_id', currentData.jawaban_id);
+        formData.append('jawaban_id', targetData.jawaban_id);
 
         $.ajax({
             url: '../api/pengerjaan.php?action=upload_voice',
@@ -1129,26 +1247,40 @@ const ExamApp = {
             processData: false,
             contentType: false,
             success: (r) => {
-                if (r.success) {
-                    currentData.jawaban_voice = r.data.path;
+                if (r && r.success && r.data && r.data.path) {
+                    targetData.jawaban_voice = r.data.path;
                     $(`#voice_status_${soalId}`).text('Sudah terekam').css('color', '#059669');
                     
-                    // Refresh preview audio player
+                    // Refresh preview audio player cleanly across desktop & iOS Safari
                     $(`#voice_preview_${soalId}`).show();
                     const player = document.getElementById(`audio_voice_preview_${soalId}`);
-                    player.src = `../${r.data.path}`;
-                    player.load();
+                    if (player) {
+                        const baseAudioUrl = this.formatAudioUrl(r.data.path);
+                        const cacheBusted = baseAudioUrl + (baseAudioUrl.includes('?') ? '&' : '?') + 't=' + Date.now();
+                        player.innerHTML = '';
+                        player.src = cacheBusted;
+                        player.load();
+                    }
 
                     // Update nav status
-                    this.updateNavGridStatus(this.currentIndex);
+                    this.updateNavGridStatus(targetIdx);
                 } else {
                     $(`#voice_status_${soalId}`).text('Gagal upload').css('color', '#dc2626');
-                    EModal.alert('Gagal', r.message);
+                    EModal.alert('Gagal', (r && r.message) ? r.message : 'Gagal menyimpan rekaman suara.');
                 }
             },
-            error: () => {
+            error: (xhr) => {
                 $(`#voice_status_${soalId}`).text('Gagal upload').css('color', '#dc2626');
-                EModal.alert('Error', 'Gagal mengupload audio');
+                let msg = 'Gagal mengupload audio';
+                try {
+                    if (xhr && xhr.responseJSON && xhr.responseJSON.message) {
+                        msg = xhr.responseJSON.message;
+                    } else if (xhr && xhr.responseText) {
+                        const parsed = JSON.parse(xhr.responseText);
+                        if (parsed && parsed.message) msg = parsed.message;
+                    }
+                } catch (e) {}
+                EModal.alert('Error', msg);
             }
         });
     },

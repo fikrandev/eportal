@@ -46,7 +46,7 @@ if (!function_exists('processGrading')) {
             $jawabanSiswa = $ans['jawaban'];
             $jawabanVoice = $ans['jawaban_voice'];
 
-            $isUraian = in_array($tipe, ['esai', 'essai', 'jawaban_singkat'], true);
+            $isUraian = in_array($tipe, ['esai', 'essai', 'jawaban_singkat', 'jawaban_suara'], true);
             if ($isUraian) {
                 $countUraian++;
             }
@@ -83,6 +83,71 @@ if (!function_exists('processGrading')) {
                     if ($jawabanSiswa !== null && $actual !== '' && $expected !== '' && ($actual === $expected || trim((string)$jawabanSiswa) === trim((string)($kunci ?? '')))) {
                         $skorDidapat = $bobot;
                     }
+                } elseif ($tipe === 'benar_salah_tabel') {
+                    $jawabanObj = is_array($jawabanSiswa)
+                        ? $jawabanSiswa
+                        : (json_decode((string)$jawabanSiswa, true) ?: []);
+                    $opsiData = json_decode((string)$ans['opsi'], true) ?: [];
+                    $kunciObj = json_decode((string)$kunci, true) ?: [];
+
+                    if (is_array($jawabanObj) && !empty($jawabanObj)) {
+                        $statements = (is_array($opsiData) && isset($opsiData['pernyataan']) && is_array($opsiData['pernyataan']))
+                            ? $opsiData['pernyataan']
+                            : [];
+
+                        $sumCustomScore = 0.0;
+                        foreach ($statements as $st) {
+                            if (is_array($st) && isset($st['score'])) {
+                                $sumCustomScore += max(0.0, (float)$st['score']);
+                            }
+                        }
+
+                        if (!empty($statements) && $sumCustomScore > 0) {
+                            foreach ($statements as $idx => $st) {
+                                if (!is_array($st)) continue;
+                                $stId = (string)($st['id'] ?? ($idx + 1));
+                                $expectedVal = trim((string)($st['kunci'] ?? (is_array($kunciObj) ? ($kunciObj[$stId] ?? '') : '')));
+                                $actualVal = isset($jawabanObj[$stId]) ? trim((string)$jawabanObj[$stId]) : '';
+                                $rowScore = max(0.0, (float)($st['score'] ?? 0));
+                                if ($expectedVal !== '' && $actualVal !== '' && strcasecmp($actualVal, $expectedVal) === 0) {
+                                    $skorDidapat += $rowScore;
+                                }
+                            }
+                        } else {
+                            // Fallback equal weighting across all expected statements
+                            $expectedMap = [];
+                            if (!empty($statements)) {
+                                foreach ($statements as $idx => $st) {
+                                    if (!is_array($st)) continue;
+                                    $stId = (string)($st['id'] ?? ($idx + 1));
+                                    $expectedVal = trim((string)($st['kunci'] ?? (is_array($kunciObj) ? ($kunciObj[$stId] ?? '') : '')));
+                                    if ($expectedVal !== '') {
+                                        $expectedMap[$stId] = $expectedVal;
+                                    }
+                                }
+                            } elseif (is_array($kunciObj)) {
+                                foreach ($kunciObj as $kId => $kVal) {
+                                    $trimmedVal = trim((string)$kVal);
+                                    if ($trimmedVal !== '') {
+                                        $expectedMap[(string)$kId] = $trimmedVal;
+                                    }
+                                }
+                            }
+
+                            $totalRows = count($expectedMap);
+                            $correctRows = 0;
+                            foreach ($expectedMap as $stId => $expectedVal) {
+                                $actualVal = isset($jawabanObj[$stId]) ? trim((string)$jawabanObj[$stId]) : '';
+                                if ($actualVal !== '' && strcasecmp($actualVal, $expectedVal) === 0) {
+                                    $correctRows++;
+                                }
+                            }
+                            if ($totalRows > 0) {
+                                $skorDidapat = ($correctRows / $totalRows) * $bobot;
+                            }
+                        }
+                    }
+                    $skorDidapat = max(0.0, min($bobot, $skorDidapat));
                 } elseif ($tipe === 'pilihan_banyak') {
                     $jawabanArr = json_decode((string)$jawabanSiswa, true) ?: [];
                     $opsiList = json_decode((string)$ans['opsi'], true) ?: [];
@@ -311,11 +376,17 @@ if (!function_exists('runAiGrading')) {
                     $size = filesize($candidatePath);
                     if ($size !== false && $size > 0 && $size <= 10 * 1024 * 1024) {
                         $ext = strtolower(pathinfo($candidatePath, PATHINFO_EXTENSION));
-                        $mimeType = 'audio/webm';
-                        if ($ext === 'mp3') $mimeType = 'audio/mp3';
-                        elseif ($ext === 'wav') $mimeType = 'audio/wav';
-                        elseif ($ext === 'm4a') $mimeType = 'audio/m4a';
-                        elseif ($ext === 'ogg') $mimeType = 'audio/ogg';
+                        $mimeMap = [
+                            'mp3' => 'audio/mp3',
+                            'wav' => 'audio/wav',
+                            'm4a' => 'audio/mp4',
+                            'mp4' => 'audio/mp4',
+                            'aac' => 'audio/aac',
+                            'ogg' => 'audio/ogg',
+                            'opus' => 'audio/ogg',
+                            'webm' => 'audio/webm',
+                        ];
+                        $mimeType = $mimeMap[$ext] ?? 'audio/webm';
 
                         $rawAudio = file_get_contents($candidatePath);
                         if ($rawAudio !== false) {

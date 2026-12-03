@@ -9,11 +9,48 @@ require_once __DIR__ . '/../../../api/notifications.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 
+if (!function_exists('koreksi_ensure_columns')) {
+    /**
+     * Pastikan kolom koreksi manual pada exam_sesi & exam_jawaban tersedia (tahan terhadap DB lama).
+     */
+    function koreksi_ensure_columns($pdo) {
+        static $checked = false;
+        if ($checked) return;
+        $checked = true;
+        try {
+            $colsSesi = $pdo->query("SHOW COLUMNS FROM `exam_sesi`")->fetchAll(PDO::FETCH_COLUMN);
+            if ($colsSesi) {
+                if (!in_array('status_koreksi', $colsSesi, true)) {
+                    $pdo->exec("ALTER TABLE `exam_sesi` ADD COLUMN `status_koreksi` ENUM('belum_dikoreksi', 'sudah_dikoreksi') NOT NULL DEFAULT 'belum_dikoreksi' AFTER `nilai_akhir`");
+                }
+                if (!in_array('dikoreksi_oleh', $colsSesi, true)) {
+                    $pdo->exec("ALTER TABLE `exam_sesi` ADD COLUMN `dikoreksi_oleh` INT(10) UNSIGNED DEFAULT NULL AFTER `status_koreksi`");
+                }
+                if (!in_array('dikoreksi_pada', $colsSesi, true)) {
+                    $pdo->exec("ALTER TABLE `exam_sesi` ADD COLUMN `dikoreksi_pada` DATETIME DEFAULT NULL AFTER `dikoreksi_oleh`");
+                }
+            }
+            $colsJwb = $pdo->query("SHOW COLUMNS FROM `exam_jawaban`")->fetchAll(PDO::FETCH_COLUMN);
+            if ($colsJwb) {
+                if (!in_array('catatan_guru', $colsJwb, true)) {
+                    $pdo->exec("ALTER TABLE `exam_jawaban` ADD COLUMN `catatan_guru` TEXT DEFAULT NULL AFTER `ai_feedback`");
+                }
+                if (!in_array('is_koreksi_manual', $colsJwb, true)) {
+                    $pdo->exec("ALTER TABLE `exam_jawaban` ADD COLUMN `is_koreksi_manual` TINYINT(1) NOT NULL DEFAULT 0 AFTER `catatan_guru`");
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('koreksi_ensure_columns: ' . $e->getMessage());
+        }
+    }
+}
+
 $action = $_GET['action'] ?? '';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 if (!empty($action)) {
     try {
+        koreksi_ensure_columns(db());
         switch ($action) {
         
         // ==========================================
@@ -119,7 +156,7 @@ if (!empty($action)) {
                 $totalBobot += $bobot;
                 $totalSkorRaw += $skor;
 
-                $isUraian = in_array($ans['tipe_soal'], ['esai', 'essai', 'jawaban_singkat']);
+                $isUraian = in_array($ans['tipe_soal'], ['esai', 'essai', 'jawaban_singkat', 'jawaban_suara']);
                 if ($isUraian) {
                     $maxSkorUraian += $bobot;
                     $totalSkorUraian += $skor;
@@ -201,12 +238,17 @@ if (!empty($action)) {
             $auth = exam_require_admin_or_guru();
             if ($method !== 'POST') throw new Exception('Method not allowed', 405);
 
-            $data = json_decode(file_get_contents('php://input'), true);
+            $data = get_input();
+            if (!is_array($data)) $data = [];
             $session_id = (int)($data['sesi_id'] ?? 0);
             $scores = $data['scores'] ?? [];
+            if (is_string($scores)) {
+                $decodedScores = json_decode($scores, true);
+                if (is_array($decodedScores)) $scores = $decodedScores;
+            }
 
             if (!$session_id) throw new Exception('Sesi ID tidak valid', 400);
-            if (!is_array($scores)) throw new Exception('Data nilai tidak valid', 400);
+            if (!is_array($scores) || count($scores) === 0) throw new Exception('Data nilai uraian kosong atau tidak valid', 400);
 
             exam_require_sesi_access($session_id, $auth);
 
@@ -220,7 +262,7 @@ if (!empty($action)) {
 
             $stmtUpdateAns = db()->prepare("
                 UPDATE exam_jawaban 
-                SET skor = ?, catatan_guru = ?, is_koreksi_manual = 1, updated_at = NOW() 
+                SET skor = ?, catatan_guru = ?, is_koreksi_manual = 1 
                 WHERE id = ? AND sesi_id = ?
             ");
 
@@ -232,6 +274,7 @@ if (!empty($action)) {
                 WHERE j.id = ? AND j.sesi_id = ?
             ");
 
+            $updatedCount = 0;
             foreach ($scores as $sc) {
                 $jawaban_id = (int)($sc['jawaban_id'] ?? 0);
                 if (!$jawaban_id) continue;
@@ -241,13 +284,19 @@ if (!empty($action)) {
                 if (!$itemInfo) continue;
 
                 $maxBobot = (float)$itemInfo['bobot'];
-                $valSkor = (float)($sc['skor'] ?? 0);
+                $rawSkor = is_string($sc['skor'] ?? 0) ? str_replace(',', '.', (string)$sc['skor']) : ($sc['skor'] ?? 0);
+                $valSkor = (float)$rawSkor;
                 if ($valSkor < 0) $valSkor = 0;
-                if ($valSkor > $maxBobot) $valSkor = $maxBobot; // Batasi maksimal sebesar bobot soal
+                if ($maxBobot > 0 && $valSkor > $maxBobot) $valSkor = $maxBobot; // Batasi maksimal sebesar bobot soal
 
-                $catatan = trim($sc['catatan_guru'] ?? ($sc['catatan'] ?? ''));
+                $catatan = trim((string)($sc['catatan_guru'] ?? ($sc['catatan'] ?? '')));
 
-                $stmtUpdateAns->execute([$valSkor, $catatan ?: null, $jawaban_id, $session_id]);
+                $stmtUpdateAns->execute([$valSkor, $catatan !== '' ? $catatan : null, $jawaban_id, $session_id]);
+                $updatedCount++;
+            }
+
+            if ($updatedCount === 0) {
+                throw new Exception('Tidak ada item jawaban uraian yang cocok untuk sesi ini.', 400);
             }
 
             // Hitung ulang total skor seluruh sesi
@@ -285,19 +334,23 @@ if (!empty($action)) {
             db()->commit();
 
             if (!empty($sesi['student_id'])) {
-                $stU = db()->prepare("SELECT judul FROM exam_ujian WHERE id = ? LIMIT 1");
-                $stU->execute([(int)$sesi['ujian_id']]);
-                $judulU = (string)($stU->fetchColumn() ?: 'Ujian');
-                notif_emit_safe([
-                    'title' => '📊 Nilai Ujian Selesai Dikoreksi',
-                    'message' => "Penilaian ujian \"{$judulU}\" Anda telah selesai dikoreksi oleh guru dengan skor akhir {$skorAkhir}.",
-                    'link_url' => 'siswa/',
-                    'link_label' => 'Buka Portal Murid',
-                    'source_module' => 'e-examination',
-                    'send_modal' => 0,
-                    'send_push' => 1,
-                    'push_portal' => 'siswa'
-                ], [], [(int)$sesi['student_id']], (int)($auth['user_id'] ?? 0) ?: null);
+                try {
+                    $stU = db()->prepare("SELECT judul FROM exam_ujian WHERE id = ? LIMIT 1");
+                    $stU->execute([(int)$sesi['ujian_id']]);
+                    $judulU = (string)($stU->fetchColumn() ?: 'Ujian');
+                    notif_emit_safe([
+                        'title' => '📊 Nilai Ujian Selesai Dikoreksi',
+                        'message' => "Penilaian ujian \"{$judulU}\" Anda telah selesai dikoreksi oleh guru dengan skor akhir {$skorAkhir}.",
+                        'link_url' => 'siswa/',
+                        'link_label' => 'Buka Portal Murid',
+                        'source_module' => 'e-examination',
+                        'send_modal' => 0,
+                        'send_push' => 1,
+                        'push_portal' => 'siswa'
+                    ], [], [(int)$sesi['student_id']], (int)($auth['user_id'] ?? 0) ?: null);
+                } catch (Throwable $notifErr) {
+                    error_log('koreksi notif error: ' . $notifErr->getMessage());
+                }
             }
 
             json_response(200, true, 'Koreksi manual berhasil disimpan', [

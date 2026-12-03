@@ -123,10 +123,15 @@ function uploadDocument($user, $academic_year_id) {
     $file = $_FILES['file'];
     $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
     
-    // Validate extension
-    $allowed_exts = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'zip'];
-    if (!in_array($ext, $allowed_exts)) {
-        json_response(400, false, 'Format file tidak diizinkan. Gunakan PDF/Word/Excel/PowerPoint/ZIP.');
+    // Validate PDF-only extension and file signature
+    $allowed_exts = ['pdf'];
+    if (!in_array($ext, $allowed_exts, true)) {
+        json_response(400, false, 'Hanya file PDF yang diperbolehkan untuk diunggah.');
+    }
+
+    $header = @file_get_contents($file['tmp_name'], false, null, 0, 16);
+    if (!is_string($header) || strpos($header, '%PDF-') === false) {
+        json_response(400, false, 'File tidak valid. Pastikan berkas benar-benar berformat PDF.');
     }
     
     // Validate size (max 10MB)

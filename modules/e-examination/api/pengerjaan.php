@@ -570,6 +570,33 @@ try {
                     $opsi = ['kiri' => $kiri, 'kanan' => $kanan];
                 }
 
+                if ($s['tipe_soal'] === 'benar_salah_tabel') {
+                    $stmtHeader = trim((string)($opsi['statement_header'] ?? 'Pernyataan'));
+                    if ($stmtHeader === '') $stmtHeader = 'Pernyataan';
+                    $kolom = isset($opsi['kolom']) && is_array($opsi['kolom']) ? array_values($opsi['kolom']) : ['Benar', 'Salah'];
+                    $kolom = array_values(array_filter(array_map(fn($c) => trim((string)$c), $kolom), fn($c) => $c !== ''));
+                    if (count($kolom) < 2) $kolom = ['Benar', 'Salah'];
+
+                    $rawStmts = isset($opsi['pernyataan']) && is_array($opsi['pernyataan']) ? $opsi['pernyataan'] : [];
+                    $cleanStmts = [];
+                    foreach ($rawStmts as $idx => $st) {
+                        if (!is_array($st)) continue;
+                        $stId = (string)($st['id'] ?? ($idx + 1));
+                        $stText = trim((string)($st['text'] ?? $st['teks'] ?? ''));
+                        if ($stText === '') continue;
+                        // Strip 'kunci' and 'score' before returning options to students
+                        $cleanStmts[] = [
+                            'id' => $stId,
+                            'text' => $stText,
+                        ];
+                    }
+                    $opsi = [
+                        'statement_header' => $stmtHeader,
+                        'kolom' => $kolom,
+                        'pernyataan' => $cleanStmts,
+                    ];
+                }
+
                 $formattedSoal[] = [
                     'jawaban_id' => $s['jawaban_id'],
                     'urutan' => $s['urutan'],
@@ -806,6 +833,9 @@ try {
             $file = $_FILES['voice'];
             if (!is_uploaded_file($file['tmp_name'])) {
                 throw new Exception('Sumber upload audio tidak valid.', 400);
+            }
+            if ((int)$file['size'] <= 0) {
+                throw new Exception('File rekaman suara kosong (0 byte). Silakan rekam ulang.', 400);
             }
             if ((int)$file['size'] > 5 * 1024 * 1024) {
                 throw new Exception('Ukuran rekaman suara maksimal 5 MB.', 400);
