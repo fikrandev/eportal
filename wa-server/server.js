@@ -684,7 +684,9 @@ setInterval(async () => {
     if (isAutoSyncPolling) return;
     isAutoSyncPolling = true;
     try {
+        const envAutoSyncUrl = (process.env.EPORTAL_AUTO_SYNC_URL || '').trim();
         const urls = [
+            ...(envAutoSyncUrl ? [envAutoSyncUrl] : []),
             'http://localhost/modules/e-absen/api/auto_sync.php?cron_token=eportal_auto_sync_secret',
             'http://localhost/eportal/modules/e-absen/api/auto_sync.php?cron_token=eportal_auto_sync_secret',
             'http://127.0.0.1/modules/e-absen/api/auto_sync.php?cron_token=eportal_auto_sync_secret',
@@ -694,7 +696,8 @@ setInterval(async () => {
         if (resolvedAutoSyncUrl) {
             try {
                 const controller = new AbortController();
-                const timer = setTimeout(() => controller.abort(), 8000);
+                // Beri waktu 75 detik agar tidak memutus auto_sync.php saat sedang menunggu pengiriman broadcast grup WA
+                const timer = setTimeout(() => controller.abort(), 75000);
                 const res = await fetch(resolvedAutoSyncUrl, { signal: controller.signal });
                 clearTimeout(timer);
                 if (res.status === 200 || res.status === 400) {
@@ -714,7 +717,7 @@ setInterval(async () => {
         for (const testUrl of urls) {
             try {
                 const controller = new AbortController();
-                const timer = setTimeout(() => controller.abort(), 4000);
+                const timer = setTimeout(() => controller.abort(), 15000);
                 const res = await fetch(testUrl, { signal: controller.signal });
                 clearTimeout(timer);
                 if (res.status === 200 || res.status === 400) {

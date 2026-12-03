@@ -1343,6 +1343,26 @@ function webpush_tick_opportunistic(): void {
             upsert_setting('push_last_cron_tick_ts', (string)time(), 'number', 'Timestamp tick terakhir push absen');
             webpush_dispatch_attendance_reminders();
             webpush_dispatch_scheduled_default_rules();
+
+            // Jadwalkan pengecekan WA Group absen guru di akhir request agar tidak memperlambat respon API user
+            static $waShutdownRegistered = false;
+            if (!$waShutdownRegistered) {
+                $waShutdownRegistered = true;
+                register_shutdown_function(static function () {
+                    try {
+                        if (function_exists('fastcgi_finish_request')) {
+                            @fastcgi_finish_request();
+                        }
+                        $waHelperPath = __DIR__ . '/../modules/e-academic/api/wa_group_helper.php';
+                        if (is_file($waHelperPath)) {
+                            require_once $waHelperPath;
+                            if (function_exists('checkAndSendWaGroupGuruAbsensiBatch')) {
+                                checkAndSendWaGroupGuruAbsensiBatch();
+                            }
+                        }
+                    } catch (Throwable $e) {}
+                });
+            }
         }
     } catch (Exception $e) {}
 }

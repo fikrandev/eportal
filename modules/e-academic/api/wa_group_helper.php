@@ -422,8 +422,10 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk')
     curl_setopt($ch, CURLOPT_POSTFIELDS, $postData);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_HTTPHEADER, wa_gateway_headers($postData));
-    curl_setopt($ch, CURLOPT_TIMEOUT, 70);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 75);
     $response = curl_exec($ch);
+    $curlErr = curl_error($ch);
     curl_close($ch);
 
     if ($response) {
@@ -436,14 +438,38 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk')
             return ['success' => false, 'message' => $msg];
         }
     } else {
-        return ['success' => false, 'message' => 'Server WA Gateway tidak merespon.'];
+        $errDetail = $curlErr ? (' (' . $curlErr . ')') : '';
+        return ['success' => false, 'message' => 'Server WA Gateway tidak merespon' . $errDetail . '.'];
     }
 }
 
 /**
+ * Normalize flexible time strings (e.g. "18:00", "18.00", "18.0", "6:30", "18:00:00") to HH:MM:SS.
+ */
+function wa_normalize_time_his($raw, $default = '17:00:00')
+{
+    $str = trim((string) $raw);
+    if ($str === '') {
+        return $default;
+    }
+    $str = str_replace('.', ':', $str);
+    if (preg_match('/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/', $str, $m)) {
+        $h = (int) $m[1];
+        $i = (int) $m[2];
+        $s = isset($m[3]) ? (int) $m[3] : 0;
+        if ($h >= 0 && $h <= 23 && $i >= 0 && $i <= 59 && $s >= 0 && $s <= 59) {
+            return sprintf('%02d:%02d:%02d', $h, $i, $s);
+        }
+    }
+    return $default;
+}
+
+/**
  * Check if teacher attendance reports should be broadcasted to WA Group:
- * - Absen Masuk (Pagi)  : Broadcast ONLY once when cutoff time arrives (default: 06:30:59)
- * - Absen Pulang (Sore) : Broadcast ONLY once at evening cutoff time (default: 17:00:00) per day
+ * - Absen Masuk (Pagi)  : Broadcast once when cutoff time arrives (default: 06:30:00)
+ * - Absen Pulang (Sore) : Broadcast once at evening cutoff time (default: 17:00:00) per day
+ * Automatically retries (cooldown 120s) if WA Gateway fails transiently, and ONLY locks
+ * wa_guru_last_sent_date_* after delivery succeeds.
  */
 function checkAndSendWaGroupGuruAbsensiBatch($tanggal = null)
 {
@@ -462,13 +488,8 @@ function checkAndSendWaGroupGuruAbsensiBatch($tanggal = null)
 
     $currentTime = date('H:i:s');
 
-    $cutoffMasuk = get_setting('wa_guru_cutoff_masuk', '06:30:00');
-    if (strlen($cutoffMasuk) === 5)
-        $cutoffMasuk .= ':00';
-
-    $jamKirimPulang = get_setting('wa_guru_cutoff_pulang', '17:00:00');
-    if (strlen($jamKirimPulang) === 5)
-        $jamKirimPulang .= ':00';
+    $cutoffMasuk = wa_normalize_time_his(get_setting('wa_guru_cutoff_masuk', '06:30:00'), '06:30:00');
+    $jamKirimPulang = wa_normalize_time_his(get_setting('wa_guru_cutoff_pulang', '17:00:00'), '17:00:00');
 
     $isPagi = ($currentTime < '12:00:00' && $currentTime >= $cutoffMasuk);
     $isSore = ($currentTime >= '12:00:00' && $currentTime >= $jamKirimPulang);
@@ -477,72 +498,85 @@ function checkAndSendWaGroupGuruAbsensiBatch($tanggal = null)
         return false;
     }
 
-    // 1. Fast Path: Cek flag hari ini terlebih dahulu sebelum meminta lock database
-    if ($isPagi) {
-        $lastDateMasuk = get_setting('wa_guru_last_sent_date_masuk');
-        if ($lastDateMasuk === $tanggal) {
-            return false; // Sudah dikirim hari ini, jangan kirim ulang!
-        }
-    } else if ($isSore) {
-        $lastDatePulang = get_setting('wa_guru_last_sent_date_pulang');
-        if ($lastDatePulang === $tanggal) {
-            return false; // Sudah dikirim hari ini, jangan kirim ulang!
-        }
+    $tipe = $isPagi ? 'masuk' : 'pulang';
+    $dateKey = $isPagi ? 'wa_guru_last_sent_date_masuk' : 'wa_guru_last_sent_date_pulang';
+    $timeKey = $isPagi ? 'wa_guru_last_sent_time_masuk' : 'wa_guru_last_sent_time_pulang';
+    $attemptKey = $isPagi ? 'wa_guru_last_attempt_ts_masuk' : 'wa_guru_last_attempt_ts_pulang';
+    $errorKey = $isPagi ? 'wa_guru_last_error_masuk' : 'wa_guru_last_error_pulang';
+    $retryCooldownSec = 120; // Retry tiap 2 menit jika WA Gateway sempat gagal/timeout
+
+    // 1. Fast Path: Cek flag terkirim hari ini & retry cooldown sebelum meminta lock database
+    if (get_setting($dateKey) === $tanggal) {
+        return false;
+    }
+    $lastAttemptTs = (int) get_setting($attemptKey, 0);
+    if ($lastAttemptTs > 0 && (time() - $lastAttemptTs) < $retryCooldownSec) {
+        return false;
     }
 
     // 2. Gunakan MySQL Named Lock (GET_LOCK) dengan timeout 0
     // Menjamin secara atomik hanya ada 1 proses broadcast yang berjalan pada satu waktu.
-    // Jika proses lain sedang berjalan, proses ini langsung keluar tanpa menumpuk.
+    $lockAcquired = false;
     try {
         $lockStmt = db()->query("SELECT GET_LOCK('wa_guru_broadcast_lock', 0)");
         $locked = $lockStmt ? (int) $lockStmt->fetchColumn() : 0;
         if ($locked !== 1) {
             return false; // Sedang ada proses broadcast lain yang berjalan
         }
+        $lockAcquired = true;
     } catch (Exception $lockEx) {
         // Fallback jika database tidak mendukung GET_LOCK
     }
 
-    try {
-        $stmtFresh = db()->prepare("SELECT setting_value FROM settings WHERE setting_key = ? LIMIT 1");
-        if ($isPagi) {
-            // Double-checked locking setelah lock diperoleh (query langsung ke DB, bukan cache in-memory)
-            $stmtFresh->execute(['wa_guru_last_sent_date_masuk']);
-            $lastDateMasuk = $stmtFresh->fetchColumn();
-            if ($lastDateMasuk === $tanggal) {
-                return false;
-            }
-
-            // KUNCI TANGGAL SEKARANG: Tandai langsung sebagai sudah diproses untuk tanggal ini!
-            upsert_setting('wa_guru_last_sent_date_masuk', $tanggal, 'text', 'Tanggal terakhir WA absen masuk guru dikirim');
-            upsert_setting('wa_guru_last_sent_time_masuk', date('Y-m-d H:i:s'), 'text', 'Waktu pengiriman WA absen masuk guru');
-
-            // Kirim laporan WA absen masuk
-            $result = sendWaGroupAbsensiGuruDirect($tanggal, 'masuk');
-            return !empty($result['success']);
-        } else if ($isSore) {
-            // Double-checked locking setelah lock diperoleh (query langsung ke DB, bukan cache in-memory)
-            $stmtFresh->execute(['wa_guru_last_sent_date_pulang']);
-            $lastDatePulang = $stmtFresh->fetchColumn();
-            if ($lastDatePulang === $tanggal) {
-                return false;
-            }
-
-            // KUNCI TANGGAL SEKARANG: Tandai langsung sebagai sudah diproses untuk tanggal ini!
-            upsert_setting('wa_guru_last_sent_date_pulang', $tanggal, 'text', 'Tanggal terakhir WA absen pulang guru dikirim');
-            upsert_setting('wa_guru_last_sent_time_pulang', date('Y-m-d H:i:s'), 'text', 'Waktu pengiriman WA absen pulang guru');
-
-            // Kirim laporan WA absen pulang
-            $result = sendWaGroupAbsensiGuruDirect($tanggal, 'pulang');
-            return !empty($result['success']);
-        }
-    } finally {
-        try {
-            db()->query("SELECT RELEASE_LOCK('wa_guru_broadcast_lock')");
-        } catch (Exception $relEx) {
-        }
+    // Jangan hentikan proses pengiriman jika client HTTP (mesin fingerprint / poller) menutup koneksi lebih awal
+    if (function_exists('ignore_user_abort')) {
+        @ignore_user_abort(true);
+    }
+    if (function_exists('set_time_limit')) {
+        @set_time_limit(120);
     }
 
-    return false;
+    try {
+        $stmtFresh = db()->prepare("SELECT setting_value FROM settings WHERE setting_key = ? LIMIT 1");
+
+        // Double-checked locking langsung ke DB (bukan cache in-memory)
+        $stmtFresh->execute([$dateKey]);
+        $freshSentDate = $stmtFresh->fetchColumn();
+        if ($freshSentDate === $tanggal) {
+            return false;
+        }
+
+        $stmtFresh->execute([$attemptKey]);
+        $freshAttemptTs = (int) $stmtFresh->fetchColumn();
+        if ($freshAttemptTs > 0 && (time() - $freshAttemptTs) < $retryCooldownSec) {
+            return false;
+        }
+
+        // Catat timestamp percobaan terlebih dahulu agar tidak terjadi spam retry paralel
+        upsert_setting($attemptKey, (string) time(), 'number', "Timestamp percobaan terakhir WA absen {$tipe} guru");
+
+        // Kirim laporan WA absen
+        $result = sendWaGroupAbsensiGuruDirect($tanggal, $tipe);
+
+        if (!empty($result['success'])) {
+            // KUNCI TANGGAL HANYA SETELAH BERHASIL TERKIRIM!
+            upsert_setting($dateKey, $tanggal, 'text', "Tanggal terakhir WA absen {$tipe} guru dikirim");
+            upsert_setting($timeKey, date('Y-m-d H:i:s'), 'text', "Waktu pengiriman WA absen {$tipe} guru");
+            upsert_setting($errorKey, '', 'text', "Error terakhir WA absen {$tipe} guru");
+            return true;
+        }
+
+        $errMsg = isset($result['message']) ? (string) $result['message'] : 'Gagal mengirim laporan WA grup.';
+        upsert_setting($errorKey, date('Y-m-d H:i:s') . ' - ' . $errMsg, 'text', "Error terakhir WA absen {$tipe} guru");
+        error_log("[WA Group Broadcast {$tipe}] Failed for {$tanggal}: {$errMsg}");
+        return false;
+    } finally {
+        if ($lockAcquired) {
+            try {
+                db()->query("SELECT RELEASE_LOCK('wa_guru_broadcast_lock')");
+            } catch (Exception $relEx) {
+            }
+        }
+    }
 }
 

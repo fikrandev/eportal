@@ -10,7 +10,35 @@ require_once __DIR__ . '/../../../api/webpush_helper.php';
 require_once __DIR__ . '/absen_helper.php';
 
 function adms_tick_background_push(): void {
+    // Cek dan kirim siaran rekap absen WA Group Guru (Pagi / Pulang) pada setiap heartbeat & push ADMS
+    try {
+        require_once __DIR__ . '/../../e-academic/api/wa_group_helper.php';
+        checkAndSendWaGroupGuruAbsensiBatch();
+    } catch (Exception $ex) {}
+
     webpush_tick_opportunistic();
+}
+
+/**
+ * Balas cepat ke mesin ZKTeco terlebih dahulu agar mesin tidak timeout saat WA Gateway sedang mengirim broadcast grup.
+ */
+function adms_reply_and_tick(string $replyBody = "OK"): void {
+    if (function_exists('ignore_user_abort')) {
+        @ignore_user_abort(true);
+    }
+    header('Connection: close');
+    header('Content-Length: ' . strlen($replyBody));
+    echo $replyBody;
+    if (function_exists('fastcgi_finish_request')) {
+        @fastcgi_finish_request();
+    } else {
+        while (ob_get_level() > 0) {
+            @ob_end_flush();
+        }
+        @flush();
+    }
+    adms_tick_background_push();
+    exit;
 }
 
 // Bounded debug log (auto-rotates at 1MB so disk never fills up)
@@ -120,15 +148,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && $isGetrequest) {
         }
     }
     
-    adms_tick_background_push();
-
-    if ($sendCommand) {
-        echo $sendCommand;
-    } else {
-        // Balasan normal ke mesin adalah OK
-        echo "OK";
-    }
-    exit;
+    adms_reply_and_tick($sendCommand ?: "OK");
 }
 
 // 3. POST /iclock/cdata - Push Data
@@ -261,17 +281,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isCdata) {
         }
     }
 
-    // Cek dan kirim siaran rekap absen WA Group Guru jika sudah memasuki waktu cutoff (Pagi / Pulang)
-    try {
-        require_once __DIR__ . '/../../e-academic/api/wa_group_helper.php';
-        checkAndSendWaGroupGuruAbsensiBatch();
-    } catch (Exception $ex) {}
-
-    adms_tick_background_push();
-
-    // Selalu balas OK agar mesin menganggap data sukses diproses
-    echo "OK";
-    exit;
+    // Balas OK dulu ke mesin agar mesin tidak timeout, lalu cek WA Group broadcast & Web Push
+    adms_reply_and_tick("OK");
 }
 
 // Fallback

@@ -1026,20 +1026,17 @@ function saveSettingsGuru($user) {
     }
 
     if (isset($input['wa_cutoff_masuk'])) {
-        $cutoffM = trim($input['wa_cutoff_masuk']);
-        if (strlen($cutoffM) === 5) $cutoffM .= ':00';
+        $cutoffM = wa_normalize_time_his($input['wa_cutoff_masuk'], '06:30:00');
         upsert_setting('wa_guru_cutoff_masuk', $cutoffM, 'text', 'Batas waktu kirim WA otomatis absen pagi');
     }
 
     if (isset($input['wa_cutoff_pulang'])) {
-        $cutoffP = trim($input['wa_cutoff_pulang']);
-        if (strlen($cutoffP) === 5) $cutoffP .= ':00';
+        $cutoffP = wa_normalize_time_his($input['wa_cutoff_pulang'], '17:00:00');
         upsert_setting('wa_guru_cutoff_pulang', $cutoffP, 'text', 'Waktu kirim WA otomatis absen pulang');
     }
 
     if (isset($input['wa_mulai_pulang'])) {
-        $mulaiP = trim($input['wa_mulai_pulang']);
-        if (strlen($mulaiP) === 5) $mulaiP .= ':00';
+        $mulaiP = wa_normalize_time_his($input['wa_mulai_pulang'], '13:00:00');
         upsert_setting('wa_guru_mulai_pulang', $mulaiP, 'text', 'Jam mulai tap mesin ditampung sebagai absen pulang');
     }
 

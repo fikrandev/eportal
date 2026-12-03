@@ -104,10 +104,9 @@ function saveWaSettings() {
     $template = isset($input['wa_message_template']) ? trim($input['wa_message_template']) : '';
     $groupGuruId = isset($input['wa_group_guru_id']) ? trim($input['wa_group_guru_id']) : '';
 
-    $cutoffM = isset($input['wa_guru_cutoff_masuk']) ? trim($input['wa_guru_cutoff_masuk']) : '06:30';
-    if (strlen($cutoffM) === 5) $cutoffM .= ':00';
-    $cutoffP = isset($input['wa_guru_cutoff_pulang']) ? trim($input['wa_guru_cutoff_pulang']) : '17:00';
-    if (strlen($cutoffP) === 5) $cutoffP .= ':00';
+    require_once __DIR__ . '/../../e-academic/api/wa_group_helper.php';
+    $cutoffM = wa_normalize_time_his($input['wa_guru_cutoff_masuk'] ?? '06:30', '06:30:00');
+    $cutoffP = wa_normalize_time_his($input['wa_guru_cutoff_pulang'] ?? '17:00', '17:00:00');
     
     try {
         db()->beginTransaction();
@@ -143,6 +142,10 @@ function resetWaBroadcastToday() {
         upsert_setting('wa_guru_last_sent_time_masuk', '', 'text', 'Waktu pengiriman WA absen masuk guru');
         upsert_setting('wa_guru_last_sent_date_pulang', '', 'text', 'Tanggal terakhir WA absen pulang guru dikirim');
         upsert_setting('wa_guru_last_sent_time_pulang', '', 'text', 'Waktu pengiriman WA absen pulang guru');
+        upsert_setting('wa_guru_last_attempt_ts_masuk', '0', 'number', 'Timestamp percobaan terakhir WA absen masuk guru');
+        upsert_setting('wa_guru_last_attempt_ts_pulang', '0', 'number', 'Timestamp percobaan terakhir WA absen pulang guru');
+        upsert_setting('wa_guru_last_error_masuk', '', 'text', 'Error terakhir WA absen masuk guru');
+        upsert_setting('wa_guru_last_error_pulang', '', 'text', 'Error terakhir WA absen pulang guru');
 
         // Jika waktu saat ini sudah melewati jam cutoff, auto-send dapat langsung terpicu
         $triggered = false;

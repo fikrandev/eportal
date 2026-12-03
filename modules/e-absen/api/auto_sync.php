@@ -14,11 +14,19 @@ if ($cronToken !== 'eportal_auto_sync_secret') {
     json_response(403, false, 'Akses ditolak. Token tidak valid.');
 }
 
+if (function_exists('ignore_user_abort')) {
+    @ignore_user_abort(true);
+}
+if (function_exists('set_time_limit')) {
+    @set_time_limit(120);
+}
+
 try {
     // 1. CRON JOB: Check WA Group Guru Absensi Batch + Web Push Attendance Reminders
+    $waTriggered = false;
     try {
         require_once __DIR__ . '/../../e-academic/api/wa_group_helper.php';
-        checkAndSendWaGroupGuruAbsensiBatch();
+        $waTriggered = (bool) checkAndSendWaGroupGuruAbsensiBatch();
     } catch (Exception $ex) {}
     try {
         require_once __DIR__ . '/../../../api/webpush_helper.php';
@@ -30,7 +38,9 @@ try {
     $mesins = $stmt->fetchAll();
     
     if (!$mesins || count($mesins) === 0) {
-        json_response(400, false, 'Cron WA berhasil dicek, tetapi tidak ada mesin aktif untuk sinkronisasi fingerprint.');
+        json_response(200, true, 'Cron WA berhasil dicek (tidak ada mesin TCP aktif untuk sinkronisasi fingerprint).', [
+            'wa_triggered' => $waTriggered
+        ]);
     }
 
     $waTemplate = get_setting('wa_message_template', '');
