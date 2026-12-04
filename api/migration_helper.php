@@ -241,7 +241,7 @@ function run_auto_migrations() {
     if ($ran) return;
     $ran = true;
 
-    $target_version = 36;
+    $target_version = 37;
     
     // 1. Get current version (default to 0 if not set or if table settings doesn't exist yet)
     $current_version = 0;
@@ -1684,6 +1684,97 @@ function run_auto_migrations() {
             mig_ensure_exam_matrix_enum($pdo);
         } catch (Exception $e) {
             error_log('Migration v36 error: ' . $e->getMessage());
+        }
+    }
+
+    // Version 37: Add absen_mesin.peruntukan and repair student/teacher attendance anomalies
+    if ($current_version < 37) {
+        try {
+            if (mig_has_table($pdo, 'absen_mesin') && !mig_has_column($pdo, 'absen_mesin', 'peruntukan')) {
+                $pdo->exec("ALTER TABLE `absen_mesin` ADD COLUMN `peruntukan` ENUM('semua','guru','siswa') NOT NULL DEFAULT 'semua' AFTER `status`");
+            }
+
+            if (mig_has_table($pdo, 'acad_absensi')) {
+                mig_ensure_absensi_sumber($pdo, true);
+
+                // 1) Tag polluted KBM journal rows saved via E-Academic (where sumber defaulted to 'manual'
+                //    even when saved by admin) as 'jurnal' whenever the student has NO fingerprint log that day.
+                if (mig_has_table($pdo, 'acad_jurnal') && mig_has_table($pdo, 'students') && mig_has_table($pdo, 'absen_logs')) {
+                    $pdo->exec("
+                        UPDATE `acad_absensi` a
+                        JOIN `students` s ON a.student_id = s.id
+                        JOIN `acad_jurnal` aj
+                          ON aj.kelas_id = a.kelas_id
+                         AND aj.tanggal = a.tanggal
+                         AND aj.jenis_jurnal = 'kbm'
+                        LEFT JOIN `absen_logs` l
+                          ON DATE(l.waktu_absen) = a.tanggal
+                         AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                           = TRIM(LEADING '0' FROM TRIM(s.nis)) COLLATE utf8mb4_unicode_ci
+                         AND TRIM(LEADING '0' FROM TRIM(s.nis)) <> ''
+                        SET a.sumber = 'jurnal'
+                        WHERE a.jam_ke IN (1, 2, 3)
+                          AND a.sumber = 'manual'
+                          AND a.status = 'H'
+                          AND COALESCE(TRIM(a.keterangan), '') = ''
+                          AND l.id IS NULL
+                    ");
+
+                    // 2) Remove orphaned auto-machine rows (sumber='mesin' / dicatat_oleh IS NULL)
+                    //    that have no matching student fingerprint log on that date (e.g., empty NIS or teacher PIN collision).
+                    $pdo->exec("
+                        DELETE a FROM `acad_absensi` a
+                        JOIN `students` s ON a.student_id = s.id
+                        LEFT JOIN `absen_logs` l
+                          ON DATE(l.waktu_absen) = a.tanggal
+                         AND TIME(l.waktu_absen) > '00:00:00'
+                         AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                           = TRIM(LEADING '0' FROM TRIM(s.nis)) COLLATE utf8mb4_unicode_ci
+                         AND TRIM(LEADING '0' FROM TRIM(s.nis)) <> ''
+                        WHERE (a.sumber = 'mesin' OR (a.jam_ke = 0 AND a.dicatat_oleh IS NULL))
+                          AND l.id IS NULL
+                    ");
+                }
+            }
+
+            // 3) Repair stale absen_rekap teacher jam_masuk/jam_pulang using proper morning & pulang windows
+            if (mig_has_table($pdo, 'absen_rekap') && mig_has_table($pdo, 'absen_logs') && mig_has_table($pdo, 'absen_user_map')) {
+                $wTerlambat = trim((string)(get_setting('waktu_terlambat_guru', '06:30:00') ?: '06:30:00'));
+                if (strlen($wTerlambat) === 5) $wTerlambat .= ':00';
+                $wIstirahat = trim((string)(get_setting('waktu_istirahat_guru_mulai', '12:00:00') ?: '12:00:00'));
+                if (strlen($wIstirahat) === 5) $wIstirahat .= ':00';
+                $wPulangMulai = trim((string)(get_setting('wa_guru_mulai_pulang', '13:00:00') ?: '13:00:00'));
+                if (strlen($wPulangMulai) === 5) $wPulangMulai .= ':00';
+                if ($wIstirahat > $wPulangMulai) $wIstirahat = $wPulangMulai;
+
+                $stmtFixRekap = $pdo->prepare("
+                    UPDATE `absen_rekap` r
+                    JOIN `absen_user_map` um ON r.user_id = um.user_id
+                    JOIN (
+                        SELECT TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci AS clean_pin,
+                               DATE(l.waktu_absen) AS tgl,
+                               MIN(CASE WHEN TIME(l.waktu_absen) < ? THEN TIME(l.waktu_absen) END) AS jam_masuk,
+                               MAX(CASE WHEN TIME(l.waktu_absen) >= ? THEN TIME(l.waktu_absen) END) AS jam_pulang
+                        FROM `absen_logs` l
+                        WHERE TIME(l.waktu_absen) > '00:00:00'
+                          AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) <> ''
+                        GROUP BY clean_pin, tgl
+                    ) agg
+                      ON agg.clean_pin = TRIM(LEADING '0' FROM TRIM(um.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                     AND agg.tgl = r.tanggal
+                    SET r.jam_masuk = agg.jam_masuk,
+                        r.jam_pulang = agg.jam_pulang,
+                        r.status = CASE
+                            WHEN r.status IN ('Izin', 'Sakit') THEN r.status
+                            WHEN agg.jam_masuk IS NULL THEN IF(agg.jam_pulang IS NOT NULL, 'Hadir', 'Alpha')
+                            WHEN LEFT(agg.jam_masuk, 5) > LEFT(?, 5) THEN 'Terlambat'
+                            ELSE 'Hadir'
+                        END
+                ");
+                $stmtFixRekap->execute([$wIstirahat, $wPulangMulai, $wTerlambat]);
+            }
+        } catch (Exception $e) {
+            error_log('Migration v37 error: ' . $e->getMessage());
         }
     }
 

@@ -3,62 +3,81 @@
  * Siswa App - Dashboard API
  */
 require_once __DIR__ . '/auth_helper.php';
+require_once __DIR__ . '/../../modules/e-absen/api/absen_helper.php';
 $siswa = siswa_auth();
 
 $month = date('m');
 $year = date('Y');
+$monthStart = "{$year}-{$month}-01";
+$monthEnd = date('Y-m-t', strtotime($monthStart));
 
 $studentId = (int)$siswa['id'];
-$studentNis = (string)$siswa['nis'];
+$studentNis = trim((string)($siswa['nis'] ?? ''));
 $cleanPin = ltrim($studentNis, '0');
+$hasValidNis = ($cleanPin !== '');
 
 try {
-    // Fetch Calendar Data (Dates and their statuses)
+    $siswaCfg = eabsen_get_siswa_time_settings();
+    $waktuTerlambatShort = substr($siswaCfg['waktu_terlambat'], 0, 5);
+
+    // Fetch Calendar Data (khusus manual non-jurnal & non-mesin; data mesin dihitung langsung dari absen_logs)
     $calendar_data = [];
+    $stuWhere = $hasValidNis
+        ? "(student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?))"
+        : "student_id = ?";
+    $calParams = $hasValidNis ? [$studentId, $studentNis, $month, $year] : [$studentId, $month, $year];
+
     $stmtCal = db()->prepare("
-        SELECT tanggal, status 
+        SELECT tanggal, status, jam_ke, dicatat_oleh, sumber
         FROM acad_absensi 
-        WHERE (student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?)) 
+        WHERE {$stuWhere}
         AND MONTH(tanggal) = ? AND YEAR(tanggal) = ?
         AND jam_ke IN (0, 1)
-        AND (sumber IS NULL OR sumber <> 'jurnal')
-        ORDER BY jam_ke DESC
+        AND (sumber IS NULL OR sumber = 'manual')
+        AND dicatat_oleh IS NOT NULL
+        ORDER BY jam_ke DESC, id DESC
     ");
-    $stmtCal->execute([$studentId, $studentNis, $month, $year]);
+    $stmtCal->execute($calParams);
     foreach ($stmtCal->fetchAll(PDO::FETCH_ASSOC) as $row) {
         if (!isset($calendar_data[$row['tanggal']])) {
             $calendar_data[$row['tanggal']] = $row['status'];
         }
     }
     
-    // Fallback to absen_logs for dates not covered by manual/mesin acad_absensi
+    // Merge live fingerprint morning logs (role='siswa' isolates guru machines & teacher PINs)
     try {
-        $stmtLogsCal = db()->prepare("
-            SELECT DATE(waktu_absen) as tgl, MIN(TIME(waktu_absen)) as waktu 
-            FROM absen_logs 
-            WHERE (mesin_pin = ? OR mesin_pin = ?) 
-            AND MONTH(waktu_absen) = ? AND YEAR(waktu_absen) = ?
-            GROUP BY DATE(waktu_absen)
-        ");
-        $stmtLogsCal->execute([$cleanPin, $studentNis, $month, $year]);
-        $waktu_terlambat = get_setting('waktu_terlambat_siswa', '06:30:00');
-        if (strlen($waktu_terlambat) === 5) $waktu_terlambat .= ':00';
-        foreach ($stmtLogsCal->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            if (!isset($calendar_data[$row['tgl']])) {
-                $calendar_data[$row['tgl']] = ($row['waktu'] > $waktu_terlambat) ? 'T' : 'H';
+        if ($hasValidNis) {
+            $rangeLogs = eabsen_partition_range_logs(
+                $monthStart,
+                $monthEnd,
+                $siswaCfg['waktu_istirahat_mulai'],
+                $siswaCfg['waktu_pulang_mulai'],
+                'siswa',
+                [$cleanPin]
+            );
+            $stuLogs = $rangeLogs[$cleanPin] ?? [];
+            foreach ($stuLogs as $tgl => $lRow) {
+                if (empty($lRow['jam_masuk'])) continue;
+                $calcSt = (substr($lRow['jam_masuk'], 0, 5) > $waktuTerlambatShort) ? 'T' : 'H';
+                if (!isset($calendar_data[$tgl])) {
+                    $calendar_data[$tgl] = $calcSt;
+                } elseif ($calendar_data[$tgl] === 'H' && $calcSt === 'T') {
+                    $calendar_data[$tgl] = 'T';
+                }
             }
         }
     } catch (Exception $e) {}
     
     // Add approved Izin/Sakit from acad_izin_siswa if not in acad_absensi
     try {
+        $izinParams = $hasValidNis ? [$studentId, $studentNis, $month, $year] : [$studentId, $month, $year];
         $stmtIzinCal = db()->prepare("
             SELECT tanggal, jenis 
             FROM acad_izin_siswa 
-            WHERE (student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?)) 
+            WHERE {$stuWhere}
             AND MONTH(tanggal) = ? AND YEAR(tanggal) = ? AND (status = 'Disetujui' OR status = 'Approved')
         ");
-        $stmtIzinCal->execute([$studentId, $studentNis, $month, $year]);
+        $stmtIzinCal->execute($izinParams);
         foreach ($stmtIzinCal->fetchAll(PDO::FETCH_ASSOC) as $row) {
             if (!isset($calendar_data[$row['tanggal']])) {
                 $calendar_data[$row['tanggal']] = ($row['jenis'] === 'Sakit') ? 'S' : 'I';

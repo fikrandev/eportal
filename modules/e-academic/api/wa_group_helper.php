@@ -5,6 +5,7 @@
 
 require_once __DIR__ . '/../../../api/config.php';
 require_once __DIR__ . '/../../../api/wa_gateway_client.php';
+require_once __DIR__ . '/../../e-absen/api/absen_helper.php';
 
 /**
  * Roles/tupoksi that are required to attend every working day regardless of KBM schedule (sch_kesediaan).
@@ -171,86 +172,35 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
     $namaSekolah = get_setting('nama_sekolah', 'SMAS Wachid Hasyim 1 Surabaya');
     $headerTitle = ($tipe === 'masuk') ? '📋 *LAPORAN ABSENSI PAGI GURU*' : (($tipe === 'istirahat') ? '📋 *LAPORAN ABSENSI ISTIRAHAT GURU*' : '📋 *LAPORAN ABSENSI PULANG GURU*');
 
-    // Fetch teachers with mapped PINs ordered by PIN numerical value ASC
-    $jamMulaiPulang = get_setting('wa_guru_mulai_pulang', '13:00:00');
-    if (strlen($jamMulaiPulang) === 5)
-        $jamMulaiPulang .= ':00';
-    $waktuIstirahatMulai = get_setting('waktu_istirahat_guru_mulai', '12:00:00');
-    if (strlen($waktuIstirahatMulai) === 5)
-        $waktuIstirahatMulai .= ':00';
+    // Gunakan konfigurasi batas jam Guru yang konsisten dengan E-Academic & E-Absen
+    $guruCfg = eabsen_get_guru_time_settings();
+    $jamMulaiPulang = $guruCfg['waktu_pulang_mulai'];
+    $waktuIstirahatMulai = $guruCfg['waktu_istirahat_mulai'];
 
     // Fetch teachers with mapped PINs ordered by PIN numerical value ASC
     $stmtG = db()->query("
         SELECT u.id, u.kode_guru, u.nama_lengkap as nama, 
-               TRIM(LEADING '0' FROM m.mesin_pin) as clean_pin,
-               CAST(TRIM(LEADING '0' FROM m.mesin_pin) AS UNSIGNED) as pin_num
+               TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) as clean_pin,
+               CAST(TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) AS UNSIGNED) as pin_num
         FROM users u
         LEFT JOIN absen_user_map m ON u.id = m.user_id
         WHERE u.role = 'guru' AND u.status = 1
         ORDER BY 
             CASE WHEN m.mesin_pin IS NULL OR m.mesin_pin = '' THEN 1 ELSE 0 END ASC,
-            CAST(TRIM(LEADING '0' FROM m.mesin_pin) AS UNSIGNED) ASC,
+            CAST(TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) AS UNSIGNED) ASC,
             u.id ASC
     ");
     $teachers = $stmtG->fetchAll();
 
-    // Fetch logs from absen_logs for date (strictly bounded by $maxScanTime when set, e.g. morning cutoff 06:31:59):
-    if ($maxScanTime !== null && trim((string)$maxScanTime) !== '') {
-        $stmtLogs = db()->prepare("
-            SELECT TRIM(LEADING '0' FROM mesin_pin) COLLATE utf8mb4_unicode_ci as clean_pin, TIME(waktu_absen) as jam 
-            FROM absen_logs 
-            WHERE DATE(waktu_absen) = ? AND TIME(waktu_absen) <= ?
-            ORDER BY waktu_absen ASC
-        ");
-        $stmtLogs->execute([$tanggal, $maxScanTime]);
-    } else {
-        $stmtLogs = db()->prepare("
-            SELECT TRIM(LEADING '0' FROM mesin_pin) COLLATE utf8mb4_unicode_ci as clean_pin, TIME(waktu_absen) as jam 
-            FROM absen_logs 
-            WHERE DATE(waktu_absen) = ? 
-            ORDER BY waktu_absen ASC
-        ");
-        $stmtLogs->execute([$tanggal]);
-    }
-
-    $rawLogs = [];
-    while ($row = $stmtLogs->fetch()) {
-        $pin = $row['clean_pin'];
-        if (!isset($rawLogs[$pin]))
-            $rawLogs[$pin] = [];
-        $rawLogs[$pin][] = $row['jam'];
-    }
-
-    $eAbsenLogs = [];
-    foreach ($rawLogs as $pin => $scans) {
-        $first = $scans[0];
-        $last = $scans[count($scans) - 1];
-        $masuk = $first;
-        $pulang = null;
-        $istirahat = null;
-
-        $cutoffPulangTap = !empty($jamMulaiPulang) ? $jamMulaiPulang : '11:00:00';
-        if ($first !== $last) {
-            // Evaluasi jam pulang: ambil scan terakhir jika sudah mencapai jam mulai pulang
-            if ($last >= $cutoffPulangTap) {
-                $pulang = $last;
-            }
-
-            // Evaluasi jam istirahat: cari scan di antara waktu istirahat mulai dan jam pulang
-            foreach ($scans as $scan) {
-                if ($scan !== $first && $scan !== $pulang && $scan >= $waktuIstirahatMulai) {
-                    $istirahat = $scan;
-                    break;
-                }
-            }
-        }
-
-        $eAbsenLogs[$pin] = [
-            'jam_masuk' => $masuk,
-            'jam_istirahat' => $istirahat,
-            'jam_pulang' => $pulang
-        ];
-    }
+    // Partisi log absen guru sesuai batas sesi (jam_masuk < istirahat, istirahat, pulang >= jamMulaiPulang),
+    // menghormati peruntukan mesin & batas $maxScanTime (mis. 06:31:59 untuk siaran pagi otomatis).
+    $eAbsenLogs = eabsen_partition_daily_logs(
+        $tanggal,
+        $waktuIstirahatMulai,
+        $jamMulaiPulang,
+        'guru',
+        ($maxScanTime !== null && trim((string)$maxScanTime) !== '') ? trim((string)$maxScanTime) : null
+    );
 
     // Manual overrides
     $stmtA = db()->prepare("SELECT guru_id, status, keterangan FROM acad_absensi_guru WHERE tanggal = ? AND sesi = ?");

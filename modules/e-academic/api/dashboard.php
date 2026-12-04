@@ -12,6 +12,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
 if (!function_exists('ptk_classify_kategori')) {
     require_once __DIR__ . '/../../../api/migration_helper.php';
 }
+require_once __DIR__ . '/../../e-absen/api/absen_helper.php';
 
 function academic_parse_date(?string $raw): ?DateTimeImmutable {
     $val = trim((string)$raw);
@@ -620,11 +621,8 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
         }
 
         // 4. Absensi Guru/PTK Today (deduplicated per guru_id untuk sesi 'masuk' + sinkron scan fingerprint hari ini)
-        $waktuTerlambatGuru = get_setting('waktu_terlambat_guru', '07:00:00');
-        $waktuIstirahatGuruMulai = get_setting('waktu_istirahat_guru_mulai', '09:30:00');
-        if (strlen($waktuTerlambatGuru) === 5) $waktuTerlambatGuru .= ':00';
-        if (strlen($waktuIstirahatGuruMulai) === 5) $waktuIstirahatGuruMulai .= ':00';
-        $waktuTerlambatGuruShort = substr($waktuTerlambatGuru, 0, 5);
+        $guruCfg = eabsen_get_guru_time_settings();
+        $waktuTerlambatGuruShort = substr($guruCfg['waktu_terlambat'], 0, 5);
 
         $stmtAGRows = $pdo->prepare("
             SELECT g.guru_id, g.status, g.keterangan, g.created_at, u.nama_lengkap AS guru_nama, u.avatar
@@ -642,20 +640,15 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
             }
         }
 
-        // Gabungkan dengan scan mesin fingerprint hari ini agar dashboard akurat meski belum klik simpan manual
+        // Gabungkan dengan scan mesin fingerprint hari ini (role='guru', batas jam konsisten)
         $guruMachineScans = [];
         try {
-            $stmtGLogs = $pdo->prepare("
-                SELECT m.user_id AS guru_id,
-                       MIN(TIME(l.waktu_absen)) AS jam_masuk
-                FROM absen_logs l
-                JOIN absen_user_map m ON TRIM(LEADING '0' FROM l.mesin_pin) COLLATE utf8mb4_unicode_ci = TRIM(LEADING '0' FROM m.mesin_pin) COLLATE utf8mb4_unicode_ci
-                WHERE DATE(l.waktu_absen) = ? AND TIME(l.waktu_absen) < ?
-                GROUP BY m.user_id
-            ");
-            $stmtGLogs->execute([$today, $waktuIstirahatGuruMulai]);
-            while ($gl = $stmtGLogs->fetch(PDO::FETCH_ASSOC)) {
-                $guruMachineScans[(int)$gl['guru_id']] = $gl['jam_masuk'];
+            $guruPinToId = eabsen_get_mapped_guru_clean_pins();
+            $guruLogsToday = eabsen_partition_daily_logs($today, $guruCfg['waktu_istirahat_mulai'], $guruCfg['waktu_pulang_mulai'], 'guru');
+            foreach ($guruPinToId as $cleanPin => $gid) {
+                if (!empty($guruLogsToday[$cleanPin]['jam_masuk'])) {
+                    $guruMachineScans[$gid] = $guruLogsToday[$cleanPin]['jam_masuk'];
+                }
             }
         } catch (Exception $e) {}
 
@@ -688,7 +681,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
             } elseif ($man) {
                 $finalSt = $man['status'] === 'D' ? 'DNS' : $man['status'];
                 $ket = (string)($man['keterangan'] ?? '');
-                $lateTime = !empty($man['created_at']) ? date('H:i', strtotime($man['created_at'])) : '-';
+                $lateTime = 'Manual';
             }
 
             if ($finalSt === null) continue;
@@ -775,18 +768,15 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
             ORDER BY b.tanggal DESC, b.id DESC LIMIT 4
         ")->fetchAll(PDO::FETCH_ASSOC);
 
-        // 8. Presensi Siswa (Hari Ini & Bulan Ini) - Perbaikan: deduplikasi per siswa/hari & hindari duplikat jurnal KBM / sesi istirahat+pulang
-        $waktuTerlambatSiswa = get_setting('waktu_terlambat_siswa', '06:30:00');
-        $waktuIstirahatSiswaMulai = get_setting('waktu_istirahat_siswa_mulai', '09:30:00');
-        if (strlen($waktuTerlambatSiswa) === 5) $waktuTerlambatSiswa .= ':00';
-        if (strlen($waktuIstirahatSiswaMulai) === 5) $waktuIstirahatSiswaMulai .= ':00';
-        $waktuTerlambatSiswaShort = substr($waktuTerlambatSiswa, 0, 5);
+        // 8. Presensi Siswa (Hari Ini & Bulan Ini) - Perbaikan: deduplikasi per siswa/hari & hindari duplikat jurnal KBM / bentrok PIN guru
+        $siswaCfg = eabsen_get_siswa_time_settings();
+        $waktuTerlambatSiswaShort = substr($siswaCfg['waktu_terlambat'], 0, 5);
 
         $absenSiswaYearCond = $year_id > 0 ? " AND (a.academic_year_id = {$year_id} OR a.academic_year_id IS NULL)" : "";
 
-        // Ambil entri gate sesi masuk terbaik per student_id pada hari ini
+        // Ambil entri gate sesi masuk terbaik per student_id pada hari ini (khusus manual; record mesin dihitung langsung dari absen_logs)
         $stmtAbsTodayRows = $pdo->prepare("
-            SELECT a.student_id, a.jam_ke, a.status, a.dicatat_oleh, a.created_at
+            SELECT a.student_id, a.jam_ke, a.status, a.dicatat_oleh, a.sumber, a.created_at
             FROM acad_absensi a
             JOIN students s ON a.student_id = s.id AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')
             WHERE a.tanggal = ? AND a.jam_ke IN (0, 1) AND (a.sumber IS NULL OR a.sumber <> 'jurnal'){$absenSiswaYearCond}
@@ -796,7 +786,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
         $siswaManualToday = [];
         while ($ar = $stmtAbsTodayRows->fetch(PDO::FETCH_ASSOC)) {
             $sid = (int)$ar['student_id'];
-            if ((int)$ar['jam_ke'] === 0 && empty($ar['dicatat_oleh'])) continue;
+            if (($ar['sumber'] ?? '') === 'mesin' || ((int)$ar['jam_ke'] === 0 && empty($ar['dicatat_oleh']))) continue;
             if (!isset($siswaManualToday[$sid])) {
                 $siswaManualToday[$sid] = $ar;
             }
@@ -804,16 +794,11 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
 
         $siswaMachineToday = [];
         try {
-            $stmtSLogs = $pdo->prepare("
-                SELECT TRIM(LEADING '0' FROM mesin_pin) COLLATE utf8mb4_unicode_ci AS clean_pin,
-                       MIN(TIME(waktu_absen)) AS jam_masuk
-                FROM absen_logs
-                WHERE DATE(waktu_absen) = ? AND TIME(waktu_absen) < ?
-                GROUP BY clean_pin
-            ");
-            $stmtSLogs->execute([$today, $waktuIstirahatSiswaMulai]);
-            while ($sl = $stmtSLogs->fetch(PDO::FETCH_ASSOC)) {
-                $siswaMachineToday[$sl['clean_pin']] = $sl['jam_masuk'];
+            $siswaLogsToday = eabsen_partition_daily_logs($today, $siswaCfg['waktu_istirahat_mulai'], $siswaCfg['waktu_pulang_mulai'], 'siswa');
+            foreach ($siswaLogsToday as $cleanPin => $sl) {
+                if (!empty($sl['jam_masuk'])) {
+                    $siswaMachineToday[$cleanPin] = $sl['jam_masuk'];
+                }
             }
         } catch (Exception $e) {}
 
@@ -822,7 +807,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
 
         foreach ($studentsList as $stu) {
             $sid = (int)$stu['id'];
-            $cleanNis = ltrim((string)$stu['nis'], '0');
+            $cleanNis = ltrim(trim((string)($stu['nis'] ?? '')), '0');
             $scanMasuk = $cleanNis !== '' ? ($siswaMachineToday[$cleanNis] ?? null) : null;
             $man = $siswaManualToday[$sid] ?? null;
 
@@ -839,7 +824,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
                 $lateTime = $scanShort;
             } elseif ($man) {
                 $finalSt = $man['status'];
-                $lateTime = !empty($man['created_at']) ? date('H:i', strtotime($man['created_at'])) : '-';
+                $lateTime = 'Manual';
             }
 
             if ($finalSt === null) continue;

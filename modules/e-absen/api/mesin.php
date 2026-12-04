@@ -68,6 +68,8 @@ function saveMesin() {
     $sn = isset($input['sn']) ? trim($input['sn']) : '';
     $key = isset($input['com_key']) ? trim($input['com_key']) : '0';
     $status = isset($input['status']) ? (int)$input['status'] : 1;
+    $peruntukanRaw = strtolower(trim((string)($input['peruntukan'] ?? 'semua')));
+    $peruntukan = in_array($peruntukanRaw, ['semua', 'guru', 'siswa'], true) ? $peruntukanRaw : 'semua';
     
     // IP bisa kosong untuk mesin yang pakai ADMS
     if (empty($ip) && empty($sn)) {
@@ -75,12 +77,23 @@ function saveMesin() {
     }
     
     try {
+        $hasPeruntukan = !empty(db()->query("SHOW COLUMNS FROM absen_mesin LIKE 'peruntukan'")->fetchAll());
         if ($id > 0) {
-            $stmt = db()->prepare("UPDATE absen_mesin SET nama_mesin=?, ip_address=?, port=?, sn=?, com_key=?, status=? WHERE id=?");
-            $stmt->execute([$nama, $ip, $port, $sn, $key, $status, $id]);
+            if ($hasPeruntukan) {
+                $stmt = db()->prepare("UPDATE absen_mesin SET nama_mesin=?, ip_address=?, port=?, sn=?, com_key=?, status=?, peruntukan=? WHERE id=?");
+                $stmt->execute([$nama, $ip, $port, $sn, $key, $status, $peruntukan, $id]);
+            } else {
+                $stmt = db()->prepare("UPDATE absen_mesin SET nama_mesin=?, ip_address=?, port=?, sn=?, com_key=?, status=? WHERE id=?");
+                $stmt->execute([$nama, $ip, $port, $sn, $key, $status, $id]);
+            }
         } else {
-            $stmt = db()->prepare("INSERT INTO absen_mesin (nama_mesin, ip_address, port, sn, com_key, status) VALUES (?, ?, ?, ?, ?, ?)");
-            $stmt->execute([$nama, $ip, $port, $sn, $key, $status]);
+            if ($hasPeruntukan) {
+                $stmt = db()->prepare("INSERT INTO absen_mesin (nama_mesin, ip_address, port, sn, com_key, status, peruntukan) VALUES (?, ?, ?, ?, ?, ?, ?)");
+                $stmt->execute([$nama, $ip, $port, $sn, $key, $status, $peruntukan]);
+            } else {
+                $stmt = db()->prepare("INSERT INTO absen_mesin (nama_mesin, ip_address, port, sn, com_key, status) VALUES (?, ?, ?, ?, ?, ?)");
+                $stmt->execute([$nama, $ip, $port, $sn, $key, $status]);
+            }
         }
         json_response(200, true, 'Pengaturan mesin berhasil disimpan.');
     } catch (PDOException $e) {

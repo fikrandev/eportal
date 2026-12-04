@@ -7,6 +7,7 @@ require_once __DIR__ . '/auth_helper.php';
 require_once __DIR__ . '/../../../api/wa_gateway_client.php';
 require_once __DIR__ . '/wa_group_helper.php';
 require_once __DIR__ . '/hari_libur.php';
+require_once __DIR__ . '/../../e-absen/api/absen_helper.php';
 if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
 require_once __DIR__ . '/../../../api/notifications.php';
 
@@ -51,17 +52,12 @@ function listAbsensi($user) {
         $jam_ke = isset($_GET['jam_ke']) ? (int)$_GET['jam_ke'] : 1;
         if ($jam_ke <= 0) $jam_ke = 1;
 
-        $waktu_terlambat = get_setting('waktu_terlambat_siswa', '06:30:00');
-        $waktu_istirahat_mulai = get_setting('waktu_istirahat_siswa_mulai', '09:30:00');
-        $waktu_istirahat_selesai = get_setting('waktu_istirahat_siswa_selesai', '10:15:00');
-        $waktu_pulang = get_setting('waktu_pulang_siswa', '15:30:00');
-        $waktu_pulang_mulai = get_setting('waktu_pulang_siswa_mulai', '13:30:00');
-
-        if (strlen($waktu_terlambat) === 5) $waktu_terlambat .= ':00';
-        if (strlen($waktu_istirahat_mulai) === 5) $waktu_istirahat_mulai .= ':00';
-        if (strlen($waktu_istirahat_selesai) === 5) $waktu_istirahat_selesai .= ':00';
-        if (strlen($waktu_pulang) === 5) $waktu_pulang .= ':00';
-        if (strlen($waktu_pulang_mulai) === 5) $waktu_pulang_mulai .= ':00';
+        $siswaCfg = eabsen_get_siswa_time_settings();
+        $waktu_terlambat = $siswaCfg['waktu_terlambat'];
+        $waktu_istirahat_mulai = $siswaCfg['waktu_istirahat_mulai'];
+        $waktu_istirahat_selesai = $siswaCfg['waktu_istirahat_selesai'];
+        $waktu_pulang = $siswaCfg['waktu_pulang'];
+        $waktu_pulang_mulai = $siswaCfg['waktu_pulang_mulai'];
 
         if ($kelas_id <= 0) json_response(400, false, 'Kelas wajib dipilih.');
 
@@ -87,11 +83,11 @@ function listAbsensi($user) {
         // Get existing manual absensi from acad_absensi
         $yearFilterSql = $year_id > 0 ? " AND (academic_year_id = ? OR academic_year_id IS NULL)" : "";
         $stmtA = db()->prepare("
-            SELECT student_id, jam_ke, status, keterangan, dicatat_oleh 
+            SELECT student_id, jam_ke, status, keterangan, dicatat_oleh, sumber
             FROM acad_absensi 
             WHERE tanggal = ? AND kelas_id = ? AND (jam_ke = ? " . ($jam_ke == 1 ? "OR jam_ke = 0" : "") . ")
               AND (sumber IS NULL OR sumber <> 'jurnal'){$yearFilterSql}
-            ORDER BY jam_ke DESC
+            ORDER BY jam_ke DESC, id DESC
         ");
         $paramsA = [$tanggal, $kelas_id, $jam_ke];
         if ($year_id > 0) $paramsA[] = $year_id;
@@ -100,9 +96,9 @@ function listAbsensi($user) {
         $resetToMachine = !empty($_GET['reset_to_machine']) && $_GET['reset_to_machine'] == '1';
         if (!$resetToMachine) {
             while ($row = $stmtA->fetch()) {
-                // Abaikan record otomatis mesin (jam_ke = 0 & dicatat_oleh IS NULL)
-                // agar status Hadir/Terlambat dihitung akurat dari jam_masuk & batas waktu_terlambat_siswa
-                if ((int)$row['jam_ke'] === 0 && empty($row['dicatat_oleh'])) {
+                // Abaikan record otomatis mesin (sumber = 'mesin' atau jam_ke = 0 & dicatat_oleh IS NULL)
+                // agar status Hadir/Terlambat selalu dihitung akurat dari absen_logs live
+                if (($row['sumber'] ?? '') === 'mesin' || ((int)$row['jam_ke'] === 0 && empty($row['dicatat_oleh']))) {
                     continue;
                 }
                 if (!isset($existingManual[$row['student_id']])) {
@@ -131,29 +127,16 @@ function listAbsensi($user) {
             }
         }
 
-        // Get E-Absen logs for this date partitioned into 3 sessions
-        $stmtLogs = db()->prepare("
-            SELECT TRIM(LEADING '0' FROM mesin_pin) COLLATE utf8mb4_unicode_ci as clean_pin, 
-                   MIN(CASE WHEN TIME(waktu_absen) < ? THEN TIME(waktu_absen) END) as jam_masuk,
-                   MIN(CASE WHEN TIME(waktu_absen) >= ? AND TIME(waktu_absen) < ? THEN TIME(waktu_absen) END) as jam_istirahat,
-                   MAX(CASE WHEN TIME(waktu_absen) >= ? THEN TIME(waktu_absen) END) as jam_pulang
-            FROM absen_logs 
-            WHERE DATE(waktu_absen) = ? 
-            GROUP BY clean_pin
-        ");
-        $stmtLogs->execute([$waktu_istirahat_mulai, $waktu_istirahat_mulai, $waktu_pulang_mulai, $waktu_pulang_mulai, $tanggal]);
-        $eAbsenLogs = [];
-        while ($l = $stmtLogs->fetch()) {
-            $eAbsenLogs[$l['clean_pin']] = $l;
-        }
+        // Get E-Absen logs for this date partitioned into 3 sessions (role='siswa' isolates guru machines & teacher PINs)
+        $eAbsenLogs = eabsen_partition_daily_logs($tanggal, $waktu_istirahat_mulai, $waktu_pulang_mulai, 'siswa');
 
         $waktu_terlambat_short = substr($waktu_terlambat, 0, 5);
 
         // Merge student list with E-Absen log and manual override based on active session (jam_ke)
         $result = [];
         foreach ($students as $s) {
-            $cleanNis = ltrim($s['nis'], '0');
-            $log = isset($eAbsenLogs[$cleanNis]) ? $eAbsenLogs[$cleanNis] : null;
+            $cleanNis = ltrim(trim((string)($s['nis'] ?? '')), '0');
+            $log = ($cleanNis !== '' && isset($eAbsenLogs[$cleanNis])) ? $eAbsenLogs[$cleanNis] : null;
             $jamMasuk = ($log && !empty($log['jam_masuk'])) ? $log['jam_masuk'] : null;
             $jamIstirahat = ($log && !empty($log['jam_istirahat'])) ? $log['jam_istirahat'] : null;
             $jamPulang = ($log && !empty($log['jam_pulang'])) ? $log['jam_pulang'] : null;
@@ -392,17 +375,12 @@ function getStudentsByKelas($user) {
  * Helper untuk mengambil seluruh data rekapitulasi absensi siswa
  */
 function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
-    $waktu_terlambat = get_setting('waktu_terlambat_siswa', '06:30:00') ?: '06:30:00';
-    $waktu_istirahat_mulai = get_setting('waktu_istirahat_siswa_mulai', '09:30:00') ?: '09:30:00';
-    $waktu_istirahat_selesai = get_setting('waktu_istirahat_siswa_selesai', '10:15:00') ?: '10:15:00';
-    $waktu_pulang = get_setting('waktu_pulang_siswa', '15:30:00') ?: '15:30:00';
-    $waktu_pulang_mulai = get_setting('waktu_pulang_siswa_mulai', '13:30:00') ?: '13:30:00';
-
-    if (strlen($waktu_terlambat) === 5) $waktu_terlambat .= ':00';
-    if (strlen($waktu_istirahat_mulai) === 5) $waktu_istirahat_mulai .= ':00';
-    if (strlen($waktu_istirahat_selesai) === 5) $waktu_istirahat_selesai .= ':00';
-    if (strlen($waktu_pulang) === 5) $waktu_pulang .= ':00';
-    if (strlen($waktu_pulang_mulai) === 5) $waktu_pulang_mulai .= ':00';
+    $siswaCfg = eabsen_get_siswa_time_settings();
+    $waktu_terlambat = $siswaCfg['waktu_terlambat'];
+    $waktu_istirahat_mulai = $siswaCfg['waktu_istirahat_mulai'];
+    $waktu_istirahat_selesai = $siswaCfg['waktu_istirahat_selesai'];
+    $waktu_pulang = $siswaCfg['waktu_pulang'];
+    $waktu_pulang_mulai = $siswaCfg['waktu_pulang_mulai'];
 
     $active_year = get_active_academic_year();
     $year_id = (int)($active_year['id'] ?? 0);
@@ -556,14 +534,18 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
     }
 
     $studentIds = array_column($students, 'id');
-    $nisList = array_map(function($s) { return ltrim($s['nis'], '0'); }, $students);
+    $nisList = array_values(array_unique(array_filter(array_map(function($s) {
+        return ltrim(trim((string)($s['nis'] ?? '')), '0');
+    }, $students), function($p) {
+        return $p !== '';
+    })));
 
     // 2. Fetch manual records from acad_absensi for date range
     $manualMap = []; 
     try {
         $placeholdersS = implode(',', array_fill(0, count($studentIds), '?'));
         $stmtA = db()->prepare("
-            SELECT student_id, tanggal, jam_ke, status, keterangan, dicatat_oleh 
+            SELECT student_id, tanggal, jam_ke, status, keterangan, dicatat_oleh, sumber
             FROM acad_absensi 
             WHERE student_id IN ($placeholdersS) 
               AND tanggal BETWEEN ? AND ? 
@@ -577,7 +559,7 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
             $sid = $row['student_id'];
             $tgl = $row['tanggal'];
             $jke = (int)$row['jam_ke'];
-            if ($jke === 0 && empty($row['dicatat_oleh'])) {
+            if (($row['sumber'] ?? '') === 'mesin' || ($jke === 0 && empty($row['dicatat_oleh']))) {
                 continue;
             }
             $manualMap[$sid][$tgl][$jke] = [
@@ -587,28 +569,11 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
         }
     } catch (Exception $e) {}
 
-    // 3. Fetch E-Absen logs partitioned into 3 sessions
+    // 3. Fetch E-Absen logs partitioned into 3 sessions (role='siswa' isolates guru machines & teacher PINs)
     $eAbsenMap = [];
     if (count($nisList) > 0) {
         try {
-            $placeholdersNis = implode(',', array_fill(0, count($nisList), '?'));
-            $tanggal_akhir_full = $tanggal_akhir . ' 23:59:59';
-            $stmtL = db()->prepare("
-                SELECT TRIM(LEADING '0' FROM mesin_pin) as clean_pin,
-                       DATE(waktu_absen) as tgl,
-                       MIN(CASE WHEN TIME(waktu_absen) < ? THEN TIME(waktu_absen) END) as jam_masuk,
-                       MIN(CASE WHEN TIME(waktu_absen) >= ? AND TIME(waktu_absen) < ? THEN TIME(waktu_absen) END) as jam_istirahat,
-                       MAX(CASE WHEN TIME(waktu_absen) >= ? THEN TIME(waktu_absen) END) as jam_pulang
-                FROM absen_logs
-                WHERE waktu_absen BETWEEN ? AND ?
-                  AND TRIM(LEADING '0' FROM mesin_pin) IN ($placeholdersNis)
-                GROUP BY clean_pin, tgl
-            ");
-            $paramsL = array_merge([$waktu_istirahat_mulai, $waktu_istirahat_mulai, $waktu_pulang_mulai, $waktu_pulang_mulai, $tanggal_awal, $tanggal_akhir_full], $nisList);
-            $stmtL->execute($paramsL);
-            while ($l = $stmtL->fetch(PDO::FETCH_ASSOC)) {
-                $eAbsenMap[$l['clean_pin']][$l['tgl']] = $l;
-            }
+            $eAbsenMap = eabsen_partition_range_logs($tanggal_awal, $tanggal_akhir, $waktu_istirahat_mulai, $waktu_pulang_mulai, 'siswa', $nisList);
         } catch (Exception $e) {}
     }
 
@@ -618,7 +583,7 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
 
     foreach ($students as $s) {
         $sid = $s['id'];
-        $cleanNis = ltrim($s['nis'], '0');
+        $cleanNis = ltrim(trim((string)($s['nis'] ?? '')), '0');
 
         $daily = [];
         $totA = 0; 
@@ -636,7 +601,7 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
         foreach ($effectiveDates as $ed) {
             $d = $ed['date'];
             $manual = $manualMap[$sid][$d] ?? [];
-            $log = $eAbsenMap[$cleanNis][$d] ?? null;
+            $log = ($cleanNis !== '' && isset($eAbsenMap[$cleanNis][$d])) ? $eAbsenMap[$cleanNis][$d] : null;
 
             // Sesi 1 (A: Datang / Masuk)
             $man1 = $manual[1] ?? ($manual[0] ?? null);

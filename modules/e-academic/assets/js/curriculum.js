@@ -2971,7 +2971,8 @@ const Curriculum = {
         formFields.show();
         absContainer.html('<div class="text-center text-muted text-sm py-3">Memuat data siswa...</div>');
         
-        this.api(`jurnal.php?action=students&kelas_id=${jadwal.kelas_id}`).done(res => {
+        const tanggalJurnal = $('#fJurnalTanggal').val() || '';
+        this.api(`jurnal.php?action=students&kelas_id=${jadwal.kelas_id}${tanggalJurnal ? '&tanggal=' + encodeURIComponent(tanggalJurnal) : ''}`).done(res => {
             if (!res.success) {
                 absContainer.html('<div class="text-center text-danger text-sm py-3">Gagal memuat data siswa.</div>');
                 return;
@@ -2983,17 +2984,18 @@ const Curriculum = {
             }
             
             let studentRows = students.map(s => {
+                const defSt = ['H', 'S', 'I', 'A'].includes(s.default_status) ? s.default_status : 'H';
                 return `
-                    <div class="admin-student-abs-row" data-student-id="${s.id}" style="display:flex; justify-content:space-between; align-items:center; padding:8px; border-bottom:1px solid #e2e8f0;">
+                    <div class="admin-student-abs-row" data-student-id="${s.id}" style="display:flex; justify-content:space-between; align-items:center; padding:8px; border-bottom:1px solid #e2e8f0; ${defSt !== 'H' ? 'background-color:#fff5f5;' : ''}">
                         <div>
                             <div style="font-weight:600; font-size:13px; color:#1e293b;">${this.escapeHtml(s.nama)}</div>
                             <div style="font-size:11px; color:#64748b;">NIS: ${this.escapeHtml(s.nis || '-')}</div>
                         </div>
                         <div class="abs-pills" style="display:flex; gap:6px;">
-                            <span class="abs-pill active" data-status="H" onclick="Curriculum.setAbsPill(this, 'H')">H</span>
-                            <span class="abs-pill" data-status="S" onclick="Curriculum.setAbsPill(this, 'S')">S</span>
-                            <span class="abs-pill" data-status="I" onclick="Curriculum.setAbsPill(this, 'I')">I</span>
-                            <span class="abs-pill" data-status="A" onclick="Curriculum.setAbsPill(this, 'A')">A</span>
+                            <span class="abs-pill ${defSt === 'H' ? 'active' : ''}" data-status="H" onclick="Curriculum.setAbsPill(this, 'H')">H</span>
+                            <span class="abs-pill ${defSt === 'S' ? 'active' : ''}" data-status="S" onclick="Curriculum.setAbsPill(this, 'S')">S</span>
+                            <span class="abs-pill ${defSt === 'I' ? 'active' : ''}" data-status="I" onclick="Curriculum.setAbsPill(this, 'I')">I</span>
+                            <span class="abs-pill ${defSt === 'A' ? 'active' : ''}" data-status="A" onclick="Curriculum.setAbsPill(this, 'A')">A</span>
                         </div>
                     </div>
                 `;

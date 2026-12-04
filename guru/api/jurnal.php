@@ -4,6 +4,7 @@
  * CRUD operations for teaching journal
  */
 require_once __DIR__ . '/auth_helper.php';
+require_once __DIR__ . '/../../modules/e-absen/api/absen_helper.php';
 if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
 require_once __DIR__ . '/../../api/notifications.php';
 $user = guru_auth();
@@ -698,6 +699,7 @@ function getJurnalMeta($user) {
  */
 function getStudentsByKelas($user) {
     $kelas_id = isset($_GET['kelas_id']) ? (int)$_GET['kelas_id'] : 0;
+    $tanggal = isset($_GET['tanggal']) ? trim((string)$_GET['tanggal']) : date('Y-m-d');
     if ($kelas_id <= 0) json_response(400, false, 'Kelas wajib dipilih.');
 
     try {
@@ -713,6 +715,31 @@ function getStudentsByKelas($user) {
         $stmt = db()->prepare("SELECT id, nis, nama FROM students WHERE kelas = ? AND academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY nama");
         $stmt->execute([$kelas['nama_kelas'], $year_id]);
         $students = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Pre-fill default_status dari absensi gerbang (S/I/A) agar siswa tidak hadir tidak otomatis jadi Hadir
+        $gateAbsent = [];
+        try {
+            $stmtG = db()->prepare("
+                SELECT student_id, status
+                FROM acad_absensi
+                WHERE kelas_id = ? AND tanggal = ? AND jam_ke IN (0, 1)
+                  AND (sumber IS NULL OR sumber <> 'jurnal')
+                  AND status IN ('S', 'I', 'A')
+                ORDER BY jam_ke DESC, id DESC
+            ");
+            $stmtG->execute([$kelas_id, $tanggal]);
+            while ($gr = $stmtG->fetch(PDO::FETCH_ASSOC)) {
+                $sid = (int)$gr['student_id'];
+                if (!isset($gateAbsent[$sid])) {
+                    $gateAbsent[$sid] = $gr['status'];
+                }
+            }
+        } catch (Exception $e) {}
+
+        foreach ($students as &$s) {
+            $s['default_status'] = $gateAbsent[(int)$s['id']] ?? 'H';
+        }
+        unset($s);
 
         json_response(200, true, 'Daftar siswa berhasil dimuat.', $students);
     } catch (PDOException $e) {
@@ -816,18 +843,28 @@ function rekapAbsensiWaliKelas($user) {
         $stmtS->execute([$className, $year_id]);
         $students = $stmtS->fetchAll(PDO::FETCH_ASSOC);
 
-        // Fetch attendance stats
+        // Fetch deduplicated daily gate attendance stats (jam_ke IN (0, 1), non-jurnal)
         $stats = [];
         if ($sch_kelas_id > 0) {
             $stmtA = db()->prepare("
                 SELECT student_id,
-                       SUM(CASE WHEN status = 'H' THEN 1 ELSE 0 END) as hadir,
+                       SUM(CASE WHEN status IN ('H', 'T', 'D', 'DNS') THEN 1 ELSE 0 END) as hadir,
                        SUM(CASE WHEN status = 'S' THEN 1 ELSE 0 END) as sakit,
                        SUM(CASE WHEN status = 'I' THEN 1 ELSE 0 END) as izin,
                        SUM(CASE WHEN status = 'A' THEN 1 ELSE 0 END) as alpha,
                        COUNT(*) as total
-                FROM acad_absensi
-                WHERE kelas_id = ? AND academic_year_id = ?
+                FROM (
+                    SELECT student_id, tanggal,
+                           COALESCE(
+                               MAX(CASE WHEN jam_ke = 1 THEN status END),
+                               MAX(status)
+                           ) AS status
+                    FROM acad_absensi
+                    WHERE kelas_id = ? AND academic_year_id = ?
+                      AND jam_ke IN (0, 1)
+                      AND (sumber IS NULL OR sumber <> 'jurnal')
+                    GROUP BY student_id, tanggal
+                ) daily_gate
                 GROUP BY student_id
             ");
             $stmtA->execute([$sch_kelas_id, $year_id]);
@@ -847,7 +884,7 @@ function rekapAbsensiWaliKelas($user) {
             $alpha = (int)$st['alpha'];
             $total = (int)$st['total'];
             
-            $persentase = ($total > 0) ? round(($hadir / $total) * 100, 1) : 100.0;
+            $persentase = ($total > 0) ? round(($hadir / $total) * 100, 1) : 0.0;
             
             $result[] = [
                 'student_id' => $s['id'],
@@ -904,30 +941,38 @@ function dailyAbsenWaliKelas($user) {
 
         // Fetch daily attendance records from acad_absensi for this class, date and jam_ke 1-10
         $attendance = [];
+        $gateAbsent = [];
         if ($sch_kelas_id > 0) {
             $stmtA = db()->prepare("
-                SELECT student_id, jam_ke, status
+                SELECT student_id, jam_ke, status, sumber
                 FROM acad_absensi
-                WHERE kelas_id = ? AND tanggal = ? AND academic_year_id = ? AND jam_ke BETWEEN 1 AND 10
+                WHERE kelas_id = ? AND tanggal = ? AND academic_year_id = ? AND jam_ke BETWEEN 0 AND 10
+                ORDER BY (sumber = 'jurnal') DESC, id DESC
             ");
             $stmtA->execute([$sch_kelas_id, $tanggal, $year_id]);
             $rawAbsen = $stmtA->fetchAll(PDO::FETCH_ASSOC);
             
-            // Group by student_id
             foreach ($rawAbsen as $row) {
                 $student_id = (int)$row['student_id'];
                 $jam = (int)$row['jam_ke'];
-                $attendance[$student_id][$jam] = $row['status'];
+                if ($jam === 0 || (($row['sumber'] ?? '') !== 'jurnal' && $jam === 1)) {
+                    if (in_array($row['status'], ['S', 'I', 'A'], true) && !isset($gateAbsent[$student_id])) {
+                        $gateAbsent[$student_id] = $row['status'];
+                    }
+                }
+                if ($jam >= 1 && $jam <= 10 && !isset($attendance[$student_id][$jam])) {
+                    $attendance[$student_id][$jam] = $row['status'];
+                }
             }
         }
 
-        // Combine student details and attendance
+        // Combine student details and attendance (jangan default ke '.' / Hadir bila belum ada catatan!)
         $result = [];
         foreach ($students as $student) {
             $sId = (int)$student['id'];
             $jams = [];
             for ($i = 1; $i <= 10; $i++) {
-                $jams[$i] = $attendance[$sId][$i] ?? '.'; // default present is '.'
+                $jams[$i] = $attendance[$sId][$i] ?? ($gateAbsent[$sId] ?? '-');
             }
             $result[] = [
                 'id' => $sId,
@@ -1011,27 +1056,57 @@ function getDashboardStats($user) {
         if ($wali) {
             $className = $wali['nama_kelas'];
             
-            // Get total active students in class
-            $stmtTotalS = db()->prepare("SELECT COUNT(*) FROM students WHERE kelas = ? AND academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
-            $stmtTotalS->execute([$className, $year_id]);
-            $totalStudents = (int)$stmtTotalS->fetchColumn();
+            // Get active students in class with NIS to merge manual gate attendance & live fingerprint logs
+            $stmtClassS = db()->prepare("SELECT id, nis FROM students WHERE kelas = ? AND academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
+            $stmtClassS->execute([$className, $year_id]);
+            $classStudents = $stmtClassS->fetchAll(PDO::FETCH_ASSOC);
+            $totalStudents = count($classStudents);
 
             // Resolve class ID
             $stmtSK = db()->prepare("SELECT id FROM sch_kelas WHERE nama_kelas = ? LIMIT 1");
             $stmtSK->execute([$className]);
             $sch_kelas_id = (int)($stmtSK->fetchColumn() ?? 0);
 
-            // Get how many students are marked as absent today
-            $stmtAbsent = db()->prepare("
-                SELECT COUNT(*) 
-                FROM acad_absensi 
-                WHERE kelas_id = ? AND tanggal = ? AND academic_year_id = ? AND status IN ('S', 'I', 'A')
-            ");
-            $stmtAbsent->execute([$sch_kelas_id, $tanggalIni, $year_id]);
-            $absentCount = (int)$stmtAbsent->fetchColumn();
-            
-            $presentCount = max(0, $totalStudents - $absentCount);
-            $attendanceRate = ($totalStudents > 0) ? round(($presentCount / $totalStudents) * 100) : 100;
+            $manualGate = [];
+            if ($sch_kelas_id > 0) {
+                $stmtGate = db()->prepare("
+                    SELECT student_id, jam_ke, status, dicatat_oleh, sumber
+                    FROM acad_absensi
+                    WHERE kelas_id = ? AND tanggal = ? AND (academic_year_id = ? OR academic_year_id IS NULL)
+                      AND jam_ke IN (0, 1) AND (sumber IS NULL OR sumber <> 'jurnal')
+                    ORDER BY jam_ke DESC, id DESC
+                ");
+                $stmtGate->execute([$sch_kelas_id, $tanggalIni, $year_id]);
+                while ($gr = $stmtGate->fetch(PDO::FETCH_ASSOC)) {
+                    if (($gr['sumber'] ?? '') === 'mesin' || ((int)$gr['jam_ke'] === 0 && empty($gr['dicatat_oleh']))) continue;
+                    $sid = (int)$gr['student_id'];
+                    if (!isset($manualGate[$sid])) {
+                        $manualGate[$sid] = $gr['status'];
+                    }
+                }
+            }
+
+            $siswaCfg = eabsen_get_siswa_time_settings();
+            $siswaLogsToday = eabsen_partition_daily_logs($tanggalIni, $siswaCfg['waktu_istirahat_mulai'], $siswaCfg['waktu_pulang_mulai'], 'siswa');
+
+            $presentCount = 0;
+            $absentCount = 0;
+            foreach ($classStudents as $cs) {
+                $sid = (int)$cs['id'];
+                $cleanNis = ltrim(trim((string)($cs['nis'] ?? '')), '0');
+                $hasMorningScan = ($cleanNis !== '' && !empty($siswaLogsToday[$cleanNis]['jam_masuk']));
+                $manSt = $manualGate[$sid] ?? null;
+
+                if ($manSt !== null) {
+                    if (in_array($manSt, ['H', 'T', 'D', 'DNS'], true)) $presentCount++;
+                    else $absentCount++;
+                } elseif ($hasMorningScan) {
+                    $presentCount++;
+                } else {
+                    $absentCount++;
+                }
+            }
+            $attendanceRate = ($totalStudents > 0) ? round(($presentCount / $totalStudents) * 100) : 0;
 
             $waliStats = [
                 'class_name' => $className,
@@ -1216,13 +1291,23 @@ function rekapAbsensiGuruWali($user) {
         
         $stmtA = db()->prepare("
             SELECT student_id,
-                   SUM(CASE WHEN status = 'H' THEN 1 ELSE 0 END) as hadir,
+                   SUM(CASE WHEN status IN ('H', 'T', 'D', 'DNS') THEN 1 ELSE 0 END) as hadir,
                    SUM(CASE WHEN status = 'S' THEN 1 ELSE 0 END) as sakit,
                    SUM(CASE WHEN status = 'I' THEN 1 ELSE 0 END) as izin,
                    SUM(CASE WHEN status = 'A' THEN 1 ELSE 0 END) as alpha,
                    COUNT(*) as total
-            FROM acad_absensi
-            WHERE student_id IN ($inClause) AND academic_year_id = ?
+            FROM (
+                SELECT student_id, tanggal,
+                       COALESCE(
+                           MAX(CASE WHEN jam_ke = 1 THEN status END),
+                           MAX(status)
+                       ) AS status
+                FROM acad_absensi
+                WHERE student_id IN ($inClause) AND academic_year_id = ?
+                  AND jam_ke IN (0, 1)
+                  AND (sumber IS NULL OR sumber <> 'jurnal')
+                GROUP BY student_id, tanggal
+            ) daily_gate
             GROUP BY student_id
         ");
         $stmtA->execute($params);
@@ -1236,7 +1321,7 @@ function rekapAbsensiGuruWali($user) {
             $st = $stats[$sid] ?? ['hadir' => 0, 'sakit' => 0, 'izin' => 0, 'alpha' => 0, 'total' => 0];
             
             $total_days = $st['total'];
-            $persentase = 100;
+            $persentase = 0;
             if ($total_days > 0) {
                 $persentase = round(($st['hadir'] / $total_days) * 100);
             }
@@ -1294,18 +1379,26 @@ function dailyAbsenGuruWali($user) {
         $params = array_merge([$tanggal, $year_id], $studentIds);
 
         $stmtA = db()->prepare("
-            SELECT student_id, jam_ke, status
+            SELECT student_id, jam_ke, status, sumber
             FROM acad_absensi
             WHERE tanggal = ? AND academic_year_id = ? AND student_id IN ($inClause)
+            ORDER BY (sumber = 'jurnal') DESC, id DESC
         ");
         $stmtA->execute($params);
         $absensi = $stmtA->fetchAll(PDO::FETCH_ASSOC);
 
         $absenMap = [];
+        $gateAbsent = [];
         foreach ($absensi as $a) {
-            $jamInt = (int) preg_replace('/\D/', '', $a['jam_ke']);
-            if ($jamInt > 0 && $jamInt <= 10) {
-                $absenMap[$a['student_id']][$jamInt] = $a['status'];
+            $sid = (int)$a['student_id'];
+            $jamInt = (int) preg_replace('/\D/', '', (string)$a['jam_ke']);
+            if ($jamInt === 0 || (($a['sumber'] ?? '') !== 'jurnal' && $jamInt === 1)) {
+                if (in_array($a['status'], ['S', 'I', 'A'], true) && !isset($gateAbsent[$sid])) {
+                    $gateAbsent[$sid] = $a['status'];
+                }
+            }
+            if ($jamInt > 0 && $jamInt <= 10 && !isset($absenMap[$sid][$jamInt])) {
+                $absenMap[$sid][$jamInt] = $a['status'];
             }
         }
 
@@ -1313,7 +1406,7 @@ function dailyAbsenGuruWali($user) {
         foreach ($students as $s) {
             $jams = [];
             for ($i = 1; $i <= 10; $i++) {
-                $jams[$i] = $absenMap[$s['id']][$i] ?? '.';
+                $jams[$i] = $absenMap[$s['id']][$i] ?? ($gateAbsent[$s['id']] ?? '-');
             }
             $result[] = [
                 'id' => $s['id'],

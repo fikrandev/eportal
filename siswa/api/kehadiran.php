@@ -3,6 +3,7 @@
  * Siswa App - Kehadiran & Izin API
  */
 require_once __DIR__ . '/auth_helper.php';
+require_once __DIR__ . '/../../modules/e-absen/api/absen_helper.php';
 if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
 require_once __DIR__ . '/../../api/notifications.php';
 $siswa = siswa_auth();
@@ -13,21 +14,18 @@ if ($action === 'rekap') {
     // 1. Data Mesin Absen (Log harian) & Konfigurasi Jam E-Curriculum
     $today = date('Y-m-d');
     
-    // Ambil setting jam absensi siswa dari E-Curriculum
-    $waktu_terlambat = get_setting('waktu_terlambat_siswa', '06:30:00');
-    $waktu_istirahat_mulai = get_setting('waktu_istirahat_siswa_mulai', '09:30:00');
-    $waktu_istirahat_selesai = get_setting('waktu_istirahat_siswa_selesai', '10:15:00');
-    $waktu_pulang_mulai = get_setting('waktu_pulang_siswa_mulai', '13:30:00');
-    $waktu_pulang = get_setting('waktu_pulang_siswa', '15:30:00');
+    // Ambil setting jam absensi siswa dari sumber tunggal E-Absen
+    $siswaCfg = eabsen_get_siswa_time_settings();
+    $waktu_terlambat = $siswaCfg['waktu_terlambat'];
+    $waktu_istirahat_mulai = $siswaCfg['waktu_istirahat_mulai'];
+    $waktu_istirahat_selesai = $siswaCfg['waktu_istirahat_selesai'];
+    $waktu_pulang_mulai = $siswaCfg['waktu_pulang_mulai'];
+    $waktu_pulang = $siswaCfg['waktu_pulang'];
 
-    if (strlen($waktu_terlambat) === 5) $waktu_terlambat .= ':00';
-    if (strlen($waktu_istirahat_mulai) === 5) $waktu_istirahat_mulai .= ':00';
-    if (strlen($waktu_istirahat_selesai) === 5) $waktu_istirahat_selesai .= ':00';
-    if (strlen($waktu_pulang_mulai) === 5) $waktu_pulang_mulai .= ':00';
-    if (strlen($waktu_pulang) === 5) $waktu_pulang .= ':00';
-
-    // Convert NIS to format that matches PIN (machine PIN without leading zeros)
-    $pin = ltrim($siswa['nis'], '0');
+    // Convert NIS to clean machine PIN (tanpa leading zero) — tolak NIS kosong/0
+    $rawNis = trim((string)($siswa['nis'] ?? ''));
+    $pin = ltrim($rawNis, '0');
+    $hasValidNis = ($pin !== '');
     
     $logs = [];
     $sesiSummary = [
@@ -37,14 +35,35 @@ if ($action === 'rekap') {
     ];
 
     try {
-        $stmtLogs = db()->prepare("
-            SELECT waktu_absen as waktu, status_absen 
-            FROM absen_logs 
-            WHERE (mesin_pin = ? OR mesin_pin = ?) AND DATE(waktu_absen) = ? 
-            ORDER BY waktu_absen ASC
-        ");
-        $stmtLogs->execute([$pin, $siswa['nis'], $today]);
-        $rawLogs = $stmtLogs->fetchAll(PDO::FETCH_ASSOC);
+        if ($hasValidNis) {
+            $roleWhere = eabsen_role_mesin_where('siswa', 'm');
+            $hasPeruntukan = eabsen_has_peruntukan_column();
+            $sharedCond = $hasPeruntukan ? "(m.peruntukan IS NULL OR m.peruntukan = 'semua')" : "1=1";
+            $stmtLogs = db()->prepare("
+                SELECT l.waktu_absen as waktu, l.status_absen 
+                FROM absen_logs l
+                LEFT JOIN absen_mesin m ON l.mesin_id = m.id
+                WHERE TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) = ?
+                  AND DATE(l.waktu_absen) = ?
+                  AND TIME(l.waktu_absen) > '00:00:00'{$roleWhere}
+                  AND NOT (
+                      {$sharedCond}
+                      AND EXISTS (
+                          SELECT 1
+                          FROM absen_user_map um
+                          JOIN users uu ON um.user_id = uu.id
+                          WHERE uu.status = 1
+                            AND TRIM(LEADING '0' FROM TRIM(um.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                              = TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                      )
+                  )
+                ORDER BY l.waktu_absen ASC
+            ");
+            $stmtLogs->execute([$pin, $today]);
+            $rawLogs = $stmtLogs->fetchAll(PDO::FETCH_ASSOC);
+        } else {
+            $rawLogs = [];
+        }
 
         foreach ($rawLogs as $l) {
             $fullTime = date('H:i:s', strtotime($l['waktu']));
@@ -108,15 +127,22 @@ if ($action === 'rekap') {
         $logs = [];
     }
 
-    // Cek record manual di acad_absensi (jika belum tap tapi sudah diabsen oleh guru/piket)
+    // Cek record manual di acad_absensi (khusus manual non-jurnal & non-mesin; data mesin sudah diambil live dari absen_logs)
     try {
+        $stuWhere = $hasValidNis
+            ? "(student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?))"
+            : "student_id = ?";
+        $stuParams = $hasValidNis ? [(int)$siswa['id'], $rawNis, $today] : [(int)$siswa['id'], $today];
+
         $stmtManual = db()->prepare("
-            SELECT jam_ke, status, keterangan 
+            SELECT jam_ke, status, keterangan, dicatat_oleh, sumber
             FROM acad_absensi 
-            WHERE (student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?)) AND tanggal = ? AND jam_ke IN (0, 1, 2, 3) AND (sumber IS NULL OR sumber <> 'jurnal')
-            ORDER BY jam_ke ASC
+            WHERE {$stuWhere} AND tanggal = ? AND jam_ke IN (0, 1, 2, 3)
+              AND (sumber IS NULL OR sumber = 'manual')
+              AND dicatat_oleh IS NOT NULL
+            ORDER BY jam_ke DESC, id DESC
         ");
-        $stmtManual->execute([(int)$siswa['id'], (string)$siswa['nis'], $today]);
+        $stmtManual->execute($stuParams);
         while ($row = $stmtManual->fetch(PDO::FETCH_ASSOC)) {
             $jk = (int)$row['jam_ke'];
             $isT = ($row['status'] === 'T');
@@ -152,19 +178,21 @@ if ($action === 'rekap') {
         }
     } catch (Exception $e) {}
 
-    // 2. Data Absen Kelas (Dari Guru Mapel / Kelas)
-    $active_year = get_active_academic_year();
-    $year_id = $active_year ? (int)$active_year['id'] : 0;
-    
+    // 2. Data Absen Kelas (Dari Jurnal Guru Mapel saja — hindari duplikasi dari absen gerbang)
     $kelas = [];
     try {
+        $stuWhereK = $hasValidNis
+            ? "(student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?))"
+            : "student_id = ?";
+        $stuParamsK = $hasValidNis ? [(int)$siswa['id'], $rawNis, $today] : [(int)$siswa['id'], $today];
+
         $stmtKelas = db()->prepare("
             SELECT jam_ke, status
             FROM acad_absensi
-            WHERE (student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?)) AND tanggal = ? AND jam_ke > 0
+            WHERE {$stuWhereK} AND tanggal = ? AND jam_ke > 0 AND (sumber = 'jurnal' OR jam_ke >= 4)
             ORDER BY jam_ke ASC
         ");
-        $stmtKelas->execute([(int)$siswa['id'], (string)$siswa['nis'], $today]);
+        $stmtKelas->execute($stuParamsK);
         $kelas = $stmtKelas->fetchAll(PDO::FETCH_ASSOC);
     } catch (Exception $e) {
         $kelas = [];

@@ -285,9 +285,13 @@ function createJurnal($user) {
                 if ($student_id > 0) {
                     foreach ($jams as $jam_int) {
                         $stmtAbs = db()->prepare("
-                            INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, dicatat_oleh)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                            ON DUPLICATE KEY UPDATE status = VALUES(status), keterangan = VALUES(keterangan), dicatat_oleh = VALUES(dicatat_oleh)
+                            INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, sumber, dicatat_oleh)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, 'jurnal', ?)
+                            ON DUPLICATE KEY UPDATE
+                                status = IF(sumber = 'jurnal' OR jam_ke >= 4, VALUES(status), status),
+                                keterangan = IF(sumber = 'jurnal' OR jam_ke >= 4, VALUES(keterangan), keterangan),
+                                dicatat_oleh = IF(sumber = 'jurnal' OR jam_ke >= 4, VALUES(dicatat_oleh), dicatat_oleh),
+                                sumber = IF(sumber = 'jurnal' OR jam_ke >= 4, 'jurnal', sumber)
                         ");
                         $stmtAbs->execute([$student_id, $kelas_id, $year_id, $tanggal, $jam_int, $status, $keterangan, $user['user_id']]);
                     }
@@ -392,9 +396,13 @@ function updateJurnal($user) {
                 if ($student_id > 0) {
                     foreach ($jams as $jam_int) {
                         $stmtAbs = db()->prepare("
-                            INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, dicatat_oleh)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                            ON DUPLICATE KEY UPDATE status = VALUES(status), keterangan = VALUES(keterangan), dicatat_oleh = VALUES(dicatat_oleh)
+                            INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, sumber, dicatat_oleh)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, 'jurnal', ?)
+                            ON DUPLICATE KEY UPDATE
+                                status = IF(sumber = 'jurnal' OR jam_ke >= 4, VALUES(status), status),
+                                keterangan = IF(sumber = 'jurnal' OR jam_ke >= 4, VALUES(keterangan), keterangan),
+                                dicatat_oleh = IF(sumber = 'jurnal' OR jam_ke >= 4, VALUES(dicatat_oleh), dicatat_oleh),
+                                sumber = IF(sumber = 'jurnal' OR jam_ke >= 4, 'jurnal', sumber)
                         ");
                         $stmtAbs->execute([$student_id, $kelas_id, $year_id, $tanggal, $jam_int, $status, $keterangan, $user['user_id']]);
                     }
@@ -708,6 +716,7 @@ function getTeacherSchedules($user) {
 
 function getStudentsByKelas($user) {
     $kelas_id = isset($_GET['kelas_id']) ? (int)$_GET['kelas_id'] : 0;
+    $tanggal = isset($_GET['tanggal']) ? trim((string)$_GET['tanggal']) : date('Y-m-d');
     if ($kelas_id <= 0) json_response(400, false, 'Kelas ID tidak valid.');
     
     try {
@@ -726,7 +735,34 @@ function getStudentsByKelas($user) {
             $stmt = db()->prepare("SELECT id, nis, nama FROM students WHERE kelas = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY nama");
             $stmt->execute([$kelas['nama_kelas']]);
         }
-        json_response(200, true, 'Siswa dimuat.', $stmt->fetchAll());
+        $students = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Pre-fill default_status dari absensi gerbang (S/I/A) agar siswa tidak hadir tidak otomatis jadi Hadir di form jurnal
+        $gateAbsent = [];
+        try {
+            $stmtG = db()->prepare("
+                SELECT student_id, status
+                FROM acad_absensi
+                WHERE kelas_id = ? AND tanggal = ? AND jam_ke IN (0, 1)
+                  AND (sumber IS NULL OR sumber <> 'jurnal')
+                  AND status IN ('S', 'I', 'A')
+                ORDER BY jam_ke DESC, id DESC
+            ");
+            $stmtG->execute([$kelas_id, $tanggal]);
+            while ($gr = $stmtG->fetch(PDO::FETCH_ASSOC)) {
+                $sid = (int)$gr['student_id'];
+                if (!isset($gateAbsent[$sid])) {
+                    $gateAbsent[$sid] = $gr['status'];
+                }
+            }
+        } catch (Exception $e) {}
+
+        foreach ($students as &$s) {
+            $s['default_status'] = $gateAbsent[(int)$s['id']] ?? 'H';
+        }
+        unset($s);
+
+        json_response(200, true, 'Siswa dimuat.', $students);
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
     }

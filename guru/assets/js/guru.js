@@ -2005,7 +2005,7 @@
 
             // Fetch students list
             try {
-                const res = await API.get(`api/jurnal.php?action=students&kelas_id=${jadwalData.kelas_id}`);
+                const res = await API.get(`api/jurnal.php?action=students&kelas_id=${jadwalData.kelas_id}&tanggal=${encodeURIComponent(tanggal)}`);
                 const listContainer = $('#jurnalAbsensiSiswa');
                 if (res.success && listContainer) {
                     const students = res.data || [];
@@ -2021,7 +2021,7 @@
                         }
 
                         listContainer.innerHTML = students.map(s => {
-                            const curStatus = existingAbsMap[s.id] || 'H';
+                            const curStatus = existingAbsMap[s.id] || s.default_status || 'H';
                             const activeClass = curStatus !== 'H' ? 'has-absent' : '';
                             return `
                                 <div class="student-abs-row ${activeClass}" data-student-id="${s.id}" id="studRow_${s.id}">
@@ -2924,7 +2924,7 @@
                 data.students.forEach((s, idx) => {
                     let cellsHtml = '';
                     for (let j = 1; j <= 10; j++) {
-                        const val = s.jams[j] || '.';
+                        const val = s.jams[j] || '-';
                         cellsHtml += `<td style="text-align:center; font-family:monospace; font-weight:bold; font-size:10pt;">${val}</td>`;
                     }
                     rowsHtml += `
@@ -3381,7 +3381,7 @@
                                         <td style="text-align:center; font-size:9.5pt;">${escapeHtml(s.nis || '-')}</td>
                                         <td style="font-size:9.5pt;">${escapeHtml(s.nama)}</td>
                                         <td style="text-align:center; font-size:9.5pt;">${escapeHtml(s.kelas)}</td>
-                                        ${[1,2,3,4,5,6,7,8,9,10].map(j => `<td style="text-align:center; font-family:monospace; font-weight:bold; font-size:10pt;">${s.jams[j] || '.'}</td>`).join('')}
+                                        ${[1,2,3,4,5,6,7,8,9,10].map(j => `<td style="text-align:center; font-family:monospace; font-weight:bold; font-size:10pt;">${s.jams[j] || '-'}</td>`).join('')}
                                     </tr>
                                 `).join('')}
                             </tbody>

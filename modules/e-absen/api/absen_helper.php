@@ -1,18 +1,214 @@
 <?php
 /**
- * Shared E-Absen helpers for student PIN matching, machine attendance sync,
- * and daily log partitioning (jam datang / masuk, istirahat, pulang).
+ * Shared E-Absen helpers for student/teacher PIN matching, machine role isolation,
+ * unified time boundaries, machine attendance sync, and daily/range log partitioning.
  */
 require_once __DIR__ . '/../../../api/config.php';
 
 /**
- * Look up an active student matching the fingerprint PIN (trimmed of leading zeros).
- * Prioritizes active academic year and avoids matching empty PINs or Lulus/inactive rows.
+ * Normalize flexible time string (e.g. "6:30", "06.30", "06:30:00") to HH:MM:SS.
  */
-function eabsen_find_active_student_by_pin(string $pin, int $activeYearId = 0): ?array {
+function eabsen_normalize_time_his(?string $raw, string $default): string {
+    $str = trim((string)$raw);
+    if ($str === '') {
+        return $default;
+    }
+    $str = str_replace('.', ':', $str);
+    if (preg_match('/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/', $str, $m)) {
+        $h = (int)$m[1];
+        $i = (int)$m[2];
+        $s = isset($m[3]) ? (int)$m[3] : 0;
+        if ($h >= 0 && $h <= 23 && $i >= 0 && $i <= 59 && $s >= 0 && $s <= 59) {
+            return sprintf('%02d:%02d:%02d', $h, $i, $s);
+        }
+    }
+    return $default;
+}
+
+/**
+ * Validate a fingerprint machine timestamp (YYYY-MM-DD HH:MM:SS) and reject
+ * malformed/epoch/0000-00-00 or exact 00:00:00 glitch rows.
+ */
+function eabsen_is_valid_timestamp(string $ts): bool {
+    $ts = trim($ts);
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})$/', $ts, $m)) {
+        return false;
+    }
+    $y = (int)$m[1];
+    $mo = (int)$m[2];
+    $d = (int)$m[3];
+    $h = (int)$m[4];
+    $mi = (int)$m[5];
+    $s = (int)$m[6];
+    if ($y < 2020 || $y > 2100 || !checkdate($mo, $d, $y)) {
+        return false;
+    }
+    if ($h > 23 || $mi > 59 || $s > 59) {
+        return false;
+    }
+    if ($h === 0 && $mi === 0 && $s === 0) {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Single source of truth for Teacher/PTK attendance time boundaries.
+ */
+function eabsen_get_guru_time_settings(): array {
+    $waktuTerlambat = eabsen_normalize_time_his(get_setting('waktu_terlambat_guru', '06:30:00'), '06:30:00');
+    $waktuIstirahatMulai = eabsen_normalize_time_his(get_setting('waktu_istirahat_guru_mulai', '12:00:00'), '12:00:00');
+    $waktuIstirahatSelesai = eabsen_normalize_time_his(get_setting('waktu_istirahat_guru_selesai', '13:00:00'), '13:00:00');
+    $waktuPulang = eabsen_normalize_time_his(get_setting('waktu_pulang_guru', '15:30:00'), '15:30:00');
+    $waktuPulangMulai = eabsen_normalize_time_his(get_setting('wa_guru_mulai_pulang', '13:00:00'), '13:00:00');
+    $waCutoffMasuk = eabsen_normalize_time_his(get_setting('wa_guru_cutoff_masuk', '06:30:00'), '06:30:00');
+    $waCutoffPulang = eabsen_normalize_time_his(get_setting('wa_guru_cutoff_pulang', '17:00:00'), '17:00:00');
+
+    // Keep boundaries ordered: if istirahat_mulai > pulang_mulai, clamp istirahat_mulai to pulang_mulai
+    if ($waktuIstirahatMulai > $waktuPulangMulai) {
+        $waktuIstirahatMulai = $waktuPulangMulai;
+    }
+
+    return [
+        'waktu_terlambat' => $waktuTerlambat,
+        'waktu_istirahat_mulai' => $waktuIstirahatMulai,
+        'waktu_istirahat_selesai' => $waktuIstirahatSelesai,
+        'waktu_pulang' => $waktuPulang,
+        'waktu_pulang_mulai' => $waktuPulangMulai,
+        'wa_cutoff_masuk' => $waCutoffMasuk,
+        'wa_cutoff_pulang' => $waCutoffPulang
+    ];
+}
+
+/**
+ * Single source of truth for Student attendance time boundaries.
+ */
+function eabsen_get_siswa_time_settings(): array {
+    $waktuTerlambat = eabsen_normalize_time_his(get_setting('waktu_terlambat_siswa', '06:30:00'), '06:30:00');
+    $waktuIstirahatMulai = eabsen_normalize_time_his(get_setting('waktu_istirahat_siswa_mulai', '09:30:00'), '09:30:00');
+    $waktuIstirahatSelesai = eabsen_normalize_time_his(get_setting('waktu_istirahat_siswa_selesai', '10:15:00'), '10:15:00');
+    $waktuPulangMulai = eabsen_normalize_time_his(get_setting('waktu_pulang_siswa_mulai', '13:30:00'), '13:30:00');
+    $waktuPulang = eabsen_normalize_time_his(get_setting('waktu_pulang_siswa', '15:30:00'), '15:30:00');
+
+    if ($waktuIstirahatMulai > $waktuPulangMulai) {
+        $waktuIstirahatMulai = $waktuPulangMulai;
+    }
+
+    return [
+        'waktu_terlambat' => $waktuTerlambat,
+        'waktu_istirahat_mulai' => $waktuIstirahatMulai,
+        'waktu_istirahat_selesai' => $waktuIstirahatSelesai,
+        'waktu_pulang_mulai' => $waktuPulangMulai,
+        'waktu_pulang' => $waktuPulang
+    ];
+}
+
+/**
+ * Check whether absen_mesin.peruntukan column exists (cached per request).
+ */
+function eabsen_has_peruntukan_column(): bool {
+    static $hasCol = null;
+    if ($hasCol !== null) {
+        return $hasCol;
+    }
+    try {
+        $cols = db()->query("SHOW COLUMNS FROM absen_mesin LIKE 'peruntukan'")->fetchAll();
+        $hasCol = !empty($cols);
+    } catch (Exception $e) {
+        $hasCol = false;
+    }
+    return $hasCol;
+}
+
+/**
+ * Get peruntukan ('semua', 'guru', 'siswa') for a specific machine ID.
+ */
+function eabsen_get_mesin_peruntukan(int $mesinId): string {
+    static $cache = [];
+    if ($mesinId <= 0 || !eabsen_has_peruntukan_column()) {
+        return 'semua';
+    }
+    if (isset($cache[$mesinId])) {
+        return $cache[$mesinId];
+    }
+    try {
+        $stmt = db()->prepare("SELECT peruntukan FROM absen_mesin WHERE id = ? LIMIT 1");
+        $stmt->execute([$mesinId]);
+        $val = strtolower(trim((string)$stmt->fetchColumn()));
+        $cache[$mesinId] = in_array($val, ['guru', 'siswa', 'semua'], true) ? $val : 'semua';
+    } catch (Exception $e) {
+        $cache[$mesinId] = 'semua';
+    }
+    return $cache[$mesinId];
+}
+
+/**
+ * Build SQL fragment restricting absen_logs rows to machines allowed for a given role ('guru' or 'siswa').
+ * Assumes absen_mesin is LEFT JOINed with alias $mesinAlias (e.g. 'm').
+ */
+function eabsen_role_mesin_where(string $role, string $mesinAlias = 'm'): string {
+    if (!eabsen_has_peruntukan_column()) {
+        return '';
+    }
+    if ($role === 'guru') {
+        return " AND ({$mesinAlias}.peruntukan IS NULL OR {$mesinAlias}.peruntukan IN ('semua', 'guru'))";
+    }
+    if ($role === 'siswa') {
+        return " AND ({$mesinAlias}.peruntukan IS NULL OR {$mesinAlias}.peruntukan IN ('semua', 'siswa'))";
+    }
+    return '';
+}
+
+/**
+ * Return map of cleaned PINs currently mapped to active staff/teachers in absen_user_map.
+ */
+function eabsen_get_mapped_guru_clean_pins(bool $refresh = false): array {
+    static $cache = null;
+    if ($cache !== null && !$refresh) {
+        return $cache;
+    }
+    $cache = [];
+    try {
+        $stmt = db()->query("
+            SELECT TRIM(LEADING '0' FROM m.mesin_pin) AS clean_pin, m.user_id
+            FROM absen_user_map m
+            JOIN users u ON m.user_id = u.id
+            WHERE u.status = 1
+              AND m.mesin_pin IS NOT NULL
+              AND TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) <> ''
+        ");
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $k = (string)$row['clean_pin'];
+            if ($k !== '') {
+                $cache[$k] = (int)$row['user_id'];
+            }
+        }
+    } catch (Exception $e) {}
+    return $cache;
+}
+
+/**
+ * Look up an active student matching the fingerprint PIN (trimmed of leading zeros).
+ * Prioritizes active academic year, respects machine peruntukan, and prevents teacher PIN collisions.
+ */
+function eabsen_find_active_student_by_pin(string $pin, int $activeYearId = 0, ?int $mesinId = null): ?array {
     $cleanPin = ltrim(trim($pin), '0');
     if ($cleanPin === '') {
         return null;
+    }
+
+    $peruntukan = ($mesinId !== null && $mesinId > 0) ? eabsen_get_mesin_peruntukan($mesinId) : 'semua';
+    if ($peruntukan === 'guru') {
+        return null;
+    }
+
+    // On shared ('semua') machines, if this PIN is explicitly mapped to an active teacher/staff,
+    // never let teacher taps cross-contaminate student attendance.
+    if ($peruntukan !== 'siswa') {
+        $guruPins = eabsen_get_mapped_guru_clean_pins();
+        if (isset($guruPins[$cleanPin])) {
+            return null;
+        }
     }
 
     $sql = "
@@ -40,16 +236,22 @@ function eabsen_find_active_student_by_pin(string $pin, int $activeYearId = 0): 
 
 /**
  * Register a student's morning fingerprint tap in acad_absensi (jam_ke = 0, sumber = 'mesin').
- * Never overwrites manual E-Curriculum records, while cleanly updating machine/jurnal collisions.
+ * Computes status from the earliest valid morning tap so a second tap never overwrites Hadir with Terlambat.
+ * Never overwrites manual E-Academic records.
  */
 function eabsen_record_student_machine_checkin(
     array $siswa,
     string $timestamp,
     int $yearId,
     string $waktuTerlambat,
-    string $waktuIstirahatMulai
+    string $waktuIstirahatMulai,
+    ?int $mesinId = null
 ): void {
-    if ($yearId <= 0 || empty($siswa['id'])) {
+    if ($yearId <= 0 || empty($siswa['id']) || !eabsen_is_valid_timestamp($timestamp)) {
+        return;
+    }
+
+    if ($mesinId !== null && $mesinId > 0 && eabsen_get_mesin_peruntukan($mesinId) === 'guru') {
         return;
     }
 
@@ -65,40 +267,113 @@ function eabsen_record_student_machine_checkin(
 
     $tanggalAbsen = date('Y-m-d', $tsAbsen);
     $jamFull = date('H:i:s', $tsAbsen);
-    $jamShort = substr($jamFull, 0, 5);
+    $waktuIstirahatNorm = eabsen_normalize_time_his($waktuIstirahatMulai, '09:30:00');
+    $waktuTerlambatShort = substr(eabsen_normalize_time_his($waktuTerlambat, '06:30:00'), 0, 5);
 
-    if ($jamFull < $waktuIstirahatMulai) {
-        $autoStatus = ($jamShort <= substr($waktuTerlambat, 0, 5)) ? 'H' : 'T';
-        $autoKet = ($autoStatus === 'T' ? 'Terlambat' : 'Hadir') . ' via Fingerprint';
-        $stmtAbsensi = db()->prepare("
-            INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, dicatat_oleh, sumber)
-            VALUES (?, ?, ?, ?, 0, ?, ?, NULL, 'mesin')
-            ON DUPLICATE KEY UPDATE
-                status = IF(sumber = 'mesin' OR dicatat_oleh IS NULL, VALUES(status), status),
-                keterangan = IF(sumber = 'mesin' OR dicatat_oleh IS NULL, VALUES(keterangan), keterangan),
-                sumber = IF(sumber = 'mesin' OR dicatat_oleh IS NULL, 'mesin', sumber)
-        ");
-        $stmtAbsensi->execute([$siswa['id'], $kelasId, $yearId, $tanggalAbsen, $autoStatus, $autoKet]);
+    if ($jamFull >= $waktuIstirahatNorm) {
+        return;
     }
+
+    // Use earliest morning tap on this date so a late re-tap does not flip an on-time arrival to Terlambat
+    $cleanNis = ltrim(trim((string)($siswa['nis'] ?? '')), '0');
+    $earliestMorning = $jamFull;
+    if ($cleanNis !== '') {
+        try {
+            $roleWhere = eabsen_role_mesin_where('siswa', 'm');
+            $stmtMin = db()->prepare("
+                SELECT MIN(TIME(l.waktu_absen))
+                FROM absen_logs l
+                LEFT JOIN absen_mesin m ON l.mesin_id = m.id
+                WHERE TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) = ?
+                  AND DATE(l.waktu_absen) = ?
+                  AND TIME(l.waktu_absen) > '00:00:00'
+                  AND TIME(l.waktu_absen) < ?{$roleWhere}
+            ");
+            $stmtMin->execute([$cleanNis, $tanggalAbsen, $waktuIstirahatNorm]);
+            $minTap = $stmtMin->fetchColumn();
+            if ($minTap && $minTap < $earliestMorning) {
+                $earliestMorning = $minTap;
+            }
+        } catch (Exception $e) {}
+    }
+
+    $jamShort = substr($earliestMorning, 0, 5);
+    $autoStatus = ($jamShort <= $waktuTerlambatShort) ? 'H' : 'T';
+    $autoKet = ($autoStatus === 'T' ? 'Terlambat' : 'Hadir') . ' via Fingerprint';
+
+    $stmtAbsensi = db()->prepare("
+        INSERT INTO acad_absensi (student_id, kelas_id, academic_year_id, tanggal, jam_ke, status, keterangan, dicatat_oleh, sumber)
+        VALUES (?, ?, ?, ?, 0, ?, ?, NULL, 'mesin')
+        ON DUPLICATE KEY UPDATE
+            status = IF(sumber = 'mesin' OR dicatat_oleh IS NULL, VALUES(status), status),
+            keterangan = IF(sumber = 'mesin' OR dicatat_oleh IS NULL, VALUES(keterangan), keterangan),
+            sumber = IF(sumber = 'mesin' OR dicatat_oleh IS NULL, 'mesin', sumber)
+    ");
+    $stmtAbsensi->execute([$siswa['id'], $kelasId, $yearId, $tanggalAbsen, $autoStatus, $autoKet]);
 }
 
 /**
- * Partition all absen_logs on a date by trimmed PIN into jam_masuk, jam_istirahat, jam_pulang, and first_tap.
+ * Partition all valid absen_logs on a date by trimmed PIN into jam_masuk, jam_istirahat, jam_pulang, and first_tap.
+ * Supports role isolation ('all' | 'guru' | 'siswa') and optional upper time cap ($maxScanTime).
  */
-function eabsen_partition_daily_logs(string $tanggal, string $waktuIstirahatMulai, string $waktuPulangMulai): array {
+function eabsen_partition_daily_logs(
+    string $tanggal,
+    string $waktuIstirahatMulai,
+    string $waktuPulangMulai,
+    string $role = 'all',
+    ?string $maxScanTime = null
+): array {
+    $ist = eabsen_normalize_time_his($waktuIstirahatMulai, $role === 'guru' ? '12:00:00' : '09:30:00');
+    $pul = eabsen_normalize_time_his($waktuPulangMulai, $role === 'guru' ? '13:00:00' : '13:30:00');
+    if ($ist > $pul) {
+        $ist = $pul;
+    }
+
+    $hasPeruntukan = eabsen_has_peruntukan_column();
+    $roleWhere = eabsen_role_mesin_where($role, 'm');
+    $maxTimeWhere = '';
+    $params = [$ist, $ist, $pul, $pul, $tanggal];
+
+    if ($maxScanTime !== null && trim($maxScanTime) !== '') {
+        $maxTimeWhere = " AND TIME(l.waktu_absen) <= ?";
+        $params[] = trim($maxScanTime);
+    }
+
+    // For student queries, exclude logs from shared ('semua') machines whose PIN is mapped to an active teacher
+    $excludeTeacherCollisionWhere = '';
+    if ($role === 'siswa') {
+        $sharedCond = $hasPeruntukan ? "(m.peruntukan IS NULL OR m.peruntukan = 'semua')" : "1=1";
+        $excludeTeacherCollisionWhere = "
+            AND NOT (
+                {$sharedCond}
+                AND EXISTS (
+                    SELECT 1
+                    FROM absen_user_map um
+                    JOIN users uu ON um.user_id = uu.id
+                    WHERE uu.status = 1
+                      AND TRIM(LEADING '0' FROM TRIM(um.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                        = TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                )
+            )
+        ";
+    }
+
     $stmt = db()->prepare("
-        SELECT TRIM(LEADING '0' FROM mesin_pin) COLLATE utf8mb4_unicode_ci AS clean_pin,
-               MIN(TIME(waktu_absen)) AS first_tap,
-               MAX(TIME(waktu_absen)) AS last_tap,
+        SELECT TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci AS clean_pin,
+               MIN(TIME(l.waktu_absen)) AS first_tap,
+               MAX(TIME(l.waktu_absen)) AS last_tap,
                COUNT(*) AS tap_count,
-               MIN(CASE WHEN TIME(waktu_absen) < ? THEN TIME(waktu_absen) END) AS jam_masuk,
-               MIN(CASE WHEN TIME(waktu_absen) >= ? AND TIME(waktu_absen) < ? THEN TIME(waktu_absen) END) AS jam_istirahat,
-               MAX(CASE WHEN TIME(waktu_absen) >= ? THEN TIME(waktu_absen) END) AS jam_pulang
-        FROM absen_logs
-        WHERE DATE(waktu_absen) = ?
+               MIN(CASE WHEN TIME(l.waktu_absen) < ? THEN TIME(l.waktu_absen) END) AS jam_masuk,
+               MIN(CASE WHEN TIME(l.waktu_absen) >= ? AND TIME(l.waktu_absen) < ? THEN TIME(l.waktu_absen) END) AS jam_istirahat,
+               MAX(CASE WHEN TIME(l.waktu_absen) >= ? THEN TIME(l.waktu_absen) END) AS jam_pulang
+        FROM absen_logs l
+        LEFT JOIN absen_mesin m ON l.mesin_id = m.id
+        WHERE DATE(l.waktu_absen) = ?
+          AND TIME(l.waktu_absen) > '00:00:00'
+          AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) <> ''{$roleWhere}{$maxTimeWhere}{$excludeTeacherCollisionWhere}
         GROUP BY clean_pin
     ");
-    $stmt->execute([$waktuIstirahatMulai, $waktuIstirahatMulai, $waktuPulangMulai, $waktuPulangMulai, $tanggal]);
+    $stmt->execute($params);
 
     $byPin = [];
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
@@ -107,4 +382,83 @@ function eabsen_partition_daily_logs(string $tanggal, string $waktuIstirahatMula
         $byPin[$pinKey] = $row;
     }
     return $byPin;
+}
+
+/**
+ * Partition valid absen_logs over a date range [tanggalAwal..tanggalAkhir] by [clean_pin][YYYY-MM-DD].
+ */
+function eabsen_partition_range_logs(
+    string $tanggalAwal,
+    string $tanggalAkhir,
+    string $waktuIstirahatMulai,
+    string $waktuPulangMulai,
+    string $role = 'all',
+    array $cleanPins = []
+): array {
+    $ist = eabsen_normalize_time_his($waktuIstirahatMulai, $role === 'guru' ? '12:00:00' : '09:30:00');
+    $pul = eabsen_normalize_time_his($waktuPulangMulai, $role === 'guru' ? '13:00:00' : '13:30:00');
+    if ($ist > $pul) {
+        $ist = $pul;
+    }
+
+    $cleanPins = array_values(array_unique(array_filter(array_map(static function ($p) {
+        return ltrim(trim((string)$p), '0');
+    }, $cleanPins), static function ($p) {
+        return $p !== '';
+    })));
+
+    $hasPeruntukan = eabsen_has_peruntukan_column();
+    $roleWhere = eabsen_role_mesin_where($role, 'm');
+
+    $pinWhere = '';
+    $params = [$ist, $ist, $pul, $pul, $tanggalAwal . ' 00:00:01', $tanggalAkhir . ' 23:59:59'];
+    if (!empty($cleanPins)) {
+        $placeholders = implode(',', array_fill(0, count($cleanPins), '?'));
+        $pinWhere = " AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci IN ({$placeholders})";
+        $params = array_merge($params, $cleanPins);
+    }
+
+    $excludeTeacherCollisionWhere = '';
+    if ($role === 'siswa') {
+        $sharedCond = $hasPeruntukan ? "(m.peruntukan IS NULL OR m.peruntukan = 'semua')" : "1=1";
+        $excludeTeacherCollisionWhere = "
+            AND NOT (
+                {$sharedCond}
+                AND EXISTS (
+                    SELECT 1
+                    FROM absen_user_map um
+                    JOIN users uu ON um.user_id = uu.id
+                    WHERE uu.status = 1
+                      AND TRIM(LEADING '0' FROM TRIM(um.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                        = TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                )
+            )
+        ";
+    }
+
+    $stmt = db()->prepare("
+        SELECT TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci AS clean_pin,
+               DATE(l.waktu_absen) AS tgl,
+               MIN(TIME(l.waktu_absen)) AS first_tap,
+               MAX(TIME(l.waktu_absen)) AS last_tap,
+               COUNT(*) AS tap_count,
+               MIN(CASE WHEN TIME(l.waktu_absen) < ? THEN TIME(l.waktu_absen) END) AS jam_masuk,
+               MIN(CASE WHEN TIME(l.waktu_absen) >= ? AND TIME(l.waktu_absen) < ? THEN TIME(l.waktu_absen) END) AS jam_istirahat,
+               MAX(CASE WHEN TIME(l.waktu_absen) >= ? THEN TIME(l.waktu_absen) END) AS jam_pulang
+        FROM absen_logs l
+        LEFT JOIN absen_mesin m ON l.mesin_id = m.id
+        WHERE l.waktu_absen BETWEEN ? AND ?
+          AND TIME(l.waktu_absen) > '00:00:00'
+          AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) <> ''{$roleWhere}{$pinWhere}{$excludeTeacherCollisionWhere}
+        GROUP BY clean_pin, tgl
+    ");
+    $stmt->execute($params);
+
+    $map = [];
+    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $k = (string)$row['clean_pin'];
+        if ($k === '') continue;
+        $map[$k][$row['tgl']] = $row;
+    }
+    return $map;
 }

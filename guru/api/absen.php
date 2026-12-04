@@ -1,9 +1,10 @@
 <?php
 /**
  * Guru App — Absensi API
- * Fetch attendance data for teachers
+ * Fetch attendance data for teachers (aligned with E-Absen & E-Academic time windows)
  */
 require_once __DIR__ . '/auth_helper.php';
+require_once __DIR__ . '/../../modules/e-absen/api/absen_helper.php';
 $user = guru_auth();
 
 $action = isset($_GET['action']) ? $_GET['action'] : '';
@@ -31,68 +32,98 @@ function getRekapBulanan($user) {
         $stmtMap = db()->prepare("SELECT mesin_pin FROM absen_user_map WHERE user_id = ? LIMIT 1");
         $stmtMap->execute([$user['user_id']]);
         $pin = $stmtMap->fetchColumn();
-        $cleanPin = $pin ? ltrim((string)$pin, '0') : '';
+        $cleanPin = $pin ? ltrim(trim((string)$pin), '0') : '';
 
-        $startDate = $bulan . '-01 00:00:00';
-        $endDate = date('Y-m-t 23:59:59', strtotime($startDate));
         $startDateOnly = $bulan . '-01';
-        $endDateOnly = date('Y-m-t', strtotime($startDate));
+        $endDateOnly = date('Y-m-t', strtotime($startDateOnly));
+
+        $guruCfg = eabsen_get_guru_time_settings();
+        $waktuTerlambatShort = substr($guruCfg['waktu_terlambat'], 0, 5);
 
         $byDate = [];
 
-        if ($pin) {
-            $stmtLogs = db()->prepare("
-                SELECT 
-                    DATE(waktu_absen) as tanggal,
-                    MIN(TIME(waktu_absen)) as jam_masuk,
-                    MAX(TIME(waktu_absen)) as jam_pulang,
-                    COUNT(id) as total_scan
-                FROM absen_logs 
-                WHERE (mesin_pin = ? OR mesin_pin = ?) AND waktu_absen BETWEEN ? AND ?
-                GROUP BY DATE(waktu_absen)
-                ORDER BY tanggal DESC
-            ");
-            $stmtLogs->execute([$pin, $cleanPin !== '' ? $cleanPin : $pin, $startDate, $endDate]);
-            $rawLogs = $stmtLogs->fetchAll(PDO::FETCH_ASSOC);
+        if ($cleanPin !== '') {
+            $rangeLogs = eabsen_partition_range_logs(
+                $startDateOnly,
+                $endDateOnly,
+                $guruCfg['waktu_istirahat_mulai'],
+                $guruCfg['waktu_pulang_mulai'],
+                'guru',
+                [$cleanPin]
+            );
+            $userDailyLogs = $rangeLogs[$cleanPin] ?? [];
 
-            foreach ($rawLogs as $row) {
-                $masuk = date('H:i', strtotime($row['jam_masuk']));
-                $pulang = ($row['total_scan'] > 1) ? date('H:i', strtotime($row['jam_pulang'])) : '-';
-                $byDate[$row['tanggal']] = [
-                    'tanggal' => $row['tanggal'],
+            foreach ($userDailyLogs as $tgl => $row) {
+                $jamMasukRaw = !empty($row['jam_masuk']) ? $row['jam_masuk'] : null;
+                $jamPulangRaw = !empty($row['jam_pulang']) ? $row['jam_pulang'] : null;
+                $jamIstirahatRaw = !empty($row['jam_istirahat']) ? $row['jam_istirahat'] : null;
+
+                $masuk = $jamMasukRaw ? substr($jamMasukRaw, 0, 5) : '-';
+                $pulang = $jamPulangRaw ? substr($jamPulangRaw, 0, 5) : '-';
+                $istirahat = $jamIstirahatRaw ? substr($jamIstirahatRaw, 0, 5) : '-';
+
+                $status = 'H';
+                if ($jamMasukRaw !== null && substr($jamMasukRaw, 0, 5) > $waktuTerlambatShort) {
+                    $status = 'T';
+                }
+
+                $byDate[$tgl] = [
+                    'tanggal' => $tgl,
                     'jam_masuk' => $masuk,
+                    'jam_istirahat' => $istirahat,
                     'jam_pulang' => $pulang,
-                    'status' => 'H'
+                    'status' => $status
                 ];
             }
         }
 
-        // Also merge manual PTK attendance from acad_absensi_guru
+        // Also merge manual PTK attendance from acad_absensi_guru (real columns: guru_id, sesi)
         try {
             $stmtManual = db()->prepare("
-                SELECT tanggal, jam_ke, status, keterangan
+                SELECT tanggal, sesi, status, keterangan
                 FROM acad_absensi_guru
-                WHERE user_id = ? AND tanggal BETWEEN ? AND ?
-                ORDER BY tanggal DESC, jam_ke ASC
+                WHERE guru_id = ? AND tanggal BETWEEN ? AND ?
+                ORDER BY tanggal DESC, id DESC
             ");
             $stmtManual->execute([$user['user_id'], $startDateOnly, $endDateOnly]);
             foreach ($stmtManual->fetchAll(PDO::FETCH_ASSOC) as $m) {
                 $tgl = $m['tanggal'];
+                $sesi = strtolower(trim((string)($m['sesi'] ?? 'masuk')));
+                $st = strtoupper(trim((string)($m['status'] ?? 'H')));
+                if ($st === 'D') $st = 'DNS';
+
                 if (!isset($byDate[$tgl])) {
                     $byDate[$tgl] = [
                         'tanggal' => $tgl,
                         'jam_masuk' => '-',
+                        'jam_istirahat' => '-',
                         'jam_pulang' => '-',
-                        'status' => $m['status'] ?: 'H'
+                        'status' => $st
                     ];
                 }
-                $jk = (int)$m['jam_ke'];
-                $st = $m['status'] ?: 'H';
-                $label = ($st === 'H') ? ($m['keterangan'] ?: 'Hadir') : $st;
-                if (($jk === 0 || $jk === 1) && $byDate[$tgl]['jam_masuk'] === '-') {
-                    $byDate[$tgl]['jam_masuk'] = $label;
-                    $byDate[$tgl]['status'] = $st;
-                } elseif ($jk === 3 && $byDate[$tgl]['jam_pulang'] === '-') {
+
+                $labelMap = [
+                    'H' => 'Hadir (Manual)',
+                    'T' => 'Terlambat',
+                    'S' => 'Sakit',
+                    'I' => 'Izin',
+                    'A' => 'Alpha',
+                    'TA' => 'TA',
+                    'DNS' => 'Dinas Luar'
+                ];
+                $label = !empty($m['keterangan']) ? trim((string)$m['keterangan']) : ($labelMap[$st] ?? $st);
+
+                if ($sesi === 'masuk') {
+                    // Jika tidak ada jam masuk fingerprint, tampilkan status manual; jika ada tapi terlambat, pertahankan T
+                    if ($byDate[$tgl]['jam_masuk'] === '-') {
+                        $byDate[$tgl]['jam_masuk'] = $label;
+                        $byDate[$tgl]['status'] = $st;
+                    } elseif (in_array($st, ['S', 'I', 'A', 'TA', 'DNS'], true)) {
+                        $byDate[$tgl]['status'] = $st;
+                    }
+                } elseif ($sesi === 'istirahat' && $byDate[$tgl]['jam_istirahat'] === '-') {
+                    $byDate[$tgl]['jam_istirahat'] = $label;
+                } elseif ($sesi === 'pulang' && $byDate[$tgl]['jam_pulang'] === '-') {
                     $byDate[$tgl]['jam_pulang'] = $label;
                 }
             }
@@ -111,7 +142,7 @@ function getRekapBulanan($user) {
         $logs = array_values($byDate);
         $totalHadir = 0;
         foreach ($logs as $item) {
-            if (($item['status'] ?? 'H') === 'H' || ($item['status'] ?? '') === 'DNS') {
+            if (in_array($item['status'] ?? '', ['H', 'T', 'DNS', 'D'], true)) {
                 $totalHadir++;
             }
         }

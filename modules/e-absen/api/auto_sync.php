@@ -47,9 +47,9 @@ try {
 
     $active_year = get_active_academic_year();
     $year_id = $active_year['id'] ?? 0;
-    $waktu_terlambat_siswa = substr(get_setting('waktu_terlambat_siswa', '06:30:00') ?: '06:30:00', 0, 5);
-    $waktu_istirahat_siswa_mulai = get_setting('waktu_istirahat_siswa_mulai', '09:30:00') ?: '09:30:00';
-    if (strlen($waktu_istirahat_siswa_mulai) === 5) $waktu_istirahat_siswa_mulai .= ':00';
+    $siswaCfg = eabsen_get_siswa_time_settings();
+    $waktu_terlambat_siswa = substr($siswaCfg['waktu_terlambat'], 0, 5);
+    $waktu_istirahat_siswa_mulai = $siswaCfg['waktu_istirahat_mulai'];
 
     $newLogsCount = 0;
     $pendingWa = [];
@@ -73,10 +73,16 @@ try {
         ");
         
         foreach ($attendance as $log) {
+            $uidStr = trim((string)($log['uid'] ?? ''));
+            $tsStr = trim((string)($log['timestamp'] ?? ''));
+            if (ltrim($uidStr, '0') === '' || !eabsen_is_valid_timestamp($tsStr)) {
+                continue;
+            }
+
             $stmtInsert->execute([
                 $mesin['id'],
-                $log['uid'],
-                $log['timestamp'],
+                $uidStr,
+                $tsStr,
                 $log['state'],
                 $log['type']
             ]);
@@ -84,19 +90,19 @@ try {
             if (!$isNew) continue;
             $newLogsCount++;
             
-            // Cek apakah ini milik siswa (PIN = NIS)
-            $siswa = eabsen_find_active_student_by_pin((string)$log['uid'], (int)$year_id);
+            // Cek apakah ini milik siswa (PIN = NIS, hormati peruntukan mesin & cegah bentrok PIN guru)
+            $siswa = eabsen_find_active_student_by_pin($uidStr, (int)$year_id, (int)$mesin['id']);
 
             if ($siswa) {
                 try {
-                    eabsen_record_student_machine_checkin($siswa, (string)$log['timestamp'], (int)$year_id, $waktu_terlambat_siswa, $waktu_istirahat_siswa_mulai);
+                    eabsen_record_student_machine_checkin($siswa, $tsStr, (int)$year_id, $waktu_terlambat_siswa, $waktu_istirahat_siswa_mulai, (int)$mesin['id']);
                 } catch (Exception $ex) {}
 
                 if ($waTemplate && !empty($siswa['no_hp_ortu'])) {
                     $statusText = $log['state'] == 0 ? 'Hadir (Masuk)' : 'Pulang';
                     $msg = str_replace(
                         ['{nama}', '{status_absen}', '{waktu}'], 
-                        [$siswa['nama'], $statusText, $log['timestamp']], 
+                        [$siswa['nama'], $statusText, $tsStr], 
                         $waTemplate
                     );
                     $pendingWa[] = ['phone' => $siswa['no_hp_ortu'], 'msg' => $msg];

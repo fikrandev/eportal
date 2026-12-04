@@ -235,6 +235,7 @@ const Absen = {
                                     <th>Nama Mesin</th>
                                     <th>Serial Number (SN)</th>
                                     <th>IP Address / Mode</th>
+                                    <th>Peruntukan</th>
                                     <th>Port</th>
                                     <th>Status</th>
                                     <th>Terakhir Sync</th>
@@ -242,7 +243,7 @@ const Absen = {
                                 </tr>
                             </thead>
                             <tbody id="mesinTbody">
-                                <tr><td colspan="7" style="text-align:center;">Memuat data...</td></tr>
+                                <tr><td colspan="8" style="text-align:center;">Memuat data...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -257,20 +258,27 @@ const Absen = {
         this.api('mesin.php?action=list').done(res => {
             const data = res.data || [];
             if (data.length === 0) {
-                $('#mesinTbody').html('<tr><td colspan="7" style="text-align:center;">Belum ada mesin.</td></tr>');
+                $('#mesinTbody').html('<tr><td colspan="8" style="text-align:center;">Belum ada mesin.</td></tr>');
                 return;
             }
+            const peruntukanBadge = {
+                semua: '<span class="badge" style="background:#f1f5f9; color:#334155;">Semua</span>',
+                guru: '<span class="badge" style="background:#ede9fe; color:#6d28d9;">Khusus Guru</span>',
+                siswa: '<span class="badge" style="background:#dcfce7; color:#166534;">Khusus Siswa</span>'
+            };
             let html = '';
             data.forEach(m => {
                 const isAdms = !m.ip_address || m.ip_address.trim() === '';
                 const snDisplay = m.sn ? `<code>${this.escapeHtml(m.sn)}</code>` : '<span style="color:#ef4444; font-style:italic;">(Wajib diisi untuk ADMS)</span>';
                 const ipDisplay = isAdms ? '<span class="badge badge-info" style="background:#e0f2fe; color:#0369a1;">ADMS (Push)</span>' : `<code>${this.escapeHtml(m.ip_address)}</code>`;
+                const peruntukanKey = (m.peruntukan || 'semua').toLowerCase();
 
                 html += `
                     <tr>
                         <td><strong>${this.escapeHtml(m.nama_mesin)}</strong></td>
                         <td>${snDisplay}</td>
                         <td>${ipDisplay}</td>
+                        <td>${peruntukanBadge[peruntukanKey] || peruntukanBadge.semua}</td>
                         <td>${m.port}</td>
                         <td>${m.status == 1 ? '<span style="color:green; font-weight:600;">Aktif</span>' : '<span style="color:red; font-weight:600;">Nonaktif</span>'}</td>
                         <td><strong>${m.last_sync || '-'}</strong></td>
@@ -319,12 +327,22 @@ const Absen = {
                         <input type="text" class="form-input" id="formMesinKey" value="${this.escapeHtml(d.com_key)}">
                     </div>
                 </div>
-                <div class="form-group">
-                    <label class="form-label">Status</label>
-                    <select class="form-select" id="formMesinStatus">
-                        <option value="1" ${d.status == 1 ? 'selected' : ''}>Aktif</option>
-                        <option value="0" ${d.status == 0 ? 'selected' : ''}>Nonaktif</option>
-                    </select>
+                <div style="display:flex; gap:16px;">
+                    <div class="form-group" style="flex:1;">
+                        <label class="form-label">Peruntukan Mesin</label>
+                        <select class="form-select" id="formMesinPeruntukan">
+                            <option value="semua" ${(d.peruntukan || 'semua') === 'semua' ? 'selected' : ''}>Semua (Guru & Siswa)</option>
+                            <option value="guru" ${d.peruntukan === 'guru' ? 'selected' : ''}>Khusus Guru / PTK</option>
+                            <option value="siswa" ${d.peruntukan === 'siswa' ? 'selected' : ''}>Khusus Siswa</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="flex:1;">
+                        <label class="form-label">Status</label>
+                        <select class="form-select" id="formMesinStatus">
+                            <option value="1" ${d.status == 1 ? 'selected' : ''}>Aktif</option>
+                            <option value="0" ${d.status == 0 ? 'selected' : ''}>Nonaktif</option>
+                        </select>
+                    </div>
                 </div>
             `,
             confirmText: 'Simpan',
@@ -336,6 +354,7 @@ const Absen = {
                     port: $('#formMesinPort').val(),
                     sn: $('#formMesinSn').val(),
                     com_key: $('#formMesinKey').val(),
+                    peruntukan: $('#formMesinPeruntukan').val() || 'semua',
                     status: $('#formMesinStatus').val()
                 };
                 if (!data.ip_address && !data.sn) return EModal.toast({ type: 'warning', message: 'IP Address atau SN harus diisi!' }), false;
@@ -828,9 +847,7 @@ const Absen = {
         $('.mapping-input').each(function() {
             const user_id = $(this).data('userid');
             const mesin_pin = $(this).val().trim();
-            if (mesin_pin) {
-                mappings.push({ user_id, mesin_pin });
-            }
+            mappings.push({ user_id, mesin_pin });
         });
 
         this.api('mapping.php?action=save', { method: 'POST', data: { mappings } }).done(res => {

@@ -37,28 +37,45 @@ if ($action === 'list') {
     }
     
     try {
+        // Validasi duplikat PIN (setelah normalisasi leading zero) di payload agar tidak bentrok antar guru
+        $seenCleanPins = [];
+        $normalized = [];
+        foreach ($mappings as $m) {
+            $user_id = (int)($m['user_id'] ?? 0);
+            if ($user_id <= 0) continue;
+            $pin = trim((string)($m['mesin_pin'] ?? ''));
+            $cleanPin = ltrim($pin, '0');
+            if ($pin !== '' && $cleanPin === '') {
+                json_response(400, false, 'PIN mesin tidak boleh bernilai 0.');
+            }
+            if ($cleanPin !== '') {
+                if (isset($seenCleanPins[$cleanPin])) {
+                    json_response(400, false, "PIN mesin '{$pin}' duplikat (sama dengan PIN lain yang diinput). Setiap pegawai wajib memiliki PIN unik.");
+                }
+                $seenCleanPins[$cleanPin] = $user_id;
+            }
+            $normalized[] = ['user_id' => $user_id, 'mesin_pin' => $pin];
+        }
+
         db()->beginTransaction();
         
         $stmtDel = db()->prepare("DELETE FROM absen_user_map WHERE user_id = ?");
         $stmtIns = db()->prepare("INSERT INTO absen_user_map (user_id, mesin_pin) VALUES (?, ?)");
         
-        foreach ($mappings as $m) {
-            $user_id = (int)$m['user_id'];
-            $pin = trim($m['mesin_pin']);
-            
-            // Hapus mapping lama untuk user ini
-            $stmtDel->execute([$user_id]);
-            
-            // Jika PIN diisi, simpan mapping baru
-            if (!empty($pin)) {
-                $stmtIns->execute([$user_id, $pin]);
+        // Hapus mapping lama terlebih dahulu agar tukar PIN antar 2 pegawai tidak gagal kena UNIQUE KEY
+        foreach ($normalized as $m) {
+            $stmtDel->execute([$m['user_id']]);
+        }
+        foreach ($normalized as $m) {
+            if ($m['mesin_pin'] !== '') {
+                $stmtIns->execute([$m['user_id'], $m['mesin_pin']]);
             }
         }
         
         db()->commit();
         json_response(200, true, 'Mapping PIN Mesin berhasil disimpan.');
     } catch (PDOException $e) {
-        db()->rollBack();
+        if (db()->inTransaction()) db()->rollBack();
         json_response(500, false, 'Database error: ' . $e->getMessage());
     }
 } else {

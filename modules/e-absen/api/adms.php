@@ -216,9 +216,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isCdata) {
         
         $active_year = get_active_academic_year();
         $year_id = $active_year['id'] ?? 0;
-        $waktu_terlambat_siswa = substr(get_setting('waktu_terlambat_siswa', '06:30:00') ?: '06:30:00', 0, 5);
-        $waktu_istirahat_siswa_mulai = get_setting('waktu_istirahat_siswa_mulai', '09:30:00') ?: '09:30:00';
-        if (strlen($waktu_istirahat_siswa_mulai) === 5) $waktu_istirahat_siswa_mulai .= ':00';
+        $siswaCfg = eabsen_get_siswa_time_settings();
+        $waktu_terlambat_siswa = substr($siswaCfg['waktu_terlambat'], 0, 5);
+        $waktu_istirahat_siswa_mulai = $siswaCfg['waktu_istirahat_mulai'];
         
         foreach ($lines as $line) {
             $line = trim($line);
@@ -239,9 +239,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isCdata) {
             if (count($cols) >= 4) {
                 $pin = trim($cols[0]);
                 $timestamp = trim($cols[1]);
-                $state = trim($cols[2]);
-                $verifyType = trim($cols[3]);
-                $mesinId = $mesin ? $mesin['id'] : 0;
+                $state = (int)trim($cols[2]);
+                $verifyType = (int)trim($cols[3]);
+                $mesinId = $mesin ? (int)$mesin['id'] : 0;
+
+                // Tolak baris PIN kosong/0 atau timestamp rusak (mis. 0000-00-00 / 00:00:00)
+                if (ltrim($pin, '0') === '' || !eabsen_is_valid_timestamp($timestamp)) {
+                    $parseErrors++;
+                    continue;
+                }
                 
                 try {
                     $stmtInsert = db()->prepare("
@@ -252,13 +258,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isCdata) {
                     $isNewLog = ($stmtInsert->rowCount() > 0);
                     if ($isNewLog) $insertedCount++;
                     
-                    // Look up active student by NIS, prioritizing active academic year
-                    $siswa = eabsen_find_active_student_by_pin($pin, (int)$year_id);
+                    // Look up active student by NIS (respecting machine peruntukan & excluding mapped teacher PINs)
+                    $siswa = eabsen_find_active_student_by_pin($pin, (int)$year_id, $mesinId);
 
                     if ($siswa) {
                         // 1. Automatically register student attendance in acad_absensi (jam_ke = 0, sumber = 'mesin')
                         try {
-                            eabsen_record_student_machine_checkin($siswa, $timestamp, (int)$year_id, $waktu_terlambat_siswa, $waktu_istirahat_siswa_mulai);
+                            eabsen_record_student_machine_checkin($siswa, $timestamp, (int)$year_id, $waktu_terlambat_siswa, $waktu_istirahat_siswa_mulai, $mesinId);
                         } catch (Exception $ex) {
                             // Don't let class attendance insertion fail the rest of the flow
                         }

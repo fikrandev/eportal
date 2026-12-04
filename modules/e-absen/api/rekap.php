@@ -17,58 +17,49 @@ $action = isset($_GET['action']) ? $_GET['action'] : '';
 if ($action === 'generate') {
     if (!$isAdmin) json_response(403, false, 'Akses ditolak.');
     
-    // Tarik raw logs untuk tanggal tertentu, lalu proses ke absen_rekap
+    // Tarik raw logs untuk tanggal tertentu, lalu proses ke absen_rekap dengan batas jam Guru yang konsisten
     try {
         $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-d');
-        
-        // Ambil jadwal kerja untuk hari ini
-        $hari_indonesia = [
-            'Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa', 
-            'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'
-        ];
-        $nama_hari = $hari_indonesia[date('l', strtotime($tanggal))];
-        
-        $stmtJadwal = db()->prepare("SELECT * FROM absen_jadwal_kerja WHERE hari = ?");
-        $stmtJadwal->execute([$nama_hari]);
-        $jadwal = $stmtJadwal->fetch();
-        
-        if (!$jadwal) {
-            $batas_masuk = '07:15:00'; // Fallback
-        } else {
-            $batas_masuk = $jadwal['batas_masuk'];
-        }
-        
-        // Ambil semua mapping pegawai
-        $stmtMap = db()->query("SELECT user_id, mesin_pin FROM absen_user_map");
-        $mappings = [];
-        while ($row = $stmtMap->fetch()) {
-            $mappings[$row['mesin_pin']] = $row['user_id'];
-        }
-        
-        // Ambil logs hari ini
-        $stmtLogs = db()->prepare("
-            SELECT mesin_pin, TIME(waktu_absen) as jam, status_absen 
-            FROM absen_logs 
-            WHERE DATE(waktu_absen) = ? 
-            ORDER BY waktu_absen ASC
+        $guruCfg = eabsen_get_guru_time_settings();
+        $batasMasukShort = substr($guruCfg['waktu_terlambat'], 0, 5);
+
+        // Ambil semua mapping pegawai aktif menggunakan clean_pin (tanpa leading zero)
+        $stmtMap = db()->query("
+            SELECT m.user_id, TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) AS clean_pin
+            FROM absen_user_map m
+            JOIN users u ON m.user_id = u.id
+            WHERE u.status = 1
+              AND m.mesin_pin IS NOT NULL
+              AND TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) <> ''
         ");
-        $stmtLogs->execute([$tanggal]);
-        
+        $mappings = [];
+        while ($row = $stmtMap->fetch(PDO::FETCH_ASSOC)) {
+            $cleanPin = (string)$row['clean_pin'];
+            if ($cleanPin !== '') {
+                $mappings[$cleanPin] = (int)$row['user_id'];
+            }
+        }
+
+        // Partisi log harian guru menggunakan batas istirahat & mulai pulang guru (bukan first/last tap mentah)
+        $guruLogsByPin = eabsen_partition_daily_logs(
+            $tanggal,
+            $guruCfg['waktu_istirahat_mulai'],
+            $guruCfg['waktu_pulang_mulai'],
+            'guru'
+        );
+
         $kehadiran = [];
-        while ($row = $stmtLogs->fetch()) {
-            $pin = $row['mesin_pin'];
-            if (!isset($mappings[$pin])) continue; // Skip unmapped PIN
-            
-            $uid = $mappings[$pin];
-            if (!isset($kehadiran[$uid])) {
-                $kehadiran[$uid] = ['masuk' => null, 'pulang' => null];
-            }
-            
-            // Asumsi sederhana: Log pertama adalah masuk, log terakhir adalah pulang
-            if ($kehadiran[$uid]['masuk'] === null) {
-                $kehadiran[$uid]['masuk'] = $row['jam'];
-            }
-            $kehadiran[$uid]['pulang'] = $row['jam'];
+        foreach ($mappings as $cleanPin => $uid) {
+            if (!isset($guruLogsByPin[$cleanPin])) continue;
+            $log = $guruLogsByPin[$cleanPin];
+            $jamMasuk = !empty($log['jam_masuk']) ? $log['jam_masuk'] : null;
+            $jamPulang = !empty($log['jam_pulang']) ? $log['jam_pulang'] : null;
+            if ($jamMasuk === null && $jamPulang === null) continue;
+
+            $kehadiran[$uid] = [
+                'masuk' => $jamMasuk,
+                'pulang' => $jamPulang
+            ];
         }
         
         // Simpan ke absen_rekap
@@ -77,20 +68,18 @@ if ($action === 'generate') {
         $stmtIns = db()->prepare("
             INSERT INTO absen_rekap (user_id, tanggal, jam_masuk, jam_pulang, status)
             VALUES (?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE jam_masuk=VALUES(jam_masuk), jam_pulang=VALUES(jam_pulang), status=VALUES(status)
+            ON DUPLICATE KEY UPDATE
+                jam_masuk = VALUES(jam_masuk),
+                jam_pulang = VALUES(jam_pulang),
+                status = IF(status IN ('Izin', 'Sakit'), status, VALUES(status))
         ");
         
         foreach ($kehadiran as $uid => $data) {
-            // Jika jam pulang sama dengan jam masuk (hanya absen 1 kali), set pulang null
-            if ($data['masuk'] === $data['pulang']) {
-                $data['pulang'] = null;
+            if ($data['masuk'] !== null) {
+                $status = (substr($data['masuk'], 0, 5) > $batasMasukShort) ? 'Terlambat' : 'Hadir';
+            } else {
+                $status = 'Hadir';
             }
-            
-            $status = 'Hadir';
-            if ($data['masuk'] !== null && $data['masuk'] > $batas_masuk) {
-                $status = 'Terlambat';
-            }
-            
             $stmtIns->execute([$uid, $tanggal, $data['masuk'], $data['pulang'], $status]);
         }
         
@@ -117,23 +106,41 @@ if ($action === 'generate') {
         $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-d');
         $pdo = db();
 
-        $waktuTerlambatGuru = get_setting('waktu_terlambat_guru', '06:30:00') ?: '06:30:00';
-        if (strlen($waktuTerlambatGuru) === 5) $waktuTerlambatGuru .= ':00';
-        $waktuIstirahatGuru = get_setting('waktu_istirahat_guru_mulai', '10:00:00') ?: '10:00:00';
-        if (strlen($waktuIstirahatGuru) === 5) $waktuIstirahatGuru .= ':00';
-        $waktuPulangGuru = get_setting('waktu_pulang_guru', '12:45:00') ?: '12:45:00';
-        if (strlen($waktuPulangGuru) === 5) $waktuPulangGuru .= ':00';
+        $guruCfg = eabsen_get_guru_time_settings();
+        $siswaCfg = eabsen_get_siswa_time_settings();
 
-        $waktuTerlambatSiswa = get_setting('waktu_terlambat_siswa', '06:30:00') ?: '06:30:00';
-        if (strlen($waktuTerlambatSiswa) === 5) $waktuTerlambatSiswa .= ':00';
-        $waktuIstirahatSiswa = get_setting('waktu_istirahat_siswa_mulai', '10:00:00') ?: '10:00:00';
-        if (strlen($waktuIstirahatSiswa) === 5) $waktuIstirahatSiswa .= ':00';
-        $waktuPulangSiswa = get_setting('waktu_pulang_siswa_mulai', '') ?: (get_setting('waktu_pulang_siswa', '14:45:00') ?: '14:45:00');
-        if (strlen($waktuPulangSiswa) === 5) $waktuPulangSiswa .= ':00';
+        $waktuTerlambatGuruShort = substr($guruCfg['waktu_terlambat'], 0, 5);
+        $waktuTerlambatSiswaShort = substr($siswaCfg['waktu_terlambat'], 0, 5);
 
-        $guruLogsByPin = eabsen_partition_daily_logs($tanggal, $waktuIstirahatGuru, $waktuPulangGuru);
+        $guruLogsByPin = eabsen_partition_daily_logs(
+            $tanggal,
+            $guruCfg['waktu_istirahat_mulai'],
+            $guruCfg['waktu_pulang_mulai'],
+            'guru'
+        );
 
-        // 1. Data Guru/Pegawai (gabungkan absen_rekap + live absen_logs agar jam datang/masuk/pulang selalu tampil)
+        // Status manual dari acad_absensi_guru sesi masuk (jika admin/piket menginput S/I/A/DNS/TA)
+        $manualGuruStatus = [];
+        try {
+            $stmtMG = $pdo->prepare("SELECT guru_id, status FROM acad_absensi_guru WHERE tanggal = ? AND sesi = 'masuk'");
+            $stmtMG->execute([$tanggal]);
+            while ($mg = $stmtMG->fetch(PDO::FETCH_ASSOC)) {
+                $manualGuruStatus[(int)$mg['guru_id']] = strtoupper(trim((string)$mg['status']));
+            }
+        } catch (Exception $e) {}
+
+        $guruStatusLabelMap = [
+            'H' => 'Hadir',
+            'T' => 'Terlambat',
+            'S' => 'Sakit',
+            'I' => 'Izin',
+            'A' => 'Alpha',
+            'D' => 'Dinas',
+            'DNS' => 'Dinas',
+            'TA' => 'TA'
+        ];
+
+        // 1. Data Guru/Pegawai — selalu prioritaskan jam live dari absen_logs agar tidak pernah menampilkan jam lama/salah dari absen_rekap
         $whereGuru = "r.tanggal = ?";
         $paramsGuru = [$tanggal];
         if (!$isAdmin) {
@@ -142,8 +149,8 @@ if ($action === 'generate') {
         }
 
         $stmtGuru = $pdo->prepare("
-            SELECT u.id as user_id, u.nama_lengkap, u.username as nik, u.jabatan,
-                   TRIM(LEADING '0' FROM m.mesin_pin) as clean_pin, r.status, r.jam_masuk, r.jam_pulang
+            SELECT u.id as user_id, u.nama_lengkap, u.username as nik, COALESCE(NULLIF(TRIM(u.tupoksi),''), u.jabatan, '-') as jabatan,
+                   TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) as clean_pin, r.status, r.jam_masuk, r.jam_pulang
             FROM absen_rekap r
             JOIN users u ON r.user_id = u.id
             LEFT JOIN absen_user_map m ON u.id = m.user_id
@@ -155,21 +162,53 @@ if ($action === 'generate') {
 
         $guruById = [];
         foreach ($guruRowsRaw as $gr) {
+            $uid = (int)$gr['user_id'];
             $pin = (string)($gr['clean_pin'] ?? '');
             $log = ($pin !== '' && isset($guruLogsByPin[$pin])) ? $guruLogsByPin[$pin] : null;
-            $jm = !empty($gr['jam_masuk']) ? substr($gr['jam_masuk'], 0, 5) : (($log && !empty($log['first_tap'])) ? substr($log['first_tap'], 0, 5) : '-');
-            $jp = !empty($gr['jam_pulang']) ? substr($gr['jam_pulang'], 0, 5) : (($log && !empty($log['jam_pulang'])) ? substr($log['jam_pulang'], 0, 5) : '-');
-            $ji = ($log && !empty($log['jam_istirahat'])) ? substr($log['jam_istirahat'], 0, 5) : '-';
+
+            $liveMasuk = ($log && !empty($log['jam_masuk'])) ? $log['jam_masuk'] : null;
+            $liveIstirahat = ($log && !empty($log['jam_istirahat'])) ? $log['jam_istirahat'] : null;
+            $livePulang = ($log && !empty($log['jam_pulang'])) ? $log['jam_pulang'] : null;
+
+            // Jika log live ada untuk tanggal ini, gunakan log live; jika tidak ada log live, jangan pakai jam_masuk stale di luar jam masuk
+            $jmRaw = $liveMasuk;
+            if ($jmRaw === null && $log === null && !empty($gr['jam_masuk']) && $gr['jam_masuk'] < $guruCfg['waktu_istirahat_mulai']) {
+                $jmRaw = $gr['jam_masuk'];
+            }
+            $jpRaw = $livePulang;
+            if ($jpRaw === null && $log === null && !empty($gr['jam_pulang']) && $gr['jam_pulang'] >= $guruCfg['waktu_pulang_mulai']) {
+                $jpRaw = $gr['jam_pulang'];
+            }
+
+            $jm = $jmRaw ? substr($jmRaw, 0, 5) : '-';
+            $ji = $liveIstirahat ? substr($liveIstirahat, 0, 5) : '-';
+            $jp = $jpRaw ? substr($jpRaw, 0, 5) : '-';
+
+            $manCode = $manualGuruStatus[$uid] ?? '';
+            if ($manCode !== '' && isset($guruStatusLabelMap[$manCode])) {
+                $calcLate = ($jmRaw !== null && substr($jmRaw, 0, 5) > $waktuTerlambatGuruShort);
+                $st = ($manCode === 'H' && $calcLate) ? 'Terlambat' : $guruStatusLabelMap[$manCode];
+            } elseif ($jmRaw !== null) {
+                $st = (substr($jmRaw, 0, 5) > $waktuTerlambatGuruShort) ? 'Terlambat' : 'Hadir';
+            } elseif (in_array($gr['status'], ['Izin', 'Sakit', 'Alpha'], true)) {
+                $st = $gr['status'];
+            } elseif ($liveIstirahat !== null || $jpRaw !== null) {
+                $st = 'Hadir';
+            } else {
+                $st = 'Alpha';
+            }
+
+            $gr['status'] = $st;
             $gr['jam_masuk'] = $jm;
             $gr['jam_istirahat'] = $ji;
             $gr['jam_pulang'] = $jp;
-            $guruById[(int)$gr['user_id']] = $gr;
+            $guruById[$uid] = $gr;
         }
 
         // Include mapped teachers who tapped machine today even if Generate Rekap hasn't been clicked yet
         $sqlLiveGuru = "
             SELECT u.id as user_id, u.nama_lengkap, u.username as nik, COALESCE(NULLIF(TRIM(u.tupoksi),''), u.jabatan, '-') as jabatan,
-                   TRIM(LEADING '0' FROM m.mesin_pin) as clean_pin
+                   TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) as clean_pin
             FROM absen_user_map m
             JOIN users u ON m.user_id = u.id
             WHERE u.status = 1
@@ -189,11 +228,24 @@ if ($action === 'generate') {
                 continue;
             }
             $log = $guruLogsByPin[$pin];
-            $firstTap = !empty($log['jam_masuk']) ? $log['jam_masuk'] : $log['first_tap'];
-            $jm = $firstTap ? substr($firstTap, 0, 5) : '-';
-            $ji = !empty($log['jam_istirahat']) ? substr($log['jam_istirahat'], 0, 5) : '-';
-            $jp = !empty($log['jam_pulang']) ? substr($log['jam_pulang'], 0, 5) : '-';
-            $st = ($firstTap && $firstTap > $waktuTerlambatGuru) ? 'Terlambat' : 'Hadir';
+            $liveMasuk = !empty($log['jam_masuk']) ? $log['jam_masuk'] : null;
+            $liveIstirahat = !empty($log['jam_istirahat']) ? $log['jam_istirahat'] : null;
+            $livePulang = !empty($log['jam_pulang']) ? $log['jam_pulang'] : null;
+
+            $jm = $liveMasuk ? substr($liveMasuk, 0, 5) : '-';
+            $ji = $liveIstirahat ? substr($liveIstirahat, 0, 5) : '-';
+            $jp = $livePulang ? substr($livePulang, 0, 5) : '-';
+
+            $manCode = $manualGuruStatus[$uid] ?? '';
+            if ($manCode !== '' && isset($guruStatusLabelMap[$manCode])) {
+                $calcLate = ($liveMasuk !== null && substr($liveMasuk, 0, 5) > $waktuTerlambatGuruShort);
+                $st = ($manCode === 'H' && $calcLate) ? 'Terlambat' : $guruStatusLabelMap[$manCode];
+            } elseif ($liveMasuk !== null) {
+                $st = (substr($liveMasuk, 0, 5) > $waktuTerlambatGuruShort) ? 'Terlambat' : 'Hadir';
+            } else {
+                $st = 'Hadir';
+            }
+
             $guruById[$uid] = [
                 'user_id' => $uid,
                 'nama_lengkap' => $lg['nama_lengkap'],
@@ -210,10 +262,15 @@ if ($action === 'generate') {
             return strnatcasecmp($a['nama_lengkap'], $b['nama_lengkap']);
         });
 
-        // 2. Data Siswa (gabungkan absen_logs + acad_absensi non-jurnal dengan jam datang/masuk & pulang asli)
+        // 2. Data Siswa (gabungkan absen_logs khusus siswa + acad_absensi manual sesi masuk non-jurnal)
         $siswaData = [];
         if ($isAdmin) {
-            $siswaLogsByPin = eabsen_partition_daily_logs($tanggal, $waktuIstirahatSiswa, $waktuPulangSiswa);
+            $siswaLogsByPin = eabsen_partition_daily_logs(
+                $tanggal,
+                $siswaCfg['waktu_istirahat_mulai'],
+                $siswaCfg['waktu_pulang_mulai'],
+                'siswa'
+            );
             $activeYear = get_active_academic_year();
             $activeYearId = (int)($activeYear['id'] ?? 0);
 
@@ -227,17 +284,20 @@ if ($action === 'generate') {
                 'DNS' => 'Dinas'
             ];
 
-            // Fetch non-jurnal gate records on $tanggal (prioritizing jam_ke 0/1)
+            // Fetch ONLY genuine manual gate records for morning session (jam_ke 0/1, non-jurnal, dicatat_oleh IS NOT NULL)
+            // Abaikan record otomatis mesin (sumber='mesin' / dicatat_oleh IS NULL) agar data siswa tanpa tap asli tidak muncul sebagai Hadir
             $stmtAbs = $pdo->prepare("
                 SELECT a.student_id, a.jam_ke, a.status, a.dicatat_oleh, a.sumber,
                        s.nama as nama_lengkap, s.nis as nik, s.kelas as jabatan
                 FROM acad_absensi a
                 JOIN students s ON a.student_id = s.id
                 WHERE a.tanggal = ?
-                  AND a.jam_ke IN (0, 1, 2, 3)
-                  AND (a.sumber IS NULL OR a.sumber <> 'jurnal')
+                  AND a.jam_ke IN (0, 1)
+                  AND (a.sumber IS NULL OR a.sumber = 'manual')
+                  AND a.dicatat_oleh IS NOT NULL
                   AND s.status = 1
-                ORDER BY (a.jam_ke = 1) DESC, (a.jam_ke = 0) DESC, a.jam_ke ASC, a.id DESC
+                  AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')
+                ORDER BY (a.jam_ke = 1) DESC, (a.jam_ke = 0) DESC, a.id DESC
             ");
             $stmtAbs->execute([$tanggal]);
             $absByStudent = [];
@@ -248,14 +308,14 @@ if ($action === 'generate') {
                 }
             }
 
-            // Also include any active student who tapped ADMS on $tanggal even if acad_absensi row doesn't exist
+            // Include any active student who actually tapped a student-eligible ADMS machine on $tanggal
             if (!empty($siswaLogsByPin)) {
                 $sqlAllStu = "
                     SELECT id, nama, nis, kelas
                     FROM students
                     WHERE status = 1
                       AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
-                      AND nis IS NOT NULL AND TRIM(nis) <> ''
+                      AND nis IS NOT NULL AND TRIM(LEADING '0' FROM TRIM(nis)) <> ''
                     ORDER BY " . ($activeYearId > 0 ? "(academic_year_id = {$activeYearId}) DESC, " : "") . "academic_year_id DESC, id DESC
                 ";
                 $stmtAllS = $pdo->query($sqlAllStu);
@@ -283,14 +343,14 @@ if ($action === 'generate') {
             foreach ($absByStudent as $sr) {
                 $cleanNis = ltrim(trim((string)$sr['nik']), '0');
                 $log = ($cleanNis !== '' && isset($siswaLogsByPin[$cleanNis])) ? $siswaLogsByPin[$cleanNis] : null;
-                $firstTap = ($log && !empty($log['jam_masuk'])) ? $log['jam_masuk'] : (($log && !empty($log['first_tap'])) ? $log['first_tap'] : null);
-                $jm = $firstTap ? substr($firstTap, 0, 5) : '-';
+                $morningTap = ($log && !empty($log['jam_masuk'])) ? $log['jam_masuk'] : null;
+                $jm = $morningTap ? substr($morningTap, 0, 5) : '-';
                 $ji = ($log && !empty($log['jam_istirahat'])) ? substr($log['jam_istirahat'], 0, 5) : '-';
                 $jp = ($log && !empty($log['jam_pulang'])) ? substr($log['jam_pulang'], 0, 5) : '-';
 
                 $rawSt = strtoupper(trim((string)($sr['status'] ?? '')));
-                if ($firstTap !== null) {
-                    $calcCode = (substr($firstTap, 0, 5) <= substr($waktuTerlambatSiswa, 0, 5)) ? 'H' : 'T';
+                if ($morningTap !== null) {
+                    $calcCode = (substr($morningTap, 0, 5) <= $waktuTerlambatSiswaShort) ? 'H' : 'T';
                     if ($rawSt === '' || ($rawSt === 'H' && $calcCode === 'T')) {
                         $rawSt = $calcCode;
                     }

@@ -6,6 +6,7 @@
 require_once __DIR__ . '/auth_helper.php';
 require_once __DIR__ . '/wa_group_helper.php';
 require_once __DIR__ . '/hari_libur.php';
+require_once __DIR__ . '/../../e-absen/api/absen_helper.php';
 require_once __DIR__ . '/../../../api/webpush_helper.php';
 
 if (!defined('ACAD_LIB_ONLY')) {
@@ -147,17 +148,12 @@ function listAbsensiGuru($user) {
         $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-d');
         $sesi = isset($_GET['sesi']) && in_array($_GET['sesi'], ['masuk', 'istirahat', 'pulang']) ? $_GET['sesi'] : 'masuk';
 
-        $waktu_terlambat = get_setting('waktu_terlambat_guru', '06:30:00') ?: '06:30:00';
-        $waktu_istirahat_mulai = get_setting('waktu_istirahat_guru_mulai', '12:00:00') ?: '12:00:00';
-        $waktu_istirahat_selesai = get_setting('waktu_istirahat_guru_selesai', '13:00:00') ?: '13:00:00';
-        $waktu_pulang = get_setting('waktu_pulang_guru', '15:30:00') ?: '15:30:00';
-        $jam_mulai_pulang = get_setting('wa_guru_mulai_pulang', '13:00:00') ?: '13:00:00';
-
-        if (strlen($waktu_terlambat) === 5) $waktu_terlambat .= ':00';
-        if (strlen($waktu_istirahat_mulai) === 5) $waktu_istirahat_mulai .= ':00';
-        if (strlen($waktu_istirahat_selesai) === 5) $waktu_istirahat_selesai .= ':00';
-        if (strlen($waktu_pulang) === 5) $waktu_pulang .= ':00';
-        if (strlen($jam_mulai_pulang) === 5) $jam_mulai_pulang .= ':00';
+        $guruCfg = eabsen_get_guru_time_settings();
+        $waktu_terlambat = $guruCfg['waktu_terlambat'];
+        $waktu_istirahat_mulai = $guruCfg['waktu_istirahat_mulai'];
+        $waktu_istirahat_selesai = $guruCfg['waktu_istirahat_selesai'];
+        $waktu_pulang = $guruCfg['waktu_pulang'];
+        $jam_mulai_pulang = $guruCfg['waktu_pulang_mulai'];
 
         // Get all active teachers
         $stmtG = db()->query("SELECT id, kode_guru, nama_lengkap as nama, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi FROM users WHERE role = 'guru' AND status = 1 ORDER BY nama_lengkap");
@@ -196,27 +192,15 @@ function listAbsensiGuru($user) {
             }
         }
 
-        // Get E-Absen logs for this date efficiently
-        $stmtMap = db()->query("SELECT user_id, TRIM(LEADING '0' FROM mesin_pin) as clean_pin FROM absen_user_map");
+        // Get E-Absen logs for this date efficiently (role='guru' isolates siswa-only machines)
+        $stmtMap = db()->query("SELECT user_id, TRIM(LEADING '0' FROM TRIM(mesin_pin)) as clean_pin FROM absen_user_map");
         $userMap = [];
         while($m = $stmtMap->fetch()) {
-             $userMap[$m['user_id']] = $m['clean_pin'];
+             $cp = (string)($m['clean_pin'] ?? '');
+             if ($cp !== '') $userMap[$m['user_id']] = $cp;
         }
 
-        $stmtLogs = db()->prepare("
-            SELECT TRIM(LEADING '0' FROM mesin_pin) COLLATE utf8mb4_unicode_ci as clean_pin, 
-                   MIN(CASE WHEN TIME(waktu_absen) < ? THEN TIME(waktu_absen) END) as jam_masuk,
-                   MIN(CASE WHEN TIME(waktu_absen) >= ? AND TIME(waktu_absen) < ? THEN TIME(waktu_absen) END) as jam_istirahat,
-                   MAX(CASE WHEN TIME(waktu_absen) >= ? THEN TIME(waktu_absen) END) as jam_pulang
-            FROM absen_logs 
-            WHERE DATE(waktu_absen) = ? 
-            GROUP BY clean_pin
-        ");
-        $stmtLogs->execute([$waktu_istirahat_mulai, $waktu_istirahat_mulai, $jam_mulai_pulang, $jam_mulai_pulang, $tanggal]);
-        $eAbsenLogs = [];
-        while ($l = $stmtLogs->fetch()) {
-            $eAbsenLogs[$l['clean_pin']] = $l;
-        }
+        $eAbsenLogs = eabsen_partition_daily_logs($tanggal, $waktu_istirahat_mulai, $jam_mulai_pulang, 'guru');
 
         $waktu_terlambat_short = substr($waktu_terlambat, 0, 5);
 
@@ -432,17 +416,12 @@ function saveAbsensiGuru($user) {
  * Helper untuk mengambil seluruh data rekapitulasi absensi guru
  */
 function getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir) {
-    $waktu_terlambat = get_setting('waktu_terlambat_guru', '06:30:00') ?: '06:30:00';
-    $waktu_istirahat_mulai = get_setting('waktu_istirahat_guru_mulai', '10:00:00') ?: '10:00:00';
-    $waktu_istirahat_selesai = get_setting('waktu_istirahat_guru_selesai', '10:15:00') ?: '10:15:00';
-    $waktu_pulang = get_setting('waktu_pulang_guru', '15:30:00') ?: '15:30:00';
-    $wa_mulai_pulang = get_setting('wa_guru_mulai_pulang', '13:00:00') ?: '13:00:00';
-
-    if (strlen($waktu_terlambat) === 5) $waktu_terlambat .= ':00';
-    if (strlen($waktu_istirahat_mulai) === 5) $waktu_istirahat_mulai .= ':00';
-    if (strlen($waktu_istirahat_selesai) === 5) $waktu_istirahat_selesai .= ':00';
-    if (strlen($waktu_pulang) === 5) $waktu_pulang .= ':00';
-    if (strlen($wa_mulai_pulang) === 5) $wa_mulai_pulang .= ':00';
+    $guruCfg = eabsen_get_guru_time_settings();
+    $waktu_terlambat = $guruCfg['waktu_terlambat'];
+    $waktu_istirahat_mulai = $guruCfg['waktu_istirahat_mulai'];
+    $waktu_istirahat_selesai = $guruCfg['waktu_istirahat_selesai'];
+    $waktu_pulang = $guruCfg['waktu_pulang'];
+    $wa_mulai_pulang = $guruCfg['waktu_pulang_mulai'];
 
     $nama_sekolah = get_setting('nama_sekolah', 'SMA WACHID HASYIM 1 SURABAYA') ?: 'SMA WACHID HASYIM 1 SURABAYA';
 
@@ -562,28 +541,11 @@ function getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir) {
         }
     } catch (Exception $e) {}
 
-    // 3. Fetch E-Absen logs partitioned into 3 sessions
+    // 3. Fetch E-Absen logs partitioned into 3 sessions (role='guru' isolates siswa-only machines)
     $eAbsenMap = [];
     if (count($pinList) > 0) {
         try {
-            $placeholdersPin = implode(',', array_fill(0, count($pinList), '?'));
-            $tanggal_akhir_full = $tanggal_akhir . ' 23:59:59';
-            $stmtL = db()->prepare("
-                SELECT TRIM(LEADING '0' FROM mesin_pin) as clean_pin,
-                       DATE(waktu_absen) as tgl,
-                       MIN(CASE WHEN TIME(waktu_absen) < ? THEN TIME(waktu_absen) END) as jam_masuk,
-                       MIN(CASE WHEN TIME(waktu_absen) >= ? AND TIME(waktu_absen) < ? THEN TIME(waktu_absen) END) as jam_istirahat,
-                       MAX(CASE WHEN TIME(waktu_absen) >= ? THEN TIME(waktu_absen) END) as jam_pulang
-                FROM absen_logs
-                WHERE waktu_absen BETWEEN ? AND ?
-                  AND TRIM(LEADING '0' FROM mesin_pin) IN ($placeholdersPin)
-                GROUP BY clean_pin, tgl
-            ");
-            $paramsL = array_merge([$waktu_istirahat_mulai, $waktu_istirahat_mulai, $wa_mulai_pulang, $wa_mulai_pulang, $tanggal_awal, $tanggal_akhir_full], $pinList);
-            $stmtL->execute($paramsL);
-            while ($l = $stmtL->fetch(PDO::FETCH_ASSOC)) {
-                $eAbsenMap[$l['clean_pin']][$l['tgl']] = $l;
-            }
+            $eAbsenMap = eabsen_partition_range_logs($tanggal_awal, $tanggal_akhir, $waktu_istirahat_mulai, $wa_mulai_pulang, 'guru', $pinList);
         } catch (Exception $e) {}
     }
 
