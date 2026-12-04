@@ -27,6 +27,12 @@ const ExamApp = {
     _allowProgrammaticAudioReset: false,
     _audioInterruptedNotice: false,
     _audioToastLastShown: 0,
+    _isRequestingMicPermission: false,
+    _micGraceUntil: 0,
+
+    isInMicPermissionGrace() {
+        return Boolean(this._isRequestingMicPermission || (this._micGraceUntil && Date.now() < this._micGraceUntil));
+    },
 
     init() {
         if (typeof EXAM_SESSION_ID === 'undefined' || !EXAM_SESSION_ID) {
@@ -142,12 +148,20 @@ const ExamApp = {
 
         const handleFsChange = () => {
             if (!getFullscreenElement()) {
+                if (this.isInMicPermissionGrace()) {
+                    // Dialog izin mikrofon OS/browser dapat memicu keluar fullscreen sementara — jangan hitung pelanggaran
+                    if (this._fsExitTimeout) {
+                        clearTimeout(this._fsExitTimeout);
+                        this._fsExitTimeout = null;
+                    }
+                    return;
+                }
                 if (this._hasEnteredFullscreen) {
                     $('#fullscreenOverlay').css('display', 'flex');
                     // Toleransi jeda 2.5 detik sebelum mencatat pelanggaran
                     if (this._fsExitTimeout) clearTimeout(this._fsExitTimeout);
                     this._fsExitTimeout = setTimeout(() => {
-                        if (!getFullscreenElement() && !this._examStopped && !this.isSubmitting) {
+                        if (!getFullscreenElement() && !this._examStopped && !this.isSubmitting && !this.isInMicPermissionGrace()) {
                             this.reportCheating('exit_fullscreen');
                         }
                     }, 2500);
@@ -196,6 +210,14 @@ const ExamApp = {
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 this.isTabActive = false;
+                // Jika sedang muncul dialog izin mikrofon browser/OS, abaikan pelanggaran & jangan hentikan proses rekam
+                if (this.isInMicPermissionGrace()) {
+                    if (this._visibilityTimeout) {
+                        clearTimeout(this._visibilityTimeout);
+                        this._visibilityTimeout = null;
+                    }
+                    return;
+                }
                 // Segera hentikan semua audio agar tidak terus berputar saat buka aplikasi lain / pindah tab
                 this.handleAppLeaveAudio();
 
@@ -206,7 +228,7 @@ const ExamApp = {
                 // Berikan jeda toleransi 2.5 detik agar perpindahan tidak disengaja/notifikasi tidak langsung dihukum
                 if (this._visibilityTimeout) clearTimeout(this._visibilityTimeout);
                 this._visibilityTimeout = setTimeout(() => {
-                    if (document.hidden && !this._examStopped && !this.isSubmitting) {
+                    if (document.hidden && !this._examStopped && !this.isSubmitting && !this.isInMicPermissionGrace()) {
                         this.reportCheating('tab_switch');
                     }
                 }, 2500);
@@ -233,6 +255,13 @@ const ExamApp = {
 
         // ===== 4. WINDOW BLUR (Unfocus / Alt-Tab) =====
         window.addEventListener('blur', () => {
+            if (this.isInMicPermissionGrace()) {
+                if (this._blurTimeout) {
+                    clearTimeout(this._blurTimeout);
+                    this._blurTimeout = null;
+                }
+                return;
+            }
             const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
             if (isMobile) return; // Abaikan di perangkat mobile (keyboard popup, status bar, dll)
             if (document.hidden) return; // Jika tab sedang hidden, visibilitychange yang menangani
@@ -243,7 +272,7 @@ const ExamApp = {
             if (this._blurTimeout) clearTimeout(this._blurTimeout);
             // Berikan jeda toleransi 3 detik untuk klik tak sengaja di luar area browser atau notifikasi
             this._blurTimeout = setTimeout(() => {
-                if (!document.hasFocus() && !document.hidden && !this._examStopped && !this.isSubmitting) {
+                if (!document.hasFocus() && !document.hidden && !this._examStopped && !this.isSubmitting && !this.isInMicPermissionGrace()) {
                     this.reportCheating('window_blur');
                 }
             }, 3000);
@@ -350,6 +379,10 @@ const ExamApp = {
         if (this.isSubmitting) return;
         // Don't report if exam is already stopped
         if (this._examStopped) return;
+        // Abaikan false-positive dari dialog izin mikrofon browser/OS saat siswa klik Record Voice
+        if (this.isInMicPermissionGrace() && ['exit_fullscreen', 'tab_switch', 'window_blur'].includes(type)) {
+            return;
+        }
 
         // Rate limit: Debounce pemanggilan pelanggaran di sisi klien minimal 8 detik agar tidak beruntun
         const now = Date.now();
@@ -1260,7 +1293,27 @@ const ExamApp = {
             return;
         }
 
+        // Aktifkan masa tenggang izin mikrofon agar popup izin OS/browser (blur / visibility / keluar fullscreen)
+        // tidak terhitung sebagai pelanggaran kecurangan
+        this._isRequestingMicPermission = true;
+        this._micGraceUntil = Date.now() + 20000;
+        this.lastInteraction = Date.now();
+        if (this._fsExitTimeout) { clearTimeout(this._fsExitTimeout); this._fsExitTimeout = null; }
+        if (this._visibilityTimeout) { clearTimeout(this._visibilityTimeout); this._visibilityTimeout = null; }
+        if (this._blurTimeout) { clearTimeout(this._blurTimeout); this._blurTimeout = null; }
+
+        const finishMicPermissionPrompt = () => {
+            this._isRequestingMicPermission = false;
+            this._micGraceUntil = Date.now() + 5000;
+            this.lastInteraction = Date.now();
+            if (this._fsExitTimeout) { clearTimeout(this._fsExitTimeout); this._fsExitTimeout = null; }
+            if (this._visibilityTimeout) { clearTimeout(this._visibilityTimeout); this._visibilityTimeout = null; }
+            if (this._blurTimeout) { clearTimeout(this._blurTimeout); this._blurTimeout = null; }
+            $('#fullscreenOverlay').hide();
+        };
+
         navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+            finishMicPermissionPrompt();
             this.audioChunks = [];
             this.recordingSoalId = soalId;
             const preferredMime = this.getPreferredVoiceMimeType();
@@ -1311,6 +1364,7 @@ const ExamApp = {
             $btn.html('<span class="record-dot pulse" style="width:10px;height:10px;background:red;border-radius:50%;display:inline-block;"></span> Stop Recording').addClass('recording-active');
             $status.text('Recording...').css('color', '#dc2626');
         }).catch(() => {
+            finishMicPermissionPrompt();
             EModal.alert('Microphone Error', 'Please allow microphone access to record your voice answer.');
         });
     },
