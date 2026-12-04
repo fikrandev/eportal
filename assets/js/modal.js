@@ -330,7 +330,7 @@ const EModal = {
         overlay._onCancel = opt.onCancel;
         
         requestAnimationFrame(() => overlay.classList.add('show'));
-        if (opt.onOpen) opt.onOpen();
+        if (opt.onOpen) opt.onOpen(overlay);
         
         return overlay;
     },
@@ -342,7 +342,7 @@ const EModal = {
         const overlay = btn.closest('.emodal-overlay');
         if (overlay._onConfirm) {
             // In E-Sarpras, onConfirm handles its own closing and returns false or calls closeAll
-            const result = overlay._onConfirm();
+            const result = overlay._onConfirm(overlay);
             if (result === false) return;
         }
         this.close(overlay);

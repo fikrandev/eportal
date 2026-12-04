@@ -2613,7 +2613,7 @@ const Exam = {
                             <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
                                 <div style="display:flex; align-items:center; gap:8px;">
                                     <label style="font-weight:700; font-size:13px; color:#1e293b;">Beri Skor:</label>
-                                    <input type="number" min="0" max="${item.bobot}" step="0.5" 
+                                    <input type="number" min="0" max="${item.bobot}" step="any" 
                                            class="form-input koreksi-skor-field" 
                                            data-bobot="${item.bobot}" 
                                            data-jawaban-id="${item.jawaban_id}" 
@@ -2715,23 +2715,26 @@ const Exam = {
                 ${pgListHtml}
             `;
 
-            const modalOverlay = EModal.form({
+            let modalOverlay = null;
+            modalOverlay = EModal.form({
                 title: 'Koreksi & Skoring Jawaban Siswa',
                 size: 'xl',
                 form: formContent,
                 confirmText: '💾 Simpan Skoring Siswa',
                 cancelText: 'Tutup',
-                onOpen: () => {
-                    const $overlay = $(modalOverlay);
+                onOpen: (overlayEl) => {
+                    const activeOverlay = overlayEl || modalOverlay || document.querySelector('.emodal-form-overlay:last-of-type');
+                    const $overlay = $(activeOverlay);
 
                     // Live calculation function
                     const recalcScores = () => {
                         let sumUraian = 0;
                         $overlay.find('.koreksi-skor-field').each(function() {
-                            const val = parseFloat($(this).val());
+                            const raw = String($(this).val() ?? '').trim().replace(',', '.');
+                            const val = parseFloat(raw);
                             if (!isNaN(val)) sumUraian += val;
                         });
-                        $overlay.find('#koreksiLiveUraian').text(sumUraian.toFixed(1));
+                        $overlay.find('#koreksiLiveUraian').text(Number.isInteger(sumUraian) ? sumUraian : sumUraian.toFixed(1));
 
                         const totalBobot = parseFloat(summary.total_bobot) || 0;
                         const totalRaw = parseFloat(summary.skor_pg || 0) + sumUraian;
@@ -2746,11 +2749,14 @@ const Exam = {
                     $overlay.on('input change', '.koreksi-skor-field', function() {
                         const $inp = $(this);
                         const bobot = parseFloat($inp.data('bobot'));
-                        let val = parseFloat($inp.val());
-                        if (val > bobot) {
-                            $inp.val(bobot);
-                        } else if (val < 0) {
-                            $inp.val(0);
+                        const raw = String($inp.val() ?? '').trim().replace(',', '.');
+                        let val = parseFloat(raw);
+                        if (!isNaN(val)) {
+                            if (!isNaN(bobot) && bobot > 0 && val > bobot) {
+                                $inp.val(bobot);
+                            } else if (val < 0) {
+                                $inp.val(0);
+                            }
                         }
                         $inp.removeClass('is-invalid').css('border-color', '#cbd5e1');
                         recalcScores();
@@ -2763,12 +2769,12 @@ const Exam = {
                         const $card = $(this).closest('.koreksi-score-wrap');
                         const $field = $card.find('.koreksi-skor-field');
                         const bobot = parseFloat($field.data('bobot'));
-                        const calcVal = Math.round(bobot * pct * 10) / 10;
+                        const calcVal = Math.round(bobot * pct * 100) / 100;
                         $field.val(calcVal).trigger('input');
                     });
 
                     // Render KaTeX math
-                    if (window.renderMathInElement) {
+                    if (window.renderMathInElement && $overlay[0]) {
                         try {
                             renderMathInElement($overlay[0], {
                                 delimiters: [
@@ -2779,11 +2785,12 @@ const Exam = {
                         } catch(e) {}
                     }
                 },
-                onConfirm: () => {
-                    const $overlay = $(modalOverlay);
+                onConfirm: (overlayEl) => {
+                    const activeOverlay = overlayEl || modalOverlay || document.querySelector('.emodal-form-overlay:last-of-type');
+                    const $overlay = $(activeOverlay);
                     const $fields = $overlay.find('.koreksi-skor-field');
                     if ($fields.length === 0) {
-                        EModal.close(modalOverlay);
+                        if (activeOverlay) EModal.close(activeOverlay);
                         return false;
                     }
                     const scores = [];
@@ -2826,7 +2833,7 @@ const Exam = {
                     }).then(res => {
                         EModal.close(saveLoader);
                         if (res && res.success) {
-                            EModal.close(modalOverlay);
+                            if (activeOverlay) EModal.close(activeOverlay);
                             EModal.toast({ type: 'success', title: 'Skoring Berhasil Disimpan', message: `Nilai akhir siswa: ${res.data.nilai_akhir}` });
                             if (targetUjianId) {
                                 this.detailLaporan(targetUjianId, targetJudul, { skipNavigate: true });
