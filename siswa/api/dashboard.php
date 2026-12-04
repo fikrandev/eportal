@@ -141,6 +141,20 @@ try {
 
     $photoInfo = siswa_resolve_photo($siswa);
 
+    // Cek pengingat pengisian E-Performance aktif untuk siswa ini
+    $eperfReminder = null;
+    try {
+        $perfHelper = __DIR__ . '/../../modules/e-performance/api/scoring_helper.php';
+        if (is_file($perfHelper)) {
+            require_once $perfHelper;
+            if (function_exists('perf_get_siswa_pending_summary')) {
+                $eperfReminder = perf_get_siswa_pending_summary(db(), $siswa);
+            }
+        }
+    } catch (Throwable $e) {
+        $eperfReminder = null;
+    }
+
     json_response(200, true, 'Dashboard loaded', [
         'student' => [
             'id' => (int)$siswa['id'],
@@ -161,7 +175,8 @@ try {
         'guru_wali' => $guru_wali,
         'active_exams' => $active_exams,
         'calendar_data' => $calendar_data,
-        'global_cbt_active' => $global_cbt_active
+        'global_cbt_active' => $global_cbt_active,
+        'eperformance_reminder' => $eperfReminder
     ]);
 } catch (PDOException $e) {
     json_response(500, false, 'Database Error: ' . $e->getMessage());

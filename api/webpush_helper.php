@@ -1499,8 +1499,8 @@ function notif_default_rules_catalog(): array {
             'setting_key' => 'notif_rule_eperformance',
             'category' => 'scheduled',
             'title' => 'Pengingat Pengisian E-Performance',
-            'description' => 'Mengingatkan guru/PTK yang belum menyelesaikan pengisian penilaian E-Performance saat periode aktif.',
-            'targets' => 'Guru / PTK',
+            'description' => 'Mengingatkan guru/PTK dan siswa yang belum menyelesaikan pengisian penilaian E-Performance saat periode aktif.',
+            'targets' => 'Guru & Siswa',
             'default' => '1'
         ],
         [
@@ -1852,48 +1852,98 @@ function webpush_dispatch_scheduled_default_rules(
         }
     }
 
-    // 2. Pengingat Pengisian E-Performance
+    // 2. Pengingat Pengisian E-Performance (untuk Guru/PTK & Siswa yang belum selesai)
     if (($onlyRule === null || $onlyRule === 'eperformance') && notif_is_rule_enabled('eperformance')) {
         $startHi = substr((string)get_setting('notif_eperf_jam', '08:00') ?: '08:00', 0, 5);
         $inWindow = ($curMin >= $toMin($startHi) && $curMin <= 960);
         if ($inWindow || $forceManualRun) {
-            $periode = $pdo->query("SELECT id, judul, tgl_selesai FROM perf_periode WHERE status = 'aktif' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
-            if ($periode && $reserveSlot($tanggal, 'eperf_pengisian_' . (int)$periode['id'], 'guru')) {
+            $perfHelperPath = __DIR__ . '/../modules/e-performance/api/scoring_helper.php';
+            if (is_file($perfHelperPath)) {
+                require_once $perfHelperPath;
+            }
+            $periode = function_exists('perf_get_active_open_periode')
+                ? perf_get_active_open_periode($pdo)
+                : $pdo->query("SELECT id, judul, tgl_mulai, tgl_selesai, status FROM perf_periode WHERE status = 'aktif' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+
+            if ($periode) {
                 $periodeId = (int)$periode['id'];
-                // Ambil PTK aktif yang belum mengisi penilaian diri (penilai_type = 'diri') pada periode aktif
-                $stmtPending = $pdo->prepare("
-                    SELECT DISTINCT u.id
-                    FROM users u
-                    JOIN perf_ptk pt ON LOWER(TRIM(pt.niy)) COLLATE utf8mb4_unicode_ci = LOWER(TRIM(u.username)) COLLATE utf8mb4_unicode_ci
-                    WHERE u.role = 'guru' AND u.status = 1 AND pt.status = 1
-                      AND NOT EXISTS (
-                          SELECT 1 FROM perf_penilaian pn
-                          WHERE pn.periode_id = ? AND pn.dinilai_ptk_id = pt.id AND pn.penilai_type = 'diri'
-                      )
-                ");
-                $stmtPending->execute([$periodeId]);
-                $pendingUserIds = array_map('intval', $stmtPending->fetchAll(PDO::FETCH_COLUMN));
+                $deadline = !empty($periode['tgl_selesai']) ? " (batas: {$periode['tgl_selesai']})" : '';
+                $allPeriodInstrumen = function_exists('perfLoadPeriodInstrumen') ? perfLoadPeriodInstrumen($pdo, $periodeId) : null;
 
-                if (!empty($pendingUserIds)) {
-                    $deadline = !empty($periode['tgl_selesai']) ? " (batas: {$periode['tgl_selesai']})" : '';
-                    $sendRes = notif_persist_and_push_campaign([
-                        'title' => '📝 Pengingat Pengisian E-Performance',
-                        'message' => "Anda belum melengkapi pengisian angket kinerja pada periode \"{$periode['judul']}\"{$deadline}. Mohon segera diselesaikan.",
-                        'link_url' => 'modules/e-performance/',
-                        'link_label' => 'Isi E-Performance',
-                        'send_modal' => 1,
-                        'send_push' => 1,
-                        'target_group' => 'user',
-                        'target_mode' => 'individual',
-                        'target_summary' => count($pendingUserIds) . ' PTK belum mengisi E-Performance',
-                        'source_module' => 'e-performance',
-                        'push_portal' => 'guru'
-                    ], $pendingUserIds, [], 'user', 0);
-
-                    if (!$forceManualRun) {
-                        $stmtSlotDone->execute([(int)$sendRes['push_sent'], (int)$sendRes['push_failed'], json_encode($sendRes), $tanggal, 'eperf_pengisian_' . $periodeId, 'guru']);
+                // 2a. Pengingat untuk Guru / PTK yang belum menyelesaikan seluruh target (diri sendiri / sejawat / kepsek)
+                if ($reserveSlot($tanggal, 'eperf_pengisian_' . $periodeId, 'guru')) {
+                    $pendingUserIds = [];
+                    if (function_exists('perf_get_guru_pending_summary')) {
+                        $allGurus = $pdo->query("SELECT id, username, nama_lengkap, tupoksi, jabatan FROM users WHERE role = 'guru' AND status = 1")->fetchAll(PDO::FETCH_ASSOC);
+                        foreach ($allGurus as $gu) {
+                            $sum = perf_get_guru_pending_summary($pdo, $gu, $periode, $allPeriodInstrumen);
+                            if ($sum && !empty($sum['has_pending'])) {
+                                $pendingUserIds[] = (int)$gu['id'];
+                            }
+                        }
+                    } else {
+                        $stmtPending = $pdo->prepare("
+                            SELECT DISTINCT u.id
+                            FROM users u
+                            JOIN perf_ptk pt ON LOWER(TRIM(pt.niy)) COLLATE utf8mb4_unicode_ci = LOWER(TRIM(u.username)) COLLATE utf8mb4_unicode_ci
+                            WHERE u.role = 'guru' AND u.status = 1 AND pt.status = 1
+                              AND NOT EXISTS (
+                                  SELECT 1 FROM perf_penilaian pn
+                                  WHERE pn.periode_id = ? AND pn.dinilai_ptk_id = pt.id AND pn.penilai_type = 'diri'
+                              )
+                        ");
+                        $stmtPending->execute([$periodeId]);
+                        $pendingUserIds = array_map('intval', $stmtPending->fetchAll(PDO::FETCH_COLUMN));
                     }
-                    $results[] = ['rule' => 'eperformance', 'targets' => $sendRes['total_targets'], 'push_sent' => $sendRes['push_sent']];
+
+                    if (!empty($pendingUserIds)) {
+                        $sendRes = notif_persist_and_push_campaign([
+                            'title' => '📝 Pengingat Pengisian E-Performance',
+                            'message' => "Anda belum menyelesaikan pengisian penilaian E-Performance pada periode \"{$periode['judul']}\"{$deadline}. Mohon segera dilengkapi melalui Portal Guru atau E-Performance.",
+                            'link_url' => 'modules/e-performance/',
+                            'link_label' => 'Isi E-Performance',
+                            'send_modal' => 1,
+                            'send_push' => 1,
+                            'target_group' => 'user',
+                            'target_mode' => 'individual',
+                            'target_summary' => count($pendingUserIds) . ' PTK belum mengisi E-Performance',
+                            'source_module' => 'e-performance',
+                            'push_portal' => 'guru'
+                        ], $pendingUserIds, [], 'user', 0);
+
+                        if (!$forceManualRun) {
+                            $stmtSlotDone->execute([(int)$sendRes['push_sent'], (int)$sendRes['push_failed'], json_encode($sendRes), $tanggal, 'eperf_pengisian_' . $periodeId, 'guru']);
+                        }
+                        $results[] = ['rule' => 'eperformance_guru', 'targets' => $sendRes['total_targets'], 'push_sent' => $sendRes['push_sent']];
+                    }
+                }
+
+                // 2b. Pengingat untuk Siswa yang belum menyelesaikan penilaian guru E-Performance
+                if ($reserveSlot($tanggal, 'eperf_pengisian_siswa_' . $periodeId, 'siswa')) {
+                    $pendingStudentIds = function_exists('perf_collect_pending_siswa_ids_batch')
+                        ? perf_collect_pending_siswa_ids_batch($pdo, $periodeId)
+                        : [];
+
+                    if (!empty($pendingStudentIds)) {
+                        $sendResSiswa = notif_persist_and_push_campaign([
+                            'title' => '📝 Pengingat Penilaian Guru (E-Performance)',
+                            'message' => "Anda belum menyelesaikan penilaian guru pada E-Performance periode \"{$periode['judul']}\"{$deadline}. Silakan isi melalui Portal Murid sekarang.",
+                            'link_url' => 'siswa/#/dashboard',
+                            'link_label' => 'Isi E-Performance',
+                            'send_modal' => 1,
+                            'send_push' => 1,
+                            'target_group' => 'siswa',
+                            'target_mode' => 'individual',
+                            'target_summary' => count($pendingStudentIds) . ' Siswa belum mengisi E-Performance',
+                            'source_module' => 'e-performance',
+                            'push_portal' => 'siswa'
+                        ], [], $pendingStudentIds, 'user', 0);
+
+                        if (!$forceManualRun) {
+                            $stmtSlotDone->execute([(int)$sendResSiswa['push_sent'], (int)$sendResSiswa['push_failed'], json_encode($sendResSiswa), $tanggal, 'eperf_pengisian_siswa_' . $periodeId, 'siswa']);
+                        }
+                        $results[] = ['rule' => 'eperformance_siswa', 'targets' => $sendResSiswa['total_targets'], 'push_sent' => $sendResSiswa['push_sent']];
+                    }
                 }
             }
         }

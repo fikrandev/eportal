@@ -2019,3 +2019,441 @@ if (!function_exists('perfComputeEvaluatorProgressStats')) {
     }
 }
 
+if (!function_exists('perf_get_active_open_periode')) {
+    /**
+     * Ambil periode E-Performance yang sedang berstatus 'aktif' dan sedang berada dalam rentang tanggal pengisian.
+     */
+    function perf_get_active_open_periode($db): ?array {
+        try {
+            $periode = $db->query("SELECT id, judul, tgl_mulai, tgl_selesai, status FROM perf_periode WHERE status = 'aktif' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+            if (!$periode) {
+                return null;
+            }
+            $today = date('Y-m-d');
+            if (!empty($periode['tgl_mulai']) && $today < $periode['tgl_mulai']) {
+                return null;
+            }
+            if (!empty($periode['tgl_selesai']) && $today > $periode['tgl_selesai']) {
+                return null;
+            }
+            return $periode;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+}
+
+if (!function_exists('perf_get_guru_pending_summary')) {
+    /**
+     * Hitung ringkasan target penilaian E-Performance yang belum diselesaikan oleh Guru/PTK pada periode aktif.
+     */
+    function perf_get_guru_pending_summary($db, array $guruUser, ?array $periode = null, ?array $allPeriodInstrumen = null): ?array {
+        try {
+            if ($periode === null) {
+                $periode = perf_get_active_open_periode($db);
+            }
+            if (!$periode) {
+                return null;
+            }
+            $periodeId = (int)$periode['id'];
+            $username = trim((string)($guruUser['username'] ?? ''));
+            $namaLengkap = trim((string)($guruUser['nama_lengkap'] ?? ''));
+            $tupoksi = trim((string)($guruUser['tupoksi'] ?? ''));
+            $jabatan = trim((string)($guruUser['jabatan'] ?? ''));
+
+            // Resolve perf_ptk
+            $ptk = null;
+            if ($username !== '') {
+                $stP = $db->prepare("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE status = 1 AND LOWER(TRIM(niy)) = LOWER(?) LIMIT 1");
+                $stP->execute([$username]);
+                $ptk = $stP->fetch(PDO::FETCH_ASSOC) ?: null;
+            }
+            if (!$ptk && $namaLengkap !== '') {
+                $stP2 = $db->prepare("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE status = 1 AND LOWER(TRIM(nama)) = LOWER(?) LIMIT 1");
+                $stP2->execute([$namaLengkap]);
+                $ptk = $stP2->fetch(PDO::FETCH_ASSOC) ?: null;
+            }
+            if (!$ptk) {
+                return null;
+            }
+            $ptkId = (int)$ptk['id'];
+            $actualTupoksi = trim((string)($ptk['jenis_ptk'] ?? $tupoksi));
+            $actualJabatan = trim((string)($ptk['jabatan'] ?? $jabatan));
+
+            // Resolve perf_users.id
+            $perfUserId = 0;
+            $stPu = $db->prepare("SELECT id FROM perf_users WHERE perf_ptk_id = ? AND status = 1 LIMIT 1");
+            $stPu->execute([$ptkId]);
+            $perfUserId = (int)($stPu->fetchColumn() ?: 0);
+            if ($perfUserId <= 0 && $username !== '') {
+                $stPu2 = $db->prepare("SELECT id FROM perf_users WHERE LOWER(TRIM(username)) = LOWER(?) AND status = 1 LIMIT 1");
+                $stPu2->execute([$username]);
+                $perfUserId = (int)($stPu2->fetchColumn() ?: 0);
+            }
+
+            if ($allPeriodInstrumen === null) {
+                $allPeriodInstrumen = perfLoadPeriodInstrumen($db, $periodeId);
+            }
+
+            // Cek jawaban yang sudah tersimpan oleh penilai ini
+            $ansByTarget = [];
+            if ($perfUserId > 0) {
+                $stAns = $db->prepare("SELECT dinilai_ptk_id, instrumen_id FROM perf_penilaian WHERE periode_id = ? AND penilai_id = ?");
+                $stAns->execute([$periodeId, $perfUserId]);
+                while ($r = $stAns->fetch(PDO::FETCH_ASSOC)) {
+                    $ansByTarget[(int)$r['dinilai_ptk_id']][(int)$r['instrumen_id']] = true;
+                }
+            }
+
+            // Deteksi apakah penilai adalah Kepala Sekolah (bukan Waka)
+            $combinedRole = strtolower($actualTupoksi . ' ' . $actualJabatan);
+            $isKepsek = (strpos($combinedRole, 'kepala sekolah') !== false || strpos($combinedRole, 'kepsek') !== false)
+                && strpos($combinedRole, 'wakil') === false
+                && strpos($combinedRole, 'waka') === false;
+
+            $totalTargets = 0;
+            $completedTargets = 0;
+            $pendingLabels = [];
+
+            if ($isKepsek) {
+                $stAll = $db->query("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE status = 1 AND jenis_ptk != 'Kepala Sekolah'");
+                $allPtks = $stAll->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($allPtks as $t) {
+                    $qs = perfGetInstrumenForTarget(
+                        $db,
+                        $periodeId,
+                        'kepsek',
+                        ['jenis_ptk' => $t['jenis_ptk'], 'jabatan' => $t['jabatan'] ?? '', 'mata_pelajaran' => $t['mata_pelajaran'] ?? ''],
+                        $actualTupoksi,
+                        $allPeriodInstrumen
+                    );
+                    if (empty($qs)) continue;
+                    $totalTargets++;
+                    $tid = (int)$t['id'];
+                    $done = 0;
+                    foreach ($qs as $q) {
+                        if (isset($ansByTarget[$tid][(int)$q['instrumen_id']])) $done++;
+                    }
+                    if ($done >= count($qs)) {
+                        $completedTargets++;
+                    }
+                }
+                if ($totalTargets > $completedTargets) {
+                    $pendingLabels[] = 'Penilaian PTK (' . ($totalTargets - $completedTargets) . ' belum dinilai)';
+                }
+            } else {
+                // 1) Penilaian Diri Sendiri
+                $selfQs = perfGetInstrumenForTarget(
+                    $db,
+                    $periodeId,
+                    'self',
+                    ['jenis_ptk' => $ptk['jenis_ptk'], 'jabatan' => $ptk['jabatan'] ?? '', 'mata_pelajaran' => $ptk['mata_pelajaran'] ?? ''],
+                    $actualTupoksi,
+                    $allPeriodInstrumen
+                );
+                if (!empty($selfQs)) {
+                    $totalTargets++;
+                    $done = 0;
+                    foreach ($selfQs as $q) {
+                        if (isset($ansByTarget[$ptkId][(int)$q['instrumen_id']])) $done++;
+                    }
+                    if ($done >= count($selfQs)) {
+                        $completedTargets++;
+                    } else {
+                        $pendingLabels[] = 'Penilaian Diri Sendiri';
+                    }
+                }
+
+                // 2) Penilaian Teman Sejawat
+                $stAss = $db->prepare("SELECT dinilai_ptk_id FROM perf_penugasan_sejawat WHERE periode_id = ? AND penilai_ptk_id = ? LIMIT 1");
+                $stAss->execute([$periodeId, $ptkId]);
+                $peerId = (int)($stAss->fetchColumn() ?: 0);
+
+                if ($peerId > 0) {
+                    $stPeer = $db->prepare("SELECT id, nama, jenis_ptk, jabatan, mata_pelajaran FROM perf_ptk WHERE id = ? AND status = 1 LIMIT 1");
+                    $stPeer->execute([$peerId]);
+                    $peer = $stPeer->fetch(PDO::FETCH_ASSOC);
+                    if ($peer) {
+                        $peerQs = perfGetInstrumenForTarget(
+                            $db,
+                            $periodeId,
+                            'peer',
+                            ['jenis_ptk' => $peer['jenis_ptk'], 'jabatan' => $peer['jabatan'] ?? '', 'mata_pelajaran' => $peer['mata_pelajaran'] ?? ''],
+                            $actualTupoksi,
+                            $allPeriodInstrumen
+                        );
+                        if (!empty($peerQs)) {
+                            $totalTargets++;
+                            $done = 0;
+                            foreach ($peerQs as $q) {
+                                if (isset($ansByTarget[$peerId][(int)$q['instrumen_id']])) $done++;
+                            }
+                            if ($done >= count($peerQs)) {
+                                $completedTargets++;
+                            } else {
+                                $pendingLabels[] = 'Penilaian Teman Sejawat';
+                            }
+                        }
+                    }
+                } else {
+                    // Belum pernah membuka halaman E-Performance sehingga penugasan sejawat belum di-generate:
+                    // cek apakah ada aturan sejawat yang berlaku untuk jenis_ptk ini
+                    $stAt = $db->prepare("SELECT dinilai_jenis FROM perf_aturan_sejawat WHERE periode_id = ? AND TRIM(penilai_jenis) = ?");
+                    $stAt->execute([$periodeId, trim((string)$ptk['jenis_ptk'])]);
+                    $aturanList = $stAt->fetchAll(PDO::FETCH_COLUMN);
+                    if (!empty($aturanList)) {
+                        $inPh = implode(',', array_fill(0, count($aturanList), '?'));
+                        $stEl = $db->prepare("SELECT COUNT(*) FROM perf_ptk WHERE id != ? AND status = 1 AND jenis_ptk IN ($inPh)");
+                        $stEl->execute(array_merge([$ptkId], array_values($aturanList)));
+                        if ((int)$stEl->fetchColumn() > 0) {
+                            $totalTargets++;
+                            $pendingLabels[] = 'Penilaian Teman Sejawat';
+                        }
+                    }
+                }
+            }
+
+            if ($totalTargets <= 0) {
+                return null;
+            }
+            $pendingTargets = max(0, $totalTargets - $completedTargets);
+
+            return [
+                'has_pending' => ($pendingTargets > 0),
+                'periode_id' => $periodeId,
+                'periode_judul' => (string)$periode['judul'],
+                'tgl_selesai' => (string)($periode['tgl_selesai'] ?? ''),
+                'total_targets' => $totalTargets,
+                'completed_targets' => $completedTargets,
+                'pending_targets' => $pendingTargets,
+                'pending_labels' => $pendingLabels
+            ];
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+}
+
+if (!function_exists('perf_get_siswa_pending_summary')) {
+    /**
+     * Hitung ringkasan target penilaian guru E-Performance yang belum diselesaikan oleh seorang Siswa pada periode aktif.
+     */
+    function perf_get_siswa_pending_summary($db, array $siswaRow, ?array $periode = null, ?array $allPeriodInstrumen = null): ?array {
+        try {
+            if ($periode === null) {
+                $periode = perf_get_active_open_periode($db);
+            }
+            if (!$periode) {
+                return null;
+            }
+            $periodeId = (int)$periode['id'];
+            $nis = trim((string)($siswaRow['nis'] ?? ''));
+            $kelas = trim((string)($siswaRow['kelas'] ?? ''));
+            if ($nis === '') {
+                return null;
+            }
+
+            // Resolve perf_users.id & perf_siswa.id
+            $perfUserId = 0;
+            $stPu = $db->prepare("SELECT id FROM perf_users WHERE username = ? AND role = 'siswa' AND status = 1 LIMIT 1");
+            $stPu->execute([$nis]);
+            $perfUserId = (int)($stPu->fetchColumn() ?: 0);
+
+            $perfSiswaId = 0;
+            if ($perfUserId > 0) {
+                $stPs = $db->prepare("SELECT id, kelas FROM perf_siswa WHERE perf_user_id = ? LIMIT 1");
+                $stPs->execute([$perfUserId]);
+                $psRow = $stPs->fetch(PDO::FETCH_ASSOC);
+                if ($psRow) {
+                    $perfSiswaId = (int)$psRow['id'];
+                    if (!empty($psRow['kelas'])) $kelas = trim((string)$psRow['kelas']);
+                }
+            }
+            if ($perfSiswaId <= 0) {
+                $stPs2 = $db->prepare("SELECT id, kelas, perf_user_id FROM perf_siswa WHERE username = ? LIMIT 1");
+                $stPs2->execute([$nis]);
+                $psRow2 = $stPs2->fetch(PDO::FETCH_ASSOC);
+                if ($psRow2) {
+                    $perfSiswaId = (int)$psRow2['id'];
+                    if (!empty($psRow2['kelas'])) $kelas = trim((string)$psRow2['kelas']);
+                    if ($perfUserId <= 0 && !empty($psRow2['perf_user_id'])) $perfUserId = (int)$psRow2['perf_user_id'];
+                }
+            }
+
+            $targets = perfGetSiswaTargets($db, $perfSiswaId, $periodeId, $kelas);
+            if (empty($targets)) {
+                return null;
+            }
+
+            if ($allPeriodInstrumen === null) {
+                $allPeriodInstrumen = perfLoadPeriodInstrumen($db, $periodeId);
+            }
+
+            $ansByTarget = [];
+            if ($perfUserId > 0) {
+                $stAns = $db->prepare("SELECT dinilai_ptk_id, instrumen_id FROM perf_penilaian WHERE periode_id = ? AND penilai_id = ?");
+                $stAns->execute([$periodeId, $perfUserId]);
+                while ($r = $stAns->fetch(PDO::FETCH_ASSOC)) {
+                    $ansByTarget[(int)$r['dinilai_ptk_id']][(int)$r['instrumen_id']] = true;
+                }
+            }
+
+            $totalTargets = 0;
+            $completedTargets = 0;
+            foreach ($targets as $t) {
+                $qs = perfGetInstrumenForTarget(
+                    $db,
+                    $periodeId,
+                    'siswa',
+                    ['jenis_ptk' => $t['jenis_ptk'], 'jabatan' => $t['jabatan'] ?? '', 'mata_pelajaran' => $t['mata_pelajaran'] ?? ''],
+                    'Siswa',
+                    $allPeriodInstrumen
+                );
+                if (empty($qs)) continue;
+                $totalTargets++;
+                $tid = (int)$t['id'];
+                $done = 0;
+                foreach ($qs as $q) {
+                    if (isset($ansByTarget[$tid][(int)$q['instrumen_id']])) $done++;
+                }
+                if ($done >= count($qs)) {
+                    $completedTargets++;
+                }
+            }
+
+            if ($totalTargets <= 0) {
+                return null;
+            }
+            $pendingTargets = max(0, $totalTargets - $completedTargets);
+
+            return [
+                'has_pending' => ($pendingTargets > 0),
+                'periode_id' => $periodeId,
+                'periode_judul' => (string)$periode['judul'],
+                'tgl_selesai' => (string)($periode['tgl_selesai'] ?? ''),
+                'total_targets' => $totalTargets,
+                'completed_targets' => $completedTargets,
+                'pending_targets' => $pendingTargets
+            ];
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+}
+
+if (!function_exists('perf_collect_pending_siswa_ids_batch')) {
+    /**
+     * Kumpulkan daftar students.id aktif yang masih memiliki target penilaian guru E-Performance belum selesai
+     * pada periode aktif (dioptimalkan batch untuk cron pengingat massal).
+     */
+    function perf_collect_pending_siswa_ids_batch($db, int $periodeId): array {
+        try {
+            perf_reconcile_all_jadwal_siswa($db, $periodeId);
+
+            $allPeriodInstrumen = perfLoadPeriodInstrumen($db, $periodeId);
+            $ptkRows = $db->query("
+                SELECT pt.id, pt.nama, pt.jenis_ptk,
+                       COALESCE(NULLIF(TRIM(pt.jabatan), ''), NULLIF(TRIM(u.jabatan), ''), '') as jabatan,
+                       COALESCE(NULLIF(TRIM(pt.mata_pelajaran), ''), NULLIF(TRIM(u.mapel), ''), '') as mata_pelajaran
+                FROM perf_ptk pt
+                LEFT JOIN users u ON LOWER(TRIM(u.username)) COLLATE utf8mb4_unicode_ci = LOWER(TRIM(pt.niy)) COLLATE utf8mb4_unicode_ci
+                WHERE pt.status = 1
+            ")->fetchAll(PDO::FETCH_ASSOC);
+
+            $ptkById = [];
+            $reqCountByPtk = [];
+            foreach ($ptkRows as $pr) {
+                $pid = (int)$pr['id'];
+                $ptkById[$pid] = $pr;
+                $qs = perfGetInstrumenForTarget($db, $periodeId, 'siswa', $pr, 'Siswa', $allPeriodInstrumen);
+                $reqCountByPtk[$pid] = count($qs);
+            }
+
+            $psgBySiswa = [];
+            $assignedPtkSet = [];
+            $stPsg = $db->prepare("SELECT siswa_id, ptk_id FROM perf_siswa_guru WHERE periode_id = ?");
+            $stPsg->execute([$periodeId]);
+            while ($r = $stPsg->fetch(PDO::FETCH_ASSOC)) {
+                $sid = (int)$r['siswa_id'];
+                $pid = (int)$r['ptk_id'];
+                $psgBySiswa[$sid][$pid] = true;
+                $assignedPtkSet[$pid] = true;
+            }
+
+            $openStaffIds = [];
+            foreach ($ptkById as $pid => $pr) {
+                if (($reqCountByPtk[$pid] ?? 0) > 0 && perfIsSiswaOpenTarget($pr, $assignedPtkSet)) {
+                    $openStaffIds[$pid] = true;
+                }
+            }
+
+            $perfSiswaByNis = [];
+            foreach ($db->query("SELECT id, username, perf_user_id FROM perf_siswa WHERE status = 1")->fetchAll(PDO::FETCH_ASSOC) as $ps) {
+                $u = strtolower(trim((string)($ps['username'] ?? '')));
+                if ($u !== '') $perfSiswaByNis[$u] = $ps;
+            }
+            $perfUserByNis = [];
+            foreach ($db->query("SELECT id, username FROM perf_users WHERE role = 'siswa' AND status = 1")->fetchAll(PDO::FETCH_ASSOC) as $pu) {
+                $u = strtolower(trim((string)($pu['username'] ?? '')));
+                if ($u !== '') $perfUserByNis[$u] = (int)$pu['id'];
+            }
+
+            // Count distinct answered instruments per (penilai_id, dinilai_ptk_id)
+            $ansCountMap = [];
+            $stA = $db->prepare("SELECT penilai_id, dinilai_ptk_id, COUNT(DISTINCT instrumen_id) as cnt FROM perf_penilaian WHERE periode_id = ? GROUP BY penilai_id, dinilai_ptk_id");
+            $stA->execute([$periodeId]);
+            while ($r = $stA->fetch(PDO::FETCH_ASSOC)) {
+                $ansCountMap[(int)$r['penilai_id']][(int)$r['dinilai_ptk_id']] = (int)$r['cnt'];
+            }
+
+            $activeYear = function_exists('get_active_academic_year') ? get_active_academic_year() : null;
+            $activeYearId = (int)($activeYear['id'] ?? 0);
+            $sqlSt = "SELECT id, nis FROM students WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')";
+            $paramsSt = [];
+            if ($activeYearId > 0) {
+                $sqlSt .= " AND academic_year_id = ?";
+                $paramsSt[] = $activeYearId;
+            }
+            $stStudents = $db->prepare($sqlSt);
+            $stStudents->execute($paramsSt);
+            $students = $stStudents->fetchAll(PDO::FETCH_ASSOC);
+
+            $pendingStudentIds = [];
+            foreach ($students as $st) {
+                $nisKey = strtolower(trim((string)($st['nis'] ?? '')));
+                if ($nisKey === '') continue;
+                $ps = $perfSiswaByNis[$nisKey] ?? null;
+                $psId = $ps ? (int)$ps['id'] : 0;
+                $puId = $perfUserByNis[$nisKey] ?? ($ps ? (int)($ps['perf_user_id'] ?? 0) : 0);
+
+                $targetIds = $openStaffIds;
+                if ($psId > 0 && !empty($psgBySiswa[$psId])) {
+                    foreach ($psgBySiswa[$psId] as $pid => $_) {
+                        if (($reqCountByPtk[$pid] ?? 0) > 0) {
+                            $targetIds[$pid] = true;
+                        }
+                    }
+                }
+                if (empty($targetIds)) continue;
+
+                $hasPending = false;
+                foreach ($targetIds as $pid => $_) {
+                    $needed = (int)($reqCountByPtk[$pid] ?? 0);
+                    $done = ($puId > 0) ? (int)($ansCountMap[$puId][$pid] ?? 0) : 0;
+                    if ($done < $needed) {
+                        $hasPending = true;
+                        break;
+                    }
+                }
+                if ($hasPending) {
+                    $pendingStudentIds[] = (int)$st['id'];
+                }
+            }
+
+            return array_values(array_unique($pendingStudentIds));
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+}
+

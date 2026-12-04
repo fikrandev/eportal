@@ -1057,11 +1057,26 @@ function getDashboardStats($user) {
 
         $piketToday = guru_get_piket_assignments((int)$user['user_id'], $tanggalIni, $tanggalIni);
 
+        // 4. Pengingat E-Performance (jika ada periode aktif & guru masih memiliki target belum selesai)
+        $eperfReminder = null;
+        try {
+            $perfHelper = __DIR__ . '/../../modules/e-performance/api/scoring_helper.php';
+            if (is_file($perfHelper)) {
+                require_once $perfHelper;
+                if (function_exists('perf_get_guru_pending_summary')) {
+                    $eperfReminder = perf_get_guru_pending_summary(db(), $user);
+                }
+            }
+        } catch (Throwable $e) {
+            $eperfReminder = null;
+        }
+
         json_response(200, true, 'Dashboard stats.', [
             'schedules' => $schedules,
             'piket_today' => $piketToday,
             'wali_stats' => $waliStats,
-            'recent_journals' => $recentJournals
+            'recent_journals' => $recentJournals,
+            'eperformance_reminder' => $eperfReminder
         ]);
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());

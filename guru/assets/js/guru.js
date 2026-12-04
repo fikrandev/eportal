@@ -471,6 +471,9 @@
                         <div class="welcome-hero-decoration" style="position: absolute; right: -20px; bottom: -30px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255, 255, 255, 0.04); pointer-events: none;"></div>
                     </div>
 
+                    <!-- Pengingat Belum Isi E-Performance -->
+                    <div id="homeEperfReminder"></div>
+
                     <!-- Menu Cepat (Quick Shortcuts) -->
                     <div class="section-title">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
@@ -549,10 +552,40 @@
                     const piketToday = res.data.piket_today || [];
                     const wali = res.data.wali_stats;
                     const recents = res.data.recent_journals || [];
+                    const eperfReminder = res.data.eperformance_reminder || null;
                     GuruApp._piketToday = piketToday;
+                    GuruApp._eperfReminder = eperfReminder;
+
+                    // Render E-Performance reminder card if teacher still has pending evaluations
+                    const eperfContainer = $('#homeEperfReminder');
+                    if (eperfContainer) {
+                        if (eperfReminder && eperfReminder.has_pending) {
+                            const labelsTxt = (Array.isArray(eperfReminder.pending_labels) && eperfReminder.pending_labels.length > 0)
+                                ? eperfReminder.pending_labels.join(' &bull; ')
+                                : `${eperfReminder.pending_targets} dari ${eperfReminder.total_targets} penilaian belum diisi`;
+                            const deadlineTxt = eperfReminder.tgl_selesai ? `Batas: ${formatTanggal(eperfReminder.tgl_selesai)}` : 'Periode Aktif';
+                            eperfContainer.innerHTML = `
+                                <div onclick="GuruApp.openEPerformance()" style="margin-bottom:18px; background:linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); border:1.5px solid #f59e0b; border-radius:16px; padding:14px 16px; box-shadow:0 4px 14px rgba(245,158,11,0.14); cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px;">
+                                    <div style="display:flex; align-items:flex-start; gap:12px; min-width:0; flex:1;">
+                                        <div style="width:40px; height:40px; border-radius:12px; background:#f59e0b; color:white; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:1.2rem;">📝</div>
+                                        <div style="min-width:0;">
+                                            <div style="font-size:0.86rem; font-weight:800; color:#92400e;">Belum Isi E-Performance (${eperfReminder.pending_targets} tersisa)</div>
+                                            <div style="font-size:0.74rem; color:#78350f; margin-top:2px; line-height:1.4;">${escapeHtml(eperfReminder.periode_judul || 'Penilaian Kinerja')} &bull; ${labelsTxt}</div>
+                                            <div style="font-size:0.68rem; font-weight:700; color:#b45309; margin-top:4px;">⏰ ${escapeHtml(deadlineTxt)}</div>
+                                        </div>
+                                    </div>
+                                    <span style="background:#d97706; color:white; font-size:0.74rem; font-weight:700; padding:8px 12px; border-radius:10px; white-space:nowrap; flex-shrink:0;">Isi Sekarang</span>
+                                </div>
+                            `;
+                        } else {
+                            eperfContainer.innerHTML = '';
+                        }
+                    }
+
                     if (GuruApp._notifInitialized) {
                         GuruApp.checkAndPushNotifications();
                     }
+                    GuruApp.renderNotifPanel();
 
                     // Render Wali Kelas stats if applicable
                     const waliContainer = $('#homeWaliAbsenSummary');
@@ -4668,7 +4701,24 @@
             const dayOfWeek = now.getDay(); // 0=Sunday
             const items = [];
 
-            // Skip Sunday
+            // Pengingat Belum Isi E-Performance (muncul setiap hari selama periode aktif belum selesai)
+            const eperf = this._eperfReminder;
+            if (eperf && eperf.has_pending) {
+                const detailLabels = (Array.isArray(eperf.pending_labels) && eperf.pending_labels.length > 0)
+                    ? eperf.pending_labels.join(', ')
+                    : `${eperf.pending_targets} dari ${eperf.total_targets} penilaian belum diisi`;
+                items.push({
+                    id: 'eperf_pending_' + (eperf.periode_id || 0),
+                    icon: '📝',
+                    title: `Belum Isi E-Performance (${eperf.pending_targets} tersisa)`,
+                    message: `${eperf.periode_judul || 'Periode Aktif'}: ${detailLabels}. Ketuk untuk mengisi.`,
+                    time: eperf.tgl_selesai ? `Batas ${eperf.tgl_selesai}` : 'Periode Aktif',
+                    color: '#f59e0b',
+                    action: 'eperf'
+                });
+            }
+
+            // Skip Sunday for daily school attendance/journal reminders
             if (dayOfWeek === 0) return items;
 
             const pushCfg = window.EPortalPush?.getStatus?.()?.config || {};
@@ -4765,7 +4815,7 @@
                 `;
             } else {
                 const localHtml = activeItems.map(n => `
-                    <div style="display:flex; align-items:flex-start; gap:10px; padding:10px 16px; border-bottom:1px solid #f8fafc; transition:background 0.2s;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='transparent'">
+                    <div ${n.action === 'eperf' ? 'onclick="GuruApp.openEPerformance()"' : ''} style="display:flex; align-items:flex-start; gap:10px; padding:10px 16px; border-bottom:1px solid #f8fafc; transition:background 0.2s; ${n.action === 'eperf' ? 'cursor:pointer;' : ''}" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='transparent'">
                         <div style="width:32px; height:32px; border-radius:10px; background:${n.color}15; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:1rem;">${n.icon}</div>
                         <div style="flex:1; min-width:0;">
                             <div style="font-size:0.82rem; font-weight:700; color:#1e293b;">${n.title}</div>
@@ -4779,6 +4829,15 @@
 
             this._updateNotifBadge(activeItems.length + adminUnread);
             this.refreshPushStatusUI();
+        },
+
+        openEPerformance() {
+            const token = Auth.token || localStorage.getItem('guru_token') || localStorage.getItem('eportal_token') || '';
+            if (token) {
+                window.location.href = '../modules/e-performance/index.php?token=' + encodeURIComponent(token);
+            } else {
+                window.location.href = '../modules/e-performance/';
+            }
         },
 
         async enablePushNotification() {

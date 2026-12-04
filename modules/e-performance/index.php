@@ -13,9 +13,78 @@ require_once __DIR__ . '/api/config_perf.php';
 // ============================================
 $token = isset($_GET['token']) ? $_GET['token'] : '';
 $rawMode = isset($_GET['mode']) ? $_GET['mode'] : 'eportal';
-$mode = ($rawMode === 'perf') ? 'perf' : 'eportal';
+$mode = ($rawMode === 'perf') ? 'perf' : (($rawMode === 'siswa') ? 'siswa' : 'eportal');
 $user = null;
 $perfRole = 'viewer';
+
+// SSO langsung dari Portal Siswa (menggunakan siswa_token terverifikasi HMAC)
+if ($mode === 'siswa') {
+    $siswaToken = trim((string)($_GET['siswa_token'] ?? $_GET['token'] ?? ($_COOKIE['siswa_token'] ?? '')));
+    if ($siswaToken !== '') {
+        $decoded = base64_decode($siswaToken, true);
+        if ($decoded && strpos($decoded, ':') !== false) {
+            list($stNis, $stHash) = explode(':', $decoded, 2);
+            try {
+                $activeYear = get_active_academic_year();
+                $activeYearId = (int)($activeYear['id'] ?? 0);
+                $sqlSt = "SELECT * FROM students WHERE nis = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')";
+                $paramsSt = [$stNis];
+                if ($activeYearId > 0) {
+                    $sqlSt .= " ORDER BY (academic_year_id = ?) DESC, academic_year_id DESC, id DESC LIMIT 1";
+                    $paramsSt[] = $activeYearId;
+                } else {
+                    $sqlSt .= " ORDER BY academic_year_id DESC, id DESC LIMIT 1";
+                }
+                $stmtSt = db()->prepare($sqlSt);
+                $stmtSt->execute($paramsSt);
+                $portalStudent = $stmtSt->fetch(PDO::FETCH_ASSOC);
+
+                $validSig = false;
+                if ($portalStudent) {
+                    $expectedHmac = hash_hmac('sha256', $portalStudent['nis'] . '|' . $portalStudent['tanggal_lahir'], app_secret('siswa_auth'));
+                    $legacyHash = md5($portalStudent['nis'] . $portalStudent['tanggal_lahir'] . 'SISWA_APP_SECRET_2026');
+                    $validSig = hash_equals($expectedHmac, (string)$stHash) || hash_equals($legacyHash, (string)$stHash);
+                }
+
+                if ($portalStudent && $validSig) {
+                    $nisVal = trim((string)$portalStudent['nis']);
+                    $namaVal = trim((string)$portalStudent['nama']);
+                    $kelasVal = trim((string)($portalStudent['kelas'] ?? ''));
+                    $rawPw = !empty($portalStudent['tanggal_lahir']) ? date('dmY', strtotime($portalStudent['tanggal_lahir'])) : $nisVal;
+
+                    // Pastikan akun perf_users & perf_siswa tersedia
+                    $stPu = db()->prepare("SELECT id FROM perf_users WHERE username = ? AND role = 'siswa' LIMIT 1");
+                    $stPu->execute([$nisVal]);
+                    $perfUserId = (int)($stPu->fetchColumn() ?: 0);
+                    if ($perfUserId <= 0) {
+                        db()->prepare("INSERT INTO perf_users (username, password, nama_lengkap, role, status) VALUES (?, ?, ?, 'siswa', 1)")
+                            ->execute([$nisVal, password_hash($rawPw, PASSWORD_DEFAULT), $namaVal]);
+                        $perfUserId = (int)db()->lastInsertId();
+                    }
+
+                    $stPs = db()->prepare("SELECT id FROM perf_siswa WHERE perf_user_id = ? OR username = ? LIMIT 1");
+                    $stPs->execute([$perfUserId, $nisVal]);
+                    $perfSiswaId = (int)($stPs->fetchColumn() ?: 0);
+                    if ($perfSiswaId <= 0) {
+                        db()->prepare("INSERT IGNORE INTO perf_siswa (nama_siswa, kelas, username, password_plain, perf_user_id, status) VALUES (?, ?, ?, ?, ?, 1)")
+                            ->execute([$namaVal, $kelasVal, $nisVal, $rawPw, $perfUserId]);
+                    } else {
+                        db()->prepare("UPDATE perf_siswa SET perf_user_id = COALESCE(perf_user_id, ?), kelas = CASE WHEN ? != '' THEN ? ELSE kelas END WHERE id = ?")
+                            ->execute([$perfUserId, $kelasVal, $kelasVal, $perfSiswaId]);
+                    }
+
+                    $perfToken = perf_generate_token($perfUserId);
+                    header('Location: index.php?mode=perf&token=' . urlencode($perfToken));
+                    exit;
+                }
+            } catch (Throwable $e) {
+                // fallback to redirect below
+            }
+        }
+    }
+    header('Location: ../../siswa/');
+    exit;
+}
 
 if (!empty($token)) {
     if ($mode === 'perf') {

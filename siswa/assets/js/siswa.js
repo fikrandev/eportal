@@ -198,6 +198,15 @@ const App = {
         window.location.href = '../modules/e-examination/student/';
     },
 
+    openEPerformance() {
+        const tok = this.state.token || localStorage.getItem('siswa_token') || '';
+        if (tok) {
+            window.location.href = '../modules/e-performance/index.php?mode=siswa&siswa_token=' + encodeURIComponent(tok);
+        } else {
+            window.location.href = '../modules/e-performance/index.php?mode=siswa';
+        }
+    },
+
     setupRouter() {
         window.addEventListener('hashchange', () => {
             let hash = window.location.hash.replace(/^#\/?/, '');
@@ -238,7 +247,9 @@ const App = {
                             App.renderHeaderAvatar();
                         }
                         App.state.calendarData = res.data.calendar_data || {};
+                        App.state.eperfReminder = res.data.eperformance_reminder || null;
                         contentDiv.innerHTML = this.views.dashboard(res.data || {});
+                        App.renderNotifPanel();
                     } else {
                         contentDiv.innerHTML = this.views.error('Gagal memuat ringkasan dashboard', () => this.loadView('dashboard'));
                     }
@@ -484,6 +495,27 @@ const App = {
 
                     <!-- Background Web Push Status Card -->
                     <div id="siswaDashboardPushCard" style="margin-bottom: 12px;"></div>
+
+                    <!-- Pengingat Belum Isi E-Performance (Penilaian Guru) -->
+                    ${(data.eperformance_reminder && data.eperformance_reminder.has_pending) ? `
+                    <div class="card" onclick="App.openEPerformance()" style="margin-bottom: 12px; background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); border: 1.5px solid #f59e0b; padding: 15px 16px; border-radius: 18px; cursor: pointer; box-shadow: 0 4px 14px rgba(245, 158, 11, 0.16);">
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+                            <div style="display: flex; align-items: flex-start; gap: 12px; min-width: 0; flex: 1;">
+                                <div style="width: 42px; height: 42px; border-radius: 12px; background: #f59e0b; color: #ffffff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 1.25rem;">📝</div>
+                                <div style="min-width: 0;">
+                                    <div style="font-weight: 800; font-size: 0.92rem; color: #92400e;">Belum Isi E-Performance</div>
+                                    <div style="font-size: 0.76rem; color: #78350f; margin-top: 2px; line-height: 1.4;">
+                                        Tersisa <strong>${data.eperformance_reminder.pending_targets}</strong> dari ${data.eperformance_reminder.total_targets} guru yang belum dinilai (${data.eperformance_reminder.periode_judul || 'Periode Aktif'}).
+                                    </div>
+                                    ${data.eperformance_reminder.tgl_selesai ? `<div style="font-size: 0.7rem; font-weight: 700; color: #b45309; margin-top: 4px;">⏰ Batas: ${data.eperformance_reminder.tgl_selesai}</div>` : ''}
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-sm" onclick="event.stopPropagation(); App.openEPerformance()" style="background: #d97706; color: #ffffff; font-weight: 700; border-radius: 10px; border: none; padding: 8px 12px; white-space: nowrap; flex-shrink: 0; cursor: pointer;">
+                                Isi Nilai
+                            </button>
+                        </div>
+                    </div>
+                    ` : ''}
 
                     <!-- Kartu Ujian Banner -->
                     ${data.global_cbt_active ? `
@@ -1423,7 +1455,21 @@ const App = {
         const dayOfWeek = now.getDay(); // 0=Sunday
         const items = [];
 
-        // Skip Sunday
+        // Pengingat Belum Isi E-Performance (muncul selama periode aktif masih ada guru yang belum dinilai)
+        const eperf = this.state && this.state.eperfReminder ? this.state.eperfReminder : null;
+        if (eperf && eperf.has_pending) {
+            items.push({
+                id: 'eperf_pending_siswa_' + (eperf.periode_id || 0),
+                icon: '📝',
+                title: `Belum Isi E-Performance (${eperf.pending_targets} guru)`,
+                message: `Tersisa ${eperf.pending_targets} dari ${eperf.total_targets} guru yang belum dinilai pada ${eperf.periode_judul || 'periode aktif'}. Ketuk untuk mengisi.`,
+                time: eperf.tgl_selesai ? `Batas ${eperf.tgl_selesai}` : 'Periode Aktif',
+                color: '#f59e0b',
+                action: 'eperf'
+            });
+        }
+
+        // Skip Sunday for daily attendance reminders
         if (dayOfWeek === 0) return items;
 
         const pushCfg = window.EPortalPush?.getStatus?.()?.config || {};
@@ -1498,7 +1544,7 @@ const App = {
             `;
         } else {
             const localHtml = activeItems.map(n => `
-                <div style="display:flex; align-items:flex-start; gap:10px; padding:10px 16px; border-bottom:1px solid #f8fafc; transition:background 0.2s;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='transparent'">
+                <div ${n.action === 'eperf' ? 'onclick="App.openEPerformance()"' : ''} style="display:flex; align-items:flex-start; gap:10px; padding:10px 16px; border-bottom:1px solid #f8fafc; transition:background 0.2s; ${n.action === 'eperf' ? 'cursor:pointer;' : ''}" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='transparent'">
                     <div style="width:32px; height:32px; border-radius:10px; background:${n.color}15; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:1rem;">${n.icon}</div>
                     <div style="flex:1; min-width:0;">
                         <div style="font-size:0.82rem; font-weight:700; color:#1e293b;">${n.title}</div>
