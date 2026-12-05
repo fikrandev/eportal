@@ -26,6 +26,7 @@ try {
                            u.username, u.nama_lengkap, u.nik, u.jabatan, u.tupoksi, u.role as portal_role, u.avatar
                     FROM exam_roles er
                     JOIN users u ON u.id = er.user_id
+                    WHERE u.status = 1
                     ORDER BY er.created_at DESC, u.nama_lengkap ASC
                 ");
                 $accesses = $stmtAccess->fetchAll(PDO::FETCH_ASSOC);

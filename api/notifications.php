@@ -478,21 +478,21 @@ function notif_resolve_module_managers(string $moduleSlug, int $excludeUserId = 
             }
         }
 
-        // Also include users explicitly granted access inside the module's own RBAC table
+        // Also include active users explicitly granted access inside the module's own RBAC table
         if ($moduleSlug === 'e-academic') {
-            $stA = $pdo->query("SELECT DISTINCT user_id FROM acad_roles WHERE role = 'admin_kurikulum' OR custom_role_id IS NOT NULL");
+            $stA = $pdo->query("SELECT DISTINCT r.user_id FROM acad_roles r JOIN users u ON u.id = r.user_id AND u.status = 1 WHERE r.role = 'admin_kurikulum' OR r.custom_role_id IS NOT NULL");
             while ($uid = $stA->fetchColumn()) {
                 $uidInt = (int)$uid;
                 if ($uidInt > 0 && $uidInt !== $excludeUserId) $ids[$uidInt] = true;
             }
         } elseif ($moduleSlug === 'e-sarpras') {
-            $stS = $pdo->query("SELECT DISTINCT user_id FROM sarpras_roles WHERE role IN ('admin_sarpras','operator_sarpras') OR custom_role_id IS NOT NULL");
+            $stS = $pdo->query("SELECT DISTINCT r.user_id FROM sarpras_roles r JOIN users u ON u.id = r.user_id AND u.status = 1 WHERE r.role IN ('admin_sarpras','operator_sarpras') OR r.custom_role_id IS NOT NULL");
             while ($uid = $stS->fetchColumn()) {
                 $uidInt = (int)$uid;
                 if ($uidInt > 0 && $uidInt !== $excludeUserId) $ids[$uidInt] = true;
             }
         } elseif ($moduleSlug === 'e-examination') {
-            $stE = $pdo->query("SELECT DISTINCT user_id FROM exam_roles WHERE status = 1 AND role IN ('admin','proktor')");
+            $stE = $pdo->query("SELECT DISTINCT r.user_id FROM exam_roles r JOIN users u ON u.id = r.user_id AND u.status = 1 WHERE r.status = 1 AND r.role IN ('admin','proktor')");
             while ($uid = $stE->fetchColumn()) {
                 $uidInt = (int)$uid;
                 if ($uidInt > 0 && $uidInt !== $excludeUserId) $ids[$uidInt] = true;
@@ -516,7 +516,7 @@ function notif_resolve_student_advisors(int $studentId): array {
         if (!$stu) return [];
 
         if (!empty($stu['kelas'])) {
-            $stW = $pdo->prepare("SELECT wali_kelas_id FROM ref_kelas WHERE TRIM(nama_kelas) = TRIM(?) AND wali_kelas_id IS NOT NULL");
+            $stW = $pdo->prepare("SELECT r.wali_kelas_id FROM ref_kelas r JOIN users u ON u.id = r.wali_kelas_id AND u.status = 1 WHERE TRIM(r.nama_kelas) = TRIM(?) AND r.wali_kelas_id IS NOT NULL");
             $stW->execute([$stu['kelas']]);
             while ($wid = $stW->fetchColumn()) {
                 if ((int)$wid > 0) $ids[(int)$wid] = true;

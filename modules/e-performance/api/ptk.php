@@ -367,7 +367,7 @@ function importPortalPtk()
 
     try {
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
-        $stmt = db()->prepare("SELECT username, nama_lengkap, tupoksi, tmt, tempat_lahir, tgl_lahir, jabatan FROM users WHERE id IN ($placeholders)");
+        $stmt = db()->prepare("SELECT username, nama_lengkap, tupoksi, tmt, tempat_lahir, tgl_lahir, jabatan FROM users WHERE id IN ($placeholders) AND role = 'guru' AND status = 1");
         $stmt->execute($ids);
         $teachers = $stmt->fetchAll();
 

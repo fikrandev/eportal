@@ -31,6 +31,12 @@ try {
                 $whereSesi[] = "es.ujian_id = ?";
                 $paramSesi[] = $ujian_id;
             }
+            $activeYear = get_active_academic_year();
+            $activeYearId = (int)($activeYear['id'] ?? 0);
+            $activeStuCond = "s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')"
+                . ($activeYearId > 0 ? " AND s.academic_year_id = {$activeYearId}" : "");
+
+            $whereSesi[] = $activeStuCond;
             if ($kelas !== '') {
                 $whereSesi[] = "s.kelas = ?";
                 $paramSesi[] = $kelas;
@@ -72,7 +78,7 @@ try {
             }
 
             // 2. Data Siswa Sedang Login / Aktif di CBT
-            $whereLogin = ["el.status IN ('logged_in', 'mengerjakan')"];
+            $whereLogin = ["el.status IN ('logged_in', 'mengerjakan')", $activeStuCond];
             $paramLogin = [];
             if ($kelas !== '') {
                 $whereLogin[] = "s.kelas = ?";
@@ -100,7 +106,7 @@ try {
             $listLogin = $stmtLogin->fetchAll(PDO::FETCH_ASSOC);
 
             // 3. Data Siswa Terkunci (Butuh Reset Proktor)
-            $whereLocked = ["el.is_locked = 1"];
+            $whereLocked = ["el.is_locked = 1", $activeStuCond];
             $paramLocked = [];
             if ($kelas !== '') {
                 $whereLocked[] = "s.kelas = ?";
@@ -139,7 +145,7 @@ try {
                 JOIN students s ON es.student_id = s.id
                 JOIN exam_ujian u ON es.ujian_id = u.id
                 LEFT JOIN exam_student_login el ON el.student_id = s.id
-                WHERE es.status = 'dihentikan' AND u.status = 'aktif'
+                WHERE es.status = 'dihentikan' AND u.status = 'aktif' AND {$activeStuCond}
                 ORDER BY es.waktu_selesai DESC
                 LIMIT 50
             ");
@@ -256,6 +262,10 @@ try {
             $where = ["el.is_locked = 1"];
             $params = [];
 
+            $activeYear = get_active_academic_year();
+            $activeYearId = (int)($activeYear['id'] ?? 0);
+            $where[] = "s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')"
+                . ($activeYearId > 0 ? " AND s.academic_year_id = {$activeYearId}" : "");
             if ($kelas !== '') {
                 $where[] = "s.kelas = ?";
                 $params[] = $kelas;
@@ -318,6 +328,10 @@ try {
             $where = ["el.status != 'logged_out'"];
             $params = [];
 
+            $activeYear = get_active_academic_year();
+            $activeYearId = (int)($activeYear['id'] ?? 0);
+            $where[] = "s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')"
+                . ($activeYearId > 0 ? " AND s.academic_year_id = {$activeYearId}" : "");
             if ($kelas !== '') {
                 $where[] = "s.kelas = ?";
                 $params[] = $kelas;

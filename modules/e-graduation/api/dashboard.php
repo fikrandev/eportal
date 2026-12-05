@@ -27,36 +27,35 @@ function getStats()
         $stats = [];
 
         $grade12Sql = grad_grade12_sql_condition('s');
+        $activeStuSql = grad_active_student_sql('s');
         $scopedClasses = array_values(array_filter($scopedClasses, 'grad_is_grade12_class'));
+        grad_sync_stale_accounts($academicYearId);
 
-        // Total Siswa (E-Graduation only - Grade 12)
+        // Total Siswa (langsung sinkron siswa Kelas 12 aktif pada tahun ajaran aktif)
         if ($isAdmin) {
             $stmt = db()->prepare("
-                SELECT COUNT(a.id) 
-                FROM grad_student_accounts a
-                JOIN students s ON s.id = a.student_id
-                WHERE a.academic_year_id = ? AND a.status = 1 AND {$grade12Sql}
+                SELECT COUNT(s.id)
+                FROM students s
+                WHERE s.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}
             ");
             $stmt->execute([$academicYearId]);
         } else {
             $placeholders = count($scopedClasses) > 0 ? implode(',', array_fill(0, count($scopedClasses), '?')) : "''";
             $stmt = db()->prepare("
-                SELECT COUNT(a.id) 
-                FROM grad_student_accounts a
-                JOIN students s ON s.id = a.student_id
-                WHERE a.academic_year_id = ? AND a.status = 1 AND s.kelas IN ($placeholders) AND {$grade12Sql}
+                SELECT COUNT(s.id)
+                FROM students s
+                WHERE s.academic_year_id = ? AND {$activeStuSql} AND s.kelas IN ($placeholders) AND {$grade12Sql}
             ");
             $stmt->execute(array_merge([$academicYearId], $scopedClasses));
         }
         $stats['total_siswa'] = (int) $stmt->fetchColumn();
 
-        // Total Kelas (E-Graduation only - Grade 12)
+        // Total Kelas (langsung sinkron kelas 12 aktif pada tahun ajaran aktif)
         if ($isAdmin) {
             $stmt = db()->prepare("
-                SELECT COUNT(DISTINCT s.kelas) 
-                FROM grad_student_accounts a
-                JOIN students s ON s.id = a.student_id
-                WHERE a.academic_year_id = ? AND a.status = 1 AND s.kelas <> '' AND {$grade12Sql}
+                SELECT COUNT(DISTINCT s.kelas)
+                FROM students s
+                WHERE s.academic_year_id = ? AND {$activeStuSql} AND s.kelas <> '' AND {$grade12Sql}
             ");
             $stmt->execute([$academicYearId]);
         } else {
@@ -78,22 +77,22 @@ function getStats()
         $stmt->execute([$academicYearId]);
         $stats['total_mapel'] = (int) $stmt->fetchColumn();
 
-        // Total No Surat (Grade 12 only)
+        // Total No Surat (hanya siswa Kelas 12 aktif pada tahun ajaran aktif)
         if ($isAdmin) {
             $stmt = db()->prepare("
-                SELECT COUNT(l.id) 
+                SELECT COUNT(l.id)
                 FROM grad_student_letters l
-                JOIN students s ON s.id = l.student_id
-                WHERE l.academic_year_id = ? AND {$grade12Sql}
+                JOIN students s ON s.id = l.student_id AND s.academic_year_id = l.academic_year_id
+                WHERE l.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}
             ");
             $stmt->execute([$academicYearId]);
         } else {
             $placeholders = count($scopedClasses) > 0 ? implode(',', array_fill(0, count($scopedClasses), '?')) : "''";
             $stmt = db()->prepare("
-                SELECT COUNT(l.id) 
+                SELECT COUNT(l.id)
                 FROM grad_student_letters l
-                JOIN students s ON s.id = l.student_id
-                WHERE l.academic_year_id = ? AND s.kelas IN ($placeholders) AND {$grade12Sql}
+                JOIN students s ON s.id = l.student_id AND s.academic_year_id = l.academic_year_id
+                WHERE l.academic_year_id = ? AND {$activeStuSql} AND s.kelas IN ($placeholders) AND {$grade12Sql}
             ");
             $stmt->execute(array_merge([$academicYearId], $scopedClasses));
         }
@@ -114,13 +113,12 @@ function getStats()
         $stmt->execute([$academicYearId]);
         $stats['per_kelompok'] = $stmt->fetchAll();
 
-        // List Kelas (Grade 12 only)
+        // List Kelas (langsung sinkron kelas 12 aktif pada tahun ajaran aktif)
         if ($isAdmin) {
             $stmt = db()->prepare("
-                SELECT s.kelas, COUNT(a.id) as total_siswa
-                FROM grad_student_accounts a
-                JOIN students s ON s.id = a.student_id
-                WHERE a.academic_year_id = ? AND a.status = 1 AND s.kelas <> '' AND {$grade12Sql}
+                SELECT s.kelas, COUNT(s.id) as total_siswa
+                FROM students s
+                WHERE s.academic_year_id = ? AND {$activeStuSql} AND s.kelas <> '' AND {$grade12Sql}
                 GROUP BY s.kelas
                 ORDER BY s.kelas ASC
             ");
@@ -130,10 +128,9 @@ function getStats()
             if (count($scopedClasses) > 0) {
                 $placeholders = implode(',', array_fill(0, count($scopedClasses), '?'));
                 $stmt = db()->prepare("
-                    SELECT s.kelas, COUNT(a.id) as total_siswa
-                    FROM grad_student_accounts a
-                    JOIN students s ON s.id = a.student_id
-                    WHERE a.academic_year_id = ? AND a.status = 1 AND s.kelas IN ($placeholders) AND {$grade12Sql}
+                    SELECT s.kelas, COUNT(s.id) as total_siswa
+                    FROM students s
+                    WHERE s.academic_year_id = ? AND {$activeStuSql} AND s.kelas IN ($placeholders) AND {$grade12Sql}
                     GROUP BY s.kelas
                     ORDER BY s.kelas ASC
                 ");

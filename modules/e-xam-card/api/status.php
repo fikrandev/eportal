@@ -54,6 +54,7 @@ function examClasses()
         $examYearId = xam_active_year_id();
     }
 
+    $activeStuSql = xam_active_student_sql('s');
     if ($user['is_teacher']) {
         if (!$user['managed_class']) {
             json_response(403, false, 'Akses ditolak. Anda tidak memiliki kelas yang dikelola.');
@@ -62,8 +63,8 @@ function examClasses()
         if (!in_array($managedClass, $classes, true)) {
             json_response(200, true, 'Kelas Anda belum dicentang untuk ujian ini.', []);
         }
-        $stmtChkCnt = db()->prepare("SELECT COUNT(*) FROM xam_exam_students xs JOIN students s ON s.id = xs.student_id WHERE xs.exam_id = ? AND TRIM(s.kelas) = TRIM(?)");
-        $stmtChkCnt->execute([$examId, $managedClass]);
+        $stmtChkCnt = db()->prepare("SELECT COUNT(*) FROM xam_exam_students xs JOIN students s ON s.id = xs.student_id WHERE xs.exam_id = ? AND s.academic_year_id = ? AND {$activeStuSql} AND TRIM(s.kelas) = TRIM(?)");
+        $stmtChkCnt->execute([$examId, $examYearId, $managedClass]);
         if ((int) $stmtChkCnt->fetchColumn() === 0) {
             xam_sync_exam_students($examId, $examYearId, [$managedClass], false);
         }
@@ -76,9 +77,9 @@ function examClasses()
                SUM(CASE WHEN xs.status = 'DITANGGUHKAN' THEN 1 ELSE 0 END) as total_tangguh
         FROM xam_exam_students xs
         JOIN students s ON s.id = xs.student_id
-        WHERE xs.exam_id = ?
+        WHERE xs.exam_id = ? AND s.academic_year_id = ? AND {$activeStuSql}
     ";
-    $params = [$examId];
+    $params = [$examId, $examYearId];
 
     if ($user['is_teacher']) {
         $sql .= " AND TRIM(s.kelas) = TRIM(?)";
@@ -121,15 +122,17 @@ function classStudents()
         json_response(400, false, 'Exam dan kelas wajib dipilih.');
     }
 
+    $activeYearId = xam_active_year_id();
+    $activeStuSql = xam_active_student_sql('s');
     $sql = "
         SELECT xs.id as exam_student_id, xs.exam_id, xs.student_id, xs.ruang_ujian, xs.username, xs.password_plain, xs.status, xs.suspension_note,
                s.nis, s.nisn, s.nama, TRIM(s.kelas) as kelas, s.no_urut
         FROM xam_exam_students xs
         JOIN students s ON s.id = xs.student_id
-        WHERE xs.exam_id = ?
+        WHERE xs.exam_id = ? AND s.academic_year_id = ? AND {$activeStuSql}
     ";
     
-    $params = [$examId];
+    $params = [$examId, $activeYearId];
     if ($kelas !== 'SEMUA') {
         $sql .= " AND TRIM(s.kelas) = TRIM(?)";
         $params[] = $kelas;
@@ -181,8 +184,10 @@ function saveStudentStatus()
         if (!$user['managed_class']) {
             json_response(403, false, 'Akses ditolak. Anda tidak memiliki kelas yang dikelola.');
         }
-        $stmtChk = db()->prepare("SELECT s.kelas FROM xam_exam_students xs JOIN students s ON s.id = xs.student_id WHERE xs.id = ?");
-        $stmtChk->execute([$id]);
+        $activeYearId = xam_active_year_id();
+        $activeStuSql = xam_active_student_sql('s');
+        $stmtChk = db()->prepare("SELECT s.kelas FROM xam_exam_students xs JOIN students s ON s.id = xs.student_id WHERE xs.id = ? AND s.academic_year_id = ? AND {$activeStuSql}");
+        $stmtChk->execute([$id, $activeYearId]);
         $rowKelas = $stmtChk->fetchColumn();
         if (trim((string)$rowKelas) !== trim((string)$user['managed_class'])) {
             json_response(403, false, 'Akses ditolak. Siswa ini bukan dari kelas yang Anda kelola.');
@@ -278,13 +283,15 @@ function bulkGenerate()
     }
 
     try {
+        $activeYearId = xam_active_year_id();
+        $activeStuSql = xam_active_student_sql('s');
         $sql = "
             SELECT xs.id, s.id as student_id, s.nis, s.nisn
             FROM xam_exam_students xs
             JOIN students s ON s.id = xs.student_id
-            WHERE xs.exam_id = ?
+            WHERE xs.exam_id = ? AND s.academic_year_id = ? AND {$activeStuSql}
         ";
-        $params = [$examId];
+        $params = [$examId, $activeYearId];
         
         if ($kelas !== 'SEMUA') {
             $sql .= " AND s.kelas = ?";
@@ -339,21 +346,23 @@ function bulkStatus()
     }
 
     try {
+        $activeYearId = xam_active_year_id();
+        $activeStuSql = xam_active_student_sql('s');
         $sql = "
             UPDATE xam_exam_students xs
             JOIN students s ON s.id = xs.student_id
             SET xs.status = ?, xs.updated_at = NOW()
-            WHERE xs.exam_id = ?
+            WHERE xs.exam_id = ? AND s.academic_year_id = ? AND {$activeStuSql}
         ";
-        $params = [$status, $examId];
+        $params = [$status, $examId, $activeYearId];
         
         if ($kelas !== 'SEMUA') {
             $sql .= " AND s.kelas = ?";
             $params[] = $kelas;
         }
 
-        $sqlIds = "SELECT xs.student_id FROM xam_exam_students xs JOIN students s ON s.id = xs.student_id WHERE xs.exam_id = ?";
-        $paramsIds = [$examId];
+        $sqlIds = "SELECT xs.student_id FROM xam_exam_students xs JOIN students s ON s.id = xs.student_id WHERE xs.exam_id = ? AND s.academic_year_id = ? AND {$activeStuSql}";
+        $paramsIds = [$examId, $activeYearId];
         if ($kelas !== 'SEMUA') {
             $sqlIds .= " AND s.kelas = ?";
             $paramsIds[] = $kelas;
@@ -416,6 +425,8 @@ function importAccounts()
     $pdo->beginTransaction();
 
     try {
+        $activeYearId = xam_active_year_id();
+        $activeStuSql = xam_active_student_sql('s');
         $count = 0;
         $sqlUpd = "
             UPDATE xam_exam_students xs
@@ -425,7 +436,7 @@ function importAccounts()
                 xs.password_plain = ?, 
                 xs.password_hash = ?, 
                 xs.updated_at = NOW()
-            WHERE xs.exam_id = ? AND s.nis = ?
+            WHERE xs.exam_id = ? AND s.nis = ? AND s.academic_year_id = {$activeYearId} AND {$activeStuSql}
         ";
         if ($user['is_teacher'] && $user['managed_class']) {
             $sqlUpd .= " AND s.kelas = ?";

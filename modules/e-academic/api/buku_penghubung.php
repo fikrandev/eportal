@@ -97,9 +97,11 @@ function listBuku($user) {
         $params = [];
 
         if ($year_id > 0) {
-            $where .= " AND (b.academic_year_id = ? OR b.academic_year_id IS NULL OR b.academic_year_id = 0)";
+            $where .= " AND (b.academic_year_id = ? OR b.academic_year_id IS NULL OR b.academic_year_id = 0) AND s.academic_year_id = ?";
+            $params[] = $year_id;
             $params[] = $year_id;
         }
+        $where .= " AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')";
 
         if ($kelas_id > 0) {
             $where .= " AND b.kelas_id = ?";
@@ -147,14 +149,38 @@ function createBuku($user) {
         json_response(400, false, 'Silakan pilih siswa terlebih dahulu.');
     }
 
+    $active_year = get_active_academic_year();
+    $year_id = !empty($active_year['id']) ? (int)$active_year['id'] : 0;
+    if ($year_id <= 0) {
+        $year_id = (int)db()->query("SELECT id FROM academic_years WHERE is_active = 1 LIMIT 1")->fetchColumn();
+        if ($year_id <= 0) {
+            $year_id = (int)db()->query("SELECT id FROM academic_years ORDER BY id DESC LIMIT 1")->fetchColumn();
+        }
+    }
+
+    // Validasi siswa aktif pada tahun ajaran aktif
+    $stmtCheckStd = db()->prepare("
+        SELECT id, kelas
+        FROM students
+        WHERE id = ?
+          AND status = 1
+          AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
+          " . ($year_id > 0 ? "AND academic_year_id = ?" : "") . "
+        LIMIT 1
+    ");
+    $stmtCheckStd->execute($year_id > 0 ? [$student_id, $year_id] : [$student_id]);
+    $validStudent = $stmtCheckStd->fetch(PDO::FETCH_ASSOC);
+    if (!$validStudent) {
+        json_response(400, false, 'Siswa tidak aktif pada tahun ajaran aktif.');
+    }
+
     // Auto-resolve kelas_id if not provided
     if ($kelas_id <= 0) {
         $stmtK = db()->prepare("
             SELECT k.id FROM sch_kelas k
-            JOIN students s ON s.kelas = k.nama_kelas
-            WHERE s.id = ? LIMIT 1
+            WHERE k.nama_kelas = ? LIMIT 1
         ");
-        $stmtK->execute([$student_id]);
+        $stmtK->execute([$validStudent['kelas']]);
         $kelas_id = (int)$stmtK->fetchColumn();
     }
 
@@ -168,15 +194,6 @@ function createBuku($user) {
 
     if (empty($catatan)) {
         json_response(400, false, 'Isi catatan tidak boleh kosong.');
-    }
-
-    $active_year = get_active_academic_year();
-    $year_id = !empty($active_year['id']) ? (int)$active_year['id'] : 0;
-    if ($year_id <= 0) {
-        $year_id = (int)db()->query("SELECT id FROM academic_years WHERE is_active = 1 LIMIT 1")->fetchColumn();
-        if ($year_id <= 0) {
-            $year_id = (int)db()->query("SELECT id FROM academic_years ORDER BY id DESC LIMIT 1")->fetchColumn();
-        }
     }
 
     $foto_raw = isset($input['foto']) ? trim($input['foto']) : '';

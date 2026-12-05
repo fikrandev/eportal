@@ -13,9 +13,9 @@ switch ($action) {
             $stmt = db()->query("
                 SELECT k.*, COALESCE(u.nama_lengkap, ur.nama_lengkap) as wali_nama 
                 FROM sch_kelas k 
-                LEFT JOIN users u ON k.wali_id = u.id 
+                LEFT JOIN users u ON k.wali_id = u.id AND u.status = 1
                 LEFT JOIN ref_kelas r ON k.nama_kelas = r.nama_kelas
-                LEFT JOIN users ur ON r.wali_kelas_id = ur.id
+                LEFT JOIN users ur ON r.wali_kelas_id = ur.id AND ur.status = 1
                 ORDER BY k.rombel ASC, k.nama_kelas ASC
             ");
             $data = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -29,9 +29,16 @@ switch ($action) {
                 }
             }
 
-            // Fallback 2: load distinct from students
+            // Fallback 2: load distinct from active students in active academic year
             if (empty($data)) {
-                $stmtStd = db()->query("SELECT DISTINCT kelas as nama_kelas, kelas as rombel FROM students WHERE kelas IS NOT NULL AND kelas != '' AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY kelas ASC");
+                $activeYear = get_active_academic_year();
+                $activeYearId = (int)($activeYear['id'] ?? 0);
+                if ($activeYearId > 0) {
+                    $stmtStd = db()->prepare("SELECT DISTINCT kelas as nama_kelas, kelas as rombel FROM students WHERE academic_year_id = ? AND kelas IS NOT NULL AND kelas != '' AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY kelas ASC");
+                    $stmtStd->execute([$activeYearId]);
+                } else {
+                    $stmtStd = db()->query("SELECT DISTINCT kelas as nama_kelas, kelas as rombel FROM students WHERE kelas IS NOT NULL AND kelas != '' AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY kelas ASC");
+                }
                 $raw = $stmtStd->fetchAll(PDO::FETCH_ASSOC);
                 $data = array_map(function($idx, $r) {
                     return ['id' => $idx + 1, 'rombel' => $r['rombel'], 'nama_kelas' => $r['nama_kelas']];
@@ -139,8 +146,15 @@ switch ($action) {
             $existing = $stmtExist->fetchAll(PDO::FETCH_COLUMN);
             $existingLower = array_map('strtolower', $existing);
 
-            // Fetch distinct classes from active students table
-            $stmtPortal = db()->query("SELECT DISTINCT kelas FROM students WHERE kelas != '' AND kelas IS NOT NULL AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
+            // Fetch distinct classes from active students in active academic year
+            $activeYear = get_active_academic_year();
+            $activeYearId = (int)($activeYear['id'] ?? 0);
+            if ($activeYearId > 0) {
+                $stmtPortal = db()->prepare("SELECT DISTINCT kelas FROM students WHERE academic_year_id = ? AND kelas != '' AND kelas IS NOT NULL AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
+                $stmtPortal->execute([$activeYearId]);
+            } else {
+                $stmtPortal = db()->query("SELECT DISTINCT kelas FROM students WHERE kelas != '' AND kelas IS NOT NULL AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
+            }
             $portalClasses = $stmtPortal->fetchAll(PDO::FETCH_COLUMN);
 
             $insertedCount = 0;

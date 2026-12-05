@@ -24,7 +24,8 @@ switch ($action) {
         json_response(400, false, 'Action tidak valid.');
 }
 
-function handleLogin() {
+function handleLogin()
+{
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         json_response(405, false, 'Method not allowed.');
     }
@@ -100,12 +101,14 @@ function handleLogin() {
     }
 }
 
-function handleCheck() {
+function handleCheck()
+{
     $auth = perf_auth_check();
     json_response(200, true, 'Session valid.', $auth);
 }
 
-function handleLogout() {
+function handleLogout()
+{
     $token = get_bearer_token(true);
 
     if (!empty($token)) {
@@ -113,13 +116,15 @@ function handleLogout() {
             // Delete from perf_sessions (do not destroy active core eportal session)
             $stmt = db()->prepare("DELETE FROM perf_sessions WHERE token = ?");
             $stmt->execute([$token]);
-        } catch (PDOException $e) {}
+        } catch (PDOException $e) {
+        }
     }
 
     json_response(200, true, 'Logout berhasil.');
 }
 
-function handleChangePassword() {
+function handleChangePassword()
+{
     $auth = perf_auth_check();
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         json_response(405, false, 'Method not allowed.');
@@ -135,11 +140,11 @@ function handleChangePassword() {
 
     try {
         $user_id = $auth['user_id'];
-        
+
         $stmt = db()->prepare("SELECT * FROM perf_users WHERE id = ?");
         $stmt->execute([$user_id]);
         $user = $stmt->fetch();
-        
+
         if (!$user) {
             json_response(404, false, 'User tidak ditemukan.');
         }
@@ -156,8 +161,8 @@ function handleChangePassword() {
                 $valid = true;
             }
         } else {
-            // Check eportal password fallback
-            $stmtPortal = db()->prepare("SELECT password FROM users WHERE username = ?");
+            // Check eportal password fallback (active users only)
+            $stmtPortal = db()->prepare("SELECT password FROM users WHERE username = ? AND status = 1");
             $stmtPortal->execute([$user['username']]);
             $portalUser = $stmtPortal->fetch();
             if ($portalUser && password_verify($old_password, $portalUser['password'])) {

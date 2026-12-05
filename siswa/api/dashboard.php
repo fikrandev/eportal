@@ -104,7 +104,7 @@ try {
             $stmtWali = db()->prepare("
                 SELECT u.nama_lengkap 
                 FROM acad_kelas k
-                JOIN users u ON k.wali_id = u.id
+                JOIN users u ON k.wali_id = u.id AND u.status = 1
                 WHERE k.nama_kelas = ?
             ");
             $stmtWali->execute([$siswa['kelas']]);
@@ -116,7 +116,7 @@ try {
                 $stmtWali2 = db()->prepare("
                     SELECT u.nama_lengkap 
                     FROM ref_kelas k
-                    JOIN users u ON k.wali_kelas_id = u.id
+                    JOIN users u ON k.wali_kelas_id = u.id AND u.status = 1
                     WHERE k.nama_kelas = ?
                 ");
                 $stmtWali2->execute([$siswa['kelas']]);

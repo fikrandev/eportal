@@ -24,32 +24,34 @@ if ($studentToken !== '') {
                 $_GET['student_id'] = (int) $payload['student_id'];
                 $_GET['exam_id'] = (int) $payload['exam_id'];
 
-                // Verify status is OKE and exam is active
+                // Verify student is active in active year, status is OKE, and exam is active
+                $activeYear = get_active_academic_year();
+                $activeYearId = (int)($activeYear['id'] ?? 0);
+                $activeStuSql = xam_active_student_sql('s');
                 $stmtChk = db()->prepare("
-                    SELECT xs.status, e.status as exam_status 
+                    SELECT xs.status, e.status as exam_status, s.kelas
                     FROM xam_exam_students xs
                     JOIN xam_exams e ON e.id = xs.exam_id
+                    JOIN students s ON s.id = xs.student_id
                     WHERE xs.exam_id = ? AND xs.student_id = ?
+                      AND s.academic_year_id = ? AND {$activeStuSql}
                 ");
-                $stmtChk->execute([(int)$payload['exam_id'], (int)$payload['student_id']]);
+                $stmtChk->execute([(int)$payload['exam_id'], (int)$payload['student_id'], $activeYearId]);
                 $stRow = $stmtChk->fetch();
                 
-                if ($stRow && ($stRow['status'] ?? '') !== 'OKE') {
+                if (!$stRow) {
+                    http_response_code(403);
+                    die('Data siswa aktif pada tahun ajaran berjalan tidak ditemukan.');
+                }
+                if (($stRow['status'] ?? '') !== 'OKE') {
                     http_response_code(403);
                     die('Status kartu ujian Anda ditangguhkan. Silakan hubungi pihak sekolah.');
                 }
-                
-                if ($stRow && (int)($stRow['exam_status'] ?? 0) !== 1) {
+                if ((int)($stRow['exam_status'] ?? 0) !== 1) {
                     http_response_code(403);
                     die('Belum ada kartu ujian aktif atau ujian ini sudah ditutup.');
                 }
-
-                // Fetch student class
-                $stmtCls = db()->prepare("SELECT kelas FROM students WHERE id = ?");
-                $stmtCls->execute([(int)$payload['student_id']]);
-                $studentClass = $stmtCls->fetchColumn();
-
-                // Cek xam_exams sudah dilakukan di atas (exam_status = 1)
+                $studentClass = $stRow['kelas'];
             }
         }
     }
@@ -86,6 +88,8 @@ function recap()
         json_response(404, false, 'Ujian tidak ditemukan.');
     }
 
+    $activeYearId = xam_active_year_id();
+    $activeStuSql = xam_active_student_sql('s');
     $sql = "
         SELECT TRIM(s.kelas) as kelas,
                COUNT(*) as total_siswa,
@@ -93,10 +97,10 @@ function recap()
                SUM(CASE WHEN xs.status = 'DITANGGUHKAN' THEN 1 ELSE 0 END) as total_ditangguhkan
         FROM xam_exam_students xs
         JOIN students s ON s.id = xs.student_id
-        WHERE xs.exam_id = ?
+        WHERE xs.exam_id = ? AND s.academic_year_id = ? AND {$activeStuSql}
     ";
     
-    $params = [$examId];
+    $params = [$examId, $activeYearId];
 
     if ($user['is_teacher']) {
         if (!$user['managed_class']) {
@@ -405,6 +409,15 @@ function reportStudents($examId, $scope, $kelas, $studentId, $managedClass = '')
     if ($managedClass !== '') {
         $where .= ' AND TRIM(s.kelas) = TRIM(?)';
         $params[] = $managedClass;
+    }
+
+    $activeYear = get_active_academic_year();
+    $activeYearId = (int)($activeYear['id'] ?? 0);
+    $activeStuSql = xam_active_student_sql('s');
+    $where .= " AND {$activeStuSql}";
+    if ($activeYearId > 0) {
+        $where .= " AND s.academic_year_id = ?";
+        $params[] = $activeYearId;
     }
 
     $stmt = db()->prepare("

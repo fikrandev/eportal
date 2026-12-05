@@ -11,7 +11,7 @@ try {
         $baseName = trim(preg_replace('/,.*$/', '', $guruWaliName));
         $baseName = trim(preg_replace('/^(Drs\.|Dra\.|Ir\.|H\.|Hj\.)\s*/i', '', $baseName));
 
-        $stmt = db()->prepare("SELECT id, nama_lengkap FROM users WHERE (nama_lengkap = ? OR nama_lengkap LIKE ?) AND (role = 'guru' OR role = 'waka' OR role = 'kepsek') LIMIT 1");
+        $stmt = db()->prepare("SELECT id, nama_lengkap FROM users WHERE status = 1 AND (nama_lengkap = ? OR nama_lengkap LIKE ?) AND (role = 'guru' OR role = 'waka' OR role = 'kepsek') LIMIT 1");
         $stmt->execute([$guruWaliName, '%'.$baseName.'%']);
         $guru = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($guru) {

@@ -789,8 +789,8 @@ function getStats() {
         }
         $stats['rombel'] = portal_build_rombel_summary($activeStudentsRows, $refKelasRows);
 
-        // Total teachers
-        $stmt = db()->query("SELECT COUNT(*) as total FROM users WHERE role = 'guru'");
+        // Total active teachers
+        $stmt = db()->query("SELECT COUNT(*) as total FROM users WHERE role = 'guru' AND status = 1");
         $stats['total_teachers'] = (int)$stmt->fetch()['total'];
 
         // Total classes

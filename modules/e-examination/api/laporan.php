@@ -42,7 +42,7 @@ try {
             $activeYear = get_active_academic_year();
             $yearId = (int)($activeYear['id'] ?? 0);
 
-            $yearFilter = $yearId > 0 ? "AND (s.academic_year_id = {$yearId} OR s.academic_year_id IS NULL OR s.academic_year_id = 0)" : "";
+            $yearFilter = $yearId > 0 ? "AND s.academic_year_id = {$yearId}" : "";
 
             $stmt = db()->prepare("
                 SELECT s.id as student_id, s.nis, s.nama as nama_siswa, s.kelas,
@@ -202,7 +202,7 @@ try {
 
             $activeYear = get_active_academic_year();
             $yearId = (int)($activeYear['id'] ?? 0);
-            $yearFilter = $yearId > 0 ? "AND (s.academic_year_id = {$yearId} OR s.academic_year_id IS NULL OR s.academic_year_id = 0)" : "";
+            $yearFilter = $yearId > 0 ? "AND s.academic_year_id = {$yearId}" : "";
 
             $stmt = db()->prepare("
                 SELECT s.nis, s.nama as nama_siswa, s.kelas,
@@ -433,7 +433,7 @@ try {
 
             $activeYear = get_active_academic_year();
             $yearId = (int)($activeYear['id'] ?? 0);
-            $yearFilter = $yearId > 0 ? "AND (s.academic_year_id = {$yearId} OR s.academic_year_id IS NULL OR s.academic_year_id = 0)" : "";
+            $yearFilter = $yearId > 0 ? "AND s.academic_year_id = {$yearId}" : "";
 
             $stmt = db()->prepare("
                 SELECT s.nis, s.nama as nama_siswa, s.kelas,

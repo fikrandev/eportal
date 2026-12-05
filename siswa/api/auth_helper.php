@@ -35,7 +35,7 @@ function get_current_siswa() {
         $sql = "SELECT * FROM students WHERE nis = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')";
         $params = [$nis];
         if ($activeYearId > 0) {
-            $sql .= " ORDER BY (academic_year_id = ?) DESC, academic_year_id DESC, id DESC LIMIT 1";
+            $sql .= " AND academic_year_id = ? ORDER BY id DESC LIMIT 1";
             $params[] = $activeYearId;
         } else {
             $sql .= " ORDER BY academic_year_id DESC, id DESC LIMIT 1";

@@ -18,6 +18,12 @@ switch ($action) {
             JOIN sch_guru g ON d.guru_id = g.id
             JOIN sch_kelas k ON d.kelas_id = k.id
             JOIN sch_mapel m ON d.mapel_id = m.id
+            WHERE NOT EXISTS (
+                SELECT 1 FROM users ux
+                WHERE ux.status = 0
+                  AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                       OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+            )
             ORDER BY k.rombel ASC, k.nama_kelas ASC, g.nama_guru ASC
         ";
         $stmt = db()->query($query);
@@ -69,7 +75,15 @@ switch ($action) {
 
             // Build lookup maps for faster relation finding
             $guruMap = [];
-            foreach(db()->query("SELECT id, kode_guru FROM sch_guru")->fetchAll() as $g) { $guruMap[$g['kode_guru']] = $g['id']; }
+            foreach(db()->query("
+                SELECT g.id, g.kode_guru FROM sch_guru g
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM users ux
+                    WHERE ux.status = 0
+                      AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                           OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+                )
+            ")->fetchAll() as $g) { $guruMap[$g['kode_guru']] = $g['id']; }
             
             $kelasMap = [];
             foreach(db()->query("SELECT id, nama_kelas FROM sch_kelas")->fetchAll() as $k) { $kelasMap[$k['nama_kelas']] = $k['id']; }

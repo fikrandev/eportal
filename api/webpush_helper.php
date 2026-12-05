@@ -937,7 +937,14 @@ function webpush_send_attendance_reminder_for_portal(
                 $logByPin[(string)$l['clean_pin']] = $l;
             }
 
-            $stmtStu = $pdo->query("SELECT id, TRIM(LEADING '0' FROM nis) as clean_nis FROM students WHERE status = 1");
+            $activeYear = get_active_academic_year();
+            $activeYearId = (int)($activeYear['id'] ?? 0);
+            if ($activeYearId > 0) {
+                $stmtStu = $pdo->prepare("SELECT id, TRIM(LEADING '0' FROM nis) as clean_nis FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
+                $stmtStu->execute([$activeYearId]);
+            } else {
+                $stmtStu = $pdo->query("SELECT id, TRIM(LEADING '0' FROM nis) as clean_nis FROM students WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
+            }
             $stuToPin = [];
             while ($st = $stmtStu->fetch(PDO::FETCH_ASSOC)) {
                 $stuToPin[(int)$st['id']] = (string)$st['clean_nis'];
@@ -946,6 +953,10 @@ function webpush_send_attendance_reminder_for_portal(
             $filtered = [];
             foreach ($subs as $s) {
                 $sid = !empty($s['student_id']) ? (int)$s['student_id'] : 0;
+                if ($sid > 0 && !isset($stuToPin[$sid])) {
+                    $skipped++;
+                    continue;
+                }
                 $alreadyDone = false;
                 if ($sid > 0 && isset($stuToPin[$sid], $logByPin[$stuToPin[$sid]])) {
                     $rowLog = $logByPin[$stuToPin[$sid]];
@@ -1415,7 +1426,7 @@ function webpush_resolve_actor(): array {
                 $sql = "SELECT id, nis, nama, tanggal_lahir FROM students WHERE nis = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')";
                 $params = [$nis];
                 if ($activeYearId > 0) {
-                    $sql .= " ORDER BY (academic_year_id = ?) DESC, academic_year_id DESC, id DESC LIMIT 1";
+                    $sql .= " AND academic_year_id = ? ORDER BY id DESC LIMIT 1";
                     $params[] = $activeYearId;
                 } else {
                     $sql .= " ORDER BY academic_year_id DESC, id DESC LIMIT 1";
@@ -1451,10 +1462,10 @@ function webpush_resolve_actor(): array {
                 if (strtolower((string)$pu['role']) === 'siswa') {
                     $activeYear = get_active_academic_year();
                     $activeYearId = (int)($activeYear['id'] ?? 0);
-                    $sqlS = "SELECT id FROM students WHERE nis = ? AND status = 1";
+                    $sqlS = "SELECT id FROM students WHERE nis = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')";
                     $paramsS = [$pu['username']];
                     if ($activeYearId > 0) {
-                        $sqlS .= " ORDER BY (academic_year_id = ?) DESC, academic_year_id DESC, id DESC LIMIT 1";
+                        $sqlS .= " AND academic_year_id = ? ORDER BY id DESC LIMIT 1";
                         $paramsS[] = $activeYearId;
                     } else {
                         $sqlS .= " ORDER BY academic_year_id DESC, id DESC LIMIT 1";
@@ -1828,7 +1839,15 @@ function webpush_dispatch_scheduled_default_rules(
             if (!$reserveSlot($tanggal, $sl['key'], 'all')) continue;
 
             $userIds = array_map('intval', $pdo->query("SELECT id FROM users WHERE status = 1 AND role IN ('superadmin','user','guru')")->fetchAll(PDO::FETCH_COLUMN));
-            $studentIds = array_map('intval', $pdo->query("SELECT id FROM students WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')")->fetchAll(PDO::FETCH_COLUMN));
+            $activeYearSholat = get_active_academic_year();
+            $activeYearSholatId = (int)($activeYearSholat['id'] ?? 0);
+            if ($activeYearSholatId > 0) {
+                $stmtStuSholat = $pdo->prepare("SELECT id FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
+                $stmtStuSholat->execute([$activeYearSholatId]);
+                $studentIds = array_map('intval', $stmtStuSholat->fetchAll(PDO::FETCH_COLUMN));
+            } else {
+                $studentIds = array_map('intval', $pdo->query("SELECT id FROM students WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')")->fetchAll(PDO::FETCH_COLUMN));
+            }
 
             $sendRes = notif_persist_and_push_campaign([
                 'title' => "🕌 Pengingat {$sl['label']} ({$sl['jam']} WIB)",

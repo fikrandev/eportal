@@ -39,11 +39,12 @@ function studentLogin()
     try {
         $yearId = activeYearIdForStudent();
         $grade12Sql = grad_grade12_sql_condition('s');
+        $activeStuSql = grad_active_student_sql('s');
         $stmt = db()->prepare("
             SELECT a.*, s.nis, s.nisn, s.nama, s.kelas, s.tanggal_lahir, s.foto_path
             FROM grad_student_accounts a
-            JOIN students s ON s.id = a.student_id
-            WHERE a.academic_year_id = ? AND a.username = ? AND a.status = 1 AND {$grade12Sql}
+            JOIN students s ON s.id = a.student_id AND s.academic_year_id = a.academic_year_id
+            WHERE a.academic_year_id = ? AND a.username = ? AND a.status = 1 AND {$activeStuSql} AND {$grade12Sql}
         ");
         $stmt->execute([$yearId, $username]);
         $account = $stmt->fetch();
@@ -128,15 +129,18 @@ function studentAuth()
     if ($token === '') {
         json_response(401, false, 'Token siswa diperlukan.');
     }
+    $yearId = activeYearIdForStudent();
+    $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $stmt = db()->prepare("
         SELECT a.id as account_id, a.student_id, a.academic_year_id, a.username,
                s.nis, s.nisn, s.nama, s.kelas, s.tanggal_lahir, s.foto_path
         FROM grad_student_sessions ss
         JOIN grad_student_accounts a ON a.id = ss.account_id
-        JOIN students s ON s.id = a.student_id
-        WHERE ss.token = ? AND ss.expired_at > NOW() AND a.status = 1
+        JOIN students s ON s.id = a.student_id AND s.academic_year_id = a.academic_year_id
+        WHERE ss.token = ? AND ss.expired_at > NOW() AND a.status = 1 AND a.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}
     ");
-    $stmt->execute([$token]);
+    $stmt->execute([$token, $yearId]);
     $row = $stmt->fetch();
     if (!$row) {
         json_response(401, false, 'Sesi siswa telah berakhir.');

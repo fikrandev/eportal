@@ -222,7 +222,7 @@ function listUsers() {
         $stmt = db()->query("
             SELECT a.id, a.user_id, a.role as acad_role, u.username, u.nama_lengkap, u.role as global_role, a.created_at
             FROM acad_users a
-            JOIN users u ON a.user_id = u.id
+            JOIN users u ON a.user_id = u.id AND u.status = 1
             ORDER BY a.created_at DESC
         ");
         $data = $stmt->fetchAll(PDO::FETCH_ASSOC);

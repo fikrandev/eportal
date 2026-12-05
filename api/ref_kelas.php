@@ -21,8 +21,15 @@ function syncRefKelasFromStudents() {
     try {
         $pdo = db();
         
-        // Fetch all distinct classes from students
-        $stmt = $pdo->query("SELECT DISTINCT kelas FROM students WHERE kelas IS NOT NULL AND kelas != ''");
+        // Fetch all distinct classes from active students in active academic year
+        $activeYear = get_active_academic_year();
+        $activeYearId = (int)($activeYear['id'] ?? 0);
+        if ($activeYearId > 0) {
+            $stmt = $pdo->prepare("SELECT DISTINCT kelas FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') AND kelas IS NOT NULL AND kelas != ''");
+            $stmt->execute([$activeYearId]);
+        } else {
+            $stmt = $pdo->query("SELECT DISTINCT kelas FROM students WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') AND kelas IS NOT NULL AND kelas != ''");
+        }
         $studentClasses = $stmt->fetchAll(PDO::FETCH_COLUMN);
         
         if (empty($studentClasses)) {
@@ -66,7 +73,7 @@ function listRefKelas() {
     $stmt = db()->prepare("
         SELECT r.*, u.nama_lengkap as wali_kelas_nama 
         FROM ref_kelas r 
-        LEFT JOIN users u ON r.wali_kelas_id = u.id 
+        LEFT JOIN users u ON r.wali_kelas_id = u.id AND u.status = 1
         ORDER BY r.tingkat ASC, r.nama_kelas ASC
     ");
     $stmt->execute();
@@ -146,9 +153,16 @@ function deleteRefKelas() {
         
         if ($classRow && !empty($classRow['nama_kelas'])) {
             $namaKelas = $classRow['nama_kelas'];
-            // Unassign students currently assigned to this deleted class so syncRefKelasFromStudents won't auto-recreate it
-            $stmtUpd = db()->prepare("UPDATE students SET kelas = '' WHERE LOWER(TRIM(kelas)) = LOWER(TRIM(?))");
-            $stmtUpd->execute([$namaKelas]);
+            // Unassign active-year students currently assigned to this deleted class so syncRefKelasFromStudents won't auto-recreate it
+            $activeYear = get_active_academic_year();
+            $activeYearId = (int)($activeYear['id'] ?? 0);
+            if ($activeYearId > 0) {
+                $stmtUpd = db()->prepare("UPDATE students SET kelas = '' WHERE academic_year_id = ? AND LOWER(TRIM(kelas)) = LOWER(TRIM(?))");
+                $stmtUpd->execute([$activeYearId, $namaKelas]);
+            } else {
+                $stmtUpd = db()->prepare("UPDATE students SET kelas = '' WHERE LOWER(TRIM(kelas)) = LOWER(TRIM(?))");
+                $stmtUpd->execute([$namaKelas]);
+            }
         }
         
         $stmt = db()->prepare("DELETE FROM ref_kelas WHERE id = ?");

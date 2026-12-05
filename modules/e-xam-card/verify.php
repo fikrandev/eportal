@@ -49,7 +49,7 @@ if ($studentId > 0 && $examId > 0 && $sig !== '') {
         if ($data) {
             // Check latest class for student's NIS
             if (!empty($data['nis'])) {
-                $latest = xam_get_latest_student_info($data['nis'], (int)($data['exam_year_id'] ?? 0));
+                $latest = xam_get_latest_student_info($data['nis'], (int)($data['exam_year_id'] ?? 0), false);
                 if ($latest && !empty($latest['kelas'])) {
                     $data['kelas'] = $latest['kelas'];
                 }

@@ -41,6 +41,7 @@ function accountMeta()
 {
     try {
         $yearId = grad_active_year_id();
+        grad_sync_stale_accounts($yearId);
         json_response(200, true, 'Meta akun siswa berhasil dimuat.', [
             'classes' => classesForYear($yearId),
             'account_classes' => classesForActiveAccounts($yearId),
@@ -58,9 +59,11 @@ function accountCandidates()
 {
     try {
         $yearId = grad_active_year_id();
+        grad_sync_stale_accounts($yearId);
         $params = [$yearId];
         $grade12Sql = grad_grade12_sql_condition('s');
-        $where = "WHERE s.academic_year_id = ? AND s.nis <> '' AND {$grade12Sql}";
+        $activeStuSql = grad_active_student_sql('s');
+        $where = "WHERE s.academic_year_id = ? AND {$activeStuSql} AND s.nis <> '' AND {$grade12Sql}";
 
         $kelas = sanitize($_GET['kelas'] ?? '');
         if ($kelas !== '') {
@@ -172,11 +175,13 @@ function importAccountsFromPortal($requireClassFilter = false)
 
         $selectedIdsFromClasses = [];
         $grade12SqlSingle = grad_grade12_sql_condition();
+        $activeStuSingle = grad_active_student_sql('');
         if ($selectedClasses && !$selectedStudentIds) {
             $classStudentsStmt = db()->prepare("
                 SELECT id
                 FROM students
                 WHERE academic_year_id = ?
+                  AND {$activeStuSingle}
                   AND {$grade12SqlSingle}
                   AND kelas IN (" . implode(',', array_fill(0, count($selectedClasses), '?')) . ")
             ");
@@ -185,8 +190,9 @@ function importAccountsFromPortal($requireClassFilter = false)
         }
 
         $grade12Sql = grad_grade12_sql_condition('s');
+        $activeStuSql = grad_active_student_sql('s');
         $params = [$yearId];
-        $where = "WHERE s.academic_year_id = ? AND s.nis <> '' AND {$grade12Sql}";
+        $where = "WHERE s.academic_year_id = ? AND {$activeStuSql} AND s.nis <> '' AND {$grade12Sql}";
         if ($selectedStudentIds) {
             $where .= ' AND s.id IN (' . implode(',', array_fill(0, count($selectedStudentIds), '?')) . ')';
             $params = array_merge($params, $selectedStudentIds);
@@ -417,8 +423,9 @@ function renderAccountsPdf($pdf, $students, $school, $active, $scopeLabel)
 function studentsForAccounts($yearId, $scope, $kelas)
 {
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $params = [$yearId];
-    $where = "WHERE s.academic_year_id = ? AND {$grade12Sql}";
+    $where = "WHERE s.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}";
     if ($scope !== 'all') {
         if ($kelas === '' || !grad_is_grade12_class($kelas)) return [];
         $where .= ' AND s.kelas = ?';
@@ -438,7 +445,8 @@ function studentsForAccounts($yearId, $scope, $kelas)
 function classesForYear($yearId)
 {
     $grade12Sql = grad_grade12_sql_condition();
-    $stmt = db()->prepare("SELECT kelas, COUNT(*) as total_siswa FROM students WHERE academic_year_id = ? AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') AND kelas <> '' AND {$grade12Sql} GROUP BY kelas ORDER BY kelas ASC");
+    $activeStuSql = grad_active_student_sql('');
+    $stmt = db()->prepare("SELECT kelas, COUNT(*) as total_siswa FROM students WHERE academic_year_id = ? AND {$activeStuSql} AND kelas <> '' AND {$grade12Sql} GROUP BY kelas ORDER BY kelas ASC");
     $stmt->execute([$yearId]);
     return $stmt->fetchAll();
 }
@@ -446,11 +454,12 @@ function classesForYear($yearId)
 function classesForActiveAccounts($yearId)
 {
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $stmt = db()->prepare("
         SELECT s.kelas, COUNT(*) as total_siswa
         FROM grad_student_accounts a
         JOIN students s ON s.id = a.student_id AND s.academic_year_id = a.academic_year_id
-        WHERE a.academic_year_id = ? AND a.status = 1 AND s.kelas <> '' AND {$grade12Sql}
+        WHERE a.academic_year_id = ? AND a.status = 1 AND {$activeStuSql} AND s.kelas <> '' AND {$grade12Sql}
         GROUP BY s.kelas
         ORDER BY s.kelas ASC
     ");
@@ -461,11 +470,12 @@ function classesForActiveAccounts($yearId)
 function countActiveAccountStudents($yearId)
 {
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $stmt = db()->prepare("
-        SELECT COUNT(a.id) 
+        SELECT COUNT(a.id)
         FROM grad_student_accounts a
         JOIN students s ON s.id = a.student_id AND s.academic_year_id = a.academic_year_id
-        WHERE a.academic_year_id = ? AND a.status = 1 AND {$grade12Sql}
+        WHERE a.academic_year_id = ? AND a.status = 1 AND {$activeStuSql} AND {$grade12Sql}
     ");
     $stmt->execute([$yearId]);
     return (int) $stmt->fetchColumn();
@@ -474,11 +484,12 @@ function countActiveAccountStudents($yearId)
 function countAccounts($yearId)
 {
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $stmt = db()->prepare("
-        SELECT COUNT(a.id) 
+        SELECT COUNT(a.id)
         FROM grad_student_accounts a
         JOIN students s ON s.id = a.student_id AND s.academic_year_id = a.academic_year_id
-        WHERE a.academic_year_id = ? AND a.status = 1 AND {$grade12Sql}
+        WHERE a.academic_year_id = ? AND a.status = 1 AND {$activeStuSql} AND {$grade12Sql}
     ");
     $stmt->execute([$yearId]);
     return (int) $stmt->fetchColumn();
@@ -527,11 +538,13 @@ function normalizeAccountStudentIds($value, $yearId)
     if (!$ids) return [];
 
     $grade12Sql = grad_grade12_sql_condition();
+    $activeStuSql = grad_active_student_sql('');
     $params = array_merge([$yearId], $ids);
     $stmt = db()->prepare("
         SELECT id
         FROM students
         WHERE academic_year_id = ?
+          AND {$activeStuSql}
           AND {$grade12Sql}
           AND id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")
     ");

@@ -393,9 +393,9 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
         $stmtK = db()->prepare("
             SELECT k.nama_kelas, COALESCE(u.nama_lengkap, ur.nama_lengkap) as nama_wali 
             FROM sch_kelas k 
-            LEFT JOIN users u ON k.wali_id = u.id 
+            LEFT JOIN users u ON k.wali_id = u.id AND u.status = 1
             LEFT JOIN ref_kelas r ON k.nama_kelas = r.nama_kelas
-            LEFT JOIN users ur ON r.wali_kelas_id = ur.id
+            LEFT JOIN users ur ON r.wali_kelas_id = ur.id AND ur.status = 1
             WHERE k.id = ?
         ");
         $stmtK->execute([$kelas_id]);
@@ -406,7 +406,7 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
             $stmtR = db()->prepare("
                 SELECT r.nama_kelas, u.nama_lengkap as nama_wali
                 FROM ref_kelas r
-                LEFT JOIN users u ON r.wali_kelas_id = u.id
+                LEFT JOIN users u ON r.wali_kelas_id = u.id AND u.status = 1
                 WHERE r.id = ?
             ");
             $stmtR->execute([$kelas_id]);
@@ -418,9 +418,9 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
             $stmtA = db()->prepare("
                 SELECT ak.nama_kelas, COALESCE(u.nama_lengkap, ur.nama_lengkap) as nama_wali
                 FROM acad_kelas ak
-                LEFT JOIN users u ON ak.wali_id = u.id
+                LEFT JOIN users u ON ak.wali_id = u.id AND u.status = 1
                 LEFT JOIN ref_kelas r ON ak.nama_kelas = r.nama_kelas
-                LEFT JOIN users ur ON r.wali_kelas_id = ur.id
+                LEFT JOIN users ur ON r.wali_kelas_id = ur.id AND ur.status = 1
                 WHERE ak.id = ?
             ");
             $stmtA->execute([$kelas_id]);
@@ -440,7 +440,7 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
         $stmtWali = db()->prepare("
             SELECT u.nama_lengkap 
             FROM ref_kelas r 
-            JOIN users u ON r.wali_kelas_id = u.id 
+            JOIN users u ON r.wali_kelas_id = u.id AND u.status = 1
             WHERE r.nama_kelas = ?
         ");
         $stmtWali->execute([$nama_kelas_filter]);

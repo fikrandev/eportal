@@ -152,7 +152,7 @@ if ($action === 'generate') {
             SELECT u.id as user_id, u.nama_lengkap, u.username as nik, COALESCE(NULLIF(TRIM(u.tupoksi),''), u.jabatan, '-') as jabatan,
                    TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) as clean_pin, r.status, r.jam_masuk, r.jam_pulang
             FROM absen_rekap r
-            JOIN users u ON r.user_id = u.id
+            JOIN users u ON r.user_id = u.id AND u.status = 1
             LEFT JOIN absen_user_map m ON u.id = m.user_id
             WHERE $whereGuru
             ORDER BY u.nama_lengkap ASC
@@ -286,6 +286,7 @@ if ($action === 'generate') {
 
             // Fetch ONLY genuine manual gate records for morning session (jam_ke 0/1, non-jurnal, dicatat_oleh IS NOT NULL)
             // Abaikan record otomatis mesin (sumber='mesin' / dicatat_oleh IS NULL) agar data siswa tanpa tap asli tidak muncul sebagai Hadir
+            $studentYearFilter = $activeYearId > 0 ? " AND s.academic_year_id = " . (int)$activeYearId : "";
             $stmtAbs = $pdo->prepare("
                 SELECT a.student_id, a.jam_ke, a.status, a.dicatat_oleh, a.sumber,
                        s.nama as nama_lengkap, s.nis as nik, s.kelas as jabatan
@@ -296,7 +297,7 @@ if ($action === 'generate') {
                   AND (a.sumber IS NULL OR a.sumber = 'manual')
                   AND a.dicatat_oleh IS NOT NULL
                   AND s.status = 1
-                  AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')
+                  AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = ''){$studentYearFilter}
                 ORDER BY (a.jam_ke = 1) DESC, (a.jam_ke = 0) DESC, a.id DESC
             ");
             $stmtAbs->execute([$tanggal]);
@@ -308,15 +309,16 @@ if ($action === 'generate') {
                 }
             }
 
-            // Include any active student who actually tapped a student-eligible ADMS machine on $tanggal
+            // Include any active student in active academic year who actually tapped a student-eligible ADMS machine on $tanggal
             if (!empty($siswaLogsByPin)) {
                 $sqlAllStu = "
                     SELECT id, nama, nis, kelas
                     FROM students
                     WHERE status = 1
                       AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
-                      AND nis IS NOT NULL AND TRIM(LEADING '0' FROM TRIM(nis)) <> ''
-                    ORDER BY " . ($activeYearId > 0 ? "(academic_year_id = {$activeYearId}) DESC, " : "") . "academic_year_id DESC, id DESC
+                      AND nis IS NOT NULL AND TRIM(LEADING '0' FROM TRIM(nis)) <> ''" . ($activeYearId > 0 ? "
+                      AND academic_year_id = " . (int)$activeYearId : "") . "
+                    ORDER BY academic_year_id DESC, id DESC
                 ";
                 $stmtAllS = $pdo->query($sqlAllStu);
                 $seenPins = [];
@@ -387,7 +389,13 @@ if ($action === 'generate') {
 } else if ($action === 'dashboard_stats') {
     try {
         $today = date('Y-m-d');
-        $stmt = db()->prepare("SELECT status, COUNT(*) as cnt FROM absen_rekap WHERE tanggal = ? GROUP BY status");
+        $stmt = db()->prepare("
+            SELECT r.status, COUNT(*) as cnt
+            FROM absen_rekap r
+            JOIN users u ON r.user_id = u.id AND u.status = 1
+            WHERE r.tanggal = ?
+            GROUP BY r.status
+        ");
         $stmt->execute([$today]);
         
         $stats = ['Hadir' => 0, 'Terlambat' => 0, 'Alpha' => 0, 'Izin' => 0, 'Sakit' => 0];

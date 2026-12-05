@@ -139,6 +139,156 @@ function academic_compute_ptk_retirement(array $ptk, DateTimeImmutable $today): 
 }
 
 /**
+ * Extract grade level (10, 11, 12, etc.) from class name / ref_kelas tingkat (aligned with Admin Dashboard).
+ */
+function academic_extract_tingkat_kelas(string $kelasName, ?string $refTingkat = null): string {
+    $candidates = [];
+    if ($refTingkat !== null && trim($refTingkat) !== '') {
+        $candidates[] = trim($refTingkat);
+    }
+    $candidates[] = trim($kelasName);
+
+    $romanMap = [
+        'XII' => '12', 'XI' => '11', 'X' => '10',
+        'IX' => '9', 'VIII' => '8', 'VII' => '7',
+        'VI' => '6', 'V' => '5', 'IV' => '4', 'III' => '3', 'II' => '2', 'I' => '1'
+    ];
+
+    foreach ($candidates as $raw) {
+        if ($raw === '') continue;
+        $cleaned = preg_replace('/^kelas\s+/i', '', $raw);
+        if (preg_match('/^(XII|XI|X|IX|VIII|VII|VI|V|IV|III|II|I)(?=\b|[\s.\-_0-9]|$)/i', $cleaned, $m)) {
+            $key = strtoupper($m[1]);
+            if (isset($romanMap[$key])) {
+                return $romanMap[$key];
+            }
+        }
+        if (preg_match('/^(\d{1,2})(?=\b|[\s.\-_a-zA-Z]|$)/', $cleaned, $m)) {
+            return (string)((int)$m[1]);
+        }
+    }
+
+    return 'Lainnya';
+}
+
+/**
+ * Aggregate active rombel count and student L/P/Total per grade level (10, 11, 12, etc.).
+ */
+function academic_build_rombel_summary(array $students, array $classDirectory = []): array {
+    $refTingkatMap = [];
+    foreach ($classDirectory as $rk) {
+        $nama = strtolower(trim((string)($rk['nama_kelas'] ?? '')));
+        $t = trim((string)($rk['tingkat'] ?? ''));
+        if ($nama !== '' && $t !== '' && !isset($refTingkatMap[$nama])) {
+            $refTingkatMap[$nama] = $t;
+        }
+    }
+
+    $levels = [];
+    foreach (['10', '11', '12'] as $defaultGrade) {
+        $levels[$defaultGrade] = [
+            'tingkat' => $defaultGrade,
+            'label' => 'Rombel Kelas ' . $defaultGrade,
+            'laki_laki' => 0,
+            'perempuan' => 0,
+            'belum_diisi_jk' => 0,
+            'total' => 0,
+            'classes' => []
+        ];
+    }
+
+    $summary = [
+        'total_rombel' => 0,
+        'laki_laki' => 0,
+        'perempuan' => 0,
+        'belum_diisi_jk' => 0,
+        'total' => 0,
+        'belum_ada_kelas' => 0
+    ];
+
+    foreach ($students as $st) {
+        $jk = academic_normalize_gender($st['jenis_kelamin'] ?? null);
+        if ($jk === 'L') $summary['laki_laki']++;
+        elseif ($jk === 'P') $summary['perempuan']++;
+        else $summary['belum_diisi_jk']++;
+        $summary['total']++;
+
+        $kelas = trim((string)($st['kelas'] ?? ''));
+        if ($kelas === '') {
+            $summary['belum_ada_kelas']++;
+            continue;
+        }
+
+        $kKey = strtolower($kelas);
+        $tingkat = academic_extract_tingkat_kelas($kelas, $refTingkatMap[$kKey] ?? null);
+
+        if (!isset($levels[$tingkat])) {
+            $levels[$tingkat] = [
+                'tingkat' => $tingkat,
+                'label' => $tingkat === 'Lainnya' ? 'Rombel Kelas Lainnya' : ('Rombel Kelas ' . $tingkat),
+                'laki_laki' => 0,
+                'perempuan' => 0,
+                'belum_diisi_jk' => 0,
+                'total' => 0,
+                'classes' => []
+            ];
+        }
+
+        if (!isset($levels[$tingkat]['classes'][$kKey])) {
+            $levels[$tingkat]['classes'][$kKey] = [
+                'nama_kelas' => $kelas,
+                'laki_laki' => 0,
+                'perempuan' => 0,
+                'belum_diisi_jk' => 0,
+                'total' => 0
+            ];
+        }
+
+        if ($jk === 'L') {
+            $levels[$tingkat]['laki_laki']++;
+            $levels[$tingkat]['classes'][$kKey]['laki_laki']++;
+        } elseif ($jk === 'P') {
+            $levels[$tingkat]['perempuan']++;
+            $levels[$tingkat]['classes'][$kKey]['perempuan']++;
+        } else {
+            $levels[$tingkat]['belum_diisi_jk']++;
+            $levels[$tingkat]['classes'][$kKey]['belum_diisi_jk']++;
+        }
+        $levels[$tingkat]['total']++;
+        $levels[$tingkat]['classes'][$kKey]['total']++;
+    }
+
+    $levelRows = [];
+    foreach ($levels as $tKey => $lvl) {
+        if ($tKey === 'Lainnya' && $lvl['total'] === 0) {
+            continue;
+        }
+        $classRows = array_values($lvl['classes']);
+        usort($classRows, static function ($a, $b) {
+            return strnatcasecmp($a['nama_kelas'], $b['nama_kelas']);
+        });
+        $lvl['jumlah_rombel'] = count($classRows);
+        $lvl['classes'] = $classRows;
+        $summary['total_rombel'] += $lvl['jumlah_rombel'];
+        $levelRows[] = $lvl;
+    }
+
+    usort($levelRows, static function ($a, $b) {
+        $ta = $a['tingkat'];
+        $tb = $b['tingkat'];
+        $na = is_numeric($ta) ? (int)$ta : 999;
+        $nb = is_numeric($tb) ? (int)$tb : 999;
+        if ($na !== $nb) return $na <=> $nb;
+        return strnatcasecmp($ta, $tb);
+    });
+
+    return [
+        'levels' => $levelRows,
+        'summary' => $summary
+    ];
+}
+
+/**
  * Bangun statistik data murid: total L/P, jumlah per kelas beserta wali kelas, & sebaran umur.
  */
 function academic_build_student_stats(array $students, array $classDirectory, DateTimeImmutable $today): array {
@@ -537,8 +687,8 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
                        COALESCE(NULLIF(TRIM(uk.nama_lengkap), ''), NULLIF(TRIM(ur.nama_lengkap), '')) AS wali_kelas
                 FROM ref_kelas r
                 LEFT JOIN sch_kelas sk ON LOWER(TRIM(sk.nama_kelas)) = LOWER(TRIM(r.nama_kelas))
-                LEFT JOIN users uk ON sk.wali_id = uk.id
-                LEFT JOIN users ur ON r.wali_kelas_id = ur.id
+                LEFT JOIN users uk ON sk.wali_id = uk.id AND uk.status = 1
+                LEFT JOIN users ur ON r.wali_kelas_id = ur.id AND ur.status = 1
                 ORDER BY r.tingkat ASC, r.nama_kelas ASC
             ");
             if ($stmtRefK) {
@@ -550,7 +700,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
             $stmtSchK = $pdo->query("
                 SELECT sk.nama_kelas, sk.rombel AS tingkat, uk.nama_lengkap AS wali_kelas
                 FROM sch_kelas sk
-                LEFT JOIN users uk ON sk.wali_id = uk.id
+                LEFT JOIN users uk ON sk.wali_id = uk.id AND uk.status = 1
                 ORDER BY sk.rombel ASC, sk.nama_kelas ASC
             ");
             if ($stmtSchK) {
@@ -561,6 +711,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
         } catch (Exception $e) {}
 
         $student_stats = academic_build_student_stats($studentsList, $classDirectory, $todayDt);
+        $rombel_summary = academic_build_rombel_summary($studentsList, $classDirectory);
         $total_siswa = $student_stats['total'];
         $total_kelas = $student_stats['total_kelas_terdata'];
 
@@ -752,8 +903,14 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
             ORDER BY d.created_at DESC LIMIT 4
         ")->fetchAll(PDO::FETCH_ASSOC);
 
-        // 7. Buku Penghubung Today & Recent
-        $stmtBukuToday = $pdo->prepare("SELECT COUNT(*) FROM acad_buku_penghubung WHERE tanggal = ?");
+        // 7. Buku Penghubung Today & Recent (scoped to active students in active academic year)
+        $studentYearJoinCond = $year_id > 0 ? " AND s.academic_year_id = {$year_id}" : "";
+        $stmtBukuToday = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM acad_buku_penghubung b
+            JOIN students s ON b.student_id = s.id AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = ''){$studentYearJoinCond}
+            WHERE b.tanggal = ?
+        ");
         $stmtBukuToday->execute([$today]);
         $buku_today_count = (int)$stmtBukuToday->fetchColumn();
 
@@ -761,7 +918,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
             SELECT b.*, s.nama AS nama_siswa, s.nis, COALESCE(k.nama_kelas, s.kelas) AS nama_kelas, u.nama_lengkap AS dicatat_nama,
                    COALESCE(t.warna_badge, 'badge-info') AS warna_badge
             FROM acad_buku_penghubung b
-            JOIN students s ON b.student_id = s.id
+            JOIN students s ON b.student_id = s.id AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = ''){$studentYearJoinCond}
             LEFT JOIN sch_kelas k ON b.kelas_id = k.id
             LEFT JOIN users u ON b.dicatat_oleh = u.id
             LEFT JOIN acad_buku_types t ON b.jenis = t.nama_jenis
@@ -778,7 +935,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
         $stmtAbsTodayRows = $pdo->prepare("
             SELECT a.student_id, a.jam_ke, a.status, a.dicatat_oleh, a.sumber, a.created_at
             FROM acad_absensi a
-            JOIN students s ON a.student_id = s.id AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')
+            JOIN students s ON a.student_id = s.id AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = ''){$studentYearJoinCond}
             WHERE a.tanggal = ? AND a.jam_ke IN (0, 1) AND (a.sumber IS NULL OR a.sumber <> 'jurnal'){$absenSiswaYearCond}
             ORDER BY a.jam_ke DESC, a.id DESC
         ");
@@ -862,7 +1019,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
                            MAX(a.status)
                        ) AS status
                 FROM acad_absensi a
-                JOIN students s ON a.student_id = s.id AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')
+                JOIN students s ON a.student_id = s.id AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = ''){$studentYearJoinCond}
                 WHERE a.tanggal LIKE ? AND a.jam_ke IN (0, 1) AND (a.sumber IS NULL OR a.sumber <> 'jurnal'){$absenSiswaYearCond}
                 GROUP BY a.tanggal, a.student_id
             ) AS dedup_month
@@ -873,7 +1030,13 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
         $siswa_month_present = (int)($siswa_month['hadir'] ?? 0) + (int)($siswa_month['terlambat'] ?? 0);
         $siswa_month_rate = $siswa_month_total > 0 ? round(($siswa_month_present / $siswa_month_total) * 100, 1) : 100;
 
-        // 9. Jadwal KBM Hari Ini
+        // 9. Jadwal KBM Hari Ini (hanya guru aktif)
+        $activeSchGuruCond = "NOT EXISTS (
+            SELECT 1 FROM users ux
+            WHERE ux.status = 0
+              AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                   OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+        )";
         $stmtJadwalToday = $pdo->prepare("
             SELECT j.id, jb.hari, jb.jam_ke, jb.nama_jam, jb.tipe,
                    k.nama_kelas, m.nama_mapel, g.nama_guru AS guru_nama
@@ -883,7 +1046,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
             JOIN sch_guru g ON d.guru_id = g.id
             JOIN sch_mapel m ON d.mapel_id = m.id
             JOIN sch_kelas k ON j.kelas_id = k.id
-            WHERE jb.hari = ?
+            WHERE jb.hari = ? AND {$activeSchGuruCond}
             ORDER BY jb.jam_ke ASC, k.nama_kelas ASC
             LIMIT 12
         ");
@@ -901,6 +1064,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
                 JOIN sch_guru g ON d.guru_id = g.id
                 JOIN sch_mapel m ON d.mapel_id = m.id
                 JOIN sch_kelas k ON j.kelas_id = k.id
+                WHERE {$activeSchGuruCond}
                 ORDER BY jb.hari ASC, jb.jam_ke ASC
                 LIMIT 12
             ")->fetchAll(PDO::FETCH_ASSOC);
@@ -943,17 +1107,18 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
             ORDER BY total DESC
         ")->fetchAll(PDO::FETCH_ASSOC);
 
-        // 12. Buku Penghubung By Type
+        // 12. Buku Penghubung By Type (scoped to active students in active academic year)
         $buku_by_type = $pdo->query("
             SELECT b.jenis, COUNT(b.id) AS total,
                    COALESCE(t.warna_badge, 'badge-info') AS warna_badge
             FROM acad_buku_penghubung b
+            JOIN students s ON b.student_id = s.id AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = ''){$studentYearJoinCond}
             LEFT JOIN acad_buku_types t ON b.jenis = t.nama_jenis
             GROUP BY b.jenis
             ORDER BY total DESC
         ")->fetchAll(PDO::FETCH_ASSOC);
 
-        // 13. Workload Stats (Distribusi JP Mengajar Guru)
+        // 13. Workload Stats (Distribusi JP Mengajar Guru Aktif)
         $workload = $pdo->query("
             SELECT
                 COUNT(DISTINCT guru_id) AS total_guru_mengajar,
@@ -961,9 +1126,16 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
                 COALESCE(ROUND(AVG(guru_total_jp), 1), 0) AS avg_jp_per_guru,
                 COALESCE(MAX(guru_total_jp), 0) AS max_jp
             FROM (
-                SELECT guru_id, SUM(jp) AS guru_total_jp
-                FROM sch_distribusi
-                GROUP BY guru_id
+                SELECT d.guru_id, SUM(d.jp) AS guru_total_jp
+                FROM sch_distribusi d
+                JOIN sch_guru g ON d.guru_id = g.id
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM users ux
+                    WHERE ux.status = 0
+                      AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                           OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+                )
+                GROUP BY d.guru_id
             ) AS sub
         ")->fetch(PDO::FETCH_ASSOC);
 
@@ -972,7 +1144,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
         $stmtLateSiswa = $pdo->prepare("
             SELECT a.tanggal, COUNT(DISTINCT a.student_id) AS jml
             FROM acad_absensi a
-            JOIN students s ON a.student_id = s.id AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')
+            JOIN students s ON a.student_id = s.id AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = ''){$studentYearJoinCond}
             WHERE a.status = 'T' AND a.jam_ke IN (0, 1) AND (a.sumber IS NULL OR a.sumber <> 'jurnal')
               AND a.tanggal BETWEEN DATE_SUB(?, INTERVAL 6 DAY) AND ?{$absenSiswaYearCond}
             GROUP BY a.tanggal
@@ -1052,6 +1224,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
                     'max_jp' => (int)($workload['max_jp'] ?? 0),
                 ]
             ],
+            'rombel' => $rombel_summary,
             'student_stats' => $student_stats,
             'ptk_stats' => $ptk_stats,
             'jadwal_today' => $jadwal_today,

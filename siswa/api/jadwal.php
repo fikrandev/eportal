@@ -17,8 +17,14 @@ try {
         JOIN sch_distribusi d ON j.distribusi_id = d.id
         JOIN sch_mapel m ON d.mapel_id = m.id
         JOIN sch_guru g ON d.guru_id = g.id
-        LEFT JOIN users u ON g.kode_guru = u.username
+        LEFT JOIN users u ON g.kode_guru COLLATE utf8mb4_unicode_ci = u.username COLLATE utf8mb4_unicode_ci AND u.status = 1
         WHERE TRIM(k.nama_kelas) = ?
+          AND NOT EXISTS (
+              SELECT 1 FROM users ux
+              WHERE ux.status = 0
+                AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                     OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+          )
         ORDER BY FIELD(jb.hari, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'), jb.jam_ke ASC
     ");
     $stmt->execute([$kelas]);

@@ -9,7 +9,17 @@ $action = isset($_GET['action']) ? $_GET['action'] : 'list';
 
 switch ($action) {
     case 'list':
-        $stmt = db()->query("SELECT * FROM sch_guru ORDER BY nama_guru ASC");
+        $stmt = db()->query("
+            SELECT g.*
+            FROM sch_guru g
+            WHERE NOT EXISTS (
+                SELECT 1 FROM users ux
+                WHERE ux.status = 0
+                  AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                       OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+            )
+            ORDER BY g.nama_guru ASC
+        ");
         json_response(200, true, 'Sukses', $stmt->fetchAll());
         break;
 

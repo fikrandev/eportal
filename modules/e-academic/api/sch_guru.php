@@ -33,7 +33,14 @@ switch ($action) {
         $stmt = db()->query("
             SELECT g.*, u.tupoksi 
             FROM sch_guru g
-            LEFT JOIN users u ON g.kode_guru = u.username
+            LEFT JOIN users u ON g.kode_guru COLLATE utf8mb4_unicode_ci = u.username COLLATE utf8mb4_unicode_ci
+            WHERE (u.id IS NULL OR u.status = 1)
+              AND NOT EXISTS (
+                  SELECT 1 FROM users ux
+                  WHERE ux.status = 0
+                    AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                         OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+              )
             ORDER BY g.nama_guru ASC
         ");
         json_response(200, true, 'Sukses', $stmt->fetchAll());

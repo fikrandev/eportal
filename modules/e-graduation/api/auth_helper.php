@@ -99,6 +99,46 @@ function grad_grade12_sql_condition($tableAlias = '')
 }
 
 /**
+ * Returns SQL condition for active students synced with Portal Admin.
+ */
+function grad_active_student_sql($tableAlias = 's')
+{
+    $p = ($tableAlias !== '' && $tableAlias !== null) ? "{$tableAlias}." : "";
+    return "{$p}status = 1 AND ({$p}status_siswa = 'Aktif' OR {$p}status_siswa IS NULL OR {$p}status_siswa = '')";
+}
+
+/**
+ * Automatically deactivate stale grad_student_accounts rows whose student is no longer
+ * an active Grade 12 student in the active academic year.
+ */
+function grad_sync_stale_accounts($academicYearId)
+{
+    static $syncedYears = [];
+    $yid = (int) $academicYearId;
+    if ($yid <= 0 || isset($syncedYears[$yid])) {
+        return;
+    }
+    $syncedYears[$yid] = true;
+    try {
+        $grade12Sql = grad_grade12_sql_condition('s');
+        $activeStuSql = grad_active_student_sql('s');
+        $stmt = db()->prepare("
+            UPDATE grad_student_accounts a
+            LEFT JOIN students s
+              ON s.id = a.student_id
+             AND s.academic_year_id = a.academic_year_id
+             AND {$activeStuSql}
+             AND {$grade12Sql}
+            SET a.status = 0
+            WHERE a.academic_year_id = ?
+              AND a.status = 1
+              AND s.id IS NULL
+        ");
+        $stmt->execute([$yid]);
+    } catch (Exception $e) {}
+}
+
+/**
  * Validates if a class name is Grade 12.
  */
 function grad_is_grade12_class($kelas)

@@ -234,11 +234,12 @@ function scoresForClass($yearId, $kelas)
 {
     if (!grad_is_grade12_class($kelas)) return [];
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $stmt = db()->prepare("
         SELECT sc.student_id, sc.subject_id, sc.nilai_akhir
         FROM grad_student_scores sc
-        JOIN students s ON s.id = sc.student_id
-        WHERE sc.academic_year_id = ? AND s.kelas = ? AND {$grade12Sql}
+        JOIN students s ON s.id = sc.student_id AND s.academic_year_id = sc.academic_year_id
+        WHERE sc.academic_year_id = ? AND {$activeStuSql} AND s.kelas = ? AND {$grade12Sql}
     ");
     $stmt->execute([$yearId, $kelas]);
     $map = [];

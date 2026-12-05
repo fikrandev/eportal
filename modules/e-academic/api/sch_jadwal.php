@@ -141,6 +141,12 @@ function sch_build_problem_context(PDO $pdo): array
         JOIN sch_guru g ON d.guru_id = g.id
         JOIN sch_kelas k ON d.kelas_id = k.id
         WHERE d.jp > 0
+          AND NOT EXISTS (
+              SELECT 1 FROM users ux
+              WHERE ux.status = 0
+                AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                     OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+          )
         ORDER BY d.kelas_id ASC, d.id ASC
     ")->fetchAll(PDO::FETCH_ASSOC);
     $kesRows = $pdo->query("SELECT guru_id, jam_belajar_id FROM sch_kesediaan")->fetchAll(PDO::FETCH_ASSOC);
@@ -2578,9 +2584,14 @@ switch ($action) {
     case 'list':
         $kelas_id = $_GET['kelas_id'] ?? null;
 
-        $where = "";
+        $where = "WHERE NOT EXISTS (
+                SELECT 1 FROM users ux
+                WHERE ux.status = 0
+                  AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                       OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+            )";
         if ($kelas_id)
-            $where = "WHERE j.kelas_id = " . (int) $kelas_id;
+            $where .= " AND j.kelas_id = " . (int) $kelas_id;
 
         $query = "
             SELECT j.*, 
@@ -2607,11 +2618,17 @@ switch ($action) {
         break;
 
     case 'stats':
+        $activeGuruNotInactiveSql = "NOT EXISTS (
+            SELECT 1 FROM users ux
+            WHERE ux.status = 0
+              AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                   OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+        )";
         $tKelas = db()->query("SELECT COUNT(*) FROM sch_kelas")->fetchColumn();
-        $tGuru = db()->query("SELECT COUNT(*) FROM sch_guru")->fetchColumn();
-        $tDist = db()->query("SELECT COUNT(*) FROM sch_distribusi")->fetchColumn();
+        $tGuru = db()->query("SELECT COUNT(*) FROM sch_guru g WHERE {$activeGuruNotInactiveSql}")->fetchColumn();
+        $tDist = db()->query("SELECT COUNT(*) FROM sch_distribusi d JOIN sch_guru g ON d.guru_id = g.id WHERE {$activeGuruNotInactiveSql}")->fetchColumn();
         $tJam = db()->query("SELECT COUNT(*) FROM sch_jam_belajar WHERE tipe='Pembelajaran'")->fetchColumn();
-        $dist = db()->query("SELECT SUM(jp) as total_jp FROM sch_distribusi")->fetchColumn();
+        $dist = db()->query("SELECT SUM(d.jp) as total_jp FROM sch_distribusi d JOIN sch_guru g ON d.guru_id = g.id WHERE {$activeGuruNotInactiveSql}")->fetchColumn();
 
         $isLocked = (int) get_setting('sch_jadwal_locked', 0) === 1;
 
@@ -2748,6 +2765,12 @@ switch ($action) {
             JOIN sch_kelas k ON j.kelas_id = k.id
             JOIN sch_jam_belajar jb ON j.jam_belajar_id = jb.id
             WHERE jb.hari = ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM users ux
+                  WHERE ux.status = 0
+                    AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                         OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+              )
             ORDER BY g.nama_guru ASC, k.nama_kelas ASC, jb.jam_ke ASC
         ");
         $stmt->execute([$selectedHari]);
@@ -2939,6 +2962,12 @@ switch ($action) {
                 JOIN sch_kelas k1 ON j1.kelas_id = k1.id
                 JOIN sch_kelas k2 ON j2.kelas_id = k2.id
                 JOIN sch_jam_belajar jb ON j1.jam_belajar_id = jb.id
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM users ux
+                    WHERE ux.status = 0
+                      AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                           OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+                )
             ")->fetchAll(PDO::FETCH_ASSOC);
 
             $hasClashes = count($clashes) > 0;

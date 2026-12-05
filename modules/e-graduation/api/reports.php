@@ -37,11 +37,12 @@ function downloadStudentSkl()
         $yearId = (int) $studentAuth['academic_year_id'];
         $studentId = (int) $studentAuth['student_id'];
         $grade12Sql = grad_grade12_sql_condition('s');
+        $activeStuSql = grad_active_student_sql('s');
         $stmt = db()->prepare("
             SELECT s.*, l.letter_number, l.graduation_date, l.signing_date, l.headmaster_name, l.headmaster_niy, l.headmaster_position
             FROM students s
             LEFT JOIN grad_student_letters l ON l.student_id = s.id AND l.academic_year_id = s.academic_year_id
-            WHERE s.id = ? AND s.academic_year_id = ? AND {$grade12Sql}
+            WHERE s.id = ? AND s.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}
         ");
         $stmt->execute([$studentId, $yearId]);
         $student = $stmt->fetch();
@@ -86,13 +87,17 @@ function grad_student_auth_for_reports()
         echo 'Token siswa diperlukan.';
         exit;
     }
+    $activeYear = get_active_academic_year();
+    $activeYearId = (int) ($activeYear['id'] ?? 0);
+    $activeStuSql = grad_active_student_sql('s');
     $stmt = db()->prepare("
         SELECT a.id as account_id, a.student_id, a.academic_year_id
         FROM grad_student_sessions ss
         JOIN grad_student_accounts a ON a.id = ss.account_id
-        WHERE ss.token = ? AND ss.expired_at > NOW() AND a.status = 1
+        JOIN students s ON s.id = a.student_id AND s.academic_year_id = a.academic_year_id
+        WHERE ss.token = ? AND ss.expired_at > NOW() AND a.status = 1 AND a.academic_year_id = ? AND {$activeStuSql}
     ");
-    $stmt->execute([$token]);
+    $stmt->execute([$token, $activeYearId]);
     $row = $stmt->fetch();
     if (!$row) {
         http_response_code(401);
@@ -141,14 +146,16 @@ function reportStatus($user)
         $subjects = getSubjectsForClass($yearId, $kelas);
         $rows = [];
 
+        $activeStuSt = grad_active_student_sql('st');
         foreach ($subjects as $subject) {
             $stmt = db()->prepare("
                 SELECT COUNT(DISTINCT sc.student_id)
                 FROM grad_student_scores sc
-                JOIN students st ON st.id = sc.student_id
+                JOIN students st ON st.id = sc.student_id AND st.academic_year_id = sc.academic_year_id
                 WHERE sc.academic_year_id = ?
                   AND sc.subject_id = ?
                   AND st.kelas = ?
+                  AND {$activeStuSt}
                   AND sc.nilai_akhir IS NOT NULL
             ");
             $stmt->execute([$yearId, $subject['id'], $kelas]);
@@ -552,8 +559,9 @@ function downloadLeger($user)
 function resolveStudentsForScope($yearId, $scope, $user)
 {
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $params = [$yearId];
-    $where = "WHERE a.academic_year_id = ? AND a.status = 1 AND {$grade12Sql}";
+    $where = "WHERE s.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}";
 
     if ($scope === 'student') {
         $studentId = isset($_GET['student_id']) ? (int) $_GET['student_id'] : 0;
@@ -578,9 +586,8 @@ function resolveStudentsForScope($yearId, $scope, $user)
 
     $stmt = db()->prepare("
         SELECT s.*, l.letter_number, l.graduation_date, l.signing_date, l.headmaster_name, l.headmaster_niy, l.headmaster_position, s.rata_rata
-        FROM grad_student_accounts a
-        INNER JOIN students s ON s.id = a.student_id
-        LEFT JOIN grad_student_letters l ON l.student_id = s.id AND l.academic_year_id = a.academic_year_id
+        FROM students s
+        LEFT JOIN grad_student_letters l ON l.student_id = s.id AND l.academic_year_id = s.academic_year_id
         {$where}
         ORDER BY s.kelas ASC, s.no_urut ASC, s.nama ASC
     ");
@@ -591,8 +598,9 @@ function resolveStudentsForScope($yearId, $scope, $user)
 function getClasses($yearId, $user = null)
 {
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $params = [$yearId];
-    $where = "a.academic_year_id = ? AND s.kelas <> '' AND a.status = 1 AND {$grade12Sql}";
+    $where = "s.academic_year_id = ? AND {$activeStuSql} AND s.kelas <> '' AND {$grade12Sql}";
     if ($user && empty($user['can_manage_graduation'])) {
         $scoped = array_values(array_filter($user['scoped_classes'] ?? [], 'grad_is_grade12_class'));
         if (empty($scoped)) return [];
@@ -601,11 +609,10 @@ function getClasses($yearId, $user = null)
         $params = array_merge($params, $scoped);
     }
     $stmt = db()->prepare("
-        SELECT s.kelas, COUNT(a.id) as total_siswa 
-        FROM grad_student_accounts a
-        JOIN students s ON s.id = a.student_id
-        WHERE {$where} 
-        GROUP BY s.kelas 
+        SELECT s.kelas, COUNT(s.id) as total_siswa
+        FROM students s
+        WHERE {$where}
+        GROUP BY s.kelas
         ORDER BY s.kelas ASC
     ");
     $stmt->execute($params);
@@ -615,8 +622,9 @@ function getClasses($yearId, $user = null)
 function getStudents($yearId, $user = null)
 {
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $params = [$yearId];
-    $where = "a.academic_year_id = ? AND a.status = 1 AND {$grade12Sql}";
+    $where = "s.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}";
     if ($user && empty($user['can_manage_graduation'])) {
         $scoped = array_values(array_filter($user['scoped_classes'] ?? [], 'grad_is_grade12_class'));
         if (empty($scoped)) return [];
@@ -625,10 +633,9 @@ function getStudents($yearId, $user = null)
         $params = array_merge($params, $scoped);
     }
     $stmt = db()->prepare("
-        SELECT s.id, s.nis, s.nisn, s.nama, s.kelas 
-        FROM grad_student_accounts a
-        JOIN students s ON s.id = a.student_id
-        WHERE {$where} 
+        SELECT s.id, s.nis, s.nisn, s.nama, s.kelas
+        FROM students s
+        WHERE {$where}
         ORDER BY s.kelas ASC, s.no_urut ASC, s.nama ASC
     ");
     $stmt->execute($params);
@@ -639,11 +646,11 @@ function countStudentsByClass($yearId, $kelas)
 {
     if (!grad_is_grade12_class($kelas)) return 0;
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $stmt = db()->prepare("
-        SELECT COUNT(a.id) 
-        FROM grad_student_accounts a
-        JOIN students s ON s.id = a.student_id
-        WHERE a.academic_year_id = ? AND a.status = 1 AND s.kelas = ? AND {$grade12Sql}
+        SELECT COUNT(s.id)
+        FROM students s
+        WHERE s.academic_year_id = ? AND {$activeStuSql} AND s.kelas = ? AND {$grade12Sql}
     ");
     $stmt->execute([$yearId, $kelas]);
     return (int) $stmt->fetchColumn();

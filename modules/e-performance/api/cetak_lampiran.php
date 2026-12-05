@@ -70,7 +70,7 @@ $setting_kepsek = get_setting('kepala_sekolah', '');
 if ($setting_kepsek) {
     $nama_kepsek = $setting_kepsek;
 } else {
-    $stmtKS = $db->query("SELECT nama_lengkap FROM users WHERE tupoksi = 'Kepala Sekolah' LIMIT 1");
+    $stmtKS = $db->query("SELECT nama_lengkap FROM users WHERE tupoksi = 'Kepala Sekolah' AND status = 1 LIMIT 1");
     $kepsek = $stmtKS->fetch(PDO::FETCH_ASSOC);
     $nama_kepsek = $kepsek ? $kepsek['nama_lengkap'] : "RIYATI, S.Psi.";
 }

@@ -30,11 +30,10 @@ if ($mode === 'siswa') {
                 $sqlSt = "SELECT * FROM students WHERE nis = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')";
                 $paramsSt = [$stNis];
                 if ($activeYearId > 0) {
-                    $sqlSt .= " ORDER BY (academic_year_id = ?) DESC, academic_year_id DESC, id DESC LIMIT 1";
+                    $sqlSt .= " AND academic_year_id = ?";
                     $paramsSt[] = $activeYearId;
-                } else {
-                    $sqlSt .= " ORDER BY academic_year_id DESC, id DESC LIMIT 1";
                 }
+                $sqlSt .= " ORDER BY academic_year_id DESC, id DESC LIMIT 1";
                 $stmtSt = db()->prepare($sqlSt);
                 $stmtSt->execute($paramsSt);
                 $portalStudent = $stmtSt->fetch(PDO::FETCH_ASSOC);

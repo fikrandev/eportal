@@ -40,11 +40,11 @@ function listPhotos()
     }
 
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $stmt = db()->prepare("
         SELECT s.id, s.nis, s.nisn, s.nama, s.kelas, s.foto_path
         FROM students s
-        INNER JOIN grad_student_accounts a ON a.student_id = s.id AND a.academic_year_id = ? AND a.status = 1
-        WHERE {$grade12Sql}
+        WHERE s.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}
         ORDER BY s.kelas ASC, s.nama ASC
     ");
     $stmt->execute([$yearId]);
@@ -207,11 +207,13 @@ function deletePhoto()
         json_response(400, false, 'ID siswa tidak valid.');
     }
 
-    $stmt = db()->prepare("SELECT foto_path FROM students WHERE id = ?");
-    $stmt->execute([$studentId]);
+    $yearId = grad_active_year_id();
+    $activeStuSql = grad_active_student_sql('');
+    $stmt = db()->prepare("SELECT foto_path FROM students WHERE id = ? AND academic_year_id = ? AND {$activeStuSql}");
+    $stmt->execute([$studentId, $yearId]);
     $student = $stmt->fetch();
     if (!$student) {
-        json_response(404, false, 'Siswa tidak ditemukan.');
+        json_response(404, false, 'Siswa aktif tidak ditemukan.');
     }
 
     // Delete physical file
@@ -220,7 +222,7 @@ function deletePhoto()
     }
 
     // Clear database
-    db()->prepare("UPDATE students SET foto_path = '' WHERE id = ?")->execute([$studentId]);
+    db()->prepare("UPDATE students SET foto_path = '' WHERE id = ? AND academic_year_id = ?")->execute([$studentId, $yearId]);
 
     json_response(200, true, 'Foto berhasil dihapus.');
 }
@@ -245,16 +247,19 @@ function processPhotoFile($originalName, $tmpPath)
         return ['success' => false, 'message' => 'Nama file kosong.'];
     }
 
-    // Find student by NIS in the active graduation year
+    // Find active Grade 12 student by NIS in the active academic year
     $active = get_active_academic_year();
     $yearId = (int) ($active['id'] ?? 0);
+    if ($yearId <= 0) {
+        return ['success' => false, 'message' => 'Tahun ajaran aktif belum diatur.'];
+    }
 
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $stmt = db()->prepare("
         SELECT s.id, s.nis, s.nama, s.foto_path
         FROM students s
-        INNER JOIN grad_student_accounts a ON a.student_id = s.id AND a.academic_year_id = ? AND a.status = 1
-        WHERE s.nis = ? AND {$grade12Sql}
+        WHERE s.academic_year_id = ? AND {$activeStuSql} AND s.nis = ? AND {$grade12Sql}
         LIMIT 1
     ");
     $stmt->execute([$yearId, $nis]);

@@ -18,7 +18,7 @@ try {
     $activeYear = get_active_academic_year();
     $activeYearId = (int) ($activeYear['id'] ?? 0);
 
-    // 2. Find exam where student is registered in xam_exam_students
+    // 2. Find exam where student is registered in xam_exam_students (strictly active student & active academic year)
     $stmt = db()->prepare("
         SELECT e.id as exam_id, e.exam_name, e.academic_year_id as exam_year_id,
                xs.id as xam_student_id, xs.student_id, xs.status, xs.suspension_note,
@@ -28,11 +28,16 @@ try {
         JOIN xam_exams e ON e.id = xs.exam_id
         JOIN students s ON s.id = xs.student_id
         LEFT JOIN academic_years ay ON ay.id = e.academic_year_id
-        WHERE s.nis = ? AND e.status = 1
-        ORDER BY (e.academic_year_id = ?) DESC, e.academic_year_id DESC, e.id DESC
+        WHERE s.nis = ?
+          AND e.status = 1
+          AND " . xam_active_student_sql('s') . "
+          " . ($activeYearId > 0 ? "AND e.academic_year_id = ? AND s.academic_year_id = ?" : "") . "
+        ORDER BY e.academic_year_id DESC, e.id DESC
         LIMIT 1
     ");
-    $stmt->execute([$activeYear['tahun_ajaran'] ?? '2026/2027', $nis, $activeYearId]);
+    $stmt->execute($activeYearId > 0
+        ? [$activeYear['tahun_ajaran'] ?? '2026/2027', $nis, $activeYearId, $activeYearId]
+        : [$activeYear['tahun_ajaran'] ?? '2026/2027', $nis]);
     $examInfo = $stmt->fetch();
 
     // Fallback dihapus atas permintaan: Jika tidak ada ujian aktif (walaupun kartu sudah OKE di ujian sebelumnya), maka tidak tampilkan kartu.
@@ -56,7 +61,7 @@ try {
     }
     */
 
-    // Auto-enroll if student is valid but not yet enrolled in active exam
+    // Auto-enroll if student is valid in active academic year but not yet enrolled in active exam
     if (!$examInfo) {
         $stmtActiveExam = db()->prepare("
             SELECT e.id as exam_id, e.exam_name, e.academic_year_id as exam_year_id,
@@ -64,14 +69,17 @@ try {
             FROM xam_exams e
             LEFT JOIN academic_years ay ON ay.id = e.academic_year_id
             WHERE e.status = 1
-            ORDER BY (e.academic_year_id = ?) DESC, e.academic_year_id DESC, e.id DESC
+              " . ($activeYearId > 0 ? "AND e.academic_year_id = ?" : "") . "
+            ORDER BY e.academic_year_id DESC, e.id DESC
             LIMIT 1
         ");
-        $stmtActiveExam->execute([$activeYear['tahun_ajaran'] ?? '2026/2027', $activeYearId]);
+        $stmtActiveExam->execute($activeYearId > 0
+            ? [$activeYear['tahun_ajaran'] ?? '2026/2027', $activeYearId]
+            : [$activeYear['tahun_ajaran'] ?? '2026/2027']);
         $activeExam = $stmtActiveExam->fetch();
 
         if ($activeExam) {
-            $latestStudent = xam_get_latest_student_info($nis);
+            $latestStudent = xam_get_latest_student_info($nis, $activeYearId);
             if ($latestStudent) {
                 $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
                 $plain = substr(str_shuffle($chars), 0, 4);
@@ -111,8 +119,8 @@ try {
         ]);
     }
 
-    // Ensure student record is synchronized with latest active class & info
-    $latestStudent = xam_get_latest_student_info($nis);
+    // Ensure student record is synchronized with latest active class & info in active academic year
+    $latestStudent = xam_get_latest_student_info($nis, $activeYearId);
     $finalStudentId = (int) $examInfo['student_id'];
 
     if ($latestStudent && (int)$latestStudent['id'] !== $finalStudentId) {

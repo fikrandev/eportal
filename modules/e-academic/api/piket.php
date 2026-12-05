@@ -283,7 +283,7 @@ function availableGuru($user) {
         $stmtAbsent = db()->prepare("
             SELECT k.guru_id, k.jenis, k.catatan, k.status, u.nama_lengkap, u.username
             FROM acad_ketidakhadiran k
-            JOIN users u ON k.guru_id = u.id
+            JOIN users u ON k.guru_id = u.id AND u.status = 1
             WHERE k.tanggal = ? AND (k.status IS NULL OR k.status IN ('Pending', 'Approved', 'Disetujui'))
         ");
         $stmtAbsent->execute([$tanggal]);

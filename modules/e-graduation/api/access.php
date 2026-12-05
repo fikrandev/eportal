@@ -141,11 +141,11 @@ function deleteAccess()
 function accessClassesFromActiveStudents($yearId)
 {
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $stmt = db()->prepare("
-        SELECT s.kelas, COUNT(*) as total_siswa
-        FROM grad_student_accounts a
-        JOIN students s ON s.id = a.student_id AND s.academic_year_id = a.academic_year_id
-        WHERE a.academic_year_id = ? AND a.status = 1 AND s.kelas <> '' AND {$grade12Sql}
+        SELECT s.kelas, COUNT(s.id) as total_siswa
+        FROM students s
+        WHERE s.academic_year_id = ? AND {$activeStuSql} AND s.kelas <> '' AND {$grade12Sql}
         GROUP BY s.kelas
         ORDER BY s.kelas ASC
     ");

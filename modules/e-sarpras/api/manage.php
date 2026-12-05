@@ -591,6 +591,12 @@ function handleRoles($action) {
                 db()->prepare("DELETE FROM sarpras_roles WHERE user_id=?")->execute([$uid]);
                 json_response(200, true, 'Akses user berhasil dicabut');
             }
+
+            $stmtU = db()->prepare("SELECT id FROM users WHERE id = ? AND status = 1 LIMIT 1");
+            $stmtU->execute([$uid]);
+            if (!$stmtU->fetchColumn()) {
+                json_response(404, false, 'Akun pengguna tidak aktif atau tidak ditemukan.');
+            }
              
             // Get base role name from def
             $stmt_r = db()->prepare("

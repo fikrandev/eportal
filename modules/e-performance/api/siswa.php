@@ -304,9 +304,17 @@ function importPortalStudents() {
     if (empty($ids)) json_response(400, false, 'Tidak ada siswa yang dipilih.');
 
     try {
+        $activeYear = get_active_academic_year();
+        $activeYearId = (int)($activeYear['id'] ?? 0);
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
-        $stmt = db()->prepare("SELECT id, nis, nama, kelas, tanggal_lahir FROM students WHERE id IN ($placeholders)");
-        $stmt->execute($ids);
+        $sqlImp = "SELECT id, nis, nama, kelas, tanggal_lahir FROM students WHERE id IN ($placeholders) AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')";
+        $paramsImp = array_values($ids);
+        if ($activeYearId > 0) {
+            $sqlImp .= " AND academic_year_id = ?";
+            $paramsImp[] = $activeYearId;
+        }
+        $stmt = db()->prepare($sqlImp);
+        $stmt->execute($paramsImp);
         $students = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         $inserted = 0;
@@ -747,9 +755,17 @@ function savePenugasan() {
         $perfSiswaIds = [];
         
         if (!empty($portalSiswaIds)) {
+            $activeYear = get_active_academic_year();
+            $activeYearId = (int)($activeYear['id'] ?? 0);
             $placeholdersPortal = implode(',', array_fill(0, count($portalSiswaIds), '?'));
-            $stmtPortal = db()->prepare("SELECT id, nis, nama, kelas, tanggal_lahir FROM students WHERE id IN ($placeholdersPortal)");
-            $stmtPortal->execute($portalSiswaIds);
+            $sqlPortal = "SELECT id, nis, nama, kelas, tanggal_lahir FROM students WHERE id IN ($placeholdersPortal) AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')";
+            $paramsPortal = array_values($portalSiswaIds);
+            if ($activeYearId > 0) {
+                $sqlPortal .= " AND academic_year_id = ?";
+                $paramsPortal[] = $activeYearId;
+            }
+            $stmtPortal = db()->prepare($sqlPortal);
+            $stmtPortal->execute($paramsPortal);
             $students = $stmtPortal->fetchAll(PDO::FETCH_ASSOC);
             
             foreach ($students as $s) {
@@ -782,8 +798,8 @@ function savePenugasan() {
         }
         // --- END AUTO IMPORT ---
 
-        // Ambil semua PTK yang memiliki tupoksi ini
-        $stmtPtk = db()->prepare("SELECT id FROM perf_ptk WHERE jenis_ptk = ?");
+        // Ambil semua PTK aktif yang memiliki tupoksi ini
+        $stmtPtk = db()->prepare("SELECT id FROM perf_ptk WHERE jenis_ptk = ? AND status = 1");
         $stmtPtk->execute([$tupoksi]);
         $validPtkIds = $stmtPtk->fetchAll(PDO::FETCH_COLUMN);
         
@@ -839,9 +855,17 @@ function copyPenugasan() {
         $perfSiswaIds = [];
         
         if (!empty($portalSiswaIds)) {
+            $activeYear = get_active_academic_year();
+            $activeYearId = (int)($activeYear['id'] ?? 0);
             $placeholdersPortal = implode(',', array_fill(0, count($portalSiswaIds), '?'));
-            $stmtPortal = db()->prepare("SELECT id, nis, nama, kelas, tanggal_lahir FROM students WHERE id IN ($placeholdersPortal)");
-            $stmtPortal->execute($portalSiswaIds);
+            $sqlPortal = "SELECT id, nis, nama, kelas, tanggal_lahir FROM students WHERE id IN ($placeholdersPortal) AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')";
+            $paramsPortal = array_values($portalSiswaIds);
+            if ($activeYearId > 0) {
+                $sqlPortal .= " AND academic_year_id = ?";
+                $paramsPortal[] = $activeYearId;
+            }
+            $stmtPortal = db()->prepare($sqlPortal);
+            $stmtPortal->execute($paramsPortal);
             $students = $stmtPortal->fetchAll(PDO::FETCH_ASSOC);
             
             foreach ($students as $s) {

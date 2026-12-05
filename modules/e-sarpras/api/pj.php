@@ -46,9 +46,10 @@ function listPj() {
         SELECT p.*, b.nama as bangunan_nama, t.nama as tanah_nama, t.id as tanah_id,
         (SELECT COUNT(*) FROM ruang WHERE pj_id=p.id) as jumlah_ruang
         FROM sarpras_pj p 
+        LEFT JOIN users u ON p.user_id = u.id
         LEFT JOIN bangunan b ON p.bangunan_id=b.id 
         LEFT JOIN tanah t ON b.tanah_id=t.id 
-        $where ORDER BY p.nama
+        $where AND (p.user_id IS NULL OR u.status = 1) ORDER BY p.nama
     ");
     json_response(200, true, 'OK', $stmt->fetchAll());
 }
@@ -74,10 +75,18 @@ function createPj() {
     $nama = sanitize($d['nama'] ?? '');
     
     if (!$nama) json_response(400, false, 'Wajib isi nama PJ');
+    $pjUserId = !empty($d['user_id']) ? (int)$d['user_id'] : null;
+    if ($pjUserId !== null) {
+        $stmtChkU = db()->prepare("SELECT id FROM users WHERE id = ? AND status = 1 LIMIT 1");
+        $stmtChkU->execute([$pjUserId]);
+        if (!$stmtChkU->fetchColumn()) {
+            json_response(400, false, 'Akun guru/PTK yang dipilih tidak aktif.');
+        }
+    }
     try {
         db()->beginTransaction();
         $stmt = db()->prepare("INSERT INTO sarpras_pj (bangunan_id, nama, nip, keterangan, user_id) VALUES (?,?,?,?,?)");
-        $stmt->execute([$bangunan_id, $nama, sanitize($d['nip']??''), sanitize($d['keterangan']??''), !empty($d['user_id']) ? (int)$d['user_id'] : null]);
+        $stmt->execute([$bangunan_id, $nama, sanitize($d['nip']??''), sanitize($d['keterangan']??''), $pjUserId]);
         $pj_id = db()->lastInsertId();
         
         $ruang_id = !empty($d['ruang_id']) ? (int)$d['ruang_id'] : null;

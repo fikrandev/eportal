@@ -54,15 +54,22 @@ function perf_resolve_siswa_context($db, $perf_user_id, string $username = ''): 
 
     if (!$siswa && $username !== '') {
         try {
-            $stmtSt = $db->prepare("
+            $activeYear = get_active_academic_year();
+            $activeYearId = (int)($activeYear['id'] ?? 0);
+            $sqlSt = "
                 SELECT st.nis, st.nama, st.kelas, st.tanggal_lahir
                 FROM students st
-                LEFT JOIN academic_years ay ON st.academic_year_id = ay.id
                 WHERE st.nis = ? AND st.status = 1
-                ORDER BY COALESCE(ay.is_active, 0) DESC, st.academic_year_id DESC, st.id DESC
-                LIMIT 1
-            ");
-            $stmtSt->execute([$username]);
+                  AND (st.status_siswa = 'Aktif' OR st.status_siswa IS NULL OR st.status_siswa = '')
+            ";
+            $paramsSt = [$username];
+            if ($activeYearId > 0) {
+                $sqlSt .= " AND st.academic_year_id = ?";
+                $paramsSt[] = $activeYearId;
+            }
+            $sqlSt .= " ORDER BY st.academic_year_id DESC, st.id DESC LIMIT 1";
+            $stmtSt = $db->prepare($sqlSt);
+            $stmtSt->execute($paramsSt);
             $portalSt = $stmtSt->fetch(PDO::FETCH_ASSOC);
             if ($portalSt && !empty($portalSt['kelas'])) {
                 $rawPw = !empty($portalSt['tanggal_lahir']) ? date('dmY', strtotime($portalSt['tanggal_lahir'])) : $portalSt['nis'];

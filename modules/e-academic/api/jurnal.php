@@ -657,11 +657,11 @@ function getTeacherSchedules($user) {
         $d = new DateTime($tanggal);
         $hariIni = $dayMap[(int)$d->format('N')] ?? 'Senin';
         
-        // Find username from users table for this guru_user_id
-        $stmtUser = db()->prepare("SELECT username FROM users WHERE id = ?");
+        // Find username from active users table for this guru_user_id
+        $stmtUser = db()->prepare("SELECT username FROM users WHERE id = ? AND status = 1");
         $stmtUser->execute([$guru_user_id]);
         $username = $stmtUser->fetchColumn();
-        if (!$username) json_response(404, false, 'Akun guru tidak ditemukan.');
+        if (!$username) json_response(404, false, 'Akun guru aktif tidak ditemukan.');
         
         // Find sch_guru.id
         $stmtGuru = db()->prepare("SELECT id FROM sch_guru WHERE kode_guru = ?");

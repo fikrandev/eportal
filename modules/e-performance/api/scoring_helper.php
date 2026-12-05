@@ -880,7 +880,12 @@ if (!function_exists('perfSyncPtkFromPortalMaster')) {
                 FROM sch_jadwal sj
                 JOIN sch_distribusi sd ON sj.distribusi_id = sd.id
                 JOIN sch_guru sg ON sd.guru_id = sg.id
+                LEFT JOIN users u ON (
+                    LOWER(TRIM(u.username)) COLLATE utf8mb4_unicode_ci = LOWER(TRIM(sg.kode_guru)) COLLATE utf8mb4_unicode_ci
+                    OR (u.kode_guru IS NOT NULL AND u.kode_guru <> '' AND LOWER(TRIM(u.kode_guru)) COLLATE utf8mb4_unicode_ci = LOWER(TRIM(sg.kode_guru)) COLLATE utf8mb4_unicode_ci)
+                )
                 LEFT JOIN sch_mapel sm ON sd.mapel_id = sm.id
+                WHERE (u.id IS NULL OR u.status = 1)
                 GROUP BY sg.id, sg.kode_guru, sg.singkatan, sg.nama_guru
             ")->fetchAll(PDO::FETCH_ASSOC);
             foreach ($scheduledSgRows as $sg) {
@@ -939,17 +944,13 @@ if (!function_exists('perfSyncPtkFromPortalMaster')) {
 
             $existing = $ptkByNiy[$niyKey] ?? ($ptkByName[$nameKey] ?? null);
 
-            if ($uStatus !== 1 && !$isScheduledUser) {
-                // Deactivate perf_ptk if explicitly deactivated in Portal Data Guru and not scheduled
+            if ($uStatus !== 1) {
+                // Selalu nonaktifkan perf_ptk bila guru dinonaktifkan di Portal Admin
                 if ($existing && (int)$existing['status'] === 1) {
                     $db->prepare("UPDATE perf_ptk SET status = 0 WHERE id = ?")->execute([(int)$existing['id']]);
                     $db->prepare("DELETE FROM perf_siswa_guru WHERE perf_ptk_id = ?")->execute([(int)$existing['id']]);
                     $stats['deactivated']++;
                 }
-                continue;
-            }
-
-            if ($uStatus !== 1 && $isScheduledUser) {
                 continue;
             }
 
@@ -1151,6 +1152,7 @@ if (!function_exists('perfSyncActiveSiswaFromPortal')) {
             if ($k !== '' && !isset($puByUsername[$k])) $puByUsername[$k] = $r;
         }
 
+        $activeNisSet = [];
         foreach ($portalStudents as $s) {
             $nis = trim((string)($s['nis'] ?? ''));
             $nama = trim((string)($s['nama'] ?? ''));
@@ -1158,6 +1160,7 @@ if (!function_exists('perfSyncActiveSiswaFromPortal')) {
             if ($nis === '' || $nama === '' || $kelas === '') continue;
 
             $nKey = strtolower($nis);
+            $activeNisSet[$nKey] = true;
             $rawPw = !empty($s['tanggal_lahir']) ? date('dmY', strtotime($s['tanggal_lahir'])) : $nis;
 
             if (isset($existingByNis[$nKey])) {
@@ -1200,6 +1203,21 @@ if (!function_exists('perfSyncActiveSiswaFromPortal')) {
                 $db->prepare("INSERT INTO perf_siswa (nama_siswa, kelas, username, password_plain, perf_user_id, status) VALUES (?, ?, ?, ?, ?, 1)")
                    ->execute([$nama, $kelas, $nis, $rawPw, $uid ?: null]);
                 $stats['inserted']++;
+            }
+        }
+
+        // Nonaktifkan perf_siswa & perf_users yang tidak lagi aktif pada tahun ajaran berjalan di Portal Admin
+        if (!empty($activeNisSet)) {
+            $stmtDeactPs = $db->prepare("UPDATE perf_siswa SET status = 0 WHERE id = ?");
+            $stmtDeactPu = $db->prepare("UPDATE perf_users SET status = 0 WHERE id = ? AND role = 'siswa'");
+            foreach ($existingByNis as $k => $ex) {
+                if (!isset($activeNisSet[$k]) && (int)$ex['status'] === 1) {
+                    $stmtDeactPs->execute([(int)$ex['id']]);
+                    if (!empty($ex['perf_user_id'])) {
+                        $stmtDeactPu->execute([(int)$ex['perf_user_id']]);
+                    }
+                    $stats['deactivated'] = ($stats['deactivated'] ?? 0) + 1;
+                }
             }
         }
 
@@ -1342,16 +1360,22 @@ if (!function_exists('perfResolveSiswaKelas')) {
         }
         if (!empty($row['username'])) {
             try {
-                $stmtSt = $db->prepare("
+                $activeYear = get_active_academic_year();
+                $activeYearId = (int)($activeYear['id'] ?? 0);
+                $sqlSt = "
                     SELECT st.kelas
                     FROM students st
-                    LEFT JOIN academic_years ay ON st.academic_year_id = ay.id
                     WHERE st.nis = ? AND st.status = 1 AND TRIM(st.kelas) != ''
                       AND (st.status_siswa = 'Aktif' OR st.status_siswa IS NULL OR st.status_siswa = '')
-                    ORDER BY COALESCE(ay.is_active, 0) DESC, st.academic_year_id DESC, st.id DESC
-                    LIMIT 1
-                ");
-                $stmtSt->execute([$row['username']]);
+                ";
+                $paramsSt = [$row['username']];
+                if ($activeYearId > 0) {
+                    $sqlSt .= " AND st.academic_year_id = ?";
+                    $paramsSt[] = $activeYearId;
+                }
+                $sqlSt .= " ORDER BY st.academic_year_id DESC, st.id DESC LIMIT 1";
+                $stmtSt = $db->prepare($sqlSt);
+                $stmtSt->execute($paramsSt);
                 $portalKelas = trim((string)$stmtSt->fetchColumn());
                 if ($portalKelas !== '' && $portalKelas !== trim((string)($row['kelas'] ?? ''))) {
                     $db->prepare("UPDATE perf_siswa SET kelas = ? WHERE id = ?")->execute([$portalKelas, $siswaId]);
@@ -2356,7 +2380,7 @@ if (!function_exists('perf_collect_pending_siswa_ids_batch')) {
                        COALESCE(NULLIF(TRIM(pt.jabatan), ''), NULLIF(TRIM(u.jabatan), ''), '') as jabatan,
                        COALESCE(NULLIF(TRIM(pt.mata_pelajaran), ''), NULLIF(TRIM(u.mapel), ''), '') as mata_pelajaran
                 FROM perf_ptk pt
-                LEFT JOIN users u ON LOWER(TRIM(u.username)) COLLATE utf8mb4_unicode_ci = LOWER(TRIM(pt.niy)) COLLATE utf8mb4_unicode_ci
+                LEFT JOIN users u ON LOWER(TRIM(u.username)) COLLATE utf8mb4_unicode_ci = LOWER(TRIM(pt.niy)) COLLATE utf8mb4_unicode_ci AND u.status = 1
                 WHERE pt.status = 1
             ")->fetchAll(PDO::FETCH_ASSOC);
 
@@ -2371,11 +2395,11 @@ if (!function_exists('perf_collect_pending_siswa_ids_batch')) {
 
             $psgBySiswa = [];
             $assignedPtkSet = [];
-            $stPsg = $db->prepare("SELECT siswa_id, ptk_id FROM perf_siswa_guru WHERE periode_id = ?");
+            $stPsg = $db->prepare("SELECT perf_siswa_id, perf_ptk_id FROM perf_siswa_guru WHERE periode_id = ?");
             $stPsg->execute([$periodeId]);
             while ($r = $stPsg->fetch(PDO::FETCH_ASSOC)) {
-                $sid = (int)$r['siswa_id'];
-                $pid = (int)$r['ptk_id'];
+                $sid = (int)$r['perf_siswa_id'];
+                $pid = (int)$r['perf_ptk_id'];
                 $psgBySiswa[$sid][$pid] = true;
                 $assignedPtkSet[$pid] = true;
             }

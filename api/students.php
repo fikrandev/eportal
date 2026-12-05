@@ -90,8 +90,12 @@ function listStudents()
         $params = [];
 
         if ($statusSiswa !== '' && $statusSiswa !== 'all') {
-            $where .= " AND s.status_siswa = ?";
-            $params[] = $statusSiswa;
+            if ($statusSiswa === 'Aktif') {
+                $where .= " AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')";
+            } else {
+                $where .= " AND s.status_siswa = ?";
+                $params[] = $statusSiswa;
+            }
         }
 
         if ($statusSiswa === 'Lulus') {
@@ -805,7 +809,7 @@ function getClasses()
     }
 
     try {
-        $stmt = db()->prepare("SELECT DISTINCT kelas FROM students WHERE academic_year_id = ? AND kelas IS NOT NULL AND kelas != '' ORDER BY kelas ASC");
+        $stmt = db()->prepare("SELECT DISTINCT kelas FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') AND kelas IS NOT NULL AND kelas != '' ORDER BY kelas ASC");
         $stmt->execute([$academicYearId]);
         $classes = $stmt->fetchAll(PDO::FETCH_COLUMN);
         json_response(200, true, 'Daftar kelas', $classes);
@@ -1210,11 +1214,11 @@ function rekapWali() {
 
     try {
         // Jumlah siswa aktif dengan dan tanpa wali
-        $stmtPunya = db()->prepare("SELECT COUNT(*) as count FROM students WHERE academic_year_id = ? AND status_siswa = 'Aktif' AND guru_wali IS NOT NULL AND guru_wali != ''");
+        $stmtPunya = db()->prepare("SELECT COUNT(*) as count FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') AND guru_wali IS NOT NULL AND guru_wali != ''");
         $stmtPunya->execute([$academicYearId]);
         $punyaWali = $stmtPunya->fetchColumn();
 
-        $stmtTidakPunya = db()->prepare("SELECT COUNT(*) as count FROM students WHERE academic_year_id = ? AND status_siswa = 'Aktif' AND (guru_wali IS NULL OR guru_wali = '')");
+        $stmtTidakPunya = db()->prepare("SELECT COUNT(*) as count FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') AND (guru_wali IS NULL OR guru_wali = '')");
         $stmtTidakPunya->execute([$academicYearId]);
         $tidakPunyaWali = $stmtTidakPunya->fetchColumn();
 
@@ -1222,7 +1226,7 @@ function rekapWali() {
         $stmtGuru = db()->prepare("
             SELECT guru_wali, COUNT(id) as total_siswa 
             FROM students 
-            WHERE academic_year_id = ? AND status_siswa = 'Aktif' AND guru_wali IS NOT NULL AND guru_wali != ''
+            WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') AND guru_wali IS NOT NULL AND guru_wali != ''
             GROUP BY guru_wali
             ORDER BY total_siswa DESC, guru_wali ASC
         ");
@@ -1233,7 +1237,7 @@ function rekapWali() {
         $stmtTanpaWaliKelas = db()->prepare("
             SELECT kelas, COUNT(id) as total_siswa
             FROM students
-            WHERE academic_year_id = ? AND status_siswa = 'Aktif' AND (guru_wali IS NULL OR guru_wali = '')
+            WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') AND (guru_wali IS NULL OR guru_wali = '')
             GROUP BY kelas
             ORDER BY kelas ASC
         ");

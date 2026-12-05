@@ -9,8 +9,18 @@ $action = isset($_GET['action']) ? $_GET['action'] : 'list';
 
 switch ($action) {
     case 'list':
-        // Get all Guru and their checked Jam IDs
-        $guruList = db()->query("SELECT id, kode_guru, nama_guru FROM sch_guru ORDER BY nama_guru ASC")->fetchAll();
+        // Get all active Guru and their checked Jam IDs
+        $guruList = db()->query("
+            SELECT g.id, g.kode_guru, g.nama_guru
+            FROM sch_guru g
+            WHERE NOT EXISTS (
+                SELECT 1 FROM users ux
+                WHERE ux.status = 0
+                  AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                       OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+            )
+            ORDER BY g.nama_guru ASC
+        ")->fetchAll();
         $kesediaan = db()->query("SELECT guru_id, jam_belajar_id FROM sch_kesediaan")->fetchAll();
         
         // Group by guru_id
@@ -111,7 +121,15 @@ switch ($action) {
 
             // Lookups
             $guruMap = [];
-            foreach(db()->query("SELECT id, kode_guru FROM sch_guru")->fetchAll() as $g) { $guruMap[$g['kode_guru']] = $g['id']; }
+            foreach(db()->query("
+                SELECT g.id, g.kode_guru FROM sch_guru g
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM users ux
+                    WHERE ux.status = 0
+                      AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                           OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+                )
+            ")->fetchAll() as $g) { $guruMap[$g['kode_guru']] = $g['id']; }
             
             // Get all Jam Pembelajaran mapped by hari
             // The instruction says "artinya guru dengan kode SAY, memilih hari senin s.d kamis dan akan ter-checkbox otomatis semua jam" (only Tipe Pembelajaran usually?)

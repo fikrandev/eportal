@@ -43,7 +43,7 @@ function listTeacherAccounts()
     require_superadmin();
 
     $search = isset($_GET['search']) ? sanitize($_GET['search']) : '';
-    $where = "WHERE role = 'guru'";
+    $where = "WHERE role = 'guru' AND status = 1";
     $params = [];
     if ($search !== '') {
         $where .= " AND (nama_lengkap LIKE ? OR username LIKE ? OR nik LIKE ? OR jabatan LIKE ?)";
@@ -101,7 +101,7 @@ function listStudentAccounts()
         json_response(400, false, 'Aktifkan tahun ajaran terlebih dahulu.');
     }
 
-    $where = "WHERE s.academic_year_id = ?";
+    $where = "WHERE s.academic_year_id = ? AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')";
     $params = [$academicYearId];
     if ($search !== '') {
         $where .= " AND (s.nis LIKE ? OR s.nisn LIKE ? OR s.nama LIKE ? OR s.kelas LIKE ?)";
@@ -149,7 +149,7 @@ function generateTeacherAccounts()
     }
 
     try {
-        $stmt = db()->query("SELECT id, username, nik, nama_lengkap FROM users WHERE role = 'guru' ORDER BY nama_lengkap ASC");
+        $stmt = db()->query("SELECT id, username, nik, nama_lengkap FROM users WHERE role = 'guru' AND status = 1 ORDER BY nama_lengkap ASC");
         $teachers = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $update = db()->prepare("UPDATE users SET username = ?, password = ?, status = 1 WHERE id = ?");
 
@@ -212,7 +212,7 @@ function generateStudentAccounts()
             SELECT s.id, s.nis, s.tanggal_lahir, a.id AS account_id
             FROM students s
             LEFT JOIN grad_student_accounts a ON a.student_id = s.id AND a.academic_year_id = s.academic_year_id
-            WHERE s.academic_year_id = ? AND s.nis <> ''
+            WHERE s.academic_year_id = ? AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '') AND s.nis <> ''
             ORDER BY s.no_urut ASC, s.nama ASC
         ");
         $stmt->execute([$academicYearId]);

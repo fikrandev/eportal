@@ -26,7 +26,11 @@ if (!$payload || $payload['exp'] < time()) {
 $studentId = (int) $payload['student_id'];
 $examId = (int) $payload['exam_id'];
 
-// Fetch data
+$activeYear = get_active_academic_year();
+$activeYearId = (int)($activeYear['id'] ?? 0);
+$activeStuSql = xam_active_student_sql('s');
+
+// Fetch data (only active student in active academic year)
 $stmt = db()->prepare("
     SELECT s.id as student_id, s.nama, s.nis, s.kelas, s.foto_path, xs.ruang_ujian, xs.username, xs.password_plain, xs.status,
            e.id as exam_id, e.exam_name, e.card_template, e.academic_year_id as exam_year_id,
@@ -40,13 +44,13 @@ $stmt = db()->prepare("
     LEFT JOIN academic_years ay_student ON ay_student.id = s.academic_year_id
     LEFT JOIN academic_years ay_exam ON ay_exam.id = e.academic_year_id
     LEFT JOIN xam_exam_settings es ON es.exam_id = e.id
-    WHERE xs.exam_id = ? AND xs.student_id = ?
+    WHERE xs.exam_id = ? AND xs.student_id = ? AND s.academic_year_id = ? AND e.academic_year_id = ? AND {$activeStuSql}
 ");
-$stmt->execute([$examId, $studentId]);
+$stmt->execute([$examId, $studentId, $activeYearId, $activeYearId]);
 $data = $stmt->fetch();
 
 if (!$data) {
-    // Fallback: match by student_id or any exam_students record for student
+    // Fallback: match by active student_id in active academic year
     $stmt = db()->prepare("
         SELECT s.id as student_id, s.nama, s.nis, s.kelas, s.foto_path, xs.ruang_ujian, xs.username, xs.password_plain, xs.status,
                e.id as exam_id, e.exam_name, e.card_template, e.academic_year_id as exam_year_id,
@@ -60,9 +64,9 @@ if (!$data) {
         LEFT JOIN academic_years ay_student ON ay_student.id = s.academic_year_id
         LEFT JOIN academic_years ay_exam ON ay_exam.id = e.academic_year_id
         LEFT JOIN xam_exam_settings es ON es.exam_id = e.id
-        WHERE s.id = ?
+        WHERE s.id = ? AND s.academic_year_id = ? AND {$activeStuSql}
     ");
-    $stmt->execute([$examId, $examId, $studentId]);
+    $stmt->execute([$examId, $examId, $studentId, $activeYearId]);
     $data = $stmt->fetch();
 }
 

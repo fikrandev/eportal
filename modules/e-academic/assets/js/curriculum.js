@@ -1411,6 +1411,93 @@ const Curriculum = {
                 </div>
             `;
 
+            // 8.5. JUMLAH ROMBEL & SISWA PER TINGKAT (Sama dengan Dashboard Admin)
+            const rombelData = data.rombel || { levels: [], summary: { total_rombel: 0, laki_laki: 0, perempuan: 0, belum_diisi_jk: 0, total: 0 } };
+            const rombelLevels = Array.isArray(rombelData.levels) ? rombelData.levels : [];
+            const rombelSummary = rombelData.summary || { total_rombel: 0, laki_laki: 0, perempuan: 0, belum_diisi_jk: 0, total: 0 };
+            const rombelPalette = [
+                { bg: '#EFF6FF', border: '#BFDBFE', accent: '#1D4ED8', badgeBg: '#DBEAFE', badgeText: '#1E40AF' },
+                { bg: '#ECFDF5', border: '#A7F3D0', accent: '#047857', badgeBg: '#D1FAE5', badgeText: '#065F46' },
+                { bg: '#FFFBEB', border: '#FDE68A', accent: '#B45309', badgeBg: '#FEF3C7', badgeText: '#92400E' },
+                { bg: '#F5F3FF', border: '#DDD6FE', accent: '#6D28D9', badgeBg: '#EDE9FE', badgeText: '#5B21B6' }
+            ];
+            const rombelCardsHtml = rombelLevels.length > 0
+                ? rombelLevels.map((lvl, idx) => {
+                    const pal = rombelPalette[idx % rombelPalette.length];
+                    const classes = Array.isArray(lvl.classes) ? lvl.classes : [];
+                    const classRowsHtml = classes.length > 0
+                        ? classes.map(c => `
+                            <tr style="border-top:1px solid #e2e8f0;">
+                                <td style="padding:6px 8px; font-weight:600; color:#1e293b;">${this.escapeHtml(c.nama_kelas)}</td>
+                                <td style="padding:6px 8px; text-align:right; color:#1d4ed8; font-weight:600;">${c.laki_laki}</td>
+                                <td style="padding:6px 8px; text-align:right; color:#be185d; font-weight:600;">${c.perempuan}</td>
+                                <td style="padding:6px 8px; text-align:right; color:#0f172a; font-weight:700;">${c.total}</td>
+                            </tr>
+                        `).join('')
+                        : `<tr><td colspan="4" style="padding:8px; text-align:center; color:#94a3b8; font-size:0.78rem;">Belum ada siswa di tingkat ini</td></tr>`;
+
+                    return `
+                        <div style="background:${pal.bg}; border:1px solid ${pal.border}; border-radius:12px; padding:16px 18px; display:flex; flex-direction:column; gap:12px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                                <strong style="font-size:1rem; color:#0f172a;">${this.escapeHtml(lvl.label)}</strong>
+                                <span style="background:${pal.badgeBg}; color:${pal.badgeText}; padding:4px 10px; border-radius:999px; font-size:0.75rem; font-weight:700; white-space:nowrap;">${lvl.jumlah_rombel} Rombel</span>
+                            </div>
+                            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px;">
+                                <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:10px 8px; text-align:center;">
+                                    <div style="font-size:0.72rem; color:#64748b; font-weight:700; text-transform:uppercase;">L</div>
+                                    <div style="font-size:1.25rem; font-weight:800; color:#1d4ed8; margin-top:2px;">${lvl.laki_laki}</div>
+                                </div>
+                                <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:10px 8px; text-align:center;">
+                                    <div style="font-size:0.72rem; color:#64748b; font-weight:700; text-transform:uppercase;">P</div>
+                                    <div style="font-size:1.25rem; font-weight:800; color:#be185d; margin-top:2px;">${lvl.perempuan}</div>
+                                </div>
+                                <div style="background:#ffffff; border:1px solid ${pal.border}; border-radius:8px; padding:10px 8px; text-align:center;">
+                                    <div style="font-size:0.72rem; color:${pal.accent}; font-weight:700; text-transform:uppercase;">Total</div>
+                                    <div style="font-size:1.25rem; font-weight:800; color:#0f172a; margin-top:2px;">${lvl.total}</div>
+                                </div>
+                            </div>
+                            ${lvl.belum_diisi_jk > 0 ? `<div style="font-size:0.74rem; color:#b45309;">* ${lvl.belum_diisi_jk} siswa belum terisi L/P</div>` : ''}
+                            <details style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:6px 10px;">
+                                <summary style="cursor:pointer; font-size:0.78rem; font-weight:600; color:#475569; user-select:none;">Rincian per Kelas (${lvl.jumlah_rombel} rombel)</summary>
+                                <div style="margin-top:8px; max-height:190px; overflow:auto;">
+                                    <table class="no-pagination" data-no-paginate="true" style="width:100%; border-collapse:collapse; font-size:0.78rem;">
+                                        <thead>
+                                            <tr style="color:#64748b; text-align:left; font-size:0.72rem; text-transform:uppercase;">
+                                                <th style="padding:4px 8px;">Kelas</th>
+                                                <th style="padding:4px 8px; text-align:right;">L</th>
+                                                <th style="padding:4px 8px; text-align:right;">P</th>
+                                                <th style="padding:4px 8px; text-align:right;">Total</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>${classRowsHtml}</tbody>
+                                    </table>
+                                </div>
+                            </details>
+                        </div>
+                    `;
+                }).join('')
+                : `<div style="grid-column:1/-1; text-align:center; padding:20px; color:#94a3b8; font-size:0.85rem;">Belum ada data rombel aktif.</div>`;
+
+            const rombelSectionHtml = `
+                <div class="dash-card fade-in" style="display:flex; flex-direction:column; gap:16px; padding:20px 24px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                        <h3 class="dash-card-title" style="margin:0; font-size:1.05rem; color:#0f172a; display:flex; align-items:center; gap:8px;">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>
+                            Jumlah Rombel &amp; Siswa per Tingkat
+                        </h3>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:0.8rem; font-weight:700;">
+                            <span style="background:#f1f5f9; color:#334155; padding:5px 12px; border-radius:999px;">${rombelSummary.total_rombel} Rombel</span>
+                            <span style="background:#eff6ff; color:#1d4ed8; padding:5px 12px; border-radius:999px;">L: ${rombelSummary.laki_laki}</span>
+                            <span style="background:#fdf2f8; color:#be185d; padding:5px 12px; border-radius:999px;">P: ${rombelSummary.perempuan}</span>
+                            <span style="background:#ecfdf5; color:#047857; padding:5px 12px; border-radius:999px;">Total: ${rombelSummary.total}</span>
+                        </div>
+                    </div>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px;">
+                        ${rombelCardsHtml}
+                    </div>
+                </div>
+            `;
+
             // 9. STATISTIK DATA MURID (Per Kelas + JK + Wali Kelas & Per Umur)
             const studentKelasRows = studentStats.per_kelas || [];
             const studentAgeRows = studentStats.per_umur || [];
@@ -1893,6 +1980,7 @@ const Curriculum = {
 
                 <!-- STATISTIK DEMOGRAFI MURID & PTK (PENDIDIK / TENAGA KEPENDIDIKAN) -->
                 <div class="dash-section-stack">
+                    ${rombelSectionHtml}
                     ${studentStatsSectionHtml}
                     ${ptkStatsSectionHtml}
                 </div>

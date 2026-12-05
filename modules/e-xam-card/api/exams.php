@@ -122,12 +122,14 @@ function listExams()
     global $authUser;
     $yearId = xam_active_year_id();
 
+    $activeStuSql = xam_active_student_sql('s');
+
     if (!empty($authUser['is_teacher']) && !empty($authUser['managed_class'])) {
         $managedClass = trim((string) $authUser['managed_class']);
         $stmt = db()->prepare("
             SELECT e.*,
                    (SELECT COUNT(*) FROM xam_exam_classes c WHERE c.exam_id = e.id) as total_kelas,
-                   (SELECT COUNT(*) FROM xam_exam_students xs WHERE xs.exam_id = e.id) as total_siswa
+                   (SELECT COUNT(*) FROM xam_exam_students xs JOIN students s ON s.id = xs.student_id WHERE xs.exam_id = e.id AND s.academic_year_id = e.academic_year_id AND {$activeStuSql}) as total_siswa
             FROM xam_exams e
             WHERE e.academic_year_id = ?
               AND e.status = 1
@@ -142,7 +144,7 @@ function listExams()
         $stmt = db()->prepare("
             SELECT e.*,
                    (SELECT COUNT(*) FROM xam_exam_classes c WHERE c.exam_id = e.id) as total_kelas,
-                   (SELECT COUNT(*) FROM xam_exam_students xs WHERE xs.exam_id = e.id) as total_siswa
+                   (SELECT COUNT(*) FROM xam_exam_students xs JOIN students s ON s.id = xs.student_id WHERE xs.exam_id = e.id AND s.academic_year_id = e.academic_year_id AND {$activeStuSql}) as total_siswa
             FROM xam_exams e
             WHERE e.academic_year_id = ?
             ORDER BY e.exam_start_date DESC, e.id DESC

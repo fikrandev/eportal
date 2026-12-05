@@ -101,6 +101,7 @@ function listStudentLetters()
     try {
         $academicYearId = grad_active_year_id();
         $grade12Sql = grad_grade12_sql_condition('s');
+        $activeStuSql = grad_active_student_sql('s');
         $stmt = db()->prepare("
             SELECT
                 s.id as student_id,
@@ -118,10 +119,9 @@ function listStudentLetters()
                 l.headmaster_name,
                 l.headmaster_niy,
                 l.headmaster_position
-            FROM grad_student_accounts a
-            JOIN students s ON s.id = a.student_id
+            FROM students s
             LEFT JOIN grad_student_letters l ON l.student_id = s.id AND l.academic_year_id = s.academic_year_id
-            WHERE a.academic_year_id = ? AND a.status = 1 AND {$grade12Sql}
+            WHERE s.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}
             ORDER BY s.kelas ASC, s.no_urut ASC, s.nama ASC
         ");
         $stmt->execute([$academicYearId]);
@@ -217,11 +217,11 @@ function saveAndGenerate()
         $stmt->execute([$academicYearId]);
 
         $grade12Sql = grad_grade12_sql_condition('s');
+        $activeStuSql = grad_active_student_sql('s');
         $stmt = db()->prepare("
             SELECT s.id
-            FROM grad_student_accounts a
-            JOIN students s ON s.id = a.student_id
-            WHERE a.academic_year_id = ? AND a.status = 1 AND {$grade12Sql}
+            FROM students s
+            WHERE s.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}
             ORDER BY s.kelas ASC, s.no_urut ASC, s.nama ASC
             LIMIT {$total}
         ");
@@ -370,11 +370,11 @@ function getSetting($academicYearId)
 function countActiveStudents($academicYearId)
 {
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $stmt = db()->prepare("
-        SELECT COUNT(a.id) 
-        FROM grad_student_accounts a
-        JOIN students s ON s.id = a.student_id
-        WHERE a.academic_year_id = ? AND a.status = 1 AND {$grade12Sql}
+        SELECT COUNT(s.id)
+        FROM students s
+        WHERE s.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}
     ");
     $stmt->execute([$academicYearId]);
     return (int) $stmt->fetchColumn();
@@ -383,11 +383,12 @@ function countActiveStudents($academicYearId)
 function countGeneratedLetters($academicYearId)
 {
     $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
     $stmt = db()->prepare("
-        SELECT COUNT(l.id) 
+        SELECT COUNT(l.id)
         FROM grad_student_letters l
-        JOIN students s ON s.id = l.student_id
-        WHERE l.academic_year_id = ? AND {$grade12Sql}
+        JOIN students s ON s.id = l.student_id AND s.academic_year_id = l.academic_year_id
+        WHERE l.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}
     ");
     $stmt->execute([$academicYearId]);
     return (int) $stmt->fetchColumn();

@@ -179,8 +179,9 @@ if ($action === 'pull') {
             FROM students
             WHERE status = 1
               AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
-              AND nis IS NOT NULL AND TRIM(nis) <> ''
-            ORDER BY " . ($activeYearId > 0 ? "(academic_year_id = {$activeYearId}) DESC, " : "") . "academic_year_id DESC, id DESC
+              AND nis IS NOT NULL AND TRIM(nis) <> ''" . ($activeYearId > 0 ? "
+              AND academic_year_id = " . (int)$activeYearId : "") . "
+            ORDER BY academic_year_id DESC, id DESC
         ";
         $stmtS = $pdo->query($sqlStu);
         while ($sRow = $stmtS->fetch(PDO::FETCH_ASSOC)) {

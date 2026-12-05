@@ -361,27 +361,51 @@ function xam_resolve_template_path($cardTemplate, $examId = 0)
 }
 
 /**
- * Get latest active student record info (class, photo, name, nisn) by NIS.
- * Prioritizes current active academic year, then newest academic year and ID.
+ * SQL condition for active students synced with Portal Admin.
  */
-function xam_get_latest_student_info($nis, $preferredYearId = 0)
+function xam_active_student_sql($tableAlias = 's')
+{
+    $p = ($tableAlias !== '' && $tableAlias !== null) ? "{$tableAlias}." : "";
+    return "{$p}status = 1 AND ({$p}status_siswa = 'Aktif' OR {$p}status_siswa IS NULL OR {$p}status_siswa = '')";
+}
+
+/**
+ * Get latest active student record info (class, photo, name, nisn) by NIS.
+ * When $activeOnly is true (default), strictly filters by target/active academic year and active status.
+ */
+function xam_get_latest_student_info($nis, $preferredYearId = 0, $activeOnly = true)
 {
     if (empty($nis)) return null;
     try {
         $activeYear = get_active_academic_year();
         $targetYearId = $preferredYearId > 0 ? (int)$preferredYearId : (int)($activeYear['id'] ?? 0);
 
-        $sql = "
-            SELECT id, nama, nis, nisn, kelas, foto_path, academic_year_id, tanggal_lahir
-            FROM students
-            WHERE nis = ? AND status = 1
-        ";
         $params = [$nis];
-        if ($targetYearId > 0) {
-            $sql .= " ORDER BY (academic_year_id = ?) DESC, academic_year_id DESC, id DESC LIMIT 1";
-            $params[] = $targetYearId;
-        } else {
+        if ($activeOnly) {
+            $sql = "
+                SELECT id, nama, nis, nisn, kelas, foto_path, academic_year_id, tanggal_lahir
+                FROM students
+                WHERE nis = ?
+                  AND status = 1
+                  AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
+            ";
+            if ($targetYearId > 0) {
+                $sql .= " AND academic_year_id = ?";
+                $params[] = $targetYearId;
+            }
             $sql .= " ORDER BY academic_year_id DESC, id DESC LIMIT 1";
+        } else {
+            $sql = "
+                SELECT id, nama, nis, nisn, kelas, foto_path, academic_year_id, tanggal_lahir
+                FROM students
+                WHERE nis = ? AND status = 1
+            ";
+            if ($targetYearId > 0) {
+                $sql .= " ORDER BY (academic_year_id = ?) DESC, academic_year_id DESC, id DESC LIMIT 1";
+                $params[] = $targetYearId;
+            } else {
+                $sql .= " ORDER BY academic_year_id DESC, id DESC LIMIT 1";
+            }
         }
         $stmt = db()->prepare($sql);
         $stmt->execute($params);

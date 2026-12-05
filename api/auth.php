@@ -48,14 +48,20 @@ function handleLogin() {
                 json_response(403, false, 'Akun Anda sedang dinonaktifkan. Hubungi administrator.');
             }
         } else {
-            // Check Student Login (fallback)
+            // Check Student Login (fallback) - strictly active student in active academic year
+            $activeYear = get_active_academic_year();
+            $activeYearId = (int)($activeYear['id'] ?? 0);
             $stmtSiswa = db()->prepare("
                 SELECT id, nama, kelas, academic_year_id, tanggal_lahir 
                 FROM students 
-                WHERE nis = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
+                WHERE nis = ?
+                  AND status = 1
+                  AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
+                  " . ($activeYearId > 0 ? "AND academic_year_id = ?" : "") . "
+                ORDER BY academic_year_id DESC, id DESC
                 LIMIT 1
             ");
-            $stmtSiswa->execute([$username]);
+            $stmtSiswa->execute($activeYearId > 0 ? [$username, $activeYearId] : [$username]);
             $student = $stmtSiswa->fetch();
 
             if ($student) {

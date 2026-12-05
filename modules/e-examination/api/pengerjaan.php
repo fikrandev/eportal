@@ -82,17 +82,29 @@ try {
                     throw new Exception('Username dan Password Kartu Ujian wajib diisi', 400);
                 }
 
-                // Check in xam_exam_students joined with active xam_exams and students
-                $stmtCard = db()->prepare("
+                $activeYear = get_active_academic_year();
+                $activeYearId = (int)($activeYear['id'] ?? 0);
+
+                // Check in xam_exam_students joined with active xam_exams and active students of active academic year
+                $sqlCard = "
                     SELECT xs.id as card_id, xs.student_id, xs.username, xs.password_plain, xs.password_hash, xs.status as card_status, xs.suspension_note,
                            s.id, s.nis, s.nama, s.kelas, s.tanggal_lahir, s.status as student_status, s.status_siswa
                     FROM xam_exam_students xs
                     JOIN xam_exams xe ON xe.id = xs.exam_id AND xe.status = 1
                     JOIN students s ON s.id = xs.student_id
                     WHERE xs.username = ?
-                    ORDER BY xs.id DESC
-                ");
-                $stmtCard->execute([$username]);
+                      AND s.status = 1
+                      AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')
+                ";
+                $paramsCard = [$username];
+                if ($activeYearId > 0) {
+                    $sqlCard .= " AND s.academic_year_id = ? AND xe.academic_year_id = ?";
+                    $paramsCard[] = $activeYearId;
+                    $paramsCard[] = $activeYearId;
+                }
+                $sqlCard .= " ORDER BY xs.id DESC";
+                $stmtCard = db()->prepare($sqlCard);
+                $stmtCard->execute($paramsCard);
                 $cardRows = $stmtCard->fetchAll(PDO::FETCH_ASSOC);
 
                 if (!$cardRows) {
@@ -149,14 +161,23 @@ try {
                     throw new Exception('NIS dan Tanggal Lahir wajib diisi', 400);
                 }
 
-                $stmt = db()->prepare("
+                $activeYear = get_active_academic_year();
+                $activeYearId = (int)($activeYear['id'] ?? 0);
+                $sqlStu = "
                     SELECT id, nis, nama, kelas, tanggal_lahir, status, status_siswa 
                     FROM students 
-                    WHERE nis = ? 
-                    ORDER BY (status_siswa = 'Aktif') DESC, academic_year_id DESC 
-                    LIMIT 1
-                ");
-                $stmt->execute([$nis]);
+                    WHERE nis = ?
+                      AND status = 1
+                      AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
+                ";
+                $paramsStu = [$nis];
+                if ($activeYearId > 0) {
+                    $sqlStu .= " AND academic_year_id = ?";
+                    $paramsStu[] = $activeYearId;
+                }
+                $sqlStu .= " ORDER BY academic_year_id DESC, id DESC LIMIT 1";
+                $stmt = db()->prepare($sqlStu);
+                $stmt->execute($paramsStu);
                 $studentRow = $stmt->fetch(PDO::FETCH_ASSOC);
 
                 if (!$studentRow) {
