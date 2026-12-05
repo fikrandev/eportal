@@ -41,11 +41,12 @@ function accountMeta()
 {
     try {
         $yearId = grad_active_year_id();
-        grad_sync_stale_accounts($yearId);
+        grad_sync_active_accounts($yearId);
+        $classes = classesForYear($yearId);
         json_response(200, true, 'Meta akun siswa berhasil dimuat.', [
-            'classes' => classesForYear($yearId),
-            'account_classes' => classesForActiveAccounts($yearId),
-            'total_students' => countActiveAccountStudents($yearId),
+            'classes' => $classes,
+            'account_classes' => $classes,
+            'total_students' => countActiveGrade12Students($yearId),
             'total_accounts' => countAccounts($yearId),
             'settings' => getAnnouncementSettings($yearId),
             'student_portal_url' => absoluteBaseUrlAccount() . 'modules/e-graduation/student.php'
@@ -59,7 +60,7 @@ function accountCandidates()
 {
     try {
         $yearId = grad_active_year_id();
-        grad_sync_stale_accounts($yearId);
+        grad_sync_active_accounts($yearId);
         $params = [$yearId];
         $grade12Sql = grad_grade12_sql_condition('s');
         $activeStuSql = grad_active_student_sql('s');
@@ -229,7 +230,7 @@ function importAccountsFromPortal($requireClassFilter = false)
         }
 
         $stmt = db()->prepare("
-            SELECT s.id, s.nis, s.kelas,
+            SELECT s.id, s.nis, s.kelas, s.tanggal_lahir,
                    a.id AS account_id,
                    a.username AS account_username,
                    a.password_hash AS account_password_hash,
@@ -256,7 +257,7 @@ function importAccountsFromPortal($requireClassFilter = false)
         ");
         $activateExisting = db()->prepare("
             UPDATE grad_student_accounts
-            SET status = 1, generated_at = COALESCE(generated_at, NOW())
+            SET username = ?, status = 1, generated_at = COALESCE(generated_at, NOW())
             WHERE academic_year_id = ? AND student_id = ?
         ");
 
@@ -265,26 +266,34 @@ function importAccountsFromPortal($requireClassFilter = false)
         $skipped = 0;
         $missingPortal = 0;
         foreach ($students as $student) {
-            if (empty($student['portal_user_id']) || empty($student['portal_password'])) {
-                if (!empty($student['account_id']) && !empty($student['account_username']) && !empty($student['account_password_hash'])) {
-                    $activateExisting->execute([$yearId, $student['id']]);
-                    $updated++;
-                    continue;
-                }
+            $username = trim((string) (!empty($student['portal_username']) ? $student['portal_username'] : $student['nis']));
+            if ($username === '') {
                 $missingPortal++;
                 continue;
             }
 
-            $passwordHash = (string) $student['portal_password'];
-            $passwordInfo = password_get_info($passwordHash);
-            if (empty($passwordInfo['algo'])) {
-                $passwordHash = password_hash($passwordHash, PASSWORD_DEFAULT);
+            if (!empty($student['portal_user_id']) && !empty($student['portal_password'])) {
+                $passwordHash = (string) $student['portal_password'];
+                $passwordInfo = password_get_info($passwordHash);
+                if (empty($passwordInfo['algo'])) {
+                    $passwordHash = password_hash($passwordHash, PASSWORD_BCRYPT, ['cost' => 4]);
+                }
+            } elseif (!empty($student['account_id']) && !empty($student['account_password_hash'])) {
+                $activateExisting->execute([$username, $yearId, $student['id']]);
+                $updated++;
+                continue;
+            } else {
+                $defaultPass = studentDefaultPassword($student['tanggal_lahir']);
+                if ($defaultPass === '') {
+                    $defaultPass = $username;
+                }
+                $passwordHash = password_hash($defaultPass, PASSWORD_BCRYPT, ['cost' => 4]);
             }
 
             $upsert->execute([
                 $yearId,
                 $student['id'],
-                (string) $student['portal_username'],
+                $username,
                 $passwordHash
             ]);
 
@@ -344,6 +353,7 @@ function downloadAccountsPdf()
 {
     try {
         $yearId = grad_active_year_id();
+        grad_sync_active_accounts($yearId);
         $scope = sanitize($_GET['scope'] ?? 'class');
         $kelas = sanitize($_GET['kelas'] ?? '');
         $students = studentsForAccounts($yearId, $scope, $kelas);
@@ -465,6 +475,99 @@ function classesForActiveAccounts($yearId)
     ");
     $stmt->execute([$yearId]);
     return $stmt->fetchAll();
+}
+
+function countActiveGrade12Students($yearId)
+{
+    $grade12Sql = grad_grade12_sql_condition('s');
+    $activeStuSql = grad_active_student_sql('s');
+    $stmt = db()->prepare("
+        SELECT COUNT(s.id)
+        FROM students s
+        WHERE s.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}
+    ");
+    $stmt->execute([$yearId]);
+    return (int) $stmt->fetchColumn();
+}
+
+function grad_sync_active_accounts($yearId)
+{
+    static $syncedActiveYears = [];
+    $yid = (int) $yearId;
+    if ($yid <= 0 || isset($syncedActiveYears[$yid])) {
+        return;
+    }
+    $syncedActiveYears[$yid] = true;
+
+    grad_sync_stale_accounts($yid);
+
+    try {
+        $grade12Sql = grad_grade12_sql_condition('s');
+        $activeStuSql = grad_active_student_sql('s');
+        $stmt = db()->prepare("
+            SELECT s.id, s.nis, s.tanggal_lahir,
+                   a.id AS account_id, a.status AS account_status, a.username AS account_username, a.password_hash AS account_password_hash,
+                   u.password AS portal_password
+            FROM students s
+            LEFT JOIN grad_student_accounts a ON a.student_id = s.id AND a.academic_year_id = s.academic_year_id
+            LEFT JOIN users u ON u.username = s.nis AND u.status = 1 AND u.role <> 'guru'
+            WHERE s.academic_year_id = ?
+              AND {$activeStuSql}
+              AND {$grade12Sql}
+              AND s.nis IS NOT NULL
+              AND TRIM(s.nis) <> ''
+              AND (a.id IS NULL OR a.status <> 1 OR a.username <> s.nis)
+        ");
+        $stmt->execute([$yid]);
+        $missingRows = $stmt->fetchAll();
+
+        if (!$missingRows) {
+            return;
+        }
+
+        $upsert = db()->prepare("
+            INSERT INTO grad_student_accounts (academic_year_id, student_id, username, password_hash, status, generated_at)
+            VALUES (?, ?, ?, ?, 1, NOW())
+            ON DUPLICATE KEY UPDATE
+                student_id = VALUES(student_id),
+                username = VALUES(username),
+                password_hash = VALUES(password_hash),
+                status = 1,
+                generated_at = COALESCE(generated_at, NOW())
+        ");
+        $reactivate = db()->prepare("
+            UPDATE grad_student_accounts
+            SET username = ?, status = 1, generated_at = COALESCE(generated_at, NOW())
+            WHERE id = ?
+        ");
+
+        foreach ($missingRows as $row) {
+            try {
+                $nis = trim((string) ($row['nis'] ?? ''));
+                if ($nis === '') {
+                    continue;
+                }
+                if (!empty($row['account_id']) && !empty($row['account_password_hash'])) {
+                    $reactivate->execute([$nis, (int) $row['account_id']]);
+                    continue;
+                }
+                if (!empty($row['portal_password'])) {
+                    $hash = (string) $row['portal_password'];
+                    $info = password_get_info($hash);
+                    if (empty($info['algo'])) {
+                        $hash = password_hash($hash, PASSWORD_BCRYPT, ['cost' => 4]);
+                    }
+                } else {
+                    $defaultPass = studentDefaultPassword($row['tanggal_lahir']);
+                    if ($defaultPass === '') {
+                        $defaultPass = $nis;
+                    }
+                    $hash = password_hash($defaultPass, PASSWORD_BCRYPT, ['cost' => 4]);
+                }
+                $upsert->execute([$yid, (int) $row['id'], $nis, $hash]);
+            } catch (Exception $e) {}
+        }
+    } catch (Exception $e) {}
 }
 
 function countActiveAccountStudents($yearId)

@@ -35,18 +35,19 @@ switch ($action) {
 function listSiswa() {
     perf_require_admin();
     try {
+        perfSyncActiveSiswaFromPortal(db());
         $periodeId = isset($_GET['periode_id']) ? (int)$_GET['periode_id'] : 0;
         
-        // Ambil data siswa
+        // Ambil data siswa aktif
         $stmtSiswa = db()->prepare("SELECT * FROM perf_siswa WHERE status = 1 ORDER BY kelas ASC, nama_siswa ASC");
         $stmtSiswa->execute();
         $siswaList = $stmtSiswa->fetchAll(PDO::FETCH_ASSOC);
         
-        // Ambil data penugasan
+        // Ambil data penugasan (hanya PTK aktif)
         $stmtPenugasan = db()->prepare("
             SELECT psg.perf_siswa_id, p.nama, p.jenis_ptk 
             FROM perf_siswa_guru psg
-            JOIN perf_ptk p ON psg.perf_ptk_id = p.id
+            JOIN perf_ptk p ON psg.perf_ptk_id = p.id AND p.status = 1
             WHERE psg.periode_id = ?
         ");
         $stmtPenugasan->execute([$periodeId]);

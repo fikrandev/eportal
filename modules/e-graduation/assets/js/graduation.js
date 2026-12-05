@@ -883,7 +883,7 @@ const Graduation = {
     renderStudentAccountBody() {
         const meta = this.state.accountMeta;
         const settings = meta.settings || {};
-        const printClasses = (meta.account_classes && meta.account_classes.length) ? meta.account_classes : (meta.classes || []);
+        const printClasses = (meta.classes && meta.classes.length) ? meta.classes : (meta.account_classes || []);
         const classOptions = printClasses.map(k => `<option value="${this.escapeAttr(k.kelas)}">${this.escapeHtml(k.kelas)} (${k.total_siswa} siswa)</option>`).join('');
         const announcementAt = settings.announcement_at ? String(settings.announcement_at).replace(' ', 'T').substring(0, 16) : '';
 

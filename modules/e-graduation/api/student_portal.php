@@ -48,6 +48,39 @@ function studentLogin()
         ");
         $stmt->execute([$yearId, $username]);
         $account = $stmt->fetch();
+
+        // Fallback: auto-sync akun siswa kelas 12 aktif dari Portal Admin bila belum sempat digenerate
+        if (!$account) {
+            $stmtStd = db()->prepare("
+                SELECT s.id, s.nis, s.nisn, s.nama, s.kelas, s.tanggal_lahir, s.foto_path
+                FROM students s
+                WHERE s.academic_year_id = ? AND s.nis = ? AND {$activeStuSql} AND {$grade12Sql}
+                LIMIT 1
+            ");
+            $stmtStd->execute([$yearId, $username]);
+            $stu = $stmtStd->fetch();
+            if ($stu) {
+                $ts = strtotime((string) ($stu['tanggal_lahir'] ?? ''));
+                $expectedPass = $ts ? date('dmY', $ts) : (string) $stu['nis'];
+                if ($expectedPass !== '' && hash_equals($expectedPass, $password)) {
+                    $hash = password_hash($expectedPass, PASSWORD_BCRYPT, ['cost' => 4]);
+                    $stmtUpsert = db()->prepare("
+                        INSERT INTO grad_student_accounts (academic_year_id, student_id, username, password_hash, status, generated_at)
+                        VALUES (?, ?, ?, ?, 1, NOW())
+                        ON DUPLICATE KEY UPDATE
+                            username = VALUES(username),
+                            password_hash = VALUES(password_hash),
+                            status = 1,
+                            generated_at = COALESCE(generated_at, NOW())
+                    ");
+                    $stmtUpsert->execute([$yearId, (int) $stu['id'], (string) $stu['nis'], $hash]);
+
+                    $stmt->execute([$yearId, $username]);
+                    $account = $stmt->fetch();
+                }
+            }
+        }
+
         if (!$account || !password_verify($password, $account['password_hash'])) {
             json_response(401, false, 'Username atau password salah.');
         }
