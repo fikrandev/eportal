@@ -368,7 +368,12 @@ const Perf = {
 
     loadTargetPenilaian() {
         this.api('penilaian.php?action=list_target&_t=' + Date.now(), {method: 'GET'}).done(res => {
-            const data = res.data.targets ? res.data.targets : (res.data || []);
+            if (!res || !res.success || !res.data) {
+                const msg = (res && res.message) ? res.message : 'Gagal memuat daftar target penilaian.';
+                $('#targetContainer').html(`<div class="pf-empty"><h3 style="color:var(--danger)">${this.escapeHtml(msg)}</h3></div>`);
+                return;
+            }
+            const data = Array.isArray(res.data.targets) ? res.data.targets : (Array.isArray(res.data) ? res.data : []);
             const is_open = res.data.is_open !== false; // default true
             const is_locked = Boolean(res.data.is_locked);
             const msg_tutup = res.data.msg || 'Periode Ditutup';
@@ -382,15 +387,19 @@ const Perf = {
             html += '<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:16px;">';
             data.forEach(t => {
                 let badgeColor = t.target_type === 'Diri Sendiri' ? 'pf-badge-green' : (t.target_type === 'Teman Sejawat' ? 'pf-badge-blue' : 'pf-badge-purple');
+                const safeNama = this.escapeHtml(t.nama);
+                const safeJenis = this.escapeHtml(t.jenis_ptk);
+                const safeMapel = (t.mata_pelajaran && t.mata_pelajaran !== '-') ? ' — ' + this.escapeHtml(t.mata_pelajaran) : '';
+                const dataAttrs = `data-target-id="${t.target_id}" data-target-nama="${safeNama}" data-target-jenis="${safeJenis}"`;
                 
                 html += `
                 <div style="border:1px solid #E5E7EB; border-radius:8px; padding:16px; display:flex; flex-direction:column; background:#fff; transition:transform 0.2s, box-shadow 0.2s;" onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 4px 6px -1px rgba(0,0,0,0.1)'" onmouseout="this.style.transform='none';this.style.boxShadow='none'">
                     <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
                         <div>
-                            <div style="font-weight:600; font-size:16px; color:#111827;">${t.nama}</div>
-                            <div style="font-size:13px; color:var(--text-muted); margin-top:2px;">${t.jenis_ptk}${t.mata_pelajaran && t.mata_pelajaran !== '-' ? ' — ' + t.mata_pelajaran : ''}</div>
+                            <div style="font-weight:600; font-size:16px; color:#111827;">${safeNama}</div>
+                            <div style="font-size:13px; color:var(--text-muted); margin-top:2px;">${safeJenis}${safeMapel}</div>
                         </div>
-                        <span class="pf-badge ${badgeColor}">${t.target_type}</span>
+                        <span class="pf-badge ${badgeColor}">${this.escapeHtml(t.target_type)}</span>
                     </div>
                     
                     ${t.progress_total > 0 ? `
@@ -406,20 +415,20 @@ const Perf = {
                     
                     <div style="margin-top:auto; padding-top:16px;">
                         ${t.is_completed ? `
-                        <button class="btn" style="width:100%; display:flex; justify-content:center; align-items:center; background:#D1FAE5; color:#065F46; border:1px solid #A7F3D0;" onclick="Perf.openFormPenilaian(${t.target_id}, '${t.nama}', '${t.jenis_ptk}', true)">
+                        <button class="btn pf-open-form-btn" ${dataAttrs} data-completed="1" style="width:100%; display:flex; justify-content:center; align-items:center; background:#D1FAE5; color:#065F46; border:1px solid #A7F3D0;">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
                             Sudah Selesai — Lihat Hasil
                         </button>` : !is_open ? `
                         <button class="btn" disabled style="width:100%; display:flex; justify-content:center; align-items:center; background:#F3F4F6; color:#9CA3AF; border:1px solid #E5E7EB; cursor:not-allowed;">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                            ${msg_tutup}
+                            ${this.escapeHtml(msg_tutup)}
                         </button>
                         ` : t.progress_answered > 0 ? `
-                        <button class="btn btn-primary" style="width:100%; display:flex; justify-content:center; align-items:center; background:#F59E0B; border-color:#F59E0B;" onclick="Perf.openFormPenilaian(${t.target_id}, '${t.nama}', '${t.jenis_ptk}', false)">
+                        <button class="btn btn-primary pf-open-form-btn" ${dataAttrs} data-completed="0" style="width:100%; display:flex; justify-content:center; align-items:center; background:#F59E0B; border-color:#F59E0B;">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                             Lanjutkan Penilaian
                         </button>` : `
-                        <button class="btn btn-primary" style="width:100%; display:flex; justify-content:center; align-items:center;" onclick="Perf.openFormPenilaian(${t.target_id}, '${t.nama}', '${t.jenis_ptk}', false)">
+                        <button class="btn btn-primary pf-open-form-btn" ${dataAttrs} data-completed="0" style="width:100%; display:flex; justify-content:center; align-items:center;">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> 
                             Mulai Isi Penilaian
                         </button>`}
@@ -429,12 +438,21 @@ const Perf = {
             });
             html += '</div>';
             $('#targetContainer').html(html);
+            $('#targetContainer').off('click', '.pf-open-form-btn').on('click', '.pf-open-form-btn', function() {
+                const $b = $(this);
+                Perf.openFormPenilaian(
+                    $b.attr('data-target-id'),
+                    $b.attr('data-target-nama') || '',
+                    $b.attr('data-target-jenis') || '',
+                    $b.attr('data-completed') === '1'
+                );
+            });
         }).fail(xhr => {
             const msg = xhr.responseJSON?.message || 'Gagal memuat target penilaian.';
             $('#targetContainer').html(`
                 <div class="pf-empty">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                    <h3 style="color:var(--danger)">${msg}</h3>
+                    <h3 style="color:var(--danger)">${this.escapeHtml(msg)}</h3>
                 </div>
             `);
         });
@@ -442,14 +460,24 @@ const Perf = {
 
     openFormPenilaian(target_id, nama, jenis_ptk, is_completed = false) {
         // Fetch questions and answers (backend auto-detects active periode_id if not sent)
-        let url = `penilaian.php?action=get_form&target_id=${target_id}&target_jenis=${encodeURIComponent(jenis_ptk)}&_t=${Date.now()}`;
+        let url = `penilaian.php?action=get_form&target_id=${encodeURIComponent(target_id)}&target_jenis=${encodeURIComponent(jenis_ptk)}&_t=${Date.now()}`;
         if (this.state.selectedPeriodeId) {
             url += `&periode_id=${this.state.selectedPeriodeId}`;
         }
-        
+
+        $('#mainContent').html(`
+            <div class="pf-card">
+                <div class="pf-card-body">
+                    <div class="pf-empty">Memuat formulir penilaian...</div>
+                </div>
+            </div>
+        `);
+
         this.api(url).done(res => {
-            if(!res.success) {
-                EModal.alert('Gagal', res.message);
+            if(!res || !res.success || !res.data) {
+                const msg = (res && res.message) ? res.message : 'Gagal memuat formulir penilaian.';
+                EModal.alert('Gagal', msg);
+                this.renderPenilaian($('#mainContent'));
                 return;
             }
             
@@ -458,7 +486,35 @@ const Perf = {
             const pt = res.data.penilai_type || '';
             const lockedOrReadOnly = Boolean(is_completed) || Boolean(res.data.is_locked) || res.data.is_open === false;
             
+            if (!q.length) {
+                $('#mainContent').html(`
+                    <div class="pf-card">
+                        <div class="pf-card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                            <h3>Formulir Penilaian Kinerja</h3>
+                            <button class="btn btn-outline" onclick="Perf.renderPenilaian($('#mainContent'))">← Kembali</button>
+                        </div>
+                        <div class="pf-card-body">
+                            <div class="pf-empty">Belum ada instrumen pertanyaan untuk target ini pada periode aktif.</div>
+                        </div>
+                    </div>
+                `);
+                return;
+            }
+
             this.renderFormPenilaian(target_id, nama, jenis_ptk, pt, q, a, lockedOrReadOnly, Boolean(res.data.is_locked));
+        }).fail(xhr => {
+            const msg = xhr.responseJSON?.message || 'Gagal memuat formulir penilaian dari server.';
+            $('#mainContent').html(`
+                <div class="pf-card">
+                    <div class="pf-card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                        <h3>Formulir Penilaian Kinerja</h3>
+                        <button class="btn btn-outline" onclick="Perf.renderPenilaian($('#mainContent'))">← Kembali</button>
+                    </div>
+                    <div class="pf-card-body">
+                        <div class="pf-empty" style="color:var(--danger)">${this.escapeHtml(msg)}</div>
+                    </div>
+                </div>
+            `);
         });
     },
 
@@ -1010,7 +1066,8 @@ const Perf = {
                 if (isLocked) return;
                 const target_id = $(this).data('target');
                 const instrumen_id = $(this).data('instrumen');
-                const nilai = parseFloat($(this).val()) || 0;
+                const rawVal = String($(this).val() ?? '').trim();
+                const nilai = rawVal === '' ? -1 : (parseFloat(rawVal) || 0);
                 
                 const $cell = $(this).closest('td');
                 const $indicator = $cell.find('.save-indicator');
@@ -1535,6 +1592,15 @@ const Perf = {
                         </div>
                     `);
                 }
+            }).fail(xhr => {
+                const msg = xhr.responseJSON?.message || 'Belum ada periode penilaian aktif.';
+                $c.find('.pf-stats-grid').html(`
+                    <div class="pf-stat-card" style="grid-column:1/-1; justify-content:center;">
+                        <div class="pf-stat-info" style="text-align:center;">
+                            <p style="margin:0; color:var(--text-muted);">${this.escapeHtml(msg)}</p>
+                        </div>
+                    </div>
+                `);
             });
         }
     },
@@ -3641,11 +3707,19 @@ const Perf = {
         let categories = Object.keys(instrumen);
         categories.forEach((kat, i) => {
             let sum = 0;
+            let enteredCount = 0;
+            let hasAngka = false;
             instrumen[kat].forEach(q => {
-                sum += (parseFloat(saved[q.id]) || 0);
+                const v = parseFloat(saved[q.id]) || 0;
+                if ((q.tipe_jawaban || 'angka') !== 'ya_tidak') hasAngka = true;
+                if (v > 0) {
+                    sum += v;
+                    enteredCount++;
+                }
             });
-            $('#skor_kat_' + i).text(sum);
-            totalAll += sum;
+            const katScore = hasAngka ? (enteredCount > 0 ? Math.round(sum / enteredCount) : 0) : Math.round(sum);
+            $('#skor_kat_' + i).text(katScore);
+            totalAll += katScore;
             katCount++;
         });
 

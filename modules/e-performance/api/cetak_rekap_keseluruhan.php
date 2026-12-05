@@ -39,7 +39,7 @@ if ($setting_kepsek) {
 }
 
 // 3. Get Manual Instruments
-$stmtManualInst = $db->prepare("SELECT id, kategori, bobot, skor_ya, target_dinilai, urutan FROM perf_instrumen WHERE periode_id = ? AND is_manual = 1 ORDER BY urutan ASC, id ASC");
+$stmtManualInst = $db->prepare("SELECT id, kategori, bobot, tipe_jawaban, skor_ya, target_dinilai, urutan FROM perf_instrumen WHERE periode_id = ? AND is_manual = 1 ORDER BY urutan ASC, id ASC");
 $stmtManualInst->execute([$periode_id]);
 $allManualInst = $stmtManualInst->fetchAll(PDO::FETCH_ASSOC);
 

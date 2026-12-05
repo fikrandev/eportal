@@ -31,7 +31,7 @@ if ($action === 'load') {
         $ptk = $stmtPtk->fetch(PDO::FETCH_ASSOC) ?: ['jenis_ptk' => '', 'jabatan' => '', 'mata_pelajaran' => ''];
 
         // Get manual instrumen
-        $stmtInst = db()->prepare("SELECT id, kategori, pertanyaan, bobot, skor_ya, target_dinilai, urutan FROM perf_instrumen WHERE periode_id = ? AND is_manual = 1 ORDER BY urutan ASC, id ASC");
+        $stmtInst = db()->prepare("SELECT id, kategori, pertanyaan, bobot, tipe_jawaban, skor_ya, target_dinilai, urutan FROM perf_instrumen WHERE periode_id = ? AND is_manual = 1 ORDER BY urutan ASC, id ASC");
         $stmtInst->execute([$periode_id]);
         $instrumenAll = $stmtInst->fetchAll(PDO::FETCH_ASSOC);
 

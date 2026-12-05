@@ -23,18 +23,39 @@ switch ($action) {
 
 function resolve_perf_ids($auth, $db) {
     $perf_user_id = $auth['user_id'];
-    $ptk_id = $auth['ptk_id'] ?? 0;
+    $ptk_id = (int)($auth['ptk_id'] ?? 0);
     
     if (isset($auth['type']) && $auth['type'] === 'eportal') {
-        $stmtPU = $db->prepare("SELECT id FROM perf_users WHERE username = ? LIMIT 1");
+        $stmtPU = $db->prepare("SELECT id, perf_ptk_id FROM perf_users WHERE username = ? AND status = 1 LIMIT 1");
         $stmtPU->execute([$auth['username']]);
         $perfUser = $stmtPU->fetch(PDO::FETCH_ASSOC);
-        if ($perfUser) $perf_user_id = $perfUser['id'];
+        if ($perfUser) {
+            $perf_user_id = (int)$perfUser['id'];
+            if ($ptk_id <= 0 && !empty($perfUser['perf_ptk_id'])) {
+                $ptk_id = (int)$perfUser['perf_ptk_id'];
+            }
+        }
         
-        $stmtFind = $db->prepare("SELECT id FROM perf_ptk WHERE niy = ? LIMIT 1");
+        $stmtFind = $db->prepare("SELECT id FROM perf_ptk WHERE status = 1 AND niy = ? LIMIT 1");
         $stmtFind->execute([$auth['username']]);
         $foundPtk = $stmtFind->fetch(PDO::FETCH_ASSOC);
-        if ($foundPtk) $ptk_id = $foundPtk['id'];
+        if (!$foundPtk && !empty($auth['nama_lengkap'])) {
+            $stmtFindName = $db->prepare("SELECT id FROM perf_ptk WHERE status = 1 AND LOWER(TRIM(nama)) = LOWER(TRIM(?)) LIMIT 1");
+            $stmtFindName->execute([$auth['nama_lengkap']]);
+            $foundPtk = $stmtFindName->fetch(PDO::FETCH_ASSOC);
+        }
+        if ($foundPtk) {
+            $ptk_id = (int)$foundPtk['id'];
+        }
+        if ($ptk_id <= 0 && ($auth['role'] ?? '') !== 'siswa') {
+            perfSyncPtkFromPortalMaster($db, false);
+            $stmtFind->execute([$auth['username']]);
+            $foundPtk = $stmtFind->fetch(PDO::FETCH_ASSOC);
+            if ($foundPtk) $ptk_id = (int)$foundPtk['id'];
+            $stmtPU->execute([$auth['username']]);
+            $perfUser = $stmtPU->fetch(PDO::FETCH_ASSOC);
+            if ($perfUser) $perf_user_id = (int)$perfUser['id'];
+        }
     } else {
         $ptk_id = $ptk_id ?: $perf_user_id;
     }
@@ -128,6 +149,7 @@ function check_periode_active($db, $strict = true, $requestedPeriodeId = 0) {
 }
 
 function listTarget() {
+    try {
     $auth = perf_auth_check();
     $db = db();
     
@@ -417,9 +439,13 @@ function listTarget() {
         'periode_status' => $periodeStatus,
         'is_locked' => ($periodeStatus === 'selesai')
     ]);
+    } catch (Throwable $e) {
+        json_response(500, false, 'Gagal memuat target penilaian: ' . $e->getMessage());
+    }
 }
 
 function getForm() {
+    try {
     $auth = perf_auth_check();
     $db = db();
     
@@ -519,6 +545,9 @@ function getForm() {
         'is_open' => $isOpen,
         'periode_status' => $periodeStatus
     ]);
+    } catch (Throwable $e) {
+        json_response(500, false, 'Gagal memuat formulir penilaian: ' . $e->getMessage());
+    }
 }
 
 function submitPenilaian() {

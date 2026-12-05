@@ -32,7 +32,7 @@ function scoreMeta($user)
         $kelas = $classes[0]['kelas'] ?? '';
     }
     if ($kelas === '' || !grad_is_grade12_class($kelas)) {
-        json_response(400, false, 'Belum ada kelas 12 yang bisa diakses.');
+        json_response(400, false, 'Belum ada kelas 12 aktif yang bisa diakses pada tahun ajaran aktif. Hubungi admin bila akses kelas wali perlu diperbarui.');
     }
     grad_require_class_access($user, $kelas);
 
@@ -195,10 +195,12 @@ function classesForUser($user)
     $params = [$yearId];
     $where = "academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') AND kelas <> '' AND {$grade12Sql}";
     if (empty($user['can_manage_graduation'])) {
-        $scoped = array_values(array_filter($user['scoped_classes'] ?? [], 'grad_is_grade12_class'));
+        $scoped = array_values(array_filter(array_map(function ($c) {
+            return strtolower(trim((string) $c));
+        }, $user['scoped_classes'] ?? []), 'grad_is_grade12_class'));
         if (empty($scoped)) return [];
         $placeholders = implode(',', array_fill(0, count($scoped), '?'));
-        $where .= " AND kelas IN ($placeholders)";
+        $where .= " AND LOWER(TRIM(kelas)) IN ($placeholders)";
         $params = array_merge($params, $scoped);
     }
 
@@ -211,7 +213,7 @@ function studentsForClass($yearId, $kelas)
 {
     if (!grad_is_grade12_class($kelas)) return [];
     $grade12Sql = grad_grade12_sql_condition();
-    $stmt = db()->prepare("SELECT id, nis, nisn, nama, kelas, rata_rata FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') AND kelas = ? AND {$grade12Sql} ORDER BY no_urut ASC, nama ASC");
+    $stmt = db()->prepare("SELECT id, nis, nisn, nama, kelas, rata_rata FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') AND LOWER(TRIM(kelas)) = LOWER(TRIM(?)) AND {$grade12Sql} ORDER BY no_urut ASC, nama ASC");
     $stmt->execute([$yearId, $kelas]);
     return $stmt->fetchAll();
 }
@@ -239,7 +241,7 @@ function scoresForClass($yearId, $kelas)
         SELECT sc.student_id, sc.subject_id, sc.nilai_akhir
         FROM grad_student_scores sc
         JOIN students s ON s.id = sc.student_id AND s.academic_year_id = sc.academic_year_id
-        WHERE sc.academic_year_id = ? AND {$activeStuSql} AND s.kelas = ? AND {$grade12Sql}
+        WHERE sc.academic_year_id = ? AND {$activeStuSql} AND LOWER(TRIM(s.kelas)) = LOWER(TRIM(?)) AND {$grade12Sql}
     ");
     $stmt->execute([$yearId, $kelas]);
     $map = [];

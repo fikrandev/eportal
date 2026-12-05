@@ -380,15 +380,36 @@ if (!function_exists('calculateManualGroups')) {
                 $batches[$clean_kat][$urutan] = [
                     'achieved_score' => 0.0,
                     'max_score' => 0.0,
+                    'entered_sum' => 0.0,
+                    'entered_count' => 0,
+                    'item_count' => 0,
+                    'has_angka' => false,
+                    'has_yatidak' => false,
+                    'has_exceeded_skor_ya' => false,
                     'max_id' => 0,
                     'urutan' => $urutan,
                 ];
             }
 
-            $score = isset($manualData[$inst['id']]) ? (float)$manualData[$inst['id']] : 0.0;
+            $score = $hasSavedVal ? (float)$manualData[$inst['id']] : 0.0;
             $skor_ya = (float)($inst['skor_ya'] > 0 ? $inst['skor_ya'] : 100);
+            $tipeJawaban = strtolower(trim((string)($inst['tipe_jawaban'] ?? 'angka')));
+
             $batches[$clean_kat][$urutan]['achieved_score'] += $score;
             $batches[$clean_kat][$urutan]['max_score'] += $skor_ya;
+            $batches[$clean_kat][$urutan]['item_count']++;
+            if ($hasSavedVal && $score > 0) {
+                $batches[$clean_kat][$urutan]['entered_sum'] += $score;
+                $batches[$clean_kat][$urutan]['entered_count']++;
+            }
+            if ($tipeJawaban === 'ya_tidak') {
+                $batches[$clean_kat][$urutan]['has_yatidak'] = true;
+            } else {
+                $batches[$clean_kat][$urutan]['has_angka'] = true;
+            }
+            if ($hasSavedVal && $score > $skor_ya) {
+                $batches[$clean_kat][$urutan]['has_exceeded_skor_ya'] = true;
+            }
             if ((int)$inst['id'] > $batches[$clean_kat][$urutan]['max_id']) {
                 $batches[$clean_kat][$urutan]['max_id'] = (int)$inst['id'];
             }
@@ -414,7 +435,26 @@ if (!function_exists('calculateManualGroups')) {
             });
             $chosen = $urutanGroups[0];
             $total_bobot = $bobot_map[$clean_kat] ?? 10;
-            $avg_score = $chosen['max_score'] > 0 ? ($chosen['achieved_score'] / $chosen['max_score']) * 100 : 0.0;
+
+            // Untuk soal angka (mis. Perangkat Mengajar skala 0-100) atau jika nilai melampaui skor_ya,
+            // hitung rerata dari nilai yang masuk (bukan dijumlahkan terhadap skor_ya).
+            // Untuk soal murni Ya/Tidak, gunakan rasio achieved_score / max_score * 100.
+            $useEnteredAverage = (
+                ($chosen['has_angka'] && !$chosen['has_yatidak'])
+                || $chosen['has_exceeded_skor_ya']
+                || ($clean_kat === 'Perangkat Mengajar' && $chosen['has_angka'])
+            );
+
+            if ($useEnteredAverage) {
+                $avg_score = $chosen['entered_count'] > 0
+                    ? ($chosen['entered_sum'] / $chosen['entered_count'])
+                    : 0.0;
+            } else {
+                $avg_score = $chosen['max_score'] > 0
+                    ? ($chosen['achieved_score'] / $chosen['max_score']) * 100
+                    : 0.0;
+            }
+            $avg_score = min(100.0, max(0.0, $avg_score));
             $group_nilai = round($avg_score * ($total_bobot / 100), 0);
 
             $grouped_manual[$clean_kat] = [

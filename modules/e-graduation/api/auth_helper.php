@@ -42,9 +42,9 @@ function grad_auth()
         $access = $stmt->fetchAll();
         if ($access) {
             $user['graduation_role'] = $access[0]['access_role'];
-            $user['scoped_classes'] = array_values(array_unique(array_map(function ($row) {
-                return $row['kelas'];
-            }, $access)));
+            $user['scoped_classes'] = array_values(array_unique(array_filter(array_map(function ($row) {
+                return trim((string) ($row['kelas'] ?? ''));
+            }, $access))));
         } else {
             json_response(403, false, 'Akses ditolak. Anda belum terdaftar dalam Akses Modul E-Graduation.');
         }
@@ -73,13 +73,20 @@ function grad_active_year_id()
 
 function grad_can_access_class($user, $kelas)
 {
-    if (!grad_is_grade12_class($kelas)) {
+    $kelasClean = trim((string) $kelas);
+    if (!grad_is_grade12_class($kelasClean)) {
         return false;
     }
     if (!empty($user['can_manage_graduation'])) {
         return true;
     }
-    return in_array($kelas, $user['scoped_classes'] ?? [], true);
+    $kelasLower = strtolower($kelasClean);
+    foreach (($user['scoped_classes'] ?? []) as $sc) {
+        if (strtolower(trim((string) $sc)) === $kelasLower) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function grad_require_class_access($user, $kelas)

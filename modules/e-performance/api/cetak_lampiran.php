@@ -137,7 +137,7 @@ $stmtManual->execute([$periode_id, $ptk_id]);
 $manualRow = $stmtManual->fetch(PDO::FETCH_ASSOC);
 $manualData = ($manualRow && $manualRow['data']) ? json_decode($manualRow['data'], true) : [];
 
-$stmtManualInst = $db->prepare("SELECT id, kategori, pertanyaan, bobot, skor_ya, target_dinilai, urutan FROM perf_instrumen WHERE periode_id = ? AND is_manual = 1 ORDER BY urutan ASC, id ASC");
+$stmtManualInst = $db->prepare("SELECT id, kategori, pertanyaan, bobot, tipe_jawaban, skor_ya, target_dinilai, urutan FROM perf_instrumen WHERE periode_id = ? AND is_manual = 1 ORDER BY urutan ASC, id ASC");
 $stmtManualInst->execute([$periode_id]);
 $allManualInstRaw = $stmtManualInst->fetchAll(PDO::FETCH_ASSOC);
 

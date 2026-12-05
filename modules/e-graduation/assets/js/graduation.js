@@ -1081,11 +1081,22 @@ const Graduation = {
     loadScores(kelas = '') {
         const selected = kelas || $('#scoreClass').val() || '';
         const query = selected ? `&kelas=${encodeURIComponent(selected)}` : '';
+        $('#scoreScrollControlContainer').empty();
+        $('#scoreTableWrapper').html('<div class="skeleton" style="height:320px"></div>');
         return this.api(`scores.php?action=meta${query}`).done(res => {
+            if (!res || !res.success || !res.data) {
+                const msg = (res && res.message) ? res.message : 'Data input nilai gagal dimuat.';
+                $('#scoreTableWrapper').html(`<div class="sp-empty"><h3>Gagal Memuat Data</h3><p>${this.escapeHtml(msg)}</p></div>`);
+                return;
+            }
             this.state.scoreMeta = res.data;
             this.renderScoreClassOptions(res.data.classes || [], res.data.kelas);
             this.renderScoreTable(res.data);
-        }).fail(xhr => this.showAjaxError(xhr));
+        }).fail(xhr => {
+            const msg = xhr.responseJSON?.message || 'Gagal memuat data input nilai.';
+            $('#scoreTableWrapper').html(`<div class="sp-empty"><h3>Data Nilai Tidak Tersedia</h3><p>${this.escapeHtml(msg)}</p></div>`);
+            this.showAjaxError(xhr);
+        });
     },
 
     renderScoreClassOptions(classes, current) {
@@ -1098,11 +1109,11 @@ const Graduation = {
         const students = data.students || [];
         const scores = data.scores || {};
         if (!subjects.length) {
-            $('#scoreTable').html('<div class="sp-empty"><h3>Belum Ada Mapel</h3><p>Tambahkan mata pelajaran untuk kelas ini terlebih dahulu.</p></div>');
+            $('#scoreTableWrapper').html('<div class="sp-empty"><h3>Belum Ada Mapel</h3><p>Tambahkan mata pelajaran untuk kelas ini pada tahun ajaran aktif terlebih dahulu.</p></div>');
             return;
         }
         if (!students.length) {
-            $('#scoreTable').html('<div class="sp-empty"><h3>Belum Ada Siswa</h3><p>Data siswa kelas ini masih kosong.</p></div>');
+            $('#scoreTableWrapper').html('<div class="sp-empty"><h3>Belum Ada Siswa</h3><p>Data siswa aktif kelas ini pada tahun ajaran aktif masih kosong.</p></div>');
             return;
         }
 
