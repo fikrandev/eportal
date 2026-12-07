@@ -397,12 +397,56 @@ function saveAbsensiGuru($user) {
             $stmt->execute($params);
         };
 
+        $guruCfg = eabsen_get_guru_time_settings();
+        $waktuTerlambatShort = substr($guruCfg['waktu_terlambat'], 0, 5);
+        $liveGuruLogs = eabsen_partition_daily_logs(
+            $tanggal,
+            $guruCfg['waktu_istirahat_mulai'],
+            $guruCfg['waktu_pulang_mulai'],
+            'guru'
+        );
+        $guruPinMap = [];
+        try {
+            $stmtPM = db()->query("SELECT user_id, TRIM(LEADING '0' FROM TRIM(mesin_pin)) AS clean_pin FROM absen_user_map");
+            while ($pm = $stmtPM->fetch(PDO::FETCH_ASSOC)) {
+                $cp = eabsen_clean_pin((string)($pm['clean_pin'] ?? ''));
+                if ($cp !== '') $guruPinMap[(int)$pm['user_id']] = $cp;
+            }
+        } catch (Exception $e) {}
+        $scheduledDaysMap = getGuruScheduledDaysMap();
+        $dayMap = [1 => 'Senin', 2 => 'Selasa', 3 => 'Rabu', 4 => 'Kamis', 5 => 'Jumat', 6 => 'Sabtu', 7 => 'Minggu'];
+        $hariIndo = $dayMap[(int)date('N', strtotime($tanggal))] ?? '';
+
+        $stmtDelManualGuru = db()->prepare("DELETE FROM acad_absensi_guru WHERE guru_id = ? AND tanggal = ? AND sesi = ?");
+
         foreach ($absensi as $a) {
             $guru_id = (int)$a['guru_id'];
-            $rawStatus = strtoupper(trim((string)($a['status'] ?? 'H')));
+            $rawStatus = strtoupper(trim((string)($a['status'] ?? 'A')));
             if ($rawStatus === 'D') $rawStatus = 'DNS';
-            $status = in_array($rawStatus, ['H','S','I','A','T','TA','DNS'], true) ? $rawStatus : 'H';
+            $status = in_array($rawStatus, ['H','S','I','A','T','TA','DNS'], true) ? $rawStatus : 'A';
             $keterangan = isset($a['keterangan']) ? trim($a['keterangan']) : '';
+
+            // Hitung status live mesin agar baris yang belum diubah admin tidak membekukan override manual pasif
+            $cleanPin = $guruPinMap[$guru_id] ?? '';
+            $log = ($cleanPin !== '' && isset($liveGuruLogs[$cleanPin])) ? $liveGuruLogs[$cleanPin] : null;
+            $isAutoTA = isset($scheduledDaysMap[$guru_id]) && is_array($scheduledDaysMap[$guru_id]) && !isset($scheduledDaysMap[$guru_id][$hariIndo]);
+            $calcMachineSt = $isAutoTA ? 'TA' : 'A';
+            if ($sesi === 'masuk') {
+                $jm = ($log && !empty($log['jam_masuk'])) ? $log['jam_masuk'] : null;
+                if ($jm !== null) {
+                    $calcMachineSt = (substr($jm, 0, 5) <= $waktuTerlambatShort) ? 'H' : 'T';
+                }
+            } elseif ($sesi === 'istirahat') {
+                if ($log && !empty($log['jam_istirahat'])) $calcMachineSt = 'H';
+            } elseif ($sesi === 'pulang') {
+                if ($log && !empty($log['jam_pulang'])) $calcMachineSt = 'H';
+            }
+
+            $isPassiveKet = ($keterangan === '' || eabsen_is_passive_machine_override($keterangan));
+            if ($status === $calcMachineSt && $isPassiveKet) {
+                $stmtDelManualGuru->execute([$guru_id, $tanggal, $sesi]);
+                continue;
+            }
 
             $executeRow($guru_id, $sesi, $status, $keterangan);
 

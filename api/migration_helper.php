@@ -241,7 +241,7 @@ function run_auto_migrations() {
     if ($ran) return;
     $ran = true;
 
-    $target_version = 38;
+    $target_version = 39;
     
     // 1. Get current version (default to 0 if not set or if table settings doesn't exist yet)
     $current_version = 0;
@@ -1880,6 +1880,93 @@ function run_auto_migrations() {
             }
         } catch (Exception $e) {
             error_log('Migration v38 error: ' . $e->getMessage());
+        }
+    }
+
+    // Version 39: Re-classify machines with LIKE (handles MesinGuru/mesin_siswa),
+    // clean orphaned jam_ke=0 manual Hadir twins, "via Fingerprint" passive rows,
+    // and KBM-polluted manual Hadir rows without valid student machine logs.
+    if ($current_version < 39) {
+        try {
+            if (mig_has_table($pdo, 'absen_mesin') && mig_has_column($pdo, 'absen_mesin', 'peruntukan')) {
+                $guruLike = "(LOWER(COALESCE(`nama_mesin`, '')) LIKE '%guru%' OR LOWER(COALESCE(`nama_mesin`, '')) LIKE '%ptk%' OR LOWER(COALESCE(`nama_mesin`, '')) LIKE '%pegawai%' OR LOWER(COALESCE(`nama_mesin`, '')) LIKE '%karyawan%' OR LOWER(COALESCE(`nama_mesin`, '')) LIKE '%staf%' OR LOWER(COALESCE(`nama_mesin`, '')) LIKE '%pendidik%')";
+                $siswaLike = "(LOWER(COALESCE(`nama_mesin`, '')) LIKE '%siswa%' OR LOWER(COALESCE(`nama_mesin`, '')) LIKE '%murid%' OR LOWER(COALESCE(`nama_mesin`, '')) LIKE '%pelajar%' OR LOWER(COALESCE(`nama_mesin`, '')) LIKE '%santri%')";
+                $pdo->exec("UPDATE `absen_mesin` SET `peruntukan` = 'guru' WHERE `peruntukan` = 'semua' AND {$guruLike} AND NOT {$siswaLike}");
+                $pdo->exec("UPDATE `absen_mesin` SET `peruntukan` = 'siswa' WHERE `peruntukan` = 'semua' AND {$siswaLike} AND NOT {$guruLike}");
+            }
+
+            if (mig_has_table($pdo, 'acad_absensi') && mig_has_table($pdo, 'students') && mig_has_table($pdo, 'absen_logs')) {
+                $hasPeruntukan = mig_has_table($pdo, 'absen_mesin') && mig_has_column($pdo, 'absen_mesin', 'peruntukan');
+                $peruntukanCond = $hasPeruntukan ? "AND (m.peruntukan IS NULL OR m.peruntukan IN ('semua', 'siswa'))" : "";
+                $sharedCond = $hasPeruntukan ? "(m.peruntukan IS NULL OR m.peruntukan = 'semua')" : "1=1";
+                $teacherExclude = mig_has_table($pdo, 'absen_user_map')
+                    ? "AND NOT ({$sharedCond} AND EXISTS (SELECT 1 FROM `absen_user_map` um WHERE um.mesin_pin IS NOT NULL AND TRIM(LEADING '0' FROM TRIM(um.mesin_pin)) COLLATE utf8mb4_unicode_ci = TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci))"
+                    : "";
+
+                $validStudentLogExists = "
+                    EXISTS (
+                        SELECT 1
+                        FROM `absen_logs` l
+                        LEFT JOIN `absen_mesin` m ON l.mesin_id = m.id
+                        WHERE s.nis IS NOT NULL
+                          AND TRIM(LEADING '0' FROM TRIM(s.nis)) <> ''
+                          AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                            = TRIM(LEADING '0' FROM TRIM(s.nis)) COLLATE utf8mb4_unicode_ci
+                          AND DATE(l.waktu_absen) = a.tanggal
+                          AND TIME(l.waktu_absen) > '00:00:00'
+                          {$peruntukanCond}
+                          {$teacherExclude}
+                    )
+                ";
+
+                // 1) Remove passively saved machine rows ("Fingerprint:..." or "... via Fingerprint") with no valid student log
+                $pdo->exec("
+                    DELETE a
+                    FROM `acad_absensi` a
+                    JOIN `students` s ON a.student_id = s.id
+                    WHERE (a.keterangan LIKE 'Fingerprint:%' OR a.keterangan LIKE '%via Fingerprint%' OR a.sumber = 'mesin' OR (a.jam_ke = 0 AND a.dicatat_oleh IS NULL))
+                      AND NOT {$validStudentLogExists}
+                ");
+
+                // 2) Tag polluted KBM journal rows (including jam_ke = 0 twins!) where status='H', empty keterangan,
+                //    KBM journal exists for that class/date, and student has NO valid student machine log
+                if (mig_has_table($pdo, 'acad_jurnal')) {
+                    $pdo->exec("
+                        UPDATE `acad_absensi` a
+                        JOIN `students` s ON a.student_id = s.id
+                        JOIN `acad_jurnal` aj
+                          ON aj.kelas_id = a.kelas_id
+                         AND aj.tanggal = a.tanggal
+                         AND aj.jenis_jurnal = 'kbm'
+                        SET a.sumber = 'jurnal'
+                        WHERE a.jam_ke IN (0, 1, 2, 3)
+                          AND (a.sumber IS NULL OR a.sumber = 'manual')
+                          AND a.status = 'H'
+                          AND COALESCE(TRIM(a.keterangan), '') = ''
+                          AND NOT {$validStudentLogExists}
+                    ");
+                }
+
+                // 3) Delete orphan jam_ke = 0 manual 'H' rows whose jam_ke = 1 twin is already tagged 'jurnal'
+                //    (left behind by v37 which only tagged jam_ke IN (1,2,3))
+                $pdo->exec("
+                    DELETE a
+                    FROM `acad_absensi` a
+                    JOIN `students` s ON a.student_id = s.id
+                    JOIN `acad_absensi` a1
+                      ON a1.student_id = a.student_id
+                     AND a1.tanggal = a.tanggal
+                     AND a1.jam_ke = 1
+                     AND a1.sumber = 'jurnal'
+                    WHERE a.jam_ke = 0
+                      AND (a.sumber IS NULL OR a.sumber = 'manual')
+                      AND a.status = 'H'
+                      AND COALESCE(TRIM(a.keterangan), '') = ''
+                      AND NOT {$validStudentLogExists}
+                ");
+            }
+        } catch (Exception $e) {
+            error_log('Migration v39 error: ' . $e->getMessage());
         }
     }
 

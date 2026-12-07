@@ -323,9 +323,11 @@ if ($action === 'generate') {
             $studentYearFilter = $activeYearId > 0 ? " AND s.academic_year_id = " . (int)$activeYearId : "";
             $stmtAbs = $pdo->prepare("
                 SELECT a.student_id, a.jam_ke, a.status, a.keterangan, a.dicatat_oleh, a.sumber,
+                       u.nama_lengkap AS dicatat_nama,
                        s.nama as nama_lengkap, s.nis as nik, s.kelas as jabatan
                 FROM acad_absensi a
                 JOIN students s ON a.student_id = s.id
+                LEFT JOIN users u ON a.dicatat_oleh = u.id
                 WHERE a.tanggal = ?
                   AND a.jam_ke IN (0, 1)
                   AND (a.sumber IS NULL OR a.sumber = 'manual')
@@ -360,7 +362,7 @@ if ($action === 'generate') {
                 $stmtAllS = $pdo->query($sqlAllStu);
                 $seenPins = [];
                 while ($stRow = $stmtAllS->fetch(PDO::FETCH_ASSOC)) {
-                    $cleanNis = ltrim(trim((string)$stRow['nis']), '0');
+                    $cleanNis = eabsen_clean_pin((string)$stRow['nis']);
                     if ($cleanNis === '' || isset($seenPins[$cleanNis])) continue;
                     $seenPins[$cleanNis] = true;
                     $sid = (int)$stRow['id'];
@@ -380,22 +382,32 @@ if ($action === 'generate') {
             }
 
             foreach ($absByStudent as $sr) {
-                $cleanNis = ltrim(trim((string)$sr['nik']), '0');
+                $cleanNis = eabsen_clean_pin((string)$sr['nik']);
                 $log = ($cleanNis !== '' && isset($siswaLogsByPin[$cleanNis])) ? $siswaLogsByPin[$cleanNis] : null;
                 $morningTap = ($log && !empty($log['jam_masuk'])) ? $log['jam_masuk'] : null;
                 $jm = $morningTap ? substr($morningTap, 0, 5) : '-';
                 $ji = ($log && !empty($log['jam_istirahat'])) ? substr($log['jam_istirahat'], 0, 5) : '-';
                 $jp = ($log && !empty($log['jam_pulang'])) ? substr($log['jam_pulang'], 0, 5) : '-';
+                $mesinNama = ($log && !empty($log['mesin_nama'])) ? (string)$log['mesin_nama'] : '';
+                $rawPin = ($log && !empty($log['raw_pin'])) ? (string)$log['raw_pin'] : '';
 
                 $rawSt = strtoupper(trim((string)($sr['status'] ?? '')));
                 $rawKet = trim((string)($sr['keterangan'] ?? ''));
+                $dicatatNama = trim((string)($sr['dicatat_nama'] ?? ''));
+                $sumberInfo = '';
                 if ($morningTap !== null) {
                     $calcCode = (substr($morningTap, 0, 5) <= $waktuTerlambatSiswaShort) ? 'H' : 'T';
                     if ($rawSt === '' || ($rawSt === 'H' && $calcCode === 'T') || ($rawSt === 'A' && $rawKet === '')) {
                         $rawSt = $calcCode;
+                        $sumberInfo = $mesinNama !== '' ? "Mesin: {$mesinNama} (PIN {$rawPin})" : 'Mesin Fingerprint';
+                    } else {
+                        $sumberInfo = $dicatatNama !== '' ? "Manual oleh {$dicatatNama}" : 'Input Manual';
                     }
                 } elseif ($rawSt === '') {
                     $rawSt = 'A';
+                    $sumberInfo = $mesinNama !== '' ? "Mesin: {$mesinNama} (PIN {$rawPin})" : 'Belum Scan Masuk';
+                } else {
+                    $sumberInfo = $dicatatNama !== '' ? "Manual oleh {$dicatatNama}" : 'Input Manual';
                 }
 
                 $siswaData[] = [
@@ -403,6 +415,7 @@ if ($action === 'generate') {
                     'nik' => $sr['nik'],
                     'jabatan' => $sr['jabatan'],
                     'status' => $statusLabelMap[$rawSt] ?? $rawSt,
+                    'sumber_info' => $sumberInfo,
                     'jam_masuk' => $jm,
                     'jam_istirahat' => $ji,
                     'jam_pulang' => $jp

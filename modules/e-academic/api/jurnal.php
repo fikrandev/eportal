@@ -737,28 +737,73 @@ function getStudentsByKelas($user) {
         }
         $students = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // Pre-fill default_status dari absensi gerbang (S/I/A) agar siswa tidak hadir tidak otomatis jadi Hadir di form jurnal
-        $gateAbsent = [];
+        // Pre-fill default_status dari absensi gerbang (manual S/I/A + live absen_logs siswa)
+        require_once __DIR__ . '/../../e-absen/api/absen_helper.php';
+        $siswaCfg = eabsen_get_siswa_time_settings();
+        $siswaLogsToday = [];
+        try {
+            $siswaLogsToday = eabsen_partition_daily_logs(
+                $tanggal,
+                $siswaCfg['waktu_istirahat_mulai'],
+                $siswaCfg['waktu_pulang_mulai'],
+                'siswa'
+            );
+        } catch (Exception $e) {}
+
+        $gateManual = [];
         try {
             $stmtG = db()->prepare("
-                SELECT student_id, status
+                SELECT student_id, status, keterangan
                 FROM acad_absensi
                 WHERE kelas_id = ? AND tanggal = ? AND jam_ke IN (0, 1)
-                  AND (sumber IS NULL OR sumber <> 'jurnal')
-                  AND status IN ('S', 'I', 'A')
+                  AND (sumber IS NULL OR sumber = 'manual')
+                  AND dicatat_oleh IS NOT NULL
                 ORDER BY jam_ke DESC, id DESC
             ");
             $stmtG->execute([$kelas_id, $tanggal]);
             while ($gr = $stmtG->fetch(PDO::FETCH_ASSOC)) {
+                if (eabsen_is_passive_machine_override($gr['keterangan'] ?? '')) continue;
                 $sid = (int)$gr['student_id'];
-                if (!isset($gateAbsent[$sid])) {
-                    $gateAbsent[$sid] = $gr['status'];
+                if (!isset($gateManual[$sid])) {
+                    $gateManual[$sid] = [
+                        'status' => $gr['status'],
+                        'keterangan' => trim((string)($gr['keterangan'] ?? ''))
+                    ];
                 }
             }
         } catch (Exception $e) {}
 
+        $anyMachineLogInClass = false;
+        foreach ($students as $stCheck) {
+            $cn = eabsen_clean_pin((string)($stCheck['nis'] ?? ''));
+            if ($cn !== '' && !empty($siswaLogsToday[$cn]['jam_masuk'])) {
+                $anyMachineLogInClass = true;
+                break;
+            }
+        }
+
         foreach ($students as &$s) {
-            $s['default_status'] = $gateAbsent[(int)$s['id']] ?? 'H';
+            $sid = (int)$s['id'];
+            $cleanNis = eabsen_clean_pin((string)($s['nis'] ?? ''));
+            $jamMasuk = ($cleanNis !== '' && !empty($siswaLogsToday[$cleanNis]['jam_masuk']))
+                ? substr($siswaLogsToday[$cleanNis]['jam_masuk'], 0, 5)
+                : null;
+            $s['jam_masuk'] = $jamMasuk;
+
+            $man = $gateManual[$sid] ?? null;
+            if ($man && in_array($man['status'], ['S', 'I', 'A'], true)) {
+                if ($man['status'] === 'A' && $man['keterangan'] === '' && $jamMasuk !== null) {
+                    $s['default_status'] = 'H';
+                } else {
+                    $s['default_status'] = $man['status'];
+                }
+            } elseif ($jamMasuk !== null) {
+                $s['default_status'] = 'H';
+            } elseif ($anyMachineLogInClass) {
+                $s['default_status'] = 'A';
+            } else {
+                $s['default_status'] = 'H';
+            }
         }
         unset($s);
 

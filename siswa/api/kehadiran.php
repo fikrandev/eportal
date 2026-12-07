@@ -23,9 +23,9 @@ if ($action === 'rekap') {
     $waktu_pulang_mulai = $siswaCfg['waktu_pulang_mulai'];
     $waktu_pulang = $siswaCfg['waktu_pulang'];
 
-    // Convert NIS to clean machine PIN (tanpa leading zero) — tolak NIS kosong/0
+    // Convert NIS to clean machine PIN (tanpa leading zero) — tolak NIS kosong/0/non-angka seperti '-'
     $rawNis = trim((string) ($siswa['nis'] ?? ''));
-    $pin = ltrim($rawNis, '0');
+    $pin = eabsen_clean_pin($rawNis);
     $hasValidNis = ($pin !== '');
 
     $logs = [];

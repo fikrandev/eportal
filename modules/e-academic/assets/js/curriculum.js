@@ -3457,12 +3457,16 @@ const Curriculum = {
                     }
                 }
 
+                const sumberBadge = s.sumber_info
+                    ? `<div style="font-size:0.72rem; margin-top:4px; color:${s.is_manual ? '#9a3412' : '#475569'};">${s.is_manual ? '✏️ ' : '📡 '}${this.escapeHtml(s.sumber_info)}</div>`
+                    : '';
+
                 return `
                 <tr class="fade-in">
                     <td style="text-align:center;">${idx + 1}</td>
                     <td>${this.escapeHtml(s.nis)}</td>
                     <td><strong>${this.escapeHtml(s.nama)}</strong></td>
-                    <td>${scanBadge}</td>
+                    <td>${scanBadge}${sumberBadge}</td>
                     <td>
                         <div class="absensi-radio-group">
                             <label class="absensi-radio ${currentStatus === 'H' ? 'active-h' : ''}"><input type="radio" name="abs_${s.student_id}" value="H" ${currentStatus === 'H' ? 'checked' : ''}> Hadir</label>
@@ -3488,7 +3492,7 @@ const Curriculum = {
                         <button class="btn-acad btn-acad-outline btn-acad-sm" onclick="Curriculum.setAllAbsensiStatus('A')" style="font-size:0.8rem; border-color:#EF4444; color:#DC2626;">
                             ❌ Set Semua Alpha
                         </button>
-                        <button class="btn-acad btn-acad-outline btn-acad-sm" onclick="Curriculum.loadAbsensiTable(true)" style="font-size:0.8rem;">
+                        <button class="btn-acad btn-acad-outline btn-acad-sm" onclick="Curriculum.resetManualAbsensiToMachine()" style="font-size:0.8rem;">
                             🔄 Reset Sesuai Mesin
                         </button>
                     </div>
@@ -3512,6 +3516,38 @@ const Curriculum = {
                 const val = $(this).val();
                 $(this).parent().addClass(`active-${val.toLowerCase()}`);
             });
+        });
+    },
+
+    resetManualAbsensiToMachine() {
+        const tanggal = $('#absensiTanggal').val();
+        const kelas_id = $('#absensiKelas').val();
+        const sesi = this.state.absensiSesi || 1;
+        if (!kelas_id) {
+            EModal.toast({ type: 'warning', title: 'Perhatian', message: 'Pilih kelas terlebih dahulu.' });
+            return;
+        }
+        const sesiLabels = { 1: 'Masuk', 2: 'Istirahat', 3: 'Pulang' };
+        const labelSesi = sesiLabels[sesi] || 'Harian';
+        EModal.confirm({
+            title: 'Reset Sesuai Data Mesin',
+            message: `Hapus semua input manual absensi <strong>${labelSesi}</strong> pada tanggal <strong>${tanggal}</strong> untuk kelas ini agar 100% mengikuti data mesin fingerprint live?`,
+            type: 'warning',
+            confirmText: 'Ya, Reset ke Mesin',
+            onConfirm: () => {
+                this.api('absensi.php?action=reset_manual', {
+                    method: 'POST',
+                    data: { tanggal, kelas_id: parseInt(kelas_id), jam_ke: sesi }
+                }).done(res => {
+                    EModal.toast({ type: 'success', title: 'Berhasil', message: res.message || 'Data absensi direset mengikuti mesin.' });
+                    this.loadAbsensiTable(false);
+                    if ($('#rekapAbsensiTableWrapper').children().length) {
+                        this.loadAbsensiRekapTable();
+                    }
+                }).fail(xhr => {
+                    EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal mereset data manual.' });
+                });
+            }
         });
     },
 

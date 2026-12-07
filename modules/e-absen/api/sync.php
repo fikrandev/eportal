@@ -248,6 +248,97 @@ if ($action === 'pull') {
     } catch (PDOException $e) {
         json_response(500, false, 'Database error: ' . $e->getMessage());
     }
+} else if ($action === 'delete_log') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        json_response(405, false, 'Method not allowed.');
+    }
+    $input = get_input();
+    $logId = isset($input['id']) ? (int)$input['id'] : 0;
+    if ($logId <= 0) {
+        json_response(400, false, 'ID log tidak valid.');
+    }
+
+    try {
+        $pdo = db();
+        $stmtGet = $pdo->prepare("SELECT id, mesin_id, mesin_pin, waktu_absen FROM absen_logs WHERE id = ? LIMIT 1");
+        $stmtGet->execute([$logId]);
+        $logRow = $stmtGet->fetch(PDO::FETCH_ASSOC);
+        if (!$logRow) {
+            json_response(404, false, 'Data log tidak ditemukan.');
+        }
+
+        $cleanPin = eabsen_clean_pin((string)$logRow['mesin_pin']);
+        $tanggal = substr((string)$logRow['waktu_absen'], 0, 10);
+
+        $pdo->beginTransaction();
+        $pdo->prepare("DELETE FROM absen_logs WHERE id = ?")->execute([$logId]);
+
+        if ($cleanPin !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) {
+            // 1) Sinkronkan ulang acad_absensi siswa bila tidak ada lagi tap pagi valid di tanggal tersebut
+            $siswaCfg = eabsen_get_siswa_time_settings();
+            $remainingSiswa = eabsen_partition_daily_logs(
+                $tanggal,
+                $siswaCfg['waktu_istirahat_mulai'],
+                $siswaCfg['waktu_pulang_mulai'],
+                'siswa'
+            );
+            $hasRemainingStudentMorning = isset($remainingSiswa[$cleanPin]) && !empty($remainingSiswa[$cleanPin]['jam_masuk']);
+            if (!$hasRemainingStudentMorning) {
+                $stmtCleanStu = $pdo->prepare("
+                    DELETE a
+                    FROM acad_absensi a
+                    JOIN students s ON a.student_id = s.id
+                    WHERE a.tanggal = ?
+                      AND a.jam_ke IN (0, 1)
+                      AND TRIM(LEADING '0' FROM TRIM(s.nis)) COLLATE utf8mb4_unicode_ci = ?
+                      AND (
+                          a.sumber = 'mesin'
+                          OR (a.jam_ke = 0 AND a.dicatat_oleh IS NULL)
+                          OR a.keterangan LIKE 'Fingerprint:%'
+                          OR a.keterangan LIKE '%via Fingerprint%'
+                      )
+                ");
+                $stmtCleanStu->execute([$tanggal, $cleanPin]);
+            }
+
+            // 2) Sinkronkan ulang absen_rekap guru bila PIN dipetakan ke pegawai
+            $guruCfg = eabsen_get_guru_time_settings();
+            $remainingGuru = eabsen_partition_daily_logs(
+                $tanggal,
+                $guruCfg['waktu_istirahat_mulai'],
+                $guruCfg['waktu_pulang_mulai'],
+                'guru'
+            );
+            $stmtGuruMap = $pdo->prepare("SELECT user_id FROM absen_user_map WHERE TRIM(LEADING '0' FROM TRIM(mesin_pin)) = ?");
+            $stmtGuruMap->execute([$cleanPin]);
+            $guruIds = $stmtGuruMap->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($guruIds as $gid) {
+                $gid = (int)$gid;
+                if ($gid <= 0) continue;
+                $remG = $remainingGuru[$cleanPin] ?? null;
+                $remMasuk = ($remG && !empty($remG['jam_masuk'])) ? $remG['jam_masuk'] : null;
+                $remPulang = ($remG && !empty($remG['jam_pulang'])) ? $remG['jam_pulang'] : null;
+                if ($remMasuk === null && $remPulang === null) {
+                    $pdo->prepare("DELETE FROM absen_rekap WHERE user_id = ? AND tanggal = ? AND status NOT IN ('Izin', 'Sakit')")
+                        ->execute([$gid, $tanggal]);
+                } else {
+                    $batasShort = substr($guruCfg['waktu_terlambat'], 0, 5);
+                    $newSt = ($remMasuk !== null && substr($remMasuk, 0, 5) > $batasShort) ? 'Terlambat' : 'Hadir';
+                    $pdo->prepare("
+                        UPDATE absen_rekap
+                        SET jam_masuk = ?, jam_pulang = ?, status = IF(status IN ('Izin', 'Sakit'), status, ?)
+                        WHERE user_id = ? AND tanggal = ?
+                    ")->execute([$remMasuk, $remPulang, $newSt, $gid, $tanggal]);
+                }
+            }
+        }
+
+        $pdo->commit();
+        json_response(200, true, 'Log absen berhasil dihapus dan data kehadiran disinkronkan ulang.');
+    } catch (PDOException $e) {
+        if (db()->inTransaction()) db()->rollBack();
+        json_response(500, false, 'Database error: ' . $e->getMessage());
+    }
 } else {
     json_response(400, false, 'Action tidak valid.');
 }

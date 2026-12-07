@@ -121,24 +121,43 @@ function eabsen_has_peruntukan_column(): bool {
 }
 
 /**
+ * Clean a fingerprint PIN / student NIS by trimming whitespace and leading zeros.
+ * Rejects empty strings, zero-only values, and non-numeric placeholders like '-' or 'N/A'.
+ */
+function eabsen_clean_pin(?string $raw): string {
+    $s = trim((string)$raw);
+    if ($s === '' || !preg_match('/\d/', $s)) {
+        return '';
+    }
+    $clean = ltrim($s, '0');
+    return ($clean !== '' && preg_match('/\d/', $clean)) ? $clean : '';
+}
+
+/**
  * Detect whether a saved manual row is actually a passively saved machine snapshot
- * (e.g. "Fingerprint: 06:12:00") rather than a deliberate manual override.
+ * (e.g. "Fingerprint: 06:12:00", "Hadir via Fingerprint", "Terlambat via Fingerprint")
+ * rather than a deliberate manual override.
  */
 function eabsen_is_passive_machine_override(?string $keterangan): bool {
     $ket = trim((string)$keterangan);
-    return $ket !== '' && stripos($ket, 'Fingerprint:') === 0;
+    if ($ket === '') {
+        return false;
+    }
+    return stripos($ket, 'Fingerprint:') === 0
+        || stripos($ket, 'via Fingerprint') !== false;
 }
 
 /**
  * Infer machine role ('guru' | 'siswa' | 'semua') from machine name when peruntukan is still 'semua'.
+ * Uses substring matching so names like "MesinGuru", "mesin_siswa", or "AbsenSiswa1" are also matched.
  */
 function eabsen_infer_peruntukan_from_name(?string $namaMesin): string {
     $name = strtolower(trim((string)$namaMesin));
     if ($name === '') {
         return 'semua';
     }
-    $hasGuru = (bool)preg_match('/\b(guru|ptk|pegawai|karyawan|staf|staff|pendidik|tu)\b/', $name);
-    $hasSiswa = (bool)preg_match('/\b(siswa|murid|pelajar|santri|peserta\s*didik)\b/', $name);
+    $hasGuru = (bool)preg_match('/(guru|ptk|pegawai|karyawan|staf|staff|pendidik)/', $name);
+    $hasSiswa = (bool)preg_match('/(siswa|murid|pelajar|santri|peserta\s*didik)/', $name);
     if ($hasGuru && !$hasSiswa) {
         return 'guru';
     }
@@ -150,13 +169,14 @@ function eabsen_infer_peruntukan_from_name(?string $namaMesin): string {
 
 /**
  * SQL expression for effective machine peruntukan ('guru' | 'siswa' | 'semua'),
- * falling back to nama_mesin keywords when peruntukan is still 'semua'.
+ * falling back to nama_mesin keywords (pure LIKE, compatible with all MySQL/MariaDB versions)
+ * when peruntukan is still 'semua'.
  */
 function eabsen_effective_peruntukan_sql(string $mesinAlias = 'm'): string {
     $hasPeruntukan = eabsen_has_peruntukan_column();
     $nameLower = "LOWER(COALESCE({$mesinAlias}.nama_mesin, ''))";
-    $guruNameCond = "({$nameLower} REGEXP '(^|[^a-z])(guru|ptk|pegawai|karyawan|staf|staff|pendidik)([^a-z]|$)')";
-    $siswaNameCond = "({$nameLower} REGEXP '(^|[^a-z])(siswa|murid|pelajar|santri)([^a-z]|$)')";
+    $guruNameCond = "({$nameLower} LIKE '%guru%' OR {$nameLower} LIKE '%ptk%' OR {$nameLower} LIKE '%pegawai%' OR {$nameLower} LIKE '%karyawan%' OR {$nameLower} LIKE '%staf%' OR {$nameLower} LIKE '%pendidik%')";
+    $siswaNameCond = "({$nameLower} LIKE '%siswa%' OR {$nameLower} LIKE '%murid%' OR {$nameLower} LIKE '%pelajar%' OR {$nameLower} LIKE '%santri%')";
     $inferredCase = "CASE WHEN {$guruNameCond} AND NOT {$siswaNameCond} THEN 'guru' WHEN {$siswaNameCond} AND NOT {$guruNameCond} THEN 'siswa' ELSE 'semua' END";
 
     if (!$hasPeruntukan) {
@@ -229,32 +249,18 @@ function eabsen_shared_collision_where(string $role, string $logAlias = 'l', str
     $stuYearCond = $activeYearId > 0 ? " AND st.academic_year_id = " . $activeYearId : "";
 
     if ($role === 'siswa') {
+        // On shared ('semua') machines, ALWAYS exclude any PIN mapped in absen_user_map
+        // (including inactive staff whose fingerprint may still exist on the machine)
+        // so teacher/staff taps can NEVER mark an absent student as present.
         return "
             AND NOT (
                 {$sharedCond}
                 AND EXISTS (
                     SELECT 1
                     FROM absen_user_map um
-                    JOIN users uu ON um.user_id = uu.id
-                    WHERE uu.status = 1
+                    WHERE um.mesin_pin IS NOT NULL
                       AND TRIM(LEADING '0' FROM TRIM(um.mesin_pin)) COLLATE utf8mb4_unicode_ci
                         = TRIM(LEADING '0' FROM TRIM({$logAlias}.mesin_pin)) COLLATE utf8mb4_unicode_ci
-                )
-                AND NOT (
-                    EXISTS (
-                        SELECT 1
-                        FROM students st
-                        WHERE st.status = 1
-                          AND (st.status_siswa = 'Aktif' OR st.status_siswa IS NULL OR st.status_siswa = ''){$stuYearCond}
-                          AND TRIM(st.nis) COLLATE utf8mb4_unicode_ci = TRIM({$logAlias}.mesin_pin) COLLATE utf8mb4_unicode_ci
-                    )
-                    AND NOT EXISTS (
-                        SELECT 1
-                        FROM absen_user_map um2
-                        JOIN users uu2 ON um2.user_id = uu2.id
-                        WHERE uu2.status = 1
-                          AND TRIM(um2.mesin_pin) COLLATE utf8mb4_unicode_ci = TRIM({$logAlias}.mesin_pin) COLLATE utf8mb4_unicode_ci
-                    )
                 )
             )
         ";
@@ -288,29 +294,46 @@ function eabsen_shared_collision_where(string $role, string $logAlias = 'l', str
 /**
  * Return map of cleaned PINs currently mapped to active staff/teachers in absen_user_map.
  */
-function eabsen_get_mapped_guru_clean_pins(bool $refresh = false): array {
-    static $cache = null;
-    if ($cache !== null && !$refresh) {
-        return $cache;
+function eabsen_get_mapped_guru_clean_pins(bool $refresh = false, bool $includeInactive = false): array {
+    static $cacheActive = null;
+    static $cacheAll = null;
+    if ($includeInactive && $cacheAll !== null && !$refresh) {
+        return $cacheAll;
     }
-    $cache = [];
+    if (!$includeInactive && $cacheActive !== null && !$refresh) {
+        return $cacheActive;
+    }
+    $result = [];
     try {
-        $stmt = db()->query("
-            SELECT TRIM(LEADING '0' FROM m.mesin_pin) AS clean_pin, m.user_id
-            FROM absen_user_map m
-            JOIN users u ON m.user_id = u.id
-            WHERE u.status = 1
-              AND m.mesin_pin IS NOT NULL
-              AND TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) <> ''
-        ");
+        $sql = $includeInactive
+            ? "
+                SELECT TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) AS clean_pin, m.user_id
+                FROM absen_user_map m
+                WHERE m.mesin_pin IS NOT NULL
+                  AND TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) <> ''
+            "
+            : "
+                SELECT TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) AS clean_pin, m.user_id
+                FROM absen_user_map m
+                JOIN users u ON m.user_id = u.id
+                WHERE u.status = 1
+                  AND m.mesin_pin IS NOT NULL
+                  AND TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) <> ''
+            ";
+        $stmt = db()->query($sql);
         while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-            $k = (string)$row['clean_pin'];
+            $k = eabsen_clean_pin((string)$row['clean_pin']);
             if ($k !== '') {
-                $cache[$k] = (int)$row['user_id'];
+                $result[$k] = (int)$row['user_id'];
             }
         }
     } catch (Exception $e) {}
-    return $cache;
+    if ($includeInactive) {
+        $cacheAll = $result;
+    } else {
+        $cacheActive = $result;
+    }
+    return $result;
 }
 
 /**
@@ -318,7 +341,7 @@ function eabsen_get_mapped_guru_clean_pins(bool $refresh = false): array {
  * Prioritizes active academic year, respects machine peruntukan, and prevents teacher PIN collisions.
  */
 function eabsen_find_active_student_by_pin(string $pin, int $activeYearId = 0, ?int $mesinId = null): ?array {
-    $cleanPin = ltrim(trim($pin), '0');
+    $cleanPin = eabsen_clean_pin($pin);
     if ($cleanPin === '') {
         return null;
     }
@@ -328,10 +351,10 @@ function eabsen_find_active_student_by_pin(string $pin, int $activeYearId = 0, ?
         return null;
     }
 
-    // On shared ('semua') machines, if this PIN is explicitly mapped to an active teacher/staff,
-    // never let teacher taps cross-contaminate student attendance.
+    // On shared ('semua') machines, if this PIN is mapped to any teacher/staff in absen_user_map,
+    // never let teacher/staff taps cross-contaminate student attendance.
     if ($peruntukan !== 'siswa') {
-        $guruPins = eabsen_get_mapped_guru_clean_pins();
+        $guruPins = eabsen_get_mapped_guru_clean_pins(false, true);
         if (isset($guruPins[$cleanPin])) {
             return null;
         }
@@ -474,7 +497,9 @@ function eabsen_partition_daily_logs(
                COUNT(*) AS tap_count,
                MIN(CASE WHEN TIME(l.waktu_absen) < ? THEN TIME(l.waktu_absen) END) AS jam_masuk,
                MIN(CASE WHEN TIME(l.waktu_absen) >= ? AND TIME(l.waktu_absen) < ? THEN TIME(l.waktu_absen) END) AS jam_istirahat,
-               MAX(CASE WHEN TIME(l.waktu_absen) >= ? THEN TIME(l.waktu_absen) END) AS jam_pulang
+               MAX(CASE WHEN TIME(l.waktu_absen) >= ? THEN TIME(l.waktu_absen) END) AS jam_pulang,
+               GROUP_CONCAT(DISTINCT COALESCE(NULLIF(TRIM(m.nama_mesin), ''), CONCAT('Mesin #', l.mesin_id)) ORDER BY m.id SEPARATOR ', ') AS mesin_nama,
+               MIN(TRIM(l.mesin_pin)) AS raw_pin
         FROM absen_logs l
         LEFT JOIN absen_mesin m ON l.mesin_id = m.id
         WHERE DATE(l.waktu_absen) = ?

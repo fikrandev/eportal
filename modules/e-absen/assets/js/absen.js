@@ -960,30 +960,81 @@ const Absen = {
                 return;
             }
             
-            const stateLabels = {0: 'Check-In', 1: 'Check-Out', 2: 'Break-Out', 3: 'Break-In', 4: 'OT-In', 5: 'OT-Out'};
-            const typeLabels = {0: 'Password', 1: 'Fingerprint', 2: 'Card', 3: 'Face'};
+            const stateLabels = {
+                0: 'Check-In',
+                1: 'Check-Out',
+                2: 'Break-Out',
+                3: 'Break-In',
+                4: 'OT-In',
+                5: 'OT-Out',
+                127: 'Normal (Auto)',
+                255: 'Normal (Auto)'
+            };
+            const typeLabels = {
+                0: 'Password',
+                1: 'Fingerprint',
+                2: 'Card',
+                3: 'Password',
+                4: 'Card',
+                15: 'Face',
+                16: 'Face',
+                25: 'Palm'
+            };
             
-            const rows = data.map(l => `
+            const rows = data.map(l => {
+                const stCode = parseInt(l.status_absen, 10);
+                const stLabel = stateLabels[stCode] || String(l.status_absen);
+                const stBadgeClass = stCode === 0
+                    ? 'badge-success'
+                    : ((stCode === 127 || stCode === 255) ? 'badge-info' : 'badge-warning');
+                const vLabel = typeLabels[parseInt(l.verify_type, 10)] || String(l.verify_type);
+                const safeNama = this.escapeHtml(l.nama_pegawai || '(Belum di-mapping)');
+                const safeWaktu = this.escapeHtml(l.waktu_absen);
+                return `
                 <tr>
-                    <td>${this.escapeHtml(l.waktu_absen)}</td>
+                    <td>${safeWaktu}</td>
                     <td><strong>${this.escapeHtml(l.jam_datang || '-')}</strong></td>
                     <td><strong>${this.escapeHtml(l.jam_pulang || '-')}</strong></td>
                     <td>${this.escapeHtml(l.mesin_pin)}</td>
-                    <td><strong>${this.escapeHtml(l.nama_pegawai || '(Belum di-mapping)')}</strong><br><small class="text-muted">${this.escapeHtml(l.info_peran || '-')}</small></td>
-                    <td><span class="badge ${l.status_absen == 0 ? 'badge-success' : 'badge-warning'}">${stateLabels[l.status_absen] || l.status_absen}</span></td>
-                    <td>${typeLabels[l.verify_type] || l.verify_type}</td>
+                    <td><strong>${safeNama}</strong><br><small class="text-muted">${this.escapeHtml(l.info_peran || '-')}</small></td>
+                    <td><span class="badge ${stBadgeClass}">${this.escapeHtml(stLabel)}</span></td>
+                    <td>${this.escapeHtml(vLabel)}</td>
                     <td>${this.escapeHtml(l.nama_mesin)}</td>
+                    <td style="text-align:right;">
+                        <button class="btn btn-outline" style="padding:4px 8px; font-size:12px; color:#dc2626; border-color:#fecaca;" onclick="Absen.deleteLog(${parseInt(l.id, 10)}, '${safeNama.replace(/'/g, '&#39;')}', '${safeWaktu.replace(/'/g, '&#39;')}')">Hapus</button>
+                    </td>
                 </tr>
-            `).join('');
+            `;
+            }).join('');
             
             $('#logTableWrapper').html(`
                 <div class="data-table-wrapper">
                     <table class="data-table">
-                        <thead><tr><th>Waktu Tap</th><th>Jam Datang</th><th>Jam Pulang</th><th>PIN Mesin</th><th>Nama (Mapping)</th><th>Status Mesin</th><th>Metode</th><th>Nama Mesin</th></tr></thead>
+                        <thead><tr><th>Waktu Tap</th><th>Jam Datang</th><th>Jam Pulang</th><th>PIN Mesin</th><th>Nama (Mapping)</th><th>Status Mesin</th><th>Metode</th><th>Nama Mesin</th><th style="text-align:right;">Aksi</th></tr></thead>
                         <tbody>${rows}</tbody>
                     </table>
                 </div>
             `);
+        });
+    },
+
+    deleteLog(id, nama, waktu) {
+        if (!id) return;
+        EModal.confirm({
+            title: 'Hapus Log Absen Salah',
+            message: `Yakin ingin menghapus log milik <strong>${nama}</strong> pada <strong>${waktu}</strong>?<br><small style="color:#64748b;">Gunakan fitur ini jika mesin salah mengenali wajah/PIN. Data kehadiran di E-Absen, E-Academic & Portal Siswa akan langsung disinkronkan ulang.</small>`,
+            type: 'danger',
+            confirmText: 'Ya, Hapus Log',
+            onConfirm: () => {
+                this.api('sync.php?action=delete_log', { method: 'POST', data: { id } }).done(res => {
+                    EModal.closeAll();
+                    EModal.toast({ type: 'success', title: 'Terhapus', message: res.message || 'Log berhasil dihapus.' });
+                    this.loadLogs();
+                }).fail(xhr => {
+                    EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal menghapus log.' });
+                });
+                return false;
+            }
         });
     },
 
@@ -1135,7 +1186,10 @@ const Absen = {
                             <td>${idx + 1}</td>
                             <td><strong>${this.escapeHtml(r.nama_lengkap)}</strong><br><small class="text-muted">NIS: ${this.escapeHtml(r.nik)}</small></td>
                             <td>${this.escapeHtml(r.jabatan)}</td>
-                            <td><span class="badge ${badgeMap[r.status] || 'badge-info'}">${this.escapeHtml(r.status)}</span></td>
+                            <td>
+                                <span class="badge ${badgeMap[r.status] || 'badge-info'}">${this.escapeHtml(r.status)}</span>
+                                ${r.sumber_info ? `<div style="font-size:0.72rem; color:#64748b; margin-top:3px;">${this.escapeHtml(r.sumber_info)}</div>` : ''}
+                            </td>
                             <td><strong>${this.escapeHtml(r.jam_masuk || '-')}</strong></td>
                             <td>${this.escapeHtml(r.jam_istirahat || '-')}</td>
                             <td><strong>${this.escapeHtml(r.jam_pulang || '-')}</strong></td>

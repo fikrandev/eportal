@@ -22,6 +22,9 @@ if (!defined('ACAD_LIB_ONLY')) {
         case 'save':
             saveAbsensi($user);
             break;
+        case 'reset_manual':
+            resetManualAbsensi($user);
+            break;
         case 'students':
             getStudentsByKelas($user);
             break;
@@ -80,14 +83,16 @@ function listAbsensi($user) {
         }
         $students = $stmtS->fetchAll();
 
-        // Get existing manual absensi from acad_absensi
-        $yearFilterSql = $year_id > 0 ? " AND (academic_year_id = ? OR academic_year_id IS NULL)" : "";
+        // Get existing manual absensi from acad_absensi (beserta nama pencatat agar sumber data transparan)
+        $yearFilterSql = $year_id > 0 ? " AND (a.academic_year_id = ? OR a.academic_year_id IS NULL)" : "";
         $stmtA = db()->prepare("
-            SELECT student_id, jam_ke, status, keterangan, dicatat_oleh, sumber
-            FROM acad_absensi 
-            WHERE tanggal = ? AND kelas_id = ? AND (jam_ke = ? " . ($jam_ke == 1 ? "OR jam_ke = 0" : "") . ")
-              AND (sumber IS NULL OR sumber <> 'jurnal'){$yearFilterSql}
-            ORDER BY jam_ke DESC, id DESC
+            SELECT a.student_id, a.jam_ke, a.status, a.keterangan, a.dicatat_oleh, a.sumber,
+                   u.nama_lengkap AS dicatat_nama
+            FROM acad_absensi a
+            LEFT JOIN users u ON a.dicatat_oleh = u.id
+            WHERE a.tanggal = ? AND a.kelas_id = ? AND (a.jam_ke = ? " . ($jam_ke == 1 ? "OR a.jam_ke = 0" : "") . ")
+              AND (a.sumber IS NULL OR a.sumber <> 'jurnal'){$yearFilterSql}
+            ORDER BY a.jam_ke DESC, a.id DESC
         ");
         $paramsA = [$tanggal, $kelas_id, $jam_ke];
         if ($year_id > 0) $paramsA[] = $year_id;
@@ -139,11 +144,13 @@ function listAbsensi($user) {
         // Merge student list with E-Absen log and manual override based on active session (jam_ke)
         $result = [];
         foreach ($students as $s) {
-            $cleanNis = ltrim(trim((string)($s['nis'] ?? '')), '0');
+            $cleanNis = eabsen_clean_pin((string)($s['nis'] ?? ''));
             $log = ($cleanNis !== '' && isset($eAbsenLogs[$cleanNis])) ? $eAbsenLogs[$cleanNis] : null;
             $jamMasuk = ($log && !empty($log['jam_masuk'])) ? $log['jam_masuk'] : null;
             $jamIstirahat = ($log && !empty($log['jam_istirahat'])) ? $log['jam_istirahat'] : null;
             $jamPulang = ($log && !empty($log['jam_pulang'])) ? $log['jam_pulang'] : null;
+            $mesinNama = ($log && !empty($log['mesin_nama'])) ? (string)$log['mesin_nama'] : '';
+            $rawPin = ($log && !empty($log['raw_pin'])) ? (string)$log['raw_pin'] : '';
 
             $calculatedStatus = 'A'; // Default jika belum scan adalah Alpha
             $scanInfo = 'Belum Scan Mesin';
@@ -187,25 +194,37 @@ function listAbsensi($user) {
             // Manual override takes precedence if recorded in acad_absensi for this session
             // Jika sesi 2/3 belum ada manual override dan tidak ada scan mesin, warisi S / I / A dari sesi masuk
             $inherited = ($jam_ke > 1 && !isset($existingManual[$s['id']]) && $jamScanSesi === null && isset($sesi1SakitIzin[$s['id']])) ? $sesi1SakitIzin[$s['id']] : null;
+            $isManualOverride = false;
+            $sumberInfo = '';
             if (isset($existingManual[$s['id']])) {
                 $manRow = $existingManual[$s['id']];
                 $manKet = trim((string)($manRow['keterangan'] ?? ''));
+                $pencatat = trim((string)($manRow['dicatat_nama'] ?? ''));
                 // Jika manual tercatat Alpha kosong (hasil auto-save sebelum siswa scan) namun kini ada tap mesin live,
                 // prioritaskan hasil scan mesin live agar kehadiran tidak tertutupi Alpha pasif.
                 if ($jamScanSesi !== null && $manRow['status'] === 'A' && $manKet === '') {
                     $finalStatus = $calculatedStatus;
                     $keterangan = "Fingerprint: $jamScanSesi";
+                    $sumberInfo = $mesinNama !== '' ? "Mesin: {$mesinNama} (PIN {$rawPin})" : 'Mesin Fingerprint';
                 } elseif ($jam_ke == 1 && $calculatedStatus === 'T' && $manRow['status'] === 'H') {
                     // Jika sesi 1 dan hasil scan fingerprint menunjukkan Terlambat, selaraskan ke Terlambat ('T')
                     $finalStatus = 'T';
                     $keterangan = $manRow['keterangan'];
+                    $sumberInfo = $mesinNama !== '' ? "Mesin: {$mesinNama} (PIN {$rawPin})" : 'Mesin Fingerprint';
                 } else {
                     $finalStatus = $manRow['status'];
                     $keterangan = $manRow['keterangan'];
+                    $isManualOverride = true;
+                    $sumberInfo = $pencatat !== '' ? "Manual oleh {$pencatat}" : 'Input Manual';
                 }
             } else {
                 $finalStatus = $inherited ? $inherited['status'] : $calculatedStatus;
                 $keterangan = $inherited ? $inherited['keterangan'] : ($jamScanSesi !== null ? "Fingerprint: $jamScanSesi" : '');
+                if ($inherited) {
+                    $sumberInfo = 'Warisan Sesi Masuk';
+                } elseif ($jamScanSesi !== null) {
+                    $sumberInfo = $mesinNama !== '' ? "Mesin: {$mesinNama} (PIN {$rawPin})" : 'Mesin Fingerprint';
+                }
             }
 
             $result[] = [
@@ -217,6 +236,8 @@ function listAbsensi($user) {
                 'jam_istirahat' => $jamIstirahat,
                 'jam_pulang' => $jamPulang,
                 'scan_info' => $scanInfo,
+                'sumber_info' => $sumberInfo,
+                'is_manual' => $isManualOverride,
                 'status' => $finalStatus,
                 'keterangan' => $keterangan
             ];
@@ -279,12 +300,67 @@ function saveAbsensi($user) {
         $sesiText = $sesiLabels[$jam_ke] ?? 'Harian';
         $notifyStudents = [];
 
+        // Siapkan data log mesin live hari ini agar baris yang memang mengikuti mesin TIDAK dibekukan sebagai override manual
+        $siswaCfg = eabsen_get_siswa_time_settings();
+        $waktuTerlambatShort = substr($siswaCfg['waktu_terlambat'], 0, 5);
+        $liveLogsByPin = eabsen_partition_daily_logs(
+            $tanggal,
+            $siswaCfg['waktu_istirahat_mulai'],
+            $siswaCfg['waktu_pulang_mulai'],
+            'siswa'
+        );
+
+        $studentIdsInput = array_values(array_unique(array_filter(array_map(static function ($row) {
+            return (int)($row['student_id'] ?? 0);
+        }, $absensi))));
+        $nisByStudentId = [];
+        if (!empty($studentIdsInput)) {
+            $phIds = implode(',', array_fill(0, count($studentIdsInput), '?'));
+            $stmtNis = db()->prepare("SELECT id, nis FROM students WHERE id IN ({$phIds})");
+            $stmtNis->execute($studentIdsInput);
+            while ($nr = $stmtNis->fetch(PDO::FETCH_ASSOC)) {
+                $nisByStudentId[(int)$nr['id']] = eabsen_clean_pin((string)($nr['nis'] ?? ''));
+            }
+        }
+
+        $stmtDelManual = db()->prepare("
+            DELETE FROM acad_absensi
+            WHERE student_id = ? AND kelas_id = ? AND tanggal = ? AND jam_ke = ?
+              AND (sumber IS NULL OR sumber = 'manual')
+        ");
+
         foreach ($absensi as $a) {
             $student_id = (int)$a['student_id'];
-            $rawStatus = strtoupper(trim((string)($a['status'] ?? 'H')));
+            $rawStatus = strtoupper(trim((string)($a['status'] ?? 'A')));
             if ($rawStatus === 'D') $rawStatus = 'DNS';
-            $status = in_array($rawStatus, ['H','S','I','A','T','TA','DNS'], true) ? $rawStatus : 'H';
+            $status = in_array($rawStatus, ['H','S','I','A','T','TA','DNS'], true) ? $rawStatus : 'A';
             $keterangan = isset($a['keterangan']) ? trim($a['keterangan']) : '';
+
+            // Hitung status asli dari mesin fingerprint untuk sesi ini
+            $cleanNis = $nisByStudentId[$student_id] ?? '';
+            $log = ($cleanNis !== '' && isset($liveLogsByPin[$cleanNis])) ? $liveLogsByPin[$cleanNis] : null;
+            $calcMachineSt = 'A';
+            if ($jam_ke == 1) {
+                $jm = ($log && !empty($log['jam_masuk'])) ? $log['jam_masuk'] : null;
+                if ($jm !== null) {
+                    $calcMachineSt = (substr($jm, 0, 5) <= $waktuTerlambatShort) ? 'H' : 'T';
+                }
+            } elseif ($jam_ke == 2) {
+                if ($log && !empty($log['jam_istirahat'])) $calcMachineSt = 'H';
+            } elseif ($jam_ke == 3) {
+                if ($log && !empty($log['jam_pulang'])) $calcMachineSt = 'H';
+            }
+
+            // Jika status sama persis dengan hasil mesin & keterangan kosong/snapshot pasif mesin,
+            // hapus override manual lama agar siswa tetap 100% mengikuti data live mesin (tidak membekukan status pasif!)
+            $isPassiveKet = ($keterangan === '' || eabsen_is_passive_machine_override($keterangan));
+            if ($status === $calcMachineSt && $isPassiveKet) {
+                $stmtDelManual->execute([$student_id, $kelas_id, $tanggal, $jam_ke]);
+                if ($jam_ke == 1) {
+                    $stmtDelManual->execute([$student_id, $kelas_id, $tanggal, 0]);
+                }
+                continue;
+            }
 
             // Cek status lama untuk mencegah pengiriman pesan berulang
             $stmtCek = db()->prepare("SELECT status FROM acad_absensi WHERE student_id = ? AND kelas_id = ? AND tanggal = ? AND jam_ke = ?");
@@ -347,6 +423,41 @@ function saveAbsensi($user) {
         json_response(200, true, "Absensi {$sesiText} berhasil disimpan.");
     } catch (PDOException $e) {
         db()->rollBack();
+        json_response(500, false, 'Server error: ' . $e->getMessage());
+    }
+}
+
+/**
+ * Hapus override manual absensi siswa untuk kelas, tanggal, dan sesi tertentu agar 100% mengikuti data mesin live.
+ */
+function resetManualAbsensi($user) {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+    $input = get_input();
+    $tanggal = isset($input['tanggal']) ? trim((string)$input['tanggal']) : date('Y-m-d');
+    $kelas_id = isset($input['kelas_id']) ? (int)$input['kelas_id'] : 0;
+    $jam_ke = isset($input['jam_ke']) ? (int)$input['jam_ke'] : 1;
+    if ($kelas_id <= 0) json_response(400, false, 'Kelas wajib dipilih.');
+    if ($jam_ke <= 0) $jam_ke = 1;
+
+    try {
+        if ($jam_ke === 1) {
+            $stmt = db()->prepare("
+                DELETE FROM acad_absensi
+                WHERE kelas_id = ? AND tanggal = ? AND jam_ke IN (0, 1)
+                  AND (sumber IS NULL OR sumber <> 'jurnal')
+            ");
+            $stmt->execute([$kelas_id, $tanggal]);
+        } else {
+            $stmt = db()->prepare("
+                DELETE FROM acad_absensi
+                WHERE kelas_id = ? AND tanggal = ? AND jam_ke = ?
+                  AND (sumber IS NULL OR sumber <> 'jurnal')
+            ");
+            $stmt->execute([$kelas_id, $tanggal, $jam_ke]);
+        }
+        $deleted = $stmt->rowCount();
+        json_response(200, true, "Override manual dibersihkan ({$deleted} baris). Absensi kini 100% mengikuti data mesin.");
+    } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
     }
 }

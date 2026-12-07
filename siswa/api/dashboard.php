@@ -13,7 +13,7 @@ $monthEnd = date('Y-m-t', strtotime($monthStart));
 
 $studentId = (int)$siswa['id'];
 $studentNis = trim((string)($siswa['nis'] ?? ''));
-$cleanPin = ltrim($studentNis, '0');
+$cleanPin = eabsen_clean_pin($studentNis);
 $hasValidNis = ($cleanPin !== '');
 
 try {
