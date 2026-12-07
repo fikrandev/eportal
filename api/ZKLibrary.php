@@ -124,7 +124,9 @@ class ZKLibrary {
                     $timeDec = hexdec(bin2hex(strrev($timeData)));
                     $time = $this->decodeTime($timeDec);
                 } else {
-                    $time = date('Y-m-d H:i:s');
+                    // Jangan pernah memalsukan waktu tap dengan waktu server saat paket korup/terpotong
+                    $offset += 40;
+                    continue;
                 }
                 
                 $status = ord(substr($bytes, $offset + 30, 1));

@@ -210,6 +210,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isCdata) {
         $lines = explode("\n", $body);
         $insertedCount = 0;
         $parseErrors = 0;
+        $validLineCount = 0;
+        $latestTapEpoch = null;
+        $lastMesinId = $mesin ? (int)$mesin['id'] : 0;
         
         $waTemplateStmt = db()->query("SELECT setting_value FROM settings WHERE setting_key = 'wa_message_template'");
         $waTemplate = $waTemplateStmt->fetchColumn();
@@ -248,6 +251,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isCdata) {
                     $parseErrors++;
                     continue;
                 }
+
+                $validLineCount++;
+                $tapEpoch = strtotime($timestamp);
+                if ($tapEpoch !== false && ($latestTapEpoch === null || $tapEpoch > $latestTapEpoch)) {
+                    $latestTapEpoch = $tapEpoch;
+                }
                 
                 try {
                     $stmtInsert = db()->prepare("
@@ -283,6 +292,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isCdata) {
                 } catch (PDOException $e) {
                     // Skip errors per row
                 }
+            }
+        }
+
+        // Deteksi selisih jam mesin (clock drift) pada push realtime (1-5 baris, dalam rentang +/- 2 jam server WIB)
+        if ($lastMesinId > 0 && $insertedCount > 0 && $validLineCount >= 1 && $validLineCount <= 5 && $latestTapEpoch !== null) {
+            $driftSec = $latestTapEpoch - time();
+            if (abs($driftSec) <= 7200) {
+                try {
+                    $hasDriftCol = !empty(db()->query("SHOW COLUMNS FROM absen_mesin LIKE 'clock_drift_sec'")->fetchAll());
+                    if ($hasDriftCol) {
+                        db()->prepare("UPDATE absen_mesin SET clock_drift_sec = ?, clock_checked_at = NOW() WHERE id = ?")
+                            ->execute([$driftSec, $lastMesinId]);
+                    }
+                } catch (Exception $ex) {}
             }
         }
     }

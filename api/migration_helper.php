@@ -241,7 +241,7 @@ function run_auto_migrations() {
     if ($ran) return;
     $ran = true;
 
-    $target_version = 37;
+    $target_version = 38;
     
     // 1. Get current version (default to 0 if not set or if table settings doesn't exist yet)
     $current_version = 0;
@@ -1775,6 +1775,111 @@ function run_auto_migrations() {
             }
         } catch (Exception $e) {
             error_log('Migration v37 error: ' . $e->getMessage());
+        }
+    }
+
+    // Version 38: Add clock drift monitoring on absen_mesin, auto-classify peruntukan by machine name,
+    // and clean stale false-present rows in absen_rekap / acad_absensi / acad_absensi_guru.
+    if ($current_version < 38) {
+        try {
+            if (mig_has_table($pdo, 'absen_mesin')) {
+                if (!mig_has_column($pdo, 'absen_mesin', 'clock_drift_sec')) {
+                    $pdo->exec("ALTER TABLE `absen_mesin` ADD COLUMN `clock_drift_sec` INT DEFAULT NULL AFTER `last_sync`");
+                }
+                if (!mig_has_column($pdo, 'absen_mesin', 'clock_checked_at')) {
+                    $pdo->exec("ALTER TABLE `absen_mesin` ADD COLUMN `clock_checked_at` DATETIME DEFAULT NULL AFTER `clock_drift_sec`");
+                }
+                if (mig_has_column($pdo, 'absen_mesin', 'peruntukan')) {
+                    $pdo->exec("
+                        UPDATE `absen_mesin`
+                        SET `peruntukan` = 'guru'
+                        WHERE `peruntukan` = 'semua'
+                          AND LOWER(COALESCE(`nama_mesin`, '')) REGEXP '(^|[^a-z])(guru|ptk|pegawai|karyawan|staf|staff|pendidik)([^a-z]|$)'
+                          AND NOT (LOWER(COALESCE(`nama_mesin`, '')) REGEXP '(^|[^a-z])(siswa|murid|pelajar|santri)([^a-z]|$)')
+                    ");
+                    $pdo->exec("
+                        UPDATE `absen_mesin`
+                        SET `peruntukan` = 'siswa'
+                        WHERE `peruntukan` = 'semua'
+                          AND LOWER(COALESCE(`nama_mesin`, '')) REGEXP '(^|[^a-z])(siswa|murid|pelajar|santri)([^a-z]|$)'
+                          AND NOT (LOWER(COALESCE(`nama_mesin`, '')) REGEXP '(^|[^a-z])(guru|ptk|pegawai|karyawan|staf|staff|pendidik)([^a-z]|$)')
+                    ");
+                }
+            }
+
+            // Clean stale absen_rekap rows marked Hadir/Terlambat with no genuine matching guru machine log
+            if (mig_has_table($pdo, 'absen_rekap') && mig_has_table($pdo, 'absen_logs') && mig_has_table($pdo, 'absen_user_map')) {
+                $peruntukanCond = (mig_has_table($pdo, 'absen_mesin') && mig_has_column($pdo, 'absen_mesin', 'peruntukan'))
+                    ? "AND (m.peruntukan IS NULL OR m.peruntukan IN ('semua', 'guru'))"
+                    : "";
+                $pdo->exec("
+                    DELETE r
+                    FROM `absen_rekap` r
+                    LEFT JOIN `absen_user_map` um ON r.user_id = um.user_id
+                    WHERE r.status IN ('Hadir', 'Terlambat')
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM `absen_logs` l
+                          LEFT JOIN `absen_mesin` m ON l.mesin_id = m.id
+                          WHERE um.mesin_pin IS NOT NULL
+                            AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                              = TRIM(LEADING '0' FROM TRIM(um.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                            AND DATE(l.waktu_absen) = r.tanggal
+                            AND TIME(l.waktu_absen) > '00:00:00'
+                            {$peruntukanCond}
+                      )
+                ");
+            }
+
+            // Clean passively saved "Fingerprint: ..." rows in acad_absensi_guru that have no matching guru machine log
+            if (mig_has_table($pdo, 'acad_absensi_guru') && mig_has_table($pdo, 'absen_logs') && mig_has_table($pdo, 'absen_user_map')) {
+                $peruntukanCond = (mig_has_table($pdo, 'absen_mesin') && mig_has_column($pdo, 'absen_mesin', 'peruntukan'))
+                    ? "AND (m.peruntukan IS NULL OR m.peruntukan IN ('semua', 'guru'))"
+                    : "";
+                $pdo->exec("
+                    DELETE ag
+                    FROM `acad_absensi_guru` ag
+                    LEFT JOIN `absen_user_map` um ON ag.guru_id = um.user_id
+                    WHERE ag.keterangan LIKE 'Fingerprint:%'
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM `absen_logs` l
+                          LEFT JOIN `absen_mesin` m ON l.mesin_id = m.id
+                          WHERE um.mesin_pin IS NOT NULL
+                            AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                              = TRIM(LEADING '0' FROM TRIM(um.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                            AND DATE(l.waktu_absen) = ag.tanggal
+                            AND TIME(l.waktu_absen) > '00:00:00'
+                            {$peruntukanCond}
+                      )
+                ");
+            }
+
+            // Clean passively saved "Fingerprint: ..." rows in acad_absensi that have no matching student machine log
+            if (mig_has_table($pdo, 'acad_absensi') && mig_has_table($pdo, 'absen_logs') && mig_has_table($pdo, 'students')) {
+                $peruntukanCond = (mig_has_table($pdo, 'absen_mesin') && mig_has_column($pdo, 'absen_mesin', 'peruntukan'))
+                    ? "AND (m.peruntukan IS NULL OR m.peruntukan IN ('semua', 'siswa'))"
+                    : "";
+                $pdo->exec("
+                    DELETE a
+                    FROM `acad_absensi` a
+                    JOIN `students` s ON a.student_id = s.id
+                    WHERE a.keterangan LIKE 'Fingerprint:%'
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM `absen_logs` l
+                          LEFT JOIN `absen_mesin` m ON l.mesin_id = m.id
+                          WHERE s.nis IS NOT NULL
+                            AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                              = TRIM(LEADING '0' FROM TRIM(s.nis)) COLLATE utf8mb4_unicode_ci
+                            AND DATE(l.waktu_absen) = a.tanggal
+                            AND TIME(l.waktu_absen) > '00:00:00'
+                            {$peruntukanCond}
+                      )
+                ");
+            }
+        } catch (Exception $e) {
+            error_log('Migration v38 error: ' . $e->getMessage());
         }
     }
 

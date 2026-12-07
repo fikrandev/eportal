@@ -28,7 +28,7 @@ try {
     $calParams = $hasValidNis ? [$studentId, $studentNis, $month, $year] : [$studentId, $month, $year];
 
     $stmtCal = db()->prepare("
-        SELECT tanggal, status, jam_ke, dicatat_oleh, sumber
+        SELECT tanggal, status, keterangan, jam_ke, dicatat_oleh, sumber
         FROM acad_absensi 
         WHERE {$stuWhere}
         AND MONTH(tanggal) = ? AND YEAR(tanggal) = ?
@@ -38,9 +38,14 @@ try {
         ORDER BY jam_ke DESC, id DESC
     ");
     $stmtCal->execute($calParams);
+    $manualKetByDate = [];
     foreach ($stmtCal->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        if (eabsen_is_passive_machine_override($row['keterangan'] ?? '')) {
+            continue;
+        }
         if (!isset($calendar_data[$row['tanggal']])) {
             $calendar_data[$row['tanggal']] = $row['status'];
+            $manualKetByDate[$row['tanggal']] = trim((string)($row['keterangan'] ?? ''));
         }
     }
     
@@ -60,6 +65,8 @@ try {
                 if (empty($lRow['jam_masuk'])) continue;
                 $calcSt = (substr($lRow['jam_masuk'], 0, 5) > $waktuTerlambatShort) ? 'T' : 'H';
                 if (!isset($calendar_data[$tgl])) {
+                    $calendar_data[$tgl] = $calcSt;
+                } elseif ($calendar_data[$tgl] === 'A' && ($manualKetByDate[$tgl] ?? '') === '') {
                     $calendar_data[$tgl] = $calcSt;
                 } elseif ($calendar_data[$tgl] === 'H' && $calcSt === 'T') {
                     $calendar_data[$tgl] = 'T';

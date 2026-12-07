@@ -850,43 +850,35 @@ function webpush_send_attendance_reminder_for_portal(
     $skipped = 0;
 
     if ($skipAlreadyScanned && in_array($reminderKey, ['masuk', 'istirahat', 'pulang'], true)) {
+        require_once __DIR__ . '/../modules/e-absen/api/absen_helper.php';
         if ($portal === 'guru' || $portal === 'eportal') {
-            $waktuIstirahat = get_setting('waktu_istirahat_guru_mulai', '10:00:00') ?: '10:00:00';
-            if (strlen($waktuIstirahat) === 5) $waktuIstirahat .= ':00';
-            $waktuPulang = get_setting('waktu_pulang_guru', '12:45:00') ?: '12:45:00';
-            if (strlen($waktuPulang) === 5) $waktuPulang .= ':00';
+            $guruCfg = eabsen_get_guru_time_settings();
 
-            $stmtMap = $pdo->query("SELECT user_id, TRIM(LEADING '0' FROM mesin_pin) as clean_pin FROM absen_user_map");
+            $stmtMap = $pdo->query("SELECT user_id, TRIM(LEADING '0' FROM TRIM(mesin_pin)) as clean_pin FROM absen_user_map");
             $userToPin = [];
             while ($m = $stmtMap->fetch(PDO::FETCH_ASSOC)) {
-                $userToPin[(int)$m['user_id']] = (string)$m['clean_pin'];
+                $cp = (string)($m['clean_pin'] ?? '');
+                if ($cp !== '') $userToPin[(int)$m['user_id']] = $cp;
             }
 
-            $stmtLogs = $pdo->prepare("
-                SELECT TRIM(LEADING '0' FROM mesin_pin) as clean_pin,
-                       MIN(TIME(waktu_absen)) as min_t,
-                       MIN(CASE WHEN TIME(waktu_absen) >= ? AND TIME(waktu_absen) < ? THEN TIME(waktu_absen) END) as ist_t,
-                       MAX(TIME(waktu_absen)) as max_t
-                FROM absen_logs
-                WHERE DATE(waktu_absen) = ?
-                GROUP BY TRIM(LEADING '0' FROM mesin_pin)
-            ");
-            $stmtLogs->execute([$waktuIstirahat, $waktuPulang, $tanggal]);
-            $logByPin = [];
-            while ($l = $stmtLogs->fetch(PDO::FETCH_ASSOC)) {
-                $logByPin[(string)$l['clean_pin']] = $l;
-            }
+            $logByPin = eabsen_partition_daily_logs(
+                $tanggal,
+                $guruCfg['waktu_istirahat_mulai'],
+                $guruCfg['waktu_pulang_mulai'],
+                'guru'
+            );
 
-            // Also check manual teacher status (H/S/I/TA/DNS) for active session or inherited from masuk
+            // Also check manual teacher status (H/T/S/I/TA/DNS) for active session or inherited from masuk
             $manualGuru = [];
             try {
                 $stmtMG = $pdo->prepare("
                     SELECT DISTINCT guru_id
                     FROM acad_absensi_guru
                     WHERE tanggal = ?
+                      AND (keterangan IS NULL OR keterangan NOT LIKE 'Fingerprint:%')
                       AND (
-                          (sesi = ? AND status IN ('H','S','I','TA','DNS'))
-                          OR (sesi = 'masuk' AND status IN ('S','I','TA','DNS'))
+                          (sesi = ? AND status IN ('H','T','S','I','TA','DNS','D'))
+                          OR (sesi = 'masuk' AND status IN ('S','I','TA','DNS','D'))
                       )
                 ");
                 $stmtMG->execute([$tanggal, $reminderKey]);
@@ -904,11 +896,11 @@ function webpush_send_attendance_reminder_for_portal(
                         $alreadyDone = true;
                     } elseif (isset($userToPin[$uid], $logByPin[$userToPin[$uid]])) {
                         $rowLog = $logByPin[$userToPin[$uid]];
-                        if ($reminderKey === 'masuk' && !empty($rowLog['min_t'])) {
+                        if ($reminderKey === 'masuk' && !empty($rowLog['jam_masuk'])) {
                             $alreadyDone = true;
-                        } elseif ($reminderKey === 'istirahat' && !empty($rowLog['ist_t'])) {
+                        } elseif ($reminderKey === 'istirahat' && !empty($rowLog['jam_istirahat'])) {
                             $alreadyDone = true;
-                        } elseif ($reminderKey === 'pulang' && !empty($rowLog['max_t']) && $rowLog['max_t'] >= $waktuPulang) {
+                        } elseif ($reminderKey === 'pulang' && !empty($rowLog['jam_pulang'])) {
                             $alreadyDone = true;
                         }
                     }
@@ -920,30 +912,21 @@ function webpush_send_attendance_reminder_for_portal(
                 }
             }
         } elseif ($portal === 'siswa' && in_array($reminderKey, ['masuk', 'pulang'], true)) {
-            $waktuPulangSiswa = get_setting('waktu_pulang_siswa_mulai', '') ?: (get_setting('waktu_pulang_siswa', '14:45:00') ?: '14:45:00');
-            if (strlen($waktuPulangSiswa) === 5) $waktuPulangSiswa .= ':00';
-
-            $stmtLogs = $pdo->prepare("
-                SELECT TRIM(LEADING '0' FROM mesin_pin) as clean_pin,
-                       MIN(TIME(waktu_absen)) as min_t,
-                       MAX(TIME(waktu_absen)) as max_t
-                FROM absen_logs
-                WHERE DATE(waktu_absen) = ?
-                GROUP BY TRIM(LEADING '0' FROM mesin_pin)
-            ");
-            $stmtLogs->execute([$tanggal]);
-            $logByPin = [];
-            while ($l = $stmtLogs->fetch(PDO::FETCH_ASSOC)) {
-                $logByPin[(string)$l['clean_pin']] = $l;
-            }
+            $siswaCfg = eabsen_get_siswa_time_settings();
+            $logByPin = eabsen_partition_daily_logs(
+                $tanggal,
+                $siswaCfg['waktu_istirahat_mulai'],
+                $siswaCfg['waktu_pulang_mulai'],
+                'siswa'
+            );
 
             $activeYear = get_active_academic_year();
             $activeYearId = (int)($activeYear['id'] ?? 0);
             if ($activeYearId > 0) {
-                $stmtStu = $pdo->prepare("SELECT id, TRIM(LEADING '0' FROM nis) as clean_nis FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
+                $stmtStu = $pdo->prepare("SELECT id, TRIM(LEADING '0' FROM TRIM(nis)) as clean_nis FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
                 $stmtStu->execute([$activeYearId]);
             } else {
-                $stmtStu = $pdo->query("SELECT id, TRIM(LEADING '0' FROM nis) as clean_nis FROM students WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
+                $stmtStu = $pdo->query("SELECT id, TRIM(LEADING '0' FROM TRIM(nis)) as clean_nis FROM students WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')");
             }
             $stuToPin = [];
             while ($st = $stmtStu->fetch(PDO::FETCH_ASSOC)) {
@@ -960,9 +943,9 @@ function webpush_send_attendance_reminder_for_portal(
                 $alreadyDone = false;
                 if ($sid > 0 && isset($stuToPin[$sid], $logByPin[$stuToPin[$sid]])) {
                     $rowLog = $logByPin[$stuToPin[$sid]];
-                    if ($reminderKey === 'masuk' && !empty($rowLog['min_t'])) {
+                    if ($reminderKey === 'masuk' && !empty($rowLog['jam_masuk'])) {
                         $alreadyDone = true;
-                    } elseif ($reminderKey === 'pulang' && !empty($rowLog['max_t']) && $rowLog['max_t'] >= $waktuPulangSiswa) {
+                    } elseif ($reminderKey === 'pulang' && !empty($rowLog['jam_pulang'])) {
                         $alreadyDone = true;
                     }
                 }

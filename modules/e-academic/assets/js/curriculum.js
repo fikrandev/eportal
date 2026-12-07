@@ -20,6 +20,15 @@ const Curriculum = {
     baseUrl: window.CURRICULUM_CONFIG ? window.CURRICULUM_CONFIG.baseUrl : '/',
     moduleUrl: window.CURRICULUM_CONFIG ? window.CURRICULUM_CONFIG.moduleUrl : 'modules/e-academic/',
 
+    getLocalDateStr(offsetDays = 0) {
+        const d = new Date();
+        if (offsetDays) d.setDate(d.getDate() + offsetDays);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+    },
+
     /**
      * Initialization
      */
@@ -395,7 +404,7 @@ const Curriculum = {
     },
 
     syncRealtimeJurnal(silent = true) {
-        const tanggal = $('#jurnalTanggal').val() || new Date().toISOString().split('T')[0];
+        const tanggal = $('#jurnalTanggal').val() || Curriculum.getLocalDateStr();
         this.api(`jurnal.php?action=list&tanggal=${tanggal}`).done(res => {
             if (!res.success) return;
             const data = res.data || [];
@@ -412,7 +421,7 @@ const Curriculum = {
 
     syncRealtimeAbsensi(silent = true) {
         if (!$('#absensiTableWrapper').length) return;
-        const tanggal = $('#absensiTanggal').val() || new Date().toISOString().split('T')[0];
+        const tanggal = $('#absensiTanggal').val() || Curriculum.getLocalDateStr();
         const kelasId = $('#absensiKelas').val() || '';
         this.api(`absensi.php?action=list_by_date&tanggal=${tanggal}&kelas_id=${kelasId}`).done(res => {
             if (!res.success) return;
@@ -429,7 +438,7 @@ const Curriculum = {
     },
 
     syncRealtimeAbsensiGuru(silent = true) {
-        const tanggal = $('#absensiGuruTanggal').val() || new Date().toISOString().split('T')[0];
+        const tanggal = $('#absensiGuruTanggal').val() || Curriculum.getLocalDateStr();
         if (!$('#absensiGuruTableWrapper').length) return;
 
         this.api(`absensi_guru.php?action=list&tanggal=${tanggal}`).done(res => {
@@ -470,7 +479,7 @@ const Curriculum = {
 
     syncRealtimePiket(silent = true) {
         if (!$('#piketTableWrapper').length) return;
-        const tanggal = $('#piketTanggal').val() || new Date().toISOString().split('T')[0];
+        const tanggal = $('#piketTanggal').val() || Curriculum.getLocalDateStr();
         this.api(`piket.php?action=list&tanggal=${tanggal}`).done(res => {
             if (!res.success) return;
             const list = res.data || [];
@@ -2806,7 +2815,7 @@ const Curriculum = {
 
     // ==================== JURNAL MENGAJAR VIEW ====================
     renderJurnal($container) {
-        const today = new Date().toISOString().split('T')[0];
+        const today = Curriculum.getLocalDateStr();
         $container.html(`
             <div class="acad-card">
                 <div class="acad-card-header">
@@ -2836,7 +2845,7 @@ const Curriculum = {
     },
 
     loadJurnalTable() {
-        const tanggal = $('#jurnalTanggal').val() || new Date().toISOString().split('T')[0];
+        const tanggal = $('#jurnalTanggal').val() || Curriculum.getLocalDateStr();
         this.api(`jurnal.php?action=list&tanggal=${tanggal}`).done(res => {
             const data = res.data || [];
             if (!data.length) {
@@ -2873,7 +2882,7 @@ const Curriculum = {
     },
 
     showJurnalForm() {
-        const today = new Date().toISOString().split('T')[0];
+        const today = Curriculum.getLocalDateStr();
         
         // Fetch teachers list first
         this.api('jurnal.php?action=teachers').done(res => {
@@ -3006,7 +3015,7 @@ const Curriculum = {
         this.state.currentTeacherSchedules = [];
         
         // Show/hide late warning notice dynamically
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = Curriculum.getLocalDateStr();
         if (tanggal && tanggal < todayStr) {
             warningNotice.show();
         } else {
@@ -3236,7 +3245,7 @@ const Curriculum = {
 
     // ==================== ABSENSI SISWA VIEW ====================
     renderAbsensi($container) {
-        const today = new Date().toISOString().split('T')[0];
+        const today = Curriculum.getLocalDateStr();
         const firstDayOfMonth = today.substring(0, 8) + '01';
         this.state.absensiSesi = 1; // 1 = Masuk, 2 = Istirahat, 3 = Pulang
 
@@ -4269,7 +4278,7 @@ const Curriculum = {
 
     // ==================== ABSENSI GURU VIEW (3 SESI) ====================
     renderAbsensiGuru($container) {
-        const today = new Date().toISOString().split('T')[0];
+        const today = Curriculum.getLocalDateStr();
         const firstDayOfMonth = today.substring(0, 8) + '01';
         this.state.absensiGuruSesi = 'masuk'; // 'masuk', 'istirahat', 'pulang'
 
@@ -4418,7 +4427,7 @@ const Curriculum = {
     },
 
     sendWaGroupAbsenGuru(tipe = 'masuk') {
-        const tanggal = $('#absensiGuruTanggal').val() || new Date().toISOString().split('T')[0];
+        const tanggal = $('#absensiGuruTanggal').val() || Curriculum.getLocalDateStr();
         const labelMap = { 'masuk': 'Absen Pagi', 'istirahat': 'Absen Istirahat', 'pulang': 'Absen Pulang' };
         const label = labelMap[tipe] || 'Absen';
         
@@ -4625,7 +4634,7 @@ const Curriculum = {
         $('#absensiGuruTableWrapper tbody tr').each(function() {
             const tr = $(this);
             const guru_id = tr.find('.absensi-guru-id').val();
-            const status = tr.find('input[type=radio]:checked').val() || 'H';
+            const status = tr.find('input[type=radio]:checked').val() || 'A';
             const keterangan = tr.find('.absensi-guru-keterangan').val() || '';
             if (guru_id) {
                 absensi.push({
@@ -5390,7 +5399,7 @@ const Curriculum = {
 
     // ==================== KETIDAKHADIRAN GURU VIEW ====================
     renderKetidakhadiran($container) {
-        const today = new Date().toISOString().split('T')[0];
+        const today = Curriculum.getLocalDateStr();
         $container.html(`
             <div class="acad-card">
                 <div class="acad-card-header">
@@ -5416,7 +5425,7 @@ const Curriculum = {
     },
 
     loadKetidakhadiranTable() {
-        const tgl = $('#ketidakhadiranTgl').val() || new Date().toISOString().split('T')[0];
+        const tgl = $('#ketidakhadiranTgl').val() || Curriculum.getLocalDateStr();
         const tglEnd = $('#ketidakhadiranTglEnd').val() || tgl;
         this.api(`ketidakhadiran.php?action=list&tanggal=${tgl}&tanggal_akhir=${tglEnd}`).done(res => {
             const data = res.data || [];
@@ -5467,7 +5476,7 @@ const Curriculum = {
     },
 
     showKetidakhadiranForm() {
-        const today = new Date().toISOString().split('T')[0];
+        const today = Curriculum.getLocalDateStr();
         const loader = EModal.loading('Memuat data guru...');
         const self = this;
 
@@ -5697,7 +5706,7 @@ const Curriculum = {
 
     // ==================== PIKET GURU VIEW ====================
     renderPiket($container) {
-        const today = new Date().toISOString().split('T')[0];
+        const today = Curriculum.getLocalDateStr();
         $container.html(`
             <div class="acad-card">
                 <div class="acad-card-header">
@@ -5722,7 +5731,7 @@ const Curriculum = {
     },
 
     loadPiketTable() {
-        const tgl = $('#piketTgl').val() || new Date().toISOString().split('T')[0];
+        const tgl = $('#piketTgl').val() || Curriculum.getLocalDateStr();
         this.api(`piket.php?action=list&tanggal=${tgl}`).done(res => {
             const data = res.data || [];
             this._piketRowsMap = {};
@@ -5777,7 +5786,7 @@ const Curriculum = {
 
     showPiketForm(existing = null) {
         const isEdit = !!(existing && existing.id);
-        const initDate = (existing && existing.tanggal) ? existing.tanggal : ($('#piketTgl').val() || new Date().toISOString().split('T')[0]);
+        const initDate = (existing && existing.tanggal) ? existing.tanggal : ($('#piketTgl').val() || Curriculum.getLocalDateStr());
         const loader = EModal.loading('Memuat data jadwal guru...');
 
         this.api(`piket.php?action=available_guru&tanggal=${initDate}`).done(res => {
@@ -6471,7 +6480,7 @@ const Curriculum = {
     },
 
     showBukuForm() {
-        const today = new Date().toISOString().split('T')[0];
+        const today = Curriculum.getLocalDateStr();
         Promise.all([
             this.api('kelas.php?action=list'),
             this.api('buku_penghubung.php?action=list_types')
@@ -7178,8 +7187,8 @@ const Curriculum = {
 
     // ==================== LAPORAN JURNAL VIEW ====================
     renderLaporanJurnal($container) {
-        const today = new Date().toISOString().split('T')[0];
-        const weekAgo = new Date(Date.now() - 7*24*60*60*1000).toISOString().split('T')[0];
+        const today = Curriculum.getLocalDateStr();
+        const weekAgo = Curriculum.getLocalDateStr(-7);
         $container.html(`
             <div class="acad-card">
                 <div class="acad-card-header"><div><h3>📊 Laporan Jurnal Mengajar</h3><p class="acad-subtitle">Laporan jurnal per kelas, per guru, dalam rentang tanggal.</p></div></div>
@@ -7381,8 +7390,8 @@ const Curriculum = {
 
     // ==================== LAPORAN KEHADIRAN VIEW ====================
     renderLaporanKehadiran($container) {
-        const today = new Date().toISOString().split('T')[0];
-        const monthAgo = new Date(Date.now() - 30*24*60*60*1000).toISOString().split('T')[0];
+        const today = Curriculum.getLocalDateStr();
+        const monthAgo = Curriculum.getLocalDateStr(-30);
         $container.html(`
             <div class="acad-card">
                 <div class="acad-card-header"><div><h3>📊 Laporan Kehadiran</h3><p class="acad-subtitle">Rekapitulasi kehadiran siswa dan ketidakhadiran guru.</p></div></div>
@@ -7790,7 +7799,7 @@ exportJadwalExcel() {
                 const wb = XLSX.utils.book_new();
                 XLSX.utils.book_append_sheet(wb, ws, "Jadwal Pelajaran");
 
-                const todayStr = new Date().toISOString().split('T')[0];
+                const todayStr = Curriculum.getLocalDateStr();
                 XLSX.writeFile(wb, `Jadwal_Pelajaran_${cleanFilter}_${todayStr}.xlsx`);
                 EModal.toast({ type: 'success', title: 'Berhasil', message: 'File Excel Jadwal Pelajaran berhasil diunduh.' });
             } catch (err) {

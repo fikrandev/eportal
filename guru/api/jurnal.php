@@ -716,28 +716,75 @@ function getStudentsByKelas($user) {
         $stmt->execute([$kelas['nama_kelas'], $year_id]);
         $students = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // Pre-fill default_status dari absensi gerbang (S/I/A) agar siswa tidak hadir tidak otomatis jadi Hadir
-        $gateAbsent = [];
+        // Pre-fill default_status dari absensi gerbang (manual S/I/A + live absen_logs siswa)
+        require_once __DIR__ . '/../../modules/e-absen/api/absen_helper.php';
+        $siswaCfg = eabsen_get_siswa_time_settings();
+        $siswaLogsToday = [];
+        try {
+            $siswaLogsToday = eabsen_partition_daily_logs(
+                $tanggal,
+                $siswaCfg['waktu_istirahat_mulai'],
+                $siswaCfg['waktu_pulang_mulai'],
+                'siswa'
+            );
+        } catch (Exception $e) {}
+
+        $gateManual = [];
         try {
             $stmtG = db()->prepare("
-                SELECT student_id, status
+                SELECT student_id, status, keterangan, sumber, dicatat_oleh, jam_ke
                 FROM acad_absensi
                 WHERE kelas_id = ? AND tanggal = ? AND jam_ke IN (0, 1)
-                  AND (sumber IS NULL OR sumber <> 'jurnal')
-                  AND status IN ('S', 'I', 'A')
+                  AND (sumber IS NULL OR sumber = 'manual')
+                  AND dicatat_oleh IS NOT NULL
                 ORDER BY jam_ke DESC, id DESC
             ");
             $stmtG->execute([$kelas_id, $tanggal]);
             while ($gr = $stmtG->fetch(PDO::FETCH_ASSOC)) {
+                if (eabsen_is_passive_machine_override($gr['keterangan'] ?? '')) continue;
                 $sid = (int)$gr['student_id'];
-                if (!isset($gateAbsent[$sid])) {
-                    $gateAbsent[$sid] = $gr['status'];
+                if (!isset($gateManual[$sid])) {
+                    $gateManual[$sid] = [
+                        'status' => $gr['status'],
+                        'keterangan' => trim((string)($gr['keterangan'] ?? ''))
+                    ];
                 }
             }
         } catch (Exception $e) {}
 
+        $anyMachineLogInClass = false;
+        foreach ($students as $stCheck) {
+            $cn = ltrim(trim((string)($stCheck['nis'] ?? '')), '0');
+            if ($cn !== '' && !empty($siswaLogsToday[$cn]['jam_masuk'])) {
+                $anyMachineLogInClass = true;
+                break;
+            }
+        }
+
         foreach ($students as &$s) {
-            $s['default_status'] = $gateAbsent[(int)$s['id']] ?? 'H';
+            $sid = (int)$s['id'];
+            $cleanNis = ltrim(trim((string)($s['nis'] ?? '')), '0');
+            $jamMasuk = ($cleanNis !== '' && !empty($siswaLogsToday[$cleanNis]['jam_masuk']))
+                ? substr($siswaLogsToday[$cleanNis]['jam_masuk'], 0, 5)
+                : null;
+            $s['jam_masuk'] = $jamMasuk;
+
+            $man = $gateManual[$sid] ?? null;
+            if ($man && in_array($man['status'], ['S', 'I', 'A'], true)) {
+                // Jika Alpha kosong tapi siswa ternyata sudah tap mesin, jadikan Hadir
+                if ($man['status'] === 'A' && $man['keterangan'] === '' && $jamMasuk !== null) {
+                    $s['default_status'] = 'H';
+                } else {
+                    $s['default_status'] = $man['status'];
+                }
+            } elseif ($jamMasuk !== null) {
+                $s['default_status'] = 'H';
+            } elseif ($anyMachineLogInClass) {
+                // Kelas sudah mulai scan gerbang namun siswa ini belum scan sama sekali -> jangan otomatis Hadir
+                $s['default_status'] = 'A';
+            } else {
+                $s['default_status'] = 'H';
+            }
         }
         unset($s);
 
@@ -843,47 +890,98 @@ function rekapAbsensiWaliKelas($user) {
         $stmtS->execute([$className, $year_id]);
         $students = $stmtS->fetchAll(PDO::FETCH_ASSOC);
 
-        // Fetch deduplicated daily gate attendance stats (jam_ke IN (0, 1), non-jurnal)
-        $stats = [];
+        // Fetch gate attendance stats by merging genuine manual acad_absensi + live absen_logs (role='siswa')
+        require_once __DIR__ . '/../../modules/e-absen/api/absen_helper.php';
+        $siswaCfg = eabsen_get_siswa_time_settings();
+        $waktuTerlambatShort = substr($siswaCfg['waktu_terlambat'], 0, 5);
+
+        $manualByStuDate = [];
         if ($sch_kelas_id > 0) {
             $stmtA = db()->prepare("
-                SELECT student_id,
-                       SUM(CASE WHEN status IN ('H', 'T', 'D', 'DNS') THEN 1 ELSE 0 END) as hadir,
-                       SUM(CASE WHEN status = 'S' THEN 1 ELSE 0 END) as sakit,
-                       SUM(CASE WHEN status = 'I' THEN 1 ELSE 0 END) as izin,
-                       SUM(CASE WHEN status = 'A' THEN 1 ELSE 0 END) as alpha,
-                       COUNT(*) as total
-                FROM (
-                    SELECT student_id, tanggal,
-                           COALESCE(
-                               MAX(CASE WHEN jam_ke = 1 THEN status END),
-                               MAX(status)
-                           ) AS status
-                    FROM acad_absensi
-                    WHERE kelas_id = ? AND academic_year_id = ?
-                      AND jam_ke IN (0, 1)
-                      AND (sumber IS NULL OR sumber <> 'jurnal')
-                    GROUP BY student_id, tanggal
-                ) daily_gate
-                GROUP BY student_id
+                SELECT student_id, tanggal, jam_ke, status, keterangan
+                FROM acad_absensi
+                WHERE kelas_id = ? AND academic_year_id = ?
+                  AND jam_ke IN (0, 1)
+                  AND (sumber IS NULL OR sumber = 'manual')
+                  AND dicatat_oleh IS NOT NULL
+                ORDER BY tanggal ASC, (jam_ke = 1) DESC, id DESC
             ");
             $stmtA->execute([$sch_kelas_id, $year_id]);
             while ($row = $stmtA->fetch(PDO::FETCH_ASSOC)) {
-                $stats[$row['student_id']] = $row;
+                if (eabsen_is_passive_machine_override($row['keterangan'] ?? '')) continue;
+                $sid = (int)$row['student_id'];
+                $tgl = $row['tanggal'];
+                if (!isset($manualByStuDate[$sid][$tgl])) {
+                    $manualByStuDate[$sid][$tgl] = [
+                        'status' => $row['status'],
+                        'keterangan' => trim((string)($row['keterangan'] ?? ''))
+                    ];
+                }
             }
+        }
+
+        // Determine academic year date bounds for live absen_logs
+        $startRange = !empty($active_year['start_date']) ? $active_year['start_date'] : date('Y-01-01');
+        $endRange = date('Y-m-d');
+        if (!empty($active_year['end_date']) && $active_year['end_date'] < $endRange) {
+            $endRange = $active_year['end_date'];
+        }
+        $nisList = array_values(array_unique(array_filter(array_map(static function ($st) {
+            return ltrim(trim((string)($st['nis'] ?? '')), '0');
+        }, $students), static function ($p) {
+            return $p !== '';
+        })));
+        $liveLogsByPin = [];
+        if (!empty($nisList) && $startRange <= $endRange) {
+            try {
+                $liveLogsByPin = eabsen_partition_range_logs(
+                    $startRange,
+                    $endRange,
+                    $siswaCfg['waktu_istirahat_mulai'],
+                    $siswaCfg['waktu_pulang_mulai'],
+                    'siswa',
+                    $nisList
+                );
+            } catch (Exception $e) {}
         }
 
         // Merge and calculate percentage
         $result = [];
         foreach ($students as $s) {
-            $st = $stats[$s['id']] ?? ['hadir' => 0, 'sakit' => 0, 'izin' => 0, 'alpha' => 0, 'total' => 0];
-            
-            $hadir = (int)$st['hadir'];
-            $sakit = (int)$st['sakit'];
-            $izin = (int)$st['izin'];
-            $alpha = (int)$st['alpha'];
-            $total = (int)$st['total'];
-            
+            $sid = (int)$s['id'];
+            $cleanNis = ltrim(trim((string)($s['nis'] ?? '')), '0');
+            $manDates = $manualByStuDate[$sid] ?? [];
+            $logDates = ($cleanNis !== '' && isset($liveLogsByPin[$cleanNis])) ? $liveLogsByPin[$cleanNis] : [];
+            $allDates = array_unique(array_merge(array_keys($manDates), array_keys($logDates)));
+
+            $hadir = 0;
+            $sakit = 0;
+            $izin = 0;
+            $alpha = 0;
+            $total = 0;
+
+            foreach ($allDates as $d) {
+                $man = $manDates[$d] ?? null;
+                $scanMasuk = !empty($logDates[$d]['jam_masuk']) ? $logDates[$d]['jam_masuk'] : null;
+                $finalSt = null;
+                if ($scanMasuk !== null) {
+                    $calcSt = (substr($scanMasuk, 0, 5) <= $waktuTerlambatShort) ? 'H' : 'T';
+                    if ($man && !($man['status'] === 'A' && $man['keterangan'] === '')) {
+                        $finalSt = ($man['status'] === 'H' && $calcSt === 'T') ? 'T' : $man['status'];
+                    } else {
+                        $finalSt = $calcSt;
+                    }
+                } elseif ($man) {
+                    $finalSt = $man['status'];
+                }
+                if ($finalSt === null) continue;
+                $total++;
+                if (in_array($finalSt, ['H', 'T', 'D', 'DNS'], true)) $hadir++;
+                elseif ($finalSt === 'S') $sakit++;
+                elseif ($finalSt === 'I') $izin++;
+                elseif ($finalSt === 'A') $alpha++;
+            }
+
             $persentase = ($total > 0) ? round(($hadir / $total) * 100, 1) : 0.0;
             
             $result[] = [
@@ -939,12 +1037,25 @@ function dailyAbsenWaliKelas($user) {
         $stmtS->execute([$className, $year_id]);
         $students = $stmtS->fetchAll(PDO::FETCH_ASSOC);
 
-        // Fetch daily attendance records from acad_absensi for this class, date and jam_ke 1-10
+        // Fetch daily attendance records from acad_absensi (jurnal + genuine manual gate) & live absen_logs
+        require_once __DIR__ . '/../../modules/e-absen/api/absen_helper.php';
+        $siswaCfg = eabsen_get_siswa_time_settings();
+        $waktuTerlambatShort = substr($siswaCfg['waktu_terlambat'], 0, 5);
+        $siswaLogsDay = [];
+        try {
+            $siswaLogsDay = eabsen_partition_daily_logs(
+                $tanggal,
+                $siswaCfg['waktu_istirahat_mulai'],
+                $siswaCfg['waktu_pulang_mulai'],
+                'siswa'
+            );
+        } catch (Exception $e) {}
+
         $attendance = [];
         $gateAbsent = [];
         if ($sch_kelas_id > 0) {
             $stmtA = db()->prepare("
-                SELECT student_id, jam_ke, status, sumber
+                SELECT student_id, jam_ke, status, sumber, keterangan, dicatat_oleh
                 FROM acad_absensi
                 WHERE kelas_id = ? AND tanggal = ? AND academic_year_id = ? AND jam_ke BETWEEN 0 AND 10
                 ORDER BY (sumber = 'jurnal') DESC, id DESC
@@ -953,11 +1064,21 @@ function dailyAbsenWaliKelas($user) {
             $rawAbsen = $stmtA->fetchAll(PDO::FETCH_ASSOC);
             
             foreach ($rawAbsen as $row) {
+                $sumber = $row['sumber'] ?? '';
+                if ($sumber === 'mesin' || ((int)$row['jam_ke'] === 0 && empty($row['dicatat_oleh']))) {
+                    continue;
+                }
+                if ($sumber !== 'jurnal' && eabsen_is_passive_machine_override($row['keterangan'] ?? '')) {
+                    continue;
+                }
                 $student_id = (int)$row['student_id'];
                 $jam = (int)$row['jam_ke'];
-                if ($jam === 0 || (($row['sumber'] ?? '') !== 'jurnal' && $jam === 1)) {
+                if ($jam === 0 || ($sumber !== 'jurnal' && $jam === 1)) {
                     if (in_array($row['status'], ['S', 'I', 'A'], true) && !isset($gateAbsent[$student_id])) {
-                        $gateAbsent[$student_id] = $row['status'];
+                        $gateAbsent[$student_id] = [
+                            'status' => $row['status'],
+                            'keterangan' => trim((string)($row['keterangan'] ?? ''))
+                        ];
                     }
                 }
                 if ($jam >= 1 && $jam <= 10 && !isset($attendance[$student_id][$jam])) {
@@ -970,14 +1091,28 @@ function dailyAbsenWaliKelas($user) {
         $result = [];
         foreach ($students as $student) {
             $sId = (int)$student['id'];
+            $cleanNis = ltrim(trim((string)($student['nis'] ?? '')), '0');
+            $scanMasuk = ($cleanNis !== '' && !empty($siswaLogsDay[$cleanNis]['jam_masuk'])) ? $siswaLogsDay[$cleanNis]['jam_masuk'] : null;
+            $gateFallback = '-';
+            if (isset($gateAbsent[$sId])) {
+                if ($gateAbsent[$sId]['status'] === 'A' && $gateAbsent[$sId]['keterangan'] === '' && $scanMasuk !== null) {
+                    $gateFallback = (substr($scanMasuk, 0, 5) <= $waktuTerlambatShort) ? 'H' : 'T';
+                } else {
+                    $gateFallback = $gateAbsent[$sId]['status'];
+                }
+            } elseif ($scanMasuk !== null) {
+                $gateFallback = (substr($scanMasuk, 0, 5) <= $waktuTerlambatShort) ? 'H' : 'T';
+            }
+
             $jams = [];
             for ($i = 1; $i <= 10; $i++) {
-                $jams[$i] = $attendance[$sId][$i] ?? ($gateAbsent[$sId] ?? '-');
+                $jams[$i] = $attendance[$sId][$i] ?? ($i === 1 ? $gateFallback : (in_array($gateFallback, ['S', 'I', 'A'], true) ? $gateFallback : '-'));
             }
             $result[] = [
                 'id' => $sId,
                 'nis' => $student['nis'],
                 'nama' => $student['nama'],
+                'jam_masuk' => $scanMasuk ? substr($scanMasuk, 0, 5) : null,
                 'jams' => $jams
             ];
         }

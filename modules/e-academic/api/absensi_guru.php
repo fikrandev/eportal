@@ -174,6 +174,10 @@ function listAbsensiGuru($user) {
         $resetToMachine = !empty($_GET['reset_to_machine']) && $_GET['reset_to_machine'] == '1';
         if (!$resetToMachine) {
             while ($row = $stmtA->fetch()) {
+                // Abaikan snapshot pasif "Fingerprint: ..." agar selalu mengikuti log mesin live
+                if (eabsen_is_passive_machine_override($row['keterangan'] ?? '')) {
+                    continue;
+                }
                 $existingManual[$row['guru_id']] = $row;
             }
         }
@@ -271,14 +275,19 @@ function listAbsensiGuru($user) {
                 $manRow = $existingManual[$tid];
                 $manSt = ($manRow['status'] === 'D') ? 'DNS' : $manRow['status'];
                 $manKet = trim((string)($manRow['keterangan'] ?? ''));
-                if ($sesi === 'masuk' && $manSt === 'H' && $calculatedStatus === 'T') {
+                if ($jamScanSesi !== null && $manSt === 'A' && $manKet === '') {
+                    $finalStatus = $calculatedStatus;
+                    $keterangan = "Fingerprint: $jamScanSesi";
+                } elseif ($sesi === 'masuk' && $manSt === 'H' && $calculatedStatus === 'T') {
                     $finalStatus = 'T';
+                    $keterangan = $manRow['keterangan'];
                 } elseif ($isAutoTA && $jamScanSesi === null && $manSt === 'A' && $manKet === '') {
                     $finalStatus = 'TA';
+                    $keterangan = $manRow['keterangan'];
                 } else {
                     $finalStatus = $manSt;
+                    $keterangan = $manRow['keterangan'];
                 }
-                $keterangan = $manRow['keterangan'];
             } else {
                 $finalStatus = $inherited ? (($inherited['status'] === 'D') ? 'DNS' : $inherited['status']) : $calculatedStatus;
                 $keterangan = $inherited ? $inherited['keterangan'] : ($jamScanSesi !== null ? "Fingerprint: $jamScanSesi" : '');
@@ -530,6 +539,9 @@ function getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir) {
         
         $sesiMap = ['masuk' => 1, 'istirahat' => 2, 'pulang' => 3];
         while ($row = $stmtA->fetch(PDO::FETCH_ASSOC)) {
+            if (eabsen_is_passive_machine_override($row['keterangan'] ?? '')) {
+                continue;
+            }
             $gid = $row['guru_id'];
             $tgl = $row['tanggal'];
             $sesiStr = strtolower(trim($row['sesi']));
@@ -586,7 +598,9 @@ function getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir) {
             if (isset($manual[1])) {
                 $m1St = $manual[1]['status'];
                 $m1Ket = $manual[1]['keterangan'] ?? '';
-                if ($m1St === 'H' && $calcA === 'T') {
+                if ($m1St === 'A' && $m1Ket === '' && $calcA) {
+                    $stA = $calcA;
+                } elseif ($m1St === 'H' && $calcA === 'T') {
                     $stA = 'T';
                 } elseif ($isAutoTA && !$calcA && $m1St === 'A' && $m1Ket === '') {
                     $stA = 'TA';
@@ -619,7 +633,9 @@ function getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir) {
                 if (isset($manual[2])) {
                     $m2St = ($manual[2]['status'] === 'DNS') ? 'D' : $manual[2]['status'];
                     $m2Ket = $manual[2]['keterangan'] ?? '';
-                    if (in_array($stA, ['H', 'T'], true) && $m2St === 'A' && $m2Ket === '' && empty($log['jam_istirahat'])) {
+                    if ($m2St === 'A' && $m2Ket === '' && !empty($log['jam_istirahat'])) {
+                        $stB = 'H';
+                    } elseif (in_array($stA, ['H', 'T'], true) && $m2St === 'A' && $m2Ket === '' && empty($log['jam_istirahat'])) {
                         $stB = '';
                     } else {
                         $stB = $m2St;
@@ -633,7 +649,9 @@ function getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir) {
                 if (isset($manual[3])) {
                     $m3St = ($manual[3]['status'] === 'DNS') ? 'D' : $manual[3]['status'];
                     $m3Ket = $manual[3]['keterangan'] ?? '';
-                    if (in_array($stA, ['H', 'T'], true) && $m3St === 'A' && $m3Ket === '' && empty($log['jam_pulang'])) {
+                    if ($m3St === 'A' && $m3Ket === '' && !empty($log['jam_pulang'])) {
+                        $stC = 'H';
+                    } elseif (in_array($stA, ['H', 'T'], true) && $m3St === 'A' && $m3Ket === '' && empty($log['jam_pulang'])) {
                         $stC = '';
                     } else {
                         $stC = $m3St;

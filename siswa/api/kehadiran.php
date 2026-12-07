@@ -4,7 +4,8 @@
  */
 require_once __DIR__ . '/auth_helper.php';
 require_once __DIR__ . '/../../modules/e-absen/api/absen_helper.php';
-if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
+if (!defined('NOTIF_LIB_ONLY'))
+    define('NOTIF_LIB_ONLY', true);
 require_once __DIR__ . '/../../api/notifications.php';
 $siswa = siswa_auth();
 
@@ -13,7 +14,7 @@ $action = isset($_GET['action']) ? trim($_GET['action']) : '';
 if ($action === 'rekap') {
     // 1. Data Mesin Absen (Log harian) & Konfigurasi Jam E-Curriculum
     $today = date('Y-m-d');
-    
+
     // Ambil setting jam absensi siswa dari sumber tunggal E-Absen
     $siswaCfg = eabsen_get_siswa_time_settings();
     $waktu_terlambat = $siswaCfg['waktu_terlambat'];
@@ -23,10 +24,10 @@ if ($action === 'rekap') {
     $waktu_pulang = $siswaCfg['waktu_pulang'];
 
     // Convert NIS to clean machine PIN (tanpa leading zero) — tolak NIS kosong/0
-    $rawNis = trim((string)($siswa['nis'] ?? ''));
+    $rawNis = trim((string) ($siswa['nis'] ?? ''));
     $pin = ltrim($rawNis, '0');
     $hasValidNis = ($pin !== '');
-    
+
     $logs = [];
     $sesiSummary = [
         'masuk' => null,
@@ -37,26 +38,14 @@ if ($action === 'rekap') {
     try {
         if ($hasValidNis) {
             $roleWhere = eabsen_role_mesin_where('siswa', 'm');
-            $hasPeruntukan = eabsen_has_peruntukan_column();
-            $sharedCond = $hasPeruntukan ? "(m.peruntukan IS NULL OR m.peruntukan = 'semua')" : "1=1";
+            $collisionWhere = eabsen_shared_collision_where('siswa', 'l', 'm');
             $stmtLogs = db()->prepare("
                 SELECT l.waktu_absen as waktu, l.status_absen 
                 FROM absen_logs l
                 LEFT JOIN absen_mesin m ON l.mesin_id = m.id
                 WHERE TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) = ?
                   AND DATE(l.waktu_absen) = ?
-                  AND TIME(l.waktu_absen) > '00:00:00'{$roleWhere}
-                  AND NOT (
-                      {$sharedCond}
-                      AND EXISTS (
-                          SELECT 1
-                          FROM absen_user_map um
-                          JOIN users uu ON um.user_id = uu.id
-                          WHERE uu.status = 1
-                            AND TRIM(LEADING '0' FROM TRIM(um.mesin_pin)) COLLATE utf8mb4_unicode_ci
-                              = TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci
-                      )
-                  )
+                  AND TIME(l.waktu_absen) > '00:00:00'{$roleWhere}{$collisionWhere}
                 ORDER BY l.waktu_absen ASC
             ");
             $stmtLogs->execute([$pin, $today]);
@@ -132,7 +121,7 @@ if ($action === 'rekap') {
         $stuWhere = $hasValidNis
             ? "(student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?))"
             : "student_id = ?";
-        $stuParams = $hasValidNis ? [(int)$siswa['id'], $rawNis, $today] : [(int)$siswa['id'], $today];
+        $stuParams = $hasValidNis ? [(int) $siswa['id'], $rawNis, $today] : [(int) $siswa['id'], $today];
 
         $stmtManual = db()->prepare("
             SELECT jam_ke, status, keterangan, dicatat_oleh, sumber
@@ -144,7 +133,10 @@ if ($action === 'rekap') {
         ");
         $stmtManual->execute($stuParams);
         while ($row = $stmtManual->fetch(PDO::FETCH_ASSOC)) {
-            $jk = (int)$row['jam_ke'];
+            if (eabsen_is_passive_machine_override($row['keterangan'] ?? '')) {
+                continue;
+            }
+            $jk = (int) $row['jam_ke'];
             $isT = ($row['status'] === 'T');
             $stLabel = ($row['status'] === 'H' ? 'Hadir' : ($isT ? 'Terlambat' : ($row['status'] === 'S' ? 'Sakit' : ($row['status'] === 'I' ? 'Izin' : 'Alpha'))));
             if ($jk === 0 || $jk === 1) {
@@ -176,7 +168,8 @@ if ($action === 'rekap') {
                 }
             }
         }
-    } catch (Exception $e) {}
+    } catch (Exception $e) {
+    }
 
     // 2. Data Absen Kelas (Dari Jurnal Guru Mapel saja — hindari duplikasi dari absen gerbang)
     $kelas = [];
@@ -184,7 +177,7 @@ if ($action === 'rekap') {
         $stuWhereK = $hasValidNis
             ? "(student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?))"
             : "student_id = ?";
-        $stuParamsK = $hasValidNis ? [(int)$siswa['id'], $rawNis, $today] : [(int)$siswa['id'], $today];
+        $stuParamsK = $hasValidNis ? [(int) $siswa['id'], $rawNis, $today] : [(int) $siswa['id'], $today];
 
         $stmtKelas = db()->prepare("
             SELECT jam_ke, status
@@ -217,14 +210,16 @@ if ($action === 'rekap') {
             WHERE student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?)
             ORDER BY tanggal DESC, id DESC LIMIT 50
         ");
-        $stmt->execute([(int)$siswa['id'], (string)$siswa['nis']]);
+        $stmt->execute([(int) $siswa['id'], (string) $siswa['nis']]);
         $izinList = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         // Format tanggal indonesia & normalize status text
         foreach ($izinList as &$i) {
             $i['tanggal_indo'] = format_tanggal($i['tanggal']);
-            if ($i['status'] === 'Approved') $i['status'] = 'Disetujui';
-            if ($i['status'] === 'Rejected') $i['status'] = 'Ditolak';
+            if ($i['status'] === 'Approved')
+                $i['status'] = 'Disetujui';
+            if ($i['status'] === 'Rejected')
+                $i['status'] = 'Ditolak';
         }
 
         json_response(200, true, 'Daftar izin berhasil dimuat.', $izinList);
@@ -235,7 +230,7 @@ if ($action === 'rekap') {
 } else if ($action === 'submit_izin' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $raw = file_get_contents('php://input');
     $input = json_decode($raw, true) ?: $_POST;
-    
+
     $tanggal = isset($input['tanggal']) ? trim($input['tanggal']) : '';
     $jenis = isset($input['jenis']) ? trim($input['jenis']) : 'Izin';
     $keterangan = isset($input['keterangan']) ? trim($input['keterangan']) : '';
@@ -259,7 +254,7 @@ if ($action === 'rekap') {
     }
 
     $active_year = get_active_academic_year();
-    $year_id = !empty($active_year['id']) ? (int)$active_year['id'] : null;
+    $year_id = !empty($active_year['id']) ? (int) $active_year['id'] : null;
 
     // Check if already applied for this date
     try {
@@ -267,7 +262,7 @@ if ($action === 'rekap') {
             SELECT id FROM acad_izin_siswa 
             WHERE (student_id = ? OR student_id IN (SELECT id FROM students WHERE nis = ?)) AND tanggal = ? LIMIT 1
         ");
-        $stmtCheck->execute([(int)$siswa['id'], (string)$siswa['nis'], $tanggal]);
+        $stmtCheck->execute([(int) $siswa['id'], (string) $siswa['nis'], $tanggal]);
         if ($stmtCheck->fetch()) {
             json_response(400, false, 'Anda sudah pernah mengajukan permohonan izin untuk tanggal tersebut.');
         }
@@ -277,7 +272,7 @@ if ($action === 'rekap') {
             VALUES (?, ?, ?, ?, ?, 'Pending')
         ");
         $stmt->execute([$siswa['id'], $year_id, $tanggal, $jenis, $keterangan]);
-        $advisors = notif_resolve_student_advisors((int)$siswa['id']);
+        $advisors = notif_resolve_student_advisors((int) $siswa['id']);
         $acadAdmins = notif_resolve_module_managers('e-academic');
         $targets = array_values(array_unique(array_merge($advisors, $acadAdmins)));
         if (!empty($targets)) {

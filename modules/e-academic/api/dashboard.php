@@ -785,6 +785,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
         $stmtAGRows->execute([$today]);
         $guruManualMasuk = [];
         while ($row = $stmtAGRows->fetch(PDO::FETCH_ASSOC)) {
+            if (eabsen_is_passive_machine_override($row['keterangan'] ?? '')) continue;
             $gid = (int)$row['guru_id'];
             if (!isset($guruManualMasuk[$gid])) {
                 $guruManualMasuk[$gid] = $row;
@@ -822,8 +823,14 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
                 $calcSt = ($scanShort <= $waktuTerlambatGuruShort) ? 'H' : 'T';
                 if ($man) {
                     $manSt = $man['status'] === 'D' ? 'DNS' : $man['status'];
-                    $finalSt = ($manSt === 'H' && $calcSt === 'T') ? 'T' : $manSt;
-                    $ket = (string)($man['keterangan'] ?? '');
+                    $manKet = trim((string)($man['keterangan'] ?? ''));
+                    if ($manSt === 'A' && $manKet === '') {
+                        $finalSt = $calcSt;
+                        $ket = 'Fingerprint: ' . $scanShort;
+                    } else {
+                        $finalSt = ($manSt === 'H' && $calcSt === 'T') ? 'T' : $manSt;
+                        $ket = $manKet;
+                    }
                 } else {
                     $finalSt = $calcSt;
                     $ket = 'Fingerprint: ' . $scanShort;
@@ -933,7 +940,7 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
 
         // Ambil entri gate sesi masuk terbaik per student_id pada hari ini (khusus manual; record mesin dihitung langsung dari absen_logs)
         $stmtAbsTodayRows = $pdo->prepare("
-            SELECT a.student_id, a.jam_ke, a.status, a.dicatat_oleh, a.sumber, a.created_at
+            SELECT a.student_id, a.jam_ke, a.status, a.keterangan, a.dicatat_oleh, a.sumber, a.created_at
             FROM acad_absensi a
             JOIN students s ON a.student_id = s.id AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = ''){$studentYearJoinCond}
             WHERE a.tanggal = ? AND a.jam_ke IN (0, 1) AND (a.sumber IS NULL OR a.sumber <> 'jurnal'){$absenSiswaYearCond}
@@ -943,7 +950,11 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
         $siswaManualToday = [];
         while ($ar = $stmtAbsTodayRows->fetch(PDO::FETCH_ASSOC)) {
             $sid = (int)$ar['student_id'];
-            if (($ar['sumber'] ?? '') === 'mesin' || ((int)$ar['jam_ke'] === 0 && empty($ar['dicatat_oleh']))) continue;
+            if (
+                ($ar['sumber'] ?? '') === 'mesin'
+                || ((int)$ar['jam_ke'] === 0 && empty($ar['dicatat_oleh']))
+                || eabsen_is_passive_machine_override($ar['keterangan'] ?? '')
+            ) continue;
             if (!isset($siswaManualToday[$sid])) {
                 $siswaManualToday[$sid] = $ar;
             }
@@ -974,7 +985,12 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
                 $scanShort = substr($scanMasuk, 0, 5);
                 $calcSt = ($scanShort <= $waktuTerlambatSiswaShort) ? 'H' : 'T';
                 if ($man) {
-                    $finalSt = ($man['status'] === 'H' && $calcSt === 'T') ? 'T' : $man['status'];
+                    $manKet = trim((string)($man['keterangan'] ?? ''));
+                    if ($man['status'] === 'A' && $manKet === '') {
+                        $finalSt = $calcSt;
+                    } else {
+                        $finalSt = ($man['status'] === 'H' && $calcSt === 'T') ? 'T' : $man['status'];
+                    }
                 } else {
                     $finalSt = $calcSt;
                 }
@@ -1003,31 +1019,84 @@ if (!defined('ACAD_DASHBOARD_LIB_ONLY')) {
         $siswa_today_present = (int)$siswa_today['hadir'] + (int)$siswa_today['terlambat'];
         $siswa_today_rate = $siswa_today_total > 0 ? round(($siswa_today_present / $siswa_today_total) * 100, 1) : 100;
 
-        // Bulan ini: deduplikasi per (tanggal, student_id) gate session
-        $stmtAbsMonth = $pdo->prepare("
-            SELECT
-                COUNT(CASE WHEN status = 'H' THEN 1 END) AS hadir,
-                COUNT(CASE WHEN status = 'S' THEN 1 END) AS sakit,
-                COUNT(CASE WHEN status = 'I' THEN 1 END) AS izin,
-                COUNT(CASE WHEN status = 'A' THEN 1 END) AS alpha,
-                COUNT(CASE WHEN status = 'T' THEN 1 END) AS terlambat,
-                COUNT(*) AS total
-            FROM (
-                SELECT a.tanggal, a.student_id,
-                       COALESCE(
-                           MAX(CASE WHEN a.jam_ke = 1 THEN a.status END),
-                           MAX(a.status)
-                       ) AS status
-                FROM acad_absensi a
-                JOIN students s ON a.student_id = s.id AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = ''){$studentYearJoinCond}
-                WHERE a.tanggal LIKE ? AND a.jam_ke IN (0, 1) AND (a.sumber IS NULL OR a.sumber <> 'jurnal'){$absenSiswaYearCond}
-                GROUP BY a.tanggal, a.student_id
-            ) AS dedup_month
+        // Bulan ini: gabungkan manual murni (non-mesin/non-jurnal) + log mesin live (role='siswa') agar bebas baris mesin yatim
+        $monthStart = $this_month . '-01';
+        $monthEnd = date('Y-m-t', strtotime($monthStart));
+        $stmtAbsMonthManual = $pdo->prepare("
+            SELECT a.student_id, a.tanggal, a.jam_ke, a.status, a.keterangan, a.dicatat_oleh, a.sumber
+            FROM acad_absensi a
+            JOIN students s ON a.student_id = s.id AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = ''){$studentYearJoinCond}
+            WHERE a.tanggal BETWEEN ? AND ?
+              AND a.jam_ke IN (0, 1)
+              AND (a.sumber IS NULL OR a.sumber = 'manual')
+              AND a.dicatat_oleh IS NOT NULL{$absenSiswaYearCond}
+            ORDER BY a.tanggal ASC, (a.jam_ke = 1) DESC, a.id DESC
         ");
-        $stmtAbsMonth->execute([$this_month . '%']);
-        $siswa_month = $stmtAbsMonth->fetch(PDO::FETCH_ASSOC) ?: [];
-        $siswa_month_total = (int)($siswa_month['total'] ?? 0);
-        $siswa_month_present = (int)($siswa_month['hadir'] ?? 0) + (int)($siswa_month['terlambat'] ?? 0);
+        $stmtAbsMonthManual->execute([$monthStart, $monthEnd]);
+        $monthManualMap = [];
+        while ($mr = $stmtAbsMonthManual->fetch(PDO::FETCH_ASSOC)) {
+            if (eabsen_is_passive_machine_override($mr['keterangan'] ?? '')) continue;
+            $sid = (int)$mr['student_id'];
+            $tgl = $mr['tanggal'];
+            if (!isset($monthManualMap[$sid][$tgl])) {
+                $monthManualMap[$sid][$tgl] = [
+                    'status' => $mr['status'],
+                    'keterangan' => trim((string)($mr['keterangan'] ?? ''))
+                ];
+            }
+        }
+
+        $nisMonthList = array_values(array_unique(array_filter(array_map(static function ($st) {
+            return ltrim(trim((string)($st['nis'] ?? '')), '0');
+        }, $studentsList), static function ($p) {
+            return $p !== '';
+        })));
+        $monthMachineLogs = [];
+        if (!empty($nisMonthList)) {
+            try {
+                $monthMachineLogs = eabsen_partition_range_logs(
+                    $monthStart,
+                    $monthEnd,
+                    $siswaCfg['waktu_istirahat_mulai'],
+                    $siswaCfg['waktu_pulang_mulai'],
+                    'siswa',
+                    $nisMonthList
+                );
+            } catch (Exception $e) {}
+        }
+
+        $siswa_month = ['hadir' => 0, 'sakit' => 0, 'izin' => 0, 'alpha' => 0, 'terlambat' => 0, 'total' => 0];
+        foreach ($studentsList as $stu) {
+            $sid = (int)$stu['id'];
+            $cleanNis = ltrim(trim((string)($stu['nis'] ?? '')), '0');
+            $manDates = $monthManualMap[$sid] ?? [];
+            $logDates = ($cleanNis !== '' && isset($monthMachineLogs[$cleanNis])) ? $monthMachineLogs[$cleanNis] : [];
+            $allDates = array_unique(array_merge(array_keys($manDates), array_keys($logDates)));
+            foreach ($allDates as $d) {
+                $man = $manDates[$d] ?? null;
+                $scanMasuk = !empty($logDates[$d]['jam_masuk']) ? $logDates[$d]['jam_masuk'] : null;
+                $finalSt = null;
+                if ($scanMasuk !== null) {
+                    $calcSt = (substr($scanMasuk, 0, 5) <= $waktuTerlambatSiswaShort) ? 'H' : 'T';
+                    if ($man && !($man['status'] === 'A' && $man['keterangan'] === '')) {
+                        $finalSt = ($man['status'] === 'H' && $calcSt === 'T') ? 'T' : $man['status'];
+                    } else {
+                        $finalSt = $calcSt;
+                    }
+                } elseif ($man) {
+                    $finalSt = $man['status'];
+                }
+                if ($finalSt === null) continue;
+                $siswa_month['total']++;
+                if ($finalSt === 'H') $siswa_month['hadir']++;
+                elseif ($finalSt === 'T') $siswa_month['terlambat']++;
+                elseif ($finalSt === 'S') $siswa_month['sakit']++;
+                elseif ($finalSt === 'I') $siswa_month['izin']++;
+                elseif ($finalSt === 'A') $siswa_month['alpha']++;
+            }
+        }
+        $siswa_month_total = (int)$siswa_month['total'];
+        $siswa_month_present = (int)$siswa_month['hadir'] + (int)$siswa_month['terlambat'];
         $siswa_month_rate = $siswa_month_total > 0 ? round(($siswa_month_present / $siswa_month_total) * 100, 1) : 100;
 
         // 9. Jadwal KBM Hari Ini (hanya guru aktif)

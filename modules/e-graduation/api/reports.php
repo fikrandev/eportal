@@ -572,15 +572,17 @@ function resolveStudentsForScope($yearId, $scope, $user)
         $kelas = sanitize($_GET['kelas'] ?? '');
         if ($kelas === '' || !grad_is_grade12_class($kelas)) return [];
         grad_require_class_access($user, $kelas);
-        $where .= ' AND s.kelas = ?';
+        $where .= ' AND LOWER(TRIM(s.kelas)) = LOWER(TRIM(?))';
         $params[] = $kelas;
     }
 
     if (empty($user['can_manage_graduation'])) {
-        $scoped = array_values(array_filter($user['scoped_classes'] ?? [], 'grad_is_grade12_class'));
+        $scoped = array_values(array_filter(array_map(function ($c) {
+            return strtolower(trim((string) $c));
+        }, $user['scoped_classes'] ?? []), 'grad_is_grade12_class'));
         if (empty($scoped)) return [];
         $placeholders = implode(',', array_fill(0, count($scoped), '?'));
-        $where .= " AND s.kelas IN ($placeholders)";
+        $where .= " AND LOWER(TRIM(s.kelas)) IN ($placeholders)";
         $params = array_merge($params, $scoped);
     }
 
@@ -602,10 +604,12 @@ function getClasses($yearId, $user = null)
     $params = [$yearId];
     $where = "s.academic_year_id = ? AND {$activeStuSql} AND s.kelas <> '' AND {$grade12Sql}";
     if ($user && empty($user['can_manage_graduation'])) {
-        $scoped = array_values(array_filter($user['scoped_classes'] ?? [], 'grad_is_grade12_class'));
+        $scoped = array_values(array_filter(array_map(function ($c) {
+            return strtolower(trim((string) $c));
+        }, $user['scoped_classes'] ?? []), 'grad_is_grade12_class'));
         if (empty($scoped)) return [];
         $placeholders = implode(',', array_fill(0, count($scoped), '?'));
-        $where .= " AND s.kelas IN ($placeholders)";
+        $where .= " AND LOWER(TRIM(s.kelas)) IN ($placeholders)";
         $params = array_merge($params, $scoped);
     }
     $stmt = db()->prepare("
@@ -626,10 +630,12 @@ function getStudents($yearId, $user = null)
     $params = [$yearId];
     $where = "s.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}";
     if ($user && empty($user['can_manage_graduation'])) {
-        $scoped = array_values(array_filter($user['scoped_classes'] ?? [], 'grad_is_grade12_class'));
+        $scoped = array_values(array_filter(array_map(function ($c) {
+            return strtolower(trim((string) $c));
+        }, $user['scoped_classes'] ?? []), 'grad_is_grade12_class'));
         if (empty($scoped)) return [];
         $placeholders = implode(',', array_fill(0, count($scoped), '?'));
-        $where .= " AND s.kelas IN ($placeholders)";
+        $where .= " AND LOWER(TRIM(s.kelas)) IN ($placeholders)";
         $params = array_merge($params, $scoped);
     }
     $stmt = db()->prepare("

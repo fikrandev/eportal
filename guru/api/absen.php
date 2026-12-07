@@ -87,6 +87,11 @@ function getRekapBulanan($user) {
             ");
             $stmtManual->execute([$user['user_id'], $startDateOnly, $endDateOnly]);
             foreach ($stmtManual->fetchAll(PDO::FETCH_ASSOC) as $m) {
+                $ketRaw = trim((string)($m['keterangan'] ?? ''));
+                // Abaikan snapshot pasif "Fingerprint: ..." agar tidak memunculkan kehadiran palsu atau jam lama
+                if (eabsen_is_passive_machine_override($ketRaw)) {
+                    continue;
+                }
                 $tgl = $m['tanggal'];
                 $sesi = strtolower(trim((string)($m['sesi'] ?? 'masuk')));
                 $st = strtoupper(trim((string)($m['status'] ?? 'H')));
@@ -111,14 +116,15 @@ function getRekapBulanan($user) {
                     'TA' => 'TA',
                     'DNS' => 'Dinas Luar'
                 ];
-                $label = !empty($m['keterangan']) ? trim((string)$m['keterangan']) : ($labelMap[$st] ?? $st);
+                $label = $ketRaw !== '' ? $ketRaw : ($labelMap[$st] ?? $st);
 
                 if ($sesi === 'masuk') {
-                    // Jika tidak ada jam masuk fingerprint, tampilkan status manual; jika ada tapi terlambat, pertahankan T
+                    // Jika tidak ada jam masuk fingerprint, tampilkan status manual;
+                    // jika ada jam masuk fingerprint, jangan biarkan Alpha kosong menimpa kehadiran mesin
                     if ($byDate[$tgl]['jam_masuk'] === '-') {
                         $byDate[$tgl]['jam_masuk'] = $label;
                         $byDate[$tgl]['status'] = $st;
-                    } elseif (in_array($st, ['S', 'I', 'A', 'TA', 'DNS'], true)) {
+                    } elseif (in_array($st, ['S', 'I', 'TA', 'DNS'], true) || ($st === 'A' && $ketRaw !== '')) {
                         $byDate[$tgl]['status'] = $st;
                     }
                 } elseif ($sesi === 'istirahat' && $byDate[$tgl]['jam_istirahat'] === '-') {

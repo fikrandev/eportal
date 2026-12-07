@@ -15,6 +15,15 @@ const Absen = {
     baseUrl: window.ABSEN_CONFIG ? window.ABSEN_CONFIG.baseUrl : '/',
     moduleUrl: window.ABSEN_CONFIG ? window.ABSEN_CONFIG.moduleUrl : 'modules/e-absen/',
 
+    getLocalDateStr(offsetDays = 0) {
+        const d = new Date();
+        if (offsetDays) d.setDate(d.getDate() + offsetDays);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+    },
+
     init() {
         try {
             this.bindEvents();
@@ -228,6 +237,7 @@ const Absen = {
                     <button class="btn btn-primary" onclick="Absen.showMesinModal()">+ Tambah Mesin</button>
                 </div>
                 <div class="card-body">
+                    <div id="mesinWarningBox"></div>
                     <div class="ea-table-container">
                         <table class="ea-table">
                             <thead>
@@ -266,12 +276,50 @@ const Absen = {
                 guru: '<span class="badge" style="background:#ede9fe; color:#6d28d9;">Khusus Guru</span>',
                 siswa: '<span class="badge" style="background:#dcfce7; color:#166534;">Khusus Siswa</span>'
             };
+            const activeMachines = data.filter(m => String(m.status) === '1');
+            const sharedActive = activeMachines.filter(m => ((m.peruntukan || 'semua').toLowerCase() === 'semua'));
+            const driftedMachines = activeMachines.filter(m => m.clock_drift_sec !== null && m.clock_drift_sec !== undefined && Math.abs(parseInt(m.clock_drift_sec, 10)) >= 120);
+
+            let warnHtml = '';
+            if (driftedMachines.length > 0) {
+                const driftList = driftedMachines.map(m => {
+                    const sec = parseInt(m.clock_drift_sec, 10);
+                    const mins = Math.round(Math.abs(sec) / 60);
+                    const dir = sec > 0 ? 'lebih cepat' : 'lebih lambat';
+                    return `<strong>${this.escapeHtml(m.nama_mesin)}</strong> (${dir} ±${mins} menit dari WIB server)`;
+                }).join(', ');
+                warnHtml += `
+                    <div style="background:#fef2f2; border:1px solid #fecaca; color:#991b1b; padding:12px 14px; border-radius:8px; margin-bottom:12px; font-size:0.85rem; line-height:1.45;">
+                        <strong>⚠️ Peringatan Jam Mesin Tidak Sesuai Server (WIB):</strong> ${driftList}.
+                        Silakan sesuaikan tanggal &amp; jam langsung di menu pengaturan mesin fingerprint agar waktu tap akurat.
+                    </div>
+                `;
+            }
+            if (activeMachines.length > 1 && sharedActive.length > 0) {
+                warnHtml += `
+                    <div style="background:#fffbeb; border:1px solid #fde68a; color:#92400e; padding:12px 14px; border-radius:8px; margin-bottom:12px; font-size:0.85rem; line-height:1.45;">
+                        <strong>ℹ️ Rekomendasi Pemisahan Mesin:</strong> Terdapat ${sharedActive.length} mesin aktif berstatus <b>Semua</b>.
+                        Jika sekolah memiliki mesin terpisah untuk Guru dan Siswa, klik <b>Edit</b> lalu atur <b>Peruntukan Mesin</b> ke <b>Khusus Guru / PTK</b> atau <b>Khusus Siswa</b> untuk mencegah bentrok PIN/NIS.
+                    </div>
+                `;
+            }
+            $('#mesinWarningBox').html(warnHtml);
+
             let html = '';
             data.forEach(m => {
                 const isAdms = !m.ip_address || m.ip_address.trim() === '';
                 const snDisplay = m.sn ? `<code>${this.escapeHtml(m.sn)}</code>` : '<span style="color:#ef4444; font-style:italic;">(Wajib diisi untuk ADMS)</span>';
                 const ipDisplay = isAdms ? '<span class="badge badge-info" style="background:#e0f2fe; color:#0369a1;">ADMS (Push)</span>' : `<code>${this.escapeHtml(m.ip_address)}</code>`;
                 const peruntukanKey = (m.peruntukan || 'semua').toLowerCase();
+                let driftBadge = '';
+                if (m.clock_drift_sec !== null && m.clock_drift_sec !== undefined) {
+                    const driftVal = parseInt(m.clock_drift_sec, 10);
+                    if (!isNaN(driftVal) && Math.abs(driftVal) >= 120) {
+                        const mins = Math.round(Math.abs(driftVal) / 60);
+                        const dir = driftVal > 0 ? '+' : '-';
+                        driftBadge = `<div style="margin-top:4px;"><span class="badge" style="background:#fee2e2; color:#991b1b; font-size:0.72rem;">⚠️ Jam ${dir}${mins} mnt</span></div>`;
+                    }
+                }
 
                 html += `
                     <tr>
@@ -281,7 +329,7 @@ const Absen = {
                         <td>${peruntukanBadge[peruntukanKey] || peruntukanBadge.semua}</td>
                         <td>${m.port}</td>
                         <td>${m.status == 1 ? '<span style="color:green; font-weight:600;">Aktif</span>' : '<span style="color:red; font-weight:600;">Nonaktif</span>'}</td>
-                        <td><strong>${m.last_sync || '-'}</strong></td>
+                        <td><strong>${m.last_sync || '-'}</strong>${driftBadge}</td>
                         <td style="text-align:right">
                             ${!isAdms ? `<button class="btn btn-outline" style="padding:4px 8px; font-size:12px;" onclick="Absen.testMesin('${this.escapeHtml(m.ip_address)}', ${m.port})">Tes</button>` : ''}
                             <button class="btn btn-outline" style="padding:4px 8px; font-size:12px;" onclick='Absen.showMesinModal(${JSON.stringify(m).replace(/'/g, "&apos;")})'>Edit</button>
@@ -515,7 +563,7 @@ const Absen = {
             const s = res.data || {};
             const savedGroupId = s.wa_group_guru_id || '';
 
-            const todayStr = new Date().toISOString().split('T')[0];
+            const todayStr = Absen.getLocalDateStr();
             const lastMasukDate = s.wa_guru_last_sent_date_masuk || '';
             const lastMasukTime = s.wa_guru_last_sent_time_masuk ? s.wa_guru_last_sent_time_masuk.substring(11, 16) : '';
             const lastPulangDate = s.wa_guru_last_sent_date_pulang || '';
@@ -859,7 +907,7 @@ const Absen = {
 
     // ==================== TARIK DATA / LOG ====================
     renderLog($container) {
-        const today = new Date().toISOString().split('T')[0];
+        const today = Absen.getLocalDateStr();
         $container.html(`
             <div class="card">
                 <div class="card-header">
@@ -941,7 +989,7 @@ const Absen = {
 
     // ==================== REKAP ====================
     renderRekap($container) {
-        const today = new Date().toISOString().split('T')[0];
+        const today = Absen.getLocalDateStr();
         const isAdmin = this.state.user.role === 'superadmin';
         
         $container.html(`
@@ -1022,7 +1070,7 @@ const Absen = {
     },
 
     sendWaGroup(tipe = 'masuk') {
-        const tanggal = $('#rekapTanggal').val() || new Date().toISOString().split('T')[0];
+        const tanggal = $('#rekapTanggal').val() || Absen.getLocalDateStr();
         const label = tipe === 'masuk' ? 'Absen Pagi' : 'Absen Pulang';
         
         EModal.confirm({
@@ -1123,7 +1171,7 @@ const Absen = {
     },
 
     exportExcel() {
-        const tgl = $('#rekapTanggal').val() || new Date().toISOString().split('T')[0];
+        const tgl = $('#rekapTanggal').val() || Absen.getLocalDateStr();
         const activeTab = $('#activeRekapTab').val() || 'guru';
         const tableId = activeTab === 'guru' ? 'rekapTableExportGuru' : 'rekapTableExportSiswa';
         

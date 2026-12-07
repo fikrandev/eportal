@@ -12,16 +12,23 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../api/config.php';
 require_once __DIR__ . '/../api/ZKLibrary.php';
+require_once __DIR__ . '/../modules/e-absen/api/absen_helper.php';
 
 echo "[".date('Y-m-d H:i:s')."] Memulai penarikan data otomatis...\n";
 
 try {
-    // Ambil mesin aktif
-    $stmt = db()->query("SELECT * FROM absen_mesin WHERE status = 1");
+    $activeYear = get_active_academic_year();
+    $activeYearId = (int)($activeYear['id'] ?? 0);
+    $siswaCfg = eabsen_get_siswa_time_settings();
+    $waktuTerlambatSiswa = substr($siswaCfg['waktu_terlambat'], 0, 5);
+    $waktuIstirahatSiswa = $siswaCfg['waktu_istirahat_mulai'];
+
+    // Ambil mesin aktif yang memiliki IP Address (mesin ADMS push tidak perlu ditarik via UDP/TCP)
+    $stmt = db()->query("SELECT * FROM absen_mesin WHERE status = 1 AND ip_address IS NOT NULL AND TRIM(ip_address) <> ''");
     $mesins = $stmt->fetchAll();
     
     if (empty($mesins)) {
-        echo "Tidak ada mesin fingerprint yang aktif (melewati penarikan data).\n";
+        echo "Tidak ada mesin fingerprint IP yang aktif (melewati penarikan data).\n";
     } else {
         $stmtInsert = db()->prepare("
             INSERT IGNORE INTO absen_logs (mesin_id, mesin_pin, waktu_absen, status_absen, verify_type)
@@ -40,26 +47,42 @@ try {
                 
                 if ($attendance && is_array($attendance)) {
                     $newLogsCount = 0;
+                    $skippedInvalid = 0;
+                    $mesinId = (int)$mesin['id'];
                     db()->beginTransaction();
                     
                     foreach ($attendance as $log) {
+                        $uid = trim((string)($log['uid'] ?? ''));
+                        $ts = trim((string)($log['timestamp'] ?? ''));
+                        if (ltrim($uid, '0') === '' || !eabsen_is_valid_timestamp($ts)) {
+                            $skippedInvalid++;
+                            continue;
+                        }
+
                         $stmtInsert->execute([
-                            $mesin['id'],
-                            $log['uid'],
-                            $log['timestamp'],
-                            $log['state'],
-                            $log['type']
+                            $mesinId,
+                            $uid,
+                            $ts,
+                            (int)($log['state'] ?? 0),
+                            (int)($log['type'] ?? 1)
                         ]);
                         
                         if ($stmtInsert->rowCount() > 0) {
                             $newLogsCount++;
                         }
+
+                        $siswa = eabsen_find_active_student_by_pin($uid, $activeYearId, $mesinId);
+                        if ($siswa) {
+                            try {
+                                eabsen_record_student_machine_checkin($siswa, $ts, $activeYearId, $waktuTerlambatSiswa, $waktuIstirahatSiswa, $mesinId);
+                            } catch (Exception $ex) {}
+                        }
                     }
                     
-                    db()->query("UPDATE absen_mesin SET last_sync = NOW() WHERE id = " . $mesin['id']);
+                    db()->prepare("UPDATE absen_mesin SET last_sync = NOW() WHERE id = ?")->execute([$mesinId]);
                     db()->commit();
                     
-                    echo "-> Selesai! $newLogsCount data baru berhasil ditarik.\n";
+                    echo "-> Selesai! $newLogsCount data baru berhasil ditarik" . ($skippedInvalid > 0 ? " ($skippedInvalid log rusak diabaikan)" : "") . ".\n";
                 } else {
                     echo "-> Tidak ada data baru atau memori log kosong.\n";
                 }

@@ -97,8 +97,12 @@ function listAbsensi($user) {
         if (!$resetToMachine) {
             while ($row = $stmtA->fetch()) {
                 // Abaikan record otomatis mesin (sumber = 'mesin' atau jam_ke = 0 & dicatat_oleh IS NULL)
-                // agar status Hadir/Terlambat selalu dihitung akurat dari absen_logs live
-                if (($row['sumber'] ?? '') === 'mesin' || ((int)$row['jam_ke'] === 0 && empty($row['dicatat_oleh']))) {
+                // serta snapshot pasif "Fingerprint: ..." agar status Hadir/Terlambat selalu mengikuti absen_logs live
+                if (
+                    ($row['sumber'] ?? '') === 'mesin'
+                    || ((int)$row['jam_ke'] === 0 && empty($row['dicatat_oleh']))
+                    || eabsen_is_passive_machine_override($row['keterangan'] ?? '')
+                ) {
                     continue;
                 }
                 if (!isset($existingManual[$row['student_id']])) {
@@ -186,14 +190,19 @@ function listAbsensi($user) {
             if (isset($existingManual[$s['id']])) {
                 $manRow = $existingManual[$s['id']];
                 $manKet = trim((string)($manRow['keterangan'] ?? ''));
-                // Jika sesi 1 dan hasil scan fingerprint menunjukkan Terlambat (calculatedStatus = 'T'),
-                // sedangkan status manual tercatat Hadir ('H'), maka wajib otomatis diselaraskan ke Terlambat ('T')
-                if ($jam_ke == 1 && $calculatedStatus === 'T' && $manRow['status'] === 'H') {
+                // Jika manual tercatat Alpha kosong (hasil auto-save sebelum siswa scan) namun kini ada tap mesin live,
+                // prioritaskan hasil scan mesin live agar kehadiran tidak tertutupi Alpha pasif.
+                if ($jamScanSesi !== null && $manRow['status'] === 'A' && $manKet === '') {
+                    $finalStatus = $calculatedStatus;
+                    $keterangan = "Fingerprint: $jamScanSesi";
+                } elseif ($jam_ke == 1 && $calculatedStatus === 'T' && $manRow['status'] === 'H') {
+                    // Jika sesi 1 dan hasil scan fingerprint menunjukkan Terlambat, selaraskan ke Terlambat ('T')
                     $finalStatus = 'T';
+                    $keterangan = $manRow['keterangan'];
                 } else {
                     $finalStatus = $manRow['status'];
+                    $keterangan = $manRow['keterangan'];
                 }
-                $keterangan = $manRow['keterangan'];
             } else {
                 $finalStatus = $inherited ? $inherited['status'] : $calculatedStatus;
                 $keterangan = $inherited ? $inherited['keterangan'] : ($jamScanSesi !== null ? "Fingerprint: $jamScanSesi" : '');
@@ -559,7 +568,11 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
             $sid = $row['student_id'];
             $tgl = $row['tanggal'];
             $jke = (int)$row['jam_ke'];
-            if (($row['sumber'] ?? '') === 'mesin' || ($jke === 0 && empty($row['dicatat_oleh']))) {
+            if (
+                ($row['sumber'] ?? '') === 'mesin'
+                || ($jke === 0 && empty($row['dicatat_oleh']))
+                || eabsen_is_passive_machine_override($row['keterangan'] ?? '')
+            ) {
                 continue;
             }
             $manualMap[$sid][$tgl][$jke] = [
@@ -611,6 +624,8 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
 
             if (!$stA && $calcA) {
                 $stA = $calcA;
+            } elseif ($stA === 'A' && $ketA === '' && $calcA) {
+                $stA = $calcA;
             } elseif ($stA === 'H' && $calcA === 'T') {
                 $stA = 'T';
             }
@@ -631,7 +646,9 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
                 $stB = is_array($man2) ? $man2['status'] : $man2;
                 $ketB = is_array($man2) ? ($man2['keterangan'] ?? '') : '';
                 if ($stB === 'DNS') $stB = 'D';
-                if (in_array($stA, ['H', 'T'], true) && $stB === 'A' && $ketB === '' && empty($log['jam_istirahat'])) {
+                if (in_array($stA, ['H', 'T'], true) && $stB === 'A' && $ketB === '' && !empty($log['jam_istirahat'])) {
+                    $stB = 'H';
+                } elseif (in_array($stA, ['H', 'T'], true) && $stB === 'A' && $ketB === '' && empty($log['jam_istirahat'])) {
                     $stB = '';
                 } elseif (!$stB && $log && !empty($log['jam_istirahat'])) {
                     $stB = 'H';
@@ -642,7 +659,9 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
                 $stC = is_array($man3) ? $man3['status'] : $man3;
                 $ketC = is_array($man3) ? ($man3['keterangan'] ?? '') : '';
                 if ($stC === 'DNS') $stC = 'D';
-                if (in_array($stA, ['H', 'T'], true) && $stC === 'A' && $ketC === '' && empty($log['jam_pulang'])) {
+                if (in_array($stA, ['H', 'T'], true) && $stC === 'A' && $ketC === '' && !empty($log['jam_pulang'])) {
+                    $stC = 'H';
+                } elseif (in_array($stA, ['H', 'T'], true) && $stC === 'A' && $ketC === '' && empty($log['jam_pulang'])) {
                     $stC = '';
                 } elseif (!$stC && $log && !empty($log['jam_pulang'])) {
                     $stC = 'H';

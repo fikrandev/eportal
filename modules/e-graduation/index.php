@@ -31,16 +31,22 @@ if (!$user) {
 $school_name = get_setting('nama_sekolah', 'E-Portal');
 $school_icon = get_setting('icon_sekolah', '');
 $active_academic_year = get_active_academic_year();
-$graduation_role = $user['role'] === 'superadmin' ? 'admin' : 'viewer';
+$roleLower = strtolower((string) ($user['role'] ?? ''));
+$isSuperadmin = ($roleLower === 'superadmin');
+$hasModulePerm = $isSuperadmin || portal_has_permission($user, 'module_e-graduation');
+$canManageGraduation = $isSuperadmin || ($roleLower === 'user' && $hasModulePerm);
+$graduation_role = $canManageGraduation ? 'admin' : 'viewer';
 $scoped_classes = [];
-if ($user['role'] !== 'superadmin') {
+if (!$canManageGraduation) {
     try {
         $stmt = db()->prepare("SELECT access_role, kelas FROM grad_teacher_access WHERE user_id = ? AND status = 1");
         $stmt->execute([$user['user_id']]);
         $access = $stmt->fetchAll();
         if ($access) {
             $graduation_role = $access[0]['access_role'];
-            $scoped_classes = array_values(array_unique(array_column($access, 'kelas')));
+            $scoped_classes = array_values(array_unique(array_filter(array_map(function ($row) {
+                return trim((string) ($row['kelas'] ?? ''));
+            }, $access))));
         } else {
             $user = null;
         }
@@ -86,7 +92,7 @@ if (!$user) {
                 'nama_lengkap' => $user['nama_lengkap'],
                 'role' => $user['role'],
                 'avatar' => $user['avatar'] ?? '',
-                'can_manage_graduation' => ($user['role'] === 'superadmin'),
+                'can_manage_graduation' => $canManageGraduation,
                 'graduation_role' => $graduation_role,
                 'scoped_classes' => $scoped_classes,
             ],

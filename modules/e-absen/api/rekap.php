@@ -62,9 +62,24 @@ if ($action === 'generate') {
             ];
         }
         
-        // Simpan ke absen_rekap
+        // Simpan ke absen_rekap dan bersihkan baris stale yang tidak memiliki tap live
         db()->beginTransaction();
         
+        if (!empty($kehadiran)) {
+            $presentIds = array_keys($kehadiran);
+            $placeholders = implode(',', array_fill(0, count($presentIds), '?'));
+            $stmtClean = db()->prepare("
+                DELETE FROM absen_rekap
+                WHERE tanggal = ?
+                  AND status NOT IN ('Izin', 'Sakit')
+                  AND user_id NOT IN ({$placeholders})
+            ");
+            $stmtClean->execute(array_merge([$tanggal], $presentIds));
+        } else {
+            db()->prepare("DELETE FROM absen_rekap WHERE tanggal = ? AND status NOT IN ('Izin', 'Sakit')")
+                ->execute([$tanggal]);
+        }
+
         $stmtIns = db()->prepare("
             INSERT INTO absen_rekap (user_id, tanggal, jam_masuk, jam_pulang, status)
             VALUES (?, ?, ?, ?, ?)
@@ -122,10 +137,18 @@ if ($action === 'generate') {
         // Status manual dari acad_absensi_guru sesi masuk (jika admin/piket menginput S/I/A/DNS/TA)
         $manualGuruStatus = [];
         try {
-            $stmtMG = $pdo->prepare("SELECT guru_id, status FROM acad_absensi_guru WHERE tanggal = ? AND sesi = 'masuk'");
+            $stmtMG = $pdo->prepare("SELECT guru_id, status, keterangan FROM acad_absensi_guru WHERE tanggal = ? AND sesi = 'masuk'");
             $stmtMG->execute([$tanggal]);
             while ($mg = $stmtMG->fetch(PDO::FETCH_ASSOC)) {
-                $manualGuruStatus[(int)$mg['guru_id']] = strtoupper(trim((string)$mg['status']));
+                $ket = trim((string)($mg['keterangan'] ?? ''));
+                // Abaikan snapshot pasif "Fingerprint: ..." agar selalu mengikuti log mesin live
+                if (eabsen_is_passive_machine_override($ket)) {
+                    continue;
+                }
+                $manualGuruStatus[(int)$mg['guru_id']] = [
+                    'status' => strtoupper(trim((string)$mg['status'])),
+                    'keterangan' => $ket
+                ];
             }
         } catch (Exception $e) {}
 
@@ -170,21 +193,27 @@ if ($action === 'generate') {
             $liveIstirahat = ($log && !empty($log['jam_istirahat'])) ? $log['jam_istirahat'] : null;
             $livePulang = ($log && !empty($log['jam_pulang'])) ? $log['jam_pulang'] : null;
 
-            // Jika log live ada untuk tanggal ini, gunakan log live; jika tidak ada log live, jangan pakai jam_masuk stale di luar jam masuk
+            // Jangan pernah menampilkan jam_masuk/jam_pulang stale dari absen_rekap jika tidak ada tap live di absen_logs
             $jmRaw = $liveMasuk;
-            if ($jmRaw === null && $log === null && !empty($gr['jam_masuk']) && $gr['jam_masuk'] < $guruCfg['waktu_istirahat_mulai']) {
-                $jmRaw = $gr['jam_masuk'];
-            }
             $jpRaw = $livePulang;
-            if ($jpRaw === null && $log === null && !empty($gr['jam_pulang']) && $gr['jam_pulang'] >= $guruCfg['waktu_pulang_mulai']) {
-                $jpRaw = $gr['jam_pulang'];
-            }
 
             $jm = $jmRaw ? substr($jmRaw, 0, 5) : '-';
             $ji = $liveIstirahat ? substr($liveIstirahat, 0, 5) : '-';
             $jp = $jpRaw ? substr($jpRaw, 0, 5) : '-';
 
-            $manCode = $manualGuruStatus[$uid] ?? '';
+            $manRow = $manualGuruStatus[$uid] ?? null;
+            $manCode = $manRow['status'] ?? '';
+            $manKet = $manRow['keterangan'] ?? '';
+            // Abaikan Alpha kosong hasil auto-save form jika guru ternyata sudah scan mesin
+            if ($manCode === 'A' && $manKet === '' && ($jmRaw !== null || $liveIstirahat !== null || $jpRaw !== null)) {
+                $manCode = '';
+            }
+
+            // Jika baris absen_rekap stale (tidak ada tap live dan bukan Izin/Sakit/manual valid), lewati agar tidak jadi false-present
+            if ($jmRaw === null && $liveIstirahat === null && $jpRaw === null && $manCode === '' && !in_array($gr['status'], ['Izin', 'Sakit', 'Alpha'], true)) {
+                continue;
+            }
+
             if ($manCode !== '' && isset($guruStatusLabelMap[$manCode])) {
                 $calcLate = ($jmRaw !== null && substr($jmRaw, 0, 5) > $waktuTerlambatGuruShort);
                 $st = ($manCode === 'H' && $calcLate) ? 'Terlambat' : $guruStatusLabelMap[$manCode];
@@ -236,7 +265,12 @@ if ($action === 'generate') {
             $ji = $liveIstirahat ? substr($liveIstirahat, 0, 5) : '-';
             $jp = $livePulang ? substr($livePulang, 0, 5) : '-';
 
-            $manCode = $manualGuruStatus[$uid] ?? '';
+            $manRow = $manualGuruStatus[$uid] ?? null;
+            $manCode = $manRow['status'] ?? '';
+            $manKet = $manRow['keterangan'] ?? '';
+            if ($manCode === 'A' && $manKet === '' && ($liveMasuk !== null || $liveIstirahat !== null || $livePulang !== null)) {
+                $manCode = '';
+            }
             if ($manCode !== '' && isset($guruStatusLabelMap[$manCode])) {
                 $calcLate = ($liveMasuk !== null && substr($liveMasuk, 0, 5) > $waktuTerlambatGuruShort);
                 $st = ($manCode === 'H' && $calcLate) ? 'Terlambat' : $guruStatusLabelMap[$manCode];
@@ -285,10 +319,10 @@ if ($action === 'generate') {
             ];
 
             // Fetch ONLY genuine manual gate records for morning session (jam_ke 0/1, non-jurnal, dicatat_oleh IS NOT NULL)
-            // Abaikan record otomatis mesin (sumber='mesin' / dicatat_oleh IS NULL) agar data siswa tanpa tap asli tidak muncul sebagai Hadir
+            // Abaikan record otomatis mesin (sumber='mesin' / dicatat_oleh IS NULL) serta snapshot pasif "Fingerprint: ..."
             $studentYearFilter = $activeYearId > 0 ? " AND s.academic_year_id = " . (int)$activeYearId : "";
             $stmtAbs = $pdo->prepare("
-                SELECT a.student_id, a.jam_ke, a.status, a.dicatat_oleh, a.sumber,
+                SELECT a.student_id, a.jam_ke, a.status, a.keterangan, a.dicatat_oleh, a.sumber,
                        s.nama as nama_lengkap, s.nis as nik, s.kelas as jabatan
                 FROM acad_absensi a
                 JOIN students s ON a.student_id = s.id
@@ -303,6 +337,9 @@ if ($action === 'generate') {
             $stmtAbs->execute([$tanggal]);
             $absByStudent = [];
             while ($ar = $stmtAbs->fetch(PDO::FETCH_ASSOC)) {
+                if (eabsen_is_passive_machine_override($ar['keterangan'] ?? '')) {
+                    continue;
+                }
                 $sid = (int)$ar['student_id'];
                 if (!isset($absByStudent[$sid])) {
                     $absByStudent[$sid] = $ar;
@@ -351,9 +388,10 @@ if ($action === 'generate') {
                 $jp = ($log && !empty($log['jam_pulang'])) ? substr($log['jam_pulang'], 0, 5) : '-';
 
                 $rawSt = strtoupper(trim((string)($sr['status'] ?? '')));
+                $rawKet = trim((string)($sr['keterangan'] ?? ''));
                 if ($morningTap !== null) {
                     $calcCode = (substr($morningTap, 0, 5) <= $waktuTerlambatSiswaShort) ? 'H' : 'T';
-                    if ($rawSt === '' || ($rawSt === 'H' && $calcCode === 'T')) {
+                    if ($rawSt === '' || ($rawSt === 'H' && $calcCode === 'T') || ($rawSt === 'A' && $rawKet === '')) {
                         $rawSt = $calcCode;
                     }
                 } elseif ($rawSt === '') {
@@ -389,18 +427,72 @@ if ($action === 'generate') {
 } else if ($action === 'dashboard_stats') {
     try {
         $today = date('Y-m-d');
-        $stmt = db()->prepare("
-            SELECT r.status, COUNT(*) as cnt
-            FROM absen_rekap r
-            JOIN users u ON r.user_id = u.id AND u.status = 1
-            WHERE r.tanggal = ?
-            GROUP BY r.status
+        $pdo = db();
+        $guruCfg = eabsen_get_guru_time_settings();
+        $waktuTerlambatShort = substr($guruCfg['waktu_terlambat'], 0, 5);
+
+        $guruLogsByPin = eabsen_partition_daily_logs(
+            $today,
+            $guruCfg['waktu_istirahat_mulai'],
+            $guruCfg['waktu_pulang_mulai'],
+            'guru'
+        );
+
+        $manualGuru = [];
+        try {
+            $stmtMG = $pdo->prepare("SELECT guru_id, status, keterangan FROM acad_absensi_guru WHERE tanggal = ? AND sesi = 'masuk'");
+            $stmtMG->execute([$today]);
+            while ($mg = $stmtMG->fetch(PDO::FETCH_ASSOC)) {
+                $ket = trim((string)($mg['keterangan'] ?? ''));
+                if (eabsen_is_passive_machine_override($ket)) continue;
+                $manualGuru[(int)$mg['guru_id']] = [
+                    'status' => strtoupper(trim((string)$mg['status'])),
+                    'keterangan' => $ket
+                ];
+            }
+        } catch (Exception $e) {}
+
+        $stmtG = $pdo->query("
+            SELECT u.id, TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) AS clean_pin
+            FROM users u
+            LEFT JOIN absen_user_map m ON u.id = m.user_id
+            WHERE u.role = 'guru' AND u.status = 1
         ");
-        $stmt->execute([$today]);
-        
         $stats = ['Hadir' => 0, 'Terlambat' => 0, 'Alpha' => 0, 'Izin' => 0, 'Sakit' => 0];
-        while ($row = $stmt->fetch()) {
-            $stats[$row['status']] = (int)$row['cnt'];
+        while ($g = $stmtG->fetch(PDO::FETCH_ASSOC)) {
+            $uid = (int)$g['id'];
+            $pin = (string)($g['clean_pin'] ?? '');
+            $log = ($pin !== '' && isset($guruLogsByPin[$pin])) ? $guruLogsByPin[$pin] : null;
+            $liveMasuk = ($log && !empty($log['jam_masuk'])) ? $log['jam_masuk'] : null;
+
+            $man = $manualGuru[$uid] ?? null;
+            $manSt = $man['status'] ?? '';
+            $manKet = $man['keterangan'] ?? '';
+            if ($manSt === 'A' && $manKet === '' && $liveMasuk !== null) {
+                $manSt = '';
+            }
+
+            if ($manSt === 'S') {
+                $stats['Sakit']++;
+            } elseif ($manSt === 'I') {
+                $stats['Izin']++;
+            } elseif ($manSt === 'TA') {
+                // Tidak wajib hadir hari ini
+            } elseif ($manSt === 'DNS' || $manSt === 'D') {
+                $stats['Hadir']++;
+            } elseif ($liveMasuk !== null) {
+                if (substr($liveMasuk, 0, 5) > $waktuTerlambatShort) {
+                    $stats['Terlambat']++;
+                } else {
+                    $stats['Hadir']++;
+                }
+            } elseif ($manSt === 'H') {
+                $stats['Hadir']++;
+            } elseif ($manSt === 'T') {
+                $stats['Terlambat']++;
+            } else {
+                $stats['Alpha']++;
+            }
         }
         
         json_response(200, true, 'Stats', $stats);

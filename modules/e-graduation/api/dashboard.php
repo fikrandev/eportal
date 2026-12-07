@@ -28,7 +28,9 @@ function getStats()
 
         $grade12Sql = grad_grade12_sql_condition('s');
         $activeStuSql = grad_active_student_sql('s');
-        $scopedClasses = array_values(array_filter($scopedClasses, 'grad_is_grade12_class'));
+        $scopedClasses = array_values(array_filter(array_map(function ($c) {
+            return strtolower(trim((string) $c));
+        }, $scopedClasses), 'grad_is_grade12_class'));
         grad_sync_stale_accounts($academicYearId);
 
         // Total Siswa (langsung sinkron siswa Kelas 12 aktif pada tahun ajaran aktif)
@@ -44,7 +46,7 @@ function getStats()
             $stmt = db()->prepare("
                 SELECT COUNT(s.id)
                 FROM students s
-                WHERE s.academic_year_id = ? AND {$activeStuSql} AND s.kelas IN ($placeholders) AND {$grade12Sql}
+                WHERE s.academic_year_id = ? AND {$activeStuSql} AND LOWER(TRIM(s.kelas)) IN ($placeholders) AND {$grade12Sql}
             ");
             $stmt->execute(array_merge([$academicYearId], $scopedClasses));
         }
@@ -92,7 +94,7 @@ function getStats()
                 SELECT COUNT(l.id)
                 FROM grad_student_letters l
                 JOIN students s ON s.id = l.student_id AND s.academic_year_id = l.academic_year_id
-                WHERE l.academic_year_id = ? AND {$activeStuSql} AND s.kelas IN ($placeholders) AND {$grade12Sql}
+                WHERE l.academic_year_id = ? AND {$activeStuSql} AND LOWER(TRIM(s.kelas)) IN ($placeholders) AND {$grade12Sql}
             ");
             $stmt->execute(array_merge([$academicYearId], $scopedClasses));
         }
@@ -130,7 +132,7 @@ function getStats()
                 $stmt = db()->prepare("
                     SELECT s.kelas, COUNT(s.id) as total_siswa
                     FROM students s
-                    WHERE s.academic_year_id = ? AND {$activeStuSql} AND s.kelas IN ($placeholders) AND {$grade12Sql}
+                    WHERE s.academic_year_id = ? AND {$activeStuSql} AND LOWER(TRIM(s.kelas)) IN ($placeholders) AND {$grade12Sql}
                     GROUP BY s.kelas
                     ORDER BY s.kelas ASC
                 ");

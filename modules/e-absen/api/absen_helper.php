@@ -121,21 +121,77 @@ function eabsen_has_peruntukan_column(): bool {
 }
 
 /**
- * Get peruntukan ('semua', 'guru', 'siswa') for a specific machine ID.
+ * Detect whether a saved manual row is actually a passively saved machine snapshot
+ * (e.g. "Fingerprint: 06:12:00") rather than a deliberate manual override.
+ */
+function eabsen_is_passive_machine_override(?string $keterangan): bool {
+    $ket = trim((string)$keterangan);
+    return $ket !== '' && stripos($ket, 'Fingerprint:') === 0;
+}
+
+/**
+ * Infer machine role ('guru' | 'siswa' | 'semua') from machine name when peruntukan is still 'semua'.
+ */
+function eabsen_infer_peruntukan_from_name(?string $namaMesin): string {
+    $name = strtolower(trim((string)$namaMesin));
+    if ($name === '') {
+        return 'semua';
+    }
+    $hasGuru = (bool)preg_match('/\b(guru|ptk|pegawai|karyawan|staf|staff|pendidik|tu)\b/', $name);
+    $hasSiswa = (bool)preg_match('/\b(siswa|murid|pelajar|santri|peserta\s*didik)\b/', $name);
+    if ($hasGuru && !$hasSiswa) {
+        return 'guru';
+    }
+    if ($hasSiswa && !$hasGuru) {
+        return 'siswa';
+    }
+    return 'semua';
+}
+
+/**
+ * SQL expression for effective machine peruntukan ('guru' | 'siswa' | 'semua'),
+ * falling back to nama_mesin keywords when peruntukan is still 'semua'.
+ */
+function eabsen_effective_peruntukan_sql(string $mesinAlias = 'm'): string {
+    $hasPeruntukan = eabsen_has_peruntukan_column();
+    $nameLower = "LOWER(COALESCE({$mesinAlias}.nama_mesin, ''))";
+    $guruNameCond = "({$nameLower} REGEXP '(^|[^a-z])(guru|ptk|pegawai|karyawan|staf|staff|pendidik)([^a-z]|$)')";
+    $siswaNameCond = "({$nameLower} REGEXP '(^|[^a-z])(siswa|murid|pelajar|santri)([^a-z]|$)')";
+    $inferredCase = "CASE WHEN {$guruNameCond} AND NOT {$siswaNameCond} THEN 'guru' WHEN {$siswaNameCond} AND NOT {$guruNameCond} THEN 'siswa' ELSE 'semua' END";
+
+    if (!$hasPeruntukan) {
+        return "({$inferredCase})";
+    }
+    return "(CASE WHEN {$mesinAlias}.peruntukan IN ('guru', 'siswa') THEN {$mesinAlias}.peruntukan ELSE {$inferredCase} END)";
+}
+
+/**
+ * Get effective peruntukan ('semua', 'guru', 'siswa') for a specific machine ID.
  */
 function eabsen_get_mesin_peruntukan(int $mesinId): string {
     static $cache = [];
-    if ($mesinId <= 0 || !eabsen_has_peruntukan_column()) {
+    if ($mesinId <= 0) {
         return 'semua';
     }
     if (isset($cache[$mesinId])) {
         return $cache[$mesinId];
     }
     try {
-        $stmt = db()->prepare("SELECT peruntukan FROM absen_mesin WHERE id = ? LIMIT 1");
-        $stmt->execute([$mesinId]);
-        $val = strtolower(trim((string)$stmt->fetchColumn()));
-        $cache[$mesinId] = in_array($val, ['guru', 'siswa', 'semua'], true) ? $val : 'semua';
+        if (eabsen_has_peruntukan_column()) {
+            $stmt = db()->prepare("SELECT peruntukan, nama_mesin FROM absen_mesin WHERE id = ? LIMIT 1");
+            $stmt->execute([$mesinId]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            $val = strtolower(trim((string)($row['peruntukan'] ?? 'semua')));
+            if (in_array($val, ['guru', 'siswa'], true)) {
+                $cache[$mesinId] = $val;
+            } else {
+                $cache[$mesinId] = eabsen_infer_peruntukan_from_name($row['nama_mesin'] ?? '');
+            }
+        } else {
+            $stmt = db()->prepare("SELECT nama_mesin FROM absen_mesin WHERE id = ? LIMIT 1");
+            $stmt->execute([$mesinId]);
+            $cache[$mesinId] = eabsen_infer_peruntukan_from_name((string)$stmt->fetchColumn());
+        }
     } catch (Exception $e) {
         $cache[$mesinId] = 'semua';
     }
@@ -147,15 +203,85 @@ function eabsen_get_mesin_peruntukan(int $mesinId): string {
  * Assumes absen_mesin is LEFT JOINed with alias $mesinAlias (e.g. 'm').
  */
 function eabsen_role_mesin_where(string $role, string $mesinAlias = 'm'): string {
-    if (!eabsen_has_peruntukan_column()) {
-        return '';
-    }
+    $eff = eabsen_effective_peruntukan_sql($mesinAlias);
     if ($role === 'guru') {
-        return " AND ({$mesinAlias}.peruntukan IS NULL OR {$mesinAlias}.peruntukan IN ('semua', 'guru'))";
+        return " AND ({$mesinAlias}.id IS NULL OR {$eff} IN ('semua', 'guru'))";
     }
     if ($role === 'siswa') {
-        return " AND ({$mesinAlias}.peruntukan IS NULL OR {$mesinAlias}.peruntukan IN ('semua', 'siswa'))";
+        return " AND ({$mesinAlias}.id IS NULL OR {$eff} IN ('semua', 'siswa'))";
     }
+    return '';
+}
+
+/**
+ * Build SQL fragment preventing cross-role PIN collisions on shared ('semua') machines.
+ * - For 'siswa': excludes shared-machine logs that belong to an active mapped teacher
+ *   (unless the raw PIN matches an active student's exact NIS and NOT the teacher's exact PIN).
+ * - For 'guru': excludes shared-machine logs whose raw PIN matches an active student's exact NIS
+ *   while NOT matching an active teacher's exact raw mesin_pin (e.g. student '0012' vs teacher '12').
+ */
+function eabsen_shared_collision_where(string $role, string $logAlias = 'l', string $mesinAlias = 'm'): string {
+    $eff = eabsen_effective_peruntukan_sql($mesinAlias);
+    $sharedCond = "({$mesinAlias}.id IS NULL OR {$eff} = 'semua')";
+
+    $activeYear = get_active_academic_year();
+    $activeYearId = (int)($activeYear['id'] ?? 0);
+    $stuYearCond = $activeYearId > 0 ? " AND st.academic_year_id = " . $activeYearId : "";
+
+    if ($role === 'siswa') {
+        return "
+            AND NOT (
+                {$sharedCond}
+                AND EXISTS (
+                    SELECT 1
+                    FROM absen_user_map um
+                    JOIN users uu ON um.user_id = uu.id
+                    WHERE uu.status = 1
+                      AND TRIM(LEADING '0' FROM TRIM(um.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                        = TRIM(LEADING '0' FROM TRIM({$logAlias}.mesin_pin)) COLLATE utf8mb4_unicode_ci
+                )
+                AND NOT (
+                    EXISTS (
+                        SELECT 1
+                        FROM students st
+                        WHERE st.status = 1
+                          AND (st.status_siswa = 'Aktif' OR st.status_siswa IS NULL OR st.status_siswa = ''){$stuYearCond}
+                          AND TRIM(st.nis) COLLATE utf8mb4_unicode_ci = TRIM({$logAlias}.mesin_pin) COLLATE utf8mb4_unicode_ci
+                    )
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM absen_user_map um2
+                        JOIN users uu2 ON um2.user_id = uu2.id
+                        WHERE uu2.status = 1
+                          AND TRIM(um2.mesin_pin) COLLATE utf8mb4_unicode_ci = TRIM({$logAlias}.mesin_pin) COLLATE utf8mb4_unicode_ci
+                    )
+                )
+            )
+        ";
+    }
+
+    if ($role === 'guru') {
+        return "
+            AND NOT (
+                {$sharedCond}
+                AND EXISTS (
+                    SELECT 1
+                    FROM students st
+                    WHERE st.status = 1
+                      AND (st.status_siswa = 'Aktif' OR st.status_siswa IS NULL OR st.status_siswa = ''){$stuYearCond}
+                      AND TRIM(st.nis) COLLATE utf8mb4_unicode_ci = TRIM({$logAlias}.mesin_pin) COLLATE utf8mb4_unicode_ci
+                )
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM absen_user_map um2
+                    JOIN users uu2 ON um2.user_id = uu2.id
+                    WHERE uu2.status = 1
+                      AND TRIM(um2.mesin_pin) COLLATE utf8mb4_unicode_ci = TRIM({$logAlias}.mesin_pin) COLLATE utf8mb4_unicode_ci
+                )
+            )
+        ";
+    }
+
     return '';
 }
 
@@ -280,6 +406,7 @@ function eabsen_record_student_machine_checkin(
     if ($cleanNis !== '') {
         try {
             $roleWhere = eabsen_role_mesin_where('siswa', 'm');
+            $collisionWhere = eabsen_shared_collision_where('siswa', 'l', 'm');
             $stmtMin = db()->prepare("
                 SELECT MIN(TIME(l.waktu_absen))
                 FROM absen_logs l
@@ -287,7 +414,7 @@ function eabsen_record_student_machine_checkin(
                 WHERE TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) = ?
                   AND DATE(l.waktu_absen) = ?
                   AND TIME(l.waktu_absen) > '00:00:00'
-                  AND TIME(l.waktu_absen) < ?{$roleWhere}
+                  AND TIME(l.waktu_absen) < ?{$roleWhere}{$collisionWhere}
             ");
             $stmtMin->execute([$cleanNis, $tanggalAbsen, $waktuIstirahatNorm]);
             $minTap = $stmtMin->fetchColumn();
@@ -329,7 +456,6 @@ function eabsen_partition_daily_logs(
         $ist = $pul;
     }
 
-    $hasPeruntukan = eabsen_has_peruntukan_column();
     $roleWhere = eabsen_role_mesin_where($role, 'm');
     $maxTimeWhere = '';
     $params = [$ist, $ist, $pul, $pul, $tanggal];
@@ -339,24 +465,7 @@ function eabsen_partition_daily_logs(
         $params[] = trim($maxScanTime);
     }
 
-    // For student queries, exclude logs from shared ('semua') machines whose PIN is mapped to an active teacher
-    $excludeTeacherCollisionWhere = '';
-    if ($role === 'siswa') {
-        $sharedCond = $hasPeruntukan ? "(m.peruntukan IS NULL OR m.peruntukan = 'semua')" : "1=1";
-        $excludeTeacherCollisionWhere = "
-            AND NOT (
-                {$sharedCond}
-                AND EXISTS (
-                    SELECT 1
-                    FROM absen_user_map um
-                    JOIN users uu ON um.user_id = uu.id
-                    WHERE uu.status = 1
-                      AND TRIM(LEADING '0' FROM TRIM(um.mesin_pin)) COLLATE utf8mb4_unicode_ci
-                        = TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci
-                )
-            )
-        ";
-    }
+    $collisionWhere = eabsen_shared_collision_where($role, 'l', 'm');
 
     $stmt = db()->prepare("
         SELECT TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci AS clean_pin,
@@ -370,7 +479,7 @@ function eabsen_partition_daily_logs(
         LEFT JOIN absen_mesin m ON l.mesin_id = m.id
         WHERE DATE(l.waktu_absen) = ?
           AND TIME(l.waktu_absen) > '00:00:00'
-          AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) <> ''{$roleWhere}{$maxTimeWhere}{$excludeTeacherCollisionWhere}
+          AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) <> ''{$roleWhere}{$maxTimeWhere}{$collisionWhere}
         GROUP BY clean_pin
     ");
     $stmt->execute($params);
@@ -407,7 +516,6 @@ function eabsen_partition_range_logs(
         return $p !== '';
     })));
 
-    $hasPeruntukan = eabsen_has_peruntukan_column();
     $roleWhere = eabsen_role_mesin_where($role, 'm');
 
     $pinWhere = '';
@@ -418,23 +526,7 @@ function eabsen_partition_range_logs(
         $params = array_merge($params, $cleanPins);
     }
 
-    $excludeTeacherCollisionWhere = '';
-    if ($role === 'siswa') {
-        $sharedCond = $hasPeruntukan ? "(m.peruntukan IS NULL OR m.peruntukan = 'semua')" : "1=1";
-        $excludeTeacherCollisionWhere = "
-            AND NOT (
-                {$sharedCond}
-                AND EXISTS (
-                    SELECT 1
-                    FROM absen_user_map um
-                    JOIN users uu ON um.user_id = uu.id
-                    WHERE uu.status = 1
-                      AND TRIM(LEADING '0' FROM TRIM(um.mesin_pin)) COLLATE utf8mb4_unicode_ci
-                        = TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci
-                )
-            )
-        ";
-    }
+    $collisionWhere = eabsen_shared_collision_where($role, 'l', 'm');
 
     $stmt = db()->prepare("
         SELECT TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) COLLATE utf8mb4_unicode_ci AS clean_pin,
@@ -449,7 +541,7 @@ function eabsen_partition_range_logs(
         LEFT JOIN absen_mesin m ON l.mesin_id = m.id
         WHERE l.waktu_absen BETWEEN ? AND ?
           AND TIME(l.waktu_absen) > '00:00:00'
-          AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) <> ''{$roleWhere}{$pinWhere}{$excludeTeacherCollisionWhere}
+          AND TRIM(LEADING '0' FROM TRIM(l.mesin_pin)) <> ''{$roleWhere}{$pinWhere}{$collisionWhere}
         GROUP BY clean_pin, tgl
     ");
     $stmt->execute($params);

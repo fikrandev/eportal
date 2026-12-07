@@ -26,7 +26,7 @@ function grad_auth()
 
     $roleLower = strtolower($user['role']);
     $isSuperadmin = ($roleLower === 'superadmin');
-    $hasModulePerm = $isSuperadmin || portal_user_has_permission($user['user_id'], $user['role'], 'module_e-graduation');
+    $hasModulePerm = $isSuperadmin || portal_has_permission($user, 'module_e-graduation');
 
     $user['can_manage_graduation'] = $isSuperadmin || ($roleLower === 'user' && $hasModulePerm);
     $user['graduation_role'] = $user['can_manage_graduation'] ? 'admin' : 'viewer';

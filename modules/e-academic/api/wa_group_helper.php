@@ -232,6 +232,13 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
         $jamPulang = ($cleanPin && isset($eAbsenLogs[$cleanPin]) && !empty($eAbsenLogs[$cleanPin]['jam_pulang'])) ? substr($eAbsenLogs[$cleanPin]['jam_pulang'], 0, 5) : null;
 
         $manualStatus = isset($manualMap[$tid]) ? $manualMap[$tid]['status'] : null;
+        $manualKet = isset($manualMap[$tid]) ? trim((string)($manualMap[$tid]['keterangan'] ?? '')) : '';
+        // Abaikan snapshot pasif "Fingerprint: ..." atau Alpha kosong bila ada tap mesin live
+        if (eabsen_is_passive_machine_override($manualKet)) {
+            $manualStatus = null;
+            $manualKet = '';
+        }
+        $isPassiveEmptyAlpha = ($manualStatus === 'A' && $manualKet === '');
 
         // Filter berdasarkan kesediaan hadir pada hari ini:
         // Guru mapel yang tidak memiliki jam kesediaan pada hari ini tidak dimasukkan ke daftar laporan WA.
@@ -249,7 +256,7 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
         }
 
         if ($tipe === 'masuk') {
-            if ($jamMasuk && $manualStatus !== 'A' && $manualStatus !== 'S' && $manualStatus !== 'I') {
+            if ($jamMasuk && ($isPassiveEmptyAlpha || ($manualStatus !== 'A' && $manualStatus !== 'S' && $manualStatus !== 'I'))) {
                 $countHadir++;
                 $timeVal = strtotime($tanggal . ' ' . $jamMasuk);
                 $t0500 = strtotime($tanggal . ' 05:00:00');
@@ -285,7 +292,7 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
                 $lines[] = "*{$numPadded}* *{$nama}*\n      ❌ *NN / TH / TA / BA*";
             }
         } elseif ($tipe === 'istirahat') {
-            if ($jamIstirahat && $manualStatus !== 'A' && $manualStatus !== 'S' && $manualStatus !== 'I') {
+            if ($jamIstirahat && ($isPassiveEmptyAlpha || ($manualStatus !== 'A' && $manualStatus !== 'S' && $manualStatus !== 'I'))) {
                 $countIstirahat++;
                 $lines[] = "*{$numPadded}* *{$nama}*\n      ☕ *{$jamIstirahat}* WIB  •  *HADIR ISTIRAHAT*";
             } elseif ($manualStatus === 'S') {
