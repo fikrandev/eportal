@@ -53,9 +53,20 @@ function listModules() {
                     $hasXamAccess = (bool) $stmtXa->fetchColumn();
                 } catch (Exception $e) {}
 
+                $hasGradAccess = false;
+                try {
+                    $stmtGa = db()->prepare("SELECT 1 FROM grad_teacher_access WHERE user_id = ? AND status = 1 LIMIT 1");
+                    $stmtGa->execute([(int) $user['user_id']]);
+                    $hasGradAccess = (bool) $stmtGa->fetchColumn();
+                } catch (Exception $e) {}
+
                 $filtered = [];
                 foreach ($modules as $m) {
-                    if (in_array('module_' . $m['slug'], $userPerms, true) || ($m['slug'] === 'e-xam-card' && $hasXamAccess)) {
+                    if (
+                        in_array('module_' . $m['slug'], $userPerms, true)
+                        || ($m['slug'] === 'e-xam-card' && $hasXamAccess)
+                        || ($m['slug'] === 'e-graduation' && $hasGradAccess)
+                    ) {
                         $filtered[] = $m;
                     }
                 }

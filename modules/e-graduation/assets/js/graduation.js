@@ -616,7 +616,7 @@ const Graduation = {
                 <div class="sp-card-header">
                     <div>
                         <h3>Akses Modul</h3>
-                        <div class="grad-muted">Hanya guru yang ditambahkan di sini yang bisa akses modul E-Graduation.</div>
+                        <div class="grad-muted">Hanya guru yang ditambahkan di sini yang bisa akses modul E-Graduation (sebagai Admin dengan akses penuh atau Wali Kelas).</div>
                     </div>
                     <button class="btn btn-primary btn-sm" onclick="Graduation.openAccessForm()">Tambah Akses</button>
                 </div>
@@ -638,18 +638,27 @@ const Graduation = {
     renderAccessTable() {
         const accesses = this.state.accessData.accesses || [];
         if (!accesses.length) {
-            $('#accessTable').html('<div class="sp-empty"><h3>Belum Ada Akses Guru</h3><p>Klik "Tambah Akses", cari guru, pilih kelas, lalu simpan.</p></div>');
+            $('#accessTable').html('<div class="sp-empty"><h3>Belum Ada Akses Guru</h3><p>Klik "Tambah Akses", cari guru, pilih tipe akses (Admin / Wali Kelas), lalu simpan.</p></div>');
             return;
         }
 
-        const rows = accesses.map(t => `
+        const rows = accesses.map(t => {
+            const isAdminRole = String(t.access_role || '').toLowerCase() === 'admin';
+            const roleBadge = isAdminRole
+                ? '<span class="badge" style="background:#ede9fe; color:#6d28d9; font-weight:600;">Admin (Full)</span>'
+                : '<span class="badge" style="background:#e0f2fe; color:#0369a1; font-weight:600;">Wali Kelas</span>';
+            const kelasCell = isAdminRole
+                ? '<span class="badge" style="background:#f1f5f9; color:#475569;">Semua Kelas</span>'
+                : (t.kelas ? `<span class="badge badge-success">${this.escapeHtml(t.kelas)}</span>` : '<span class="badge badge-warning">Belum diatur</span>');
+            return `
             <tr>
                 <td>
                     <strong>${this.escapeHtml(t.nama_lengkap)}</strong>
                     <div class="grad-muted">${this.escapeHtml(t.jabatan || '-')}</div>
                 </td>
                 <td><code class="sp-code">${this.escapeHtml(t.username || '-')}</code></td>
-                <td>${t.kelas ? `<span class="badge badge-success">${this.escapeHtml(t.kelas)}</span>` : '<span class="badge badge-warning">Belum diatur</span>'}</td>
+                <td>${roleBadge}</td>
+                <td>${kelasCell}</td>
                 <td><span class="badge ${t.access_status == 1 ? 'badge-primary' : 'badge-danger'}">${t.access_status == 1 ? 'Aktif' : (t.access_id ? 'Nonaktif' : 'Belum Ada')}</span></td>
                 <td>
                     <div class="sp-actions">
@@ -658,9 +667,10 @@ const Graduation = {
                     </div>
                 </td>
             </tr>
-        `).join('');
+            `;
+        }).join('');
 
-        $('#accessTable').html(`<table class="sp-table"><thead><tr><th>Guru</th><th>Username</th><th>Kelas Wali</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
+        $('#accessTable').html(`<table class="sp-table"><thead><tr><th>Guru</th><th>Username</th><th>Tipe Akses</th><th>Kelas Wali</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
     },
 
     openAccessForm(userId = null) {
@@ -668,6 +678,7 @@ const Graduation = {
         const teachers = this.state.accessData.teachers || [];
         const classes = this.state.accessData.classes || [];
         const existing = accesses.find(t => String(t.user_id) === String(userId)) || {};
+        const existingRole = String(existing.access_role || '').toLowerCase() === 'admin' ? 'admin' : 'wali_kelas';
         const usedTeacherIds = new Set(accesses.map(t => String(t.user_id)));
         const teacherChoices = userId
             ? teachers.filter(t => String(t.id) === String(userId))
@@ -689,7 +700,7 @@ const Graduation = {
         `).join('');
 
         EModal.form({
-            title: userId ? 'Edit Akses Guru' : 'Tambah Akses Guru',
+            title: userId ? 'Edit Akses Modul' : 'Tambah Akses Modul',
             size: 'md',
             form: `
                 <style>
@@ -736,10 +747,10 @@ const Graduation = {
                 </div>
                 <div class="sp-form-row">
                     <div class="form-group">
-                        <label class="form-label">Kelas Wali</label>
-                        <select class="form-select" id="accessClass">
-                            <option value="">Pilih kelas</option>
-                            ${classOptions}
+                        <label class="form-label">Tipe Akses</label>
+                        <select class="form-select" id="accessRole">
+                            <option value="wali_kelas">Wali Kelas</option>
+                            <option value="admin">Admin (Akses Penuh)</option>
                         </select>
                     </div>
                     <div class="form-group">
@@ -750,10 +761,33 @@ const Graduation = {
                         </select>
                     </div>
                 </div>
-                <div class="grad-muted">Guru yang dipilih akan diberi akses ke Input Nilai dan Laporan sesuai kelas wali.</div>
+                <div class="form-group" id="accessClassGroup">
+                    <label class="form-label">Kelas Wali</label>
+                    <select class="form-select" id="accessClass">
+                        <option value="">Pilih kelas</option>
+                        ${classOptions}
+                    </select>
+                </div>
+                <div id="accessRoleInfo" style="font-size: 0.85rem; color: #64748b; padding: 10px 12px; background: #f8fafc; border-radius: 8px; line-height: 1.45;">Guru yang dipilih akan diberi akses ke Input Nilai dan Laporan sesuai kelas wali.</div>
             `,
             confirmText: 'Simpan Akses',
             onOpen: () => {
+                const syncRoleUI = () => {
+                    const roleVal = $('#accessRole').val() || 'wali_kelas';
+                    const isAdminRole = roleVal === 'admin';
+                    $('#accessClassGroup').toggle(!isAdminRole);
+                    $('#accessClass').prop('disabled', isAdminRole);
+                    if (isAdminRole) {
+                        $('#accessRoleInfo')
+                            .css({ background: '#f5f3ff', color: '#5b21b6' })
+                            .text('Admin memiliki akses penuh ke seluruh fitur E-Graduation: Dashboard, Data Siswa, Input Mapel, Input No Surat, Akses Modul, Laporan semua kelas, dan Reset Data.');
+                    } else {
+                        $('#accessRoleInfo')
+                            .css({ background: '#f8fafc', color: '#64748b' })
+                            .text('Wali Kelas akan diberi akses ke Dashboard, Input Nilai, dan Laporan khusus untuk kelas wali yang dipilih.');
+                    }
+                };
+
                 const setSelectedTeacher = (id) => {
                     const selected = teacherChoices.find(t => String(t.id) === String(id));
                     if (selected) {
@@ -780,8 +814,11 @@ const Graduation = {
                 };
 
                 setSelectedTeacher(existing.user_id || '');
+                $('#accessRole').val(existingRole);
                 $('#accessClass').val(existing.kelas || '');
                 $('#accessStatus').val(existing.access_status == 0 ? '0' : '1');
+                syncRoleUI();
+                $('#accessRole').on('change', syncRoleUI);
                 $(document).off('click.gradAccessTeacher');
 
                 if (!userId) {
@@ -809,6 +846,10 @@ const Graduation = {
                         $('#accessTeacherSelectBtn').removeClass('active');
 
                         const selectedAccess = accesses.find(t => String(t.user_id) === String(selectedUserId)) || {};
+                        if (selectedAccess.access_role) {
+                            $('#accessRole').val(String(selectedAccess.access_role).toLowerCase() === 'admin' ? 'admin' : 'wali_kelas');
+                            syncRoleUI();
+                        }
                         if (selectedAccess.kelas) {
                             $('#accessClass').val(selectedAccess.kelas);
                         }
@@ -823,18 +864,24 @@ const Graduation = {
                 });
             },
             onConfirm: () => {
+                const accessRole = $('#accessRole').val() || 'wali_kelas';
                 const data = {
                     user_id: $('#accessUser').val(),
-                    kelas: $('#accessClass').val(),
+                    access_role: accessRole,
+                    kelas: accessRole === 'admin' ? '' : $('#accessClass').val(),
                     status: $('#accessStatus').val()
                 };
-                if (!data.user_id || !data.kelas) {
-                    EModal.toast({ type: 'warning', title: 'Lengkapi data', message: 'Guru dan kelas wajib diisi.' });
+                if (!data.user_id) {
+                    EModal.toast({ type: 'warning', title: 'Lengkapi data', message: 'Guru wajib dipilih.' });
                     return false;
                 }
-                this.api('access.php?action=save', { method: 'POST', data }).done(() => {
+                if (accessRole !== 'admin' && !data.kelas) {
+                    EModal.toast({ type: 'warning', title: 'Lengkapi data', message: 'Kelas wali wajib dipilih untuk akses Wali Kelas.' });
+                    return false;
+                }
+                this.api('access.php?action=save', { method: 'POST', data }).done((res) => {
                     EModal.closeAll();
-                    EModal.toast({ type: 'success', title: 'Berhasil', message: 'Akses guru disimpan.' });
+                    EModal.toast({ type: 'success', title: 'Berhasil', message: res.message || 'Akses disimpan.' });
                     this.loadAccess();
                 }).fail(xhr => this.showAjaxError(xhr));
                 return false;

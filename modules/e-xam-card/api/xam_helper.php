@@ -29,21 +29,35 @@ function xam_resolve_user_from_token($token)
 
     $user['is_admin'] = $isSuperadmin || ($roleLower === 'user' && $hasModulePerm);
     $user['is_teacher'] = ($roleLower === 'guru');
+    $user['access_role'] = $user['is_admin'] ? 'admin' : '';
     $user['managed_class'] = null;
     $user['has_access'] = $user['is_admin'];
 
     if (!$user['is_admin']) {
-        $stmt = db()->prepare("SELECT kelas FROM xam_teacher_access WHERE user_id = ? AND status = 1 LIMIT 1");
+        $stmt = db()->prepare("SELECT access_role, kelas FROM xam_teacher_access WHERE user_id = ? AND status = 1 LIMIT 1");
         $stmt->execute([$user['user_id']]);
         $access = $stmt->fetch();
-        if ($access && trim((string) $access['kelas']) !== '') {
-            $user['is_teacher'] = true;
-            $user['managed_class'] = trim((string) $access['kelas']);
-            $user['has_access'] = true;
-        } elseif ($hasModulePerm) {
+        if ($access) {
+            $accessRole = strtolower(trim((string) ($access['access_role'] ?? 'wali_kelas')));
+            if ($accessRole === 'admin') {
+                $user['is_admin'] = true;
+                $user['is_teacher'] = false;
+                $user['access_role'] = 'admin';
+                $user['managed_class'] = null;
+                $user['has_access'] = true;
+            } elseif (trim((string) ($access['kelas'] ?? '')) !== '') {
+                $user['is_admin'] = false;
+                $user['is_teacher'] = true;
+                $user['access_role'] = 'wali_kelas';
+                $user['managed_class'] = trim((string) $access['kelas']);
+                $user['has_access'] = true;
+            }
+        }
+        if (!$user['has_access'] && $hasModulePerm) {
             // Teachers granted full module permission via portal roles act as module managers
             $user['is_admin'] = true;
             $user['is_teacher'] = false;
+            $user['access_role'] = 'admin';
             $user['has_access'] = true;
         }
     }

@@ -15,12 +15,12 @@ switch ($action) {
         listAccess();
         break;
     case 'save':
-        grad_require_manage();
-        saveAccess();
+        $actor = grad_require_manage();
+        saveAccess($actor);
         break;
     case 'delete':
-        grad_require_manage();
-        deleteAccess();
+        $actor = grad_require_manage();
+        deleteAccess($actor);
         break;
     default:
         json_response(400, false, 'Action tidak valid.');
@@ -29,6 +29,7 @@ switch ($action) {
 function listAccess()
 {
     try {
+        grad_ensure_access_role_schema();
         $yearId = grad_active_year_id();
         $accesses = db()->query("
             SELECT a.user_id, u.username, u.nama_lengkap, u.jabatan,
@@ -36,8 +37,14 @@ function listAccess()
             FROM grad_teacher_access a
             JOIN users u ON u.id = a.user_id
             WHERE u.role = 'guru' AND u.status = 1
-            ORDER BY u.nama_lengkap ASC
+            ORDER BY (LOWER(a.access_role) = 'admin') DESC, u.nama_lengkap ASC
         ")->fetchAll();
+
+        foreach ($accesses as &$row) {
+            $role = strtolower(trim((string) ($row['access_role'] ?? 'wali_kelas')));
+            $row['access_role'] = ($role === 'admin') ? 'admin' : 'wali_kelas';
+        }
+        unset($row);
 
         $teachers = db()->query("
             SELECT u.id, u.username, u.nama_lengkap, u.jabatan
@@ -58,7 +65,7 @@ function listAccess()
     }
 }
 
-function saveAccess()
+function saveAccess($actor)
 {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         json_response(405, false, 'Method not allowed.');
@@ -66,14 +73,30 @@ function saveAccess()
 
     $input = get_input();
     $userId = isset($input['user_id']) ? (int) $input['user_id'] : 0;
-    $kelas = sanitize($input['kelas'] ?? '');
+    $rawRole = strtolower(trim((string) sanitize($input['access_role'] ?? 'wali_kelas')));
+    $accessRole = ($rawRole === 'admin') ? 'admin' : 'wali_kelas';
+    $kelas = ($accessRole === 'admin') ? '' : trim((string) sanitize($input['kelas'] ?? ''));
     $status = isset($input['status']) ? (int) $input['status'] : 1;
 
-    if ($userId <= 0 || $kelas === '') {
-        json_response(400, false, 'Guru dan kelas wajib diisi.');
+    if ($userId <= 0) {
+        json_response(400, false, 'Guru wajib dipilih.');
+    }
+
+    if ($accessRole === 'wali_kelas' && $kelas === '') {
+        json_response(400, false, 'Kelas wali wajib dipilih untuk akses Wali Kelas.');
+    }
+
+    // Cegah guru yang menjadi admin E-Graduation mengunci akses dirinya sendiri secara tidak sengaja
+    if (
+        strtolower((string) ($actor['role'] ?? '')) === 'guru'
+        && (int) ($actor['user_id'] ?? 0) === $userId
+        && ($accessRole !== 'admin' || !$status)
+    ) {
+        json_response(400, false, 'Anda tidak dapat menurunkan atau menonaktifkan akses Admin Anda sendiri.');
     }
 
     try {
+        grad_ensure_access_role_schema();
         $yearId = grad_active_year_id();
         $stmt = db()->prepare("SELECT id FROM users WHERE id = ? AND role = 'guru' AND status = 1");
         $stmt->execute([$userId]);
@@ -81,43 +104,58 @@ function saveAccess()
             json_response(404, false, 'Data guru tidak ditemukan atau tidak aktif.');
         }
 
-        $allowedClasses = array_flip(array_map(function ($row) {
-            return (string) ($row['kelas'] ?? '');
-        }, accessClassesFromActiveStudents($yearId)));
-        if (!isset($allowedClasses[$kelas]) || !grad_is_grade12_class($kelas)) {
-            json_response(400, false, 'Kelas wali tidak valid. Pilih kelas 12 dari Data Siswa E-Graduation yang aktif.');
+        if ($accessRole === 'wali_kelas') {
+            $allowedClasses = array_flip(array_map(function ($row) {
+                return (string) ($row['kelas'] ?? '');
+            }, accessClassesFromActiveStudents($yearId)));
+            if (!isset($allowedClasses[$kelas]) || !grad_is_grade12_class($kelas)) {
+                json_response(400, false, 'Kelas wali tidak valid. Pilih kelas 12 dari Data Siswa E-Graduation yang aktif.');
+            }
         }
 
         $stmt = db()->prepare("
             INSERT INTO grad_teacher_access (user_id, access_role, kelas, status)
-            VALUES (?, 'wali_kelas', ?, ?)
+            VALUES (?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE
                 access_role = VALUES(access_role),
                 kelas = VALUES(kelas),
                 status = VALUES(status)
         ");
-        $stmt->execute([$userId, $kelas, $status ? 1 : 0]);
+        $stmt->execute([$userId, $accessRole, $kelas, $status ? 1 : 0]);
 
         if ($status) {
-            notif_emit_safe([
-                'title' => '🎓 Penugasan Wali Kelas Kelulusan',
-                'message' => "Anda ditugaskan sebagai pengelola kelulusan (E-Graduation) untuk kelas {$kelas}.",
-                'link_url' => 'modules/e-graduation/',
-                'link_label' => 'Buka E-Graduation',
-                'source_module' => 'e-graduation',
-                'send_modal' => 1,
-                'send_push' => 1,
-                'push_portal' => 'guru'
-            ], [$userId], [], null);
+            if ($accessRole === 'admin') {
+                notif_emit_safe([
+                    'title' => '🛡️ Penugasan Admin E-Graduation',
+                    'message' => 'Anda diberi akses penuh sebagai Admin pada modul E-Graduation.',
+                    'link_url' => 'modules/e-graduation/',
+                    'link_label' => 'Buka E-Graduation',
+                    'source_module' => 'e-graduation',
+                    'send_modal' => 1,
+                    'send_push' => 1,
+                    'push_portal' => 'guru'
+                ], [$userId], [], null);
+            } else {
+                notif_emit_safe([
+                    'title' => '🎓 Penugasan Wali Kelas Kelulusan',
+                    'message' => "Anda ditugaskan sebagai pengelola kelulusan (E-Graduation) untuk kelas {$kelas}.",
+                    'link_url' => 'modules/e-graduation/',
+                    'link_label' => 'Buka E-Graduation',
+                    'source_module' => 'e-graduation',
+                    'send_modal' => 1,
+                    'send_push' => 1,
+                    'push_portal' => 'guru'
+                ], [$userId], [], null);
+            }
         }
 
-        json_response(200, true, 'Akses guru berhasil disimpan.');
+        json_response(200, true, $accessRole === 'admin' ? 'Akses Admin berhasil disimpan.' : 'Akses guru berhasil disimpan.');
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
     }
 }
 
-function deleteAccess()
+function deleteAccess($actor)
 {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         json_response(405, false, 'Method not allowed.');
@@ -129,10 +167,14 @@ function deleteAccess()
         json_response(400, false, 'ID guru tidak valid.');
     }
 
+    if (strtolower((string) ($actor['role'] ?? '')) === 'guru' && (int) ($actor['user_id'] ?? 0) === $userId) {
+        json_response(400, false, 'Anda tidak dapat menghapus akses Admin Anda sendiri.');
+    }
+
     try {
         $stmt = db()->prepare("DELETE FROM grad_teacher_access WHERE user_id = ?");
         $stmt->execute([$userId]);
-        json_response(200, true, 'Akses guru berhasil dihapus.');
+        json_response(200, true, 'Akses berhasil dihapus.');
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
     }

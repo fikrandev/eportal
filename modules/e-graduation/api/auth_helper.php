@@ -41,15 +41,55 @@ function grad_auth()
         $stmt->execute([$user['user_id']]);
         $access = $stmt->fetchAll();
         if ($access) {
-            $user['graduation_role'] = $access[0]['access_role'];
-            $user['scoped_classes'] = array_values(array_unique(array_filter(array_map(function ($row) {
-                return trim((string) ($row['kelas'] ?? ''));
-            }, $access))));
+            $hasAdminRow = false;
+            foreach ($access as $row) {
+                if (strtolower(trim((string) ($row['access_role'] ?? ''))) === 'admin') {
+                    $hasAdminRow = true;
+                    break;
+                }
+            }
+            if ($hasAdminRow) {
+                $user['can_manage_graduation'] = true;
+                $user['graduation_role'] = 'admin';
+                $user['scoped_classes'] = [];
+            } else {
+                $user['graduation_role'] = $access[0]['access_role'] ?: 'wali_kelas';
+                $user['scoped_classes'] = array_values(array_unique(array_filter(array_map(function ($row) {
+                    return trim((string) ($row['kelas'] ?? ''));
+                }, $access))));
+                if (empty($user['scoped_classes'])) {
+                    json_response(403, false, 'Akses ditolak. Kelas wali belum diatur pada Akses Modul E-Graduation.');
+                }
+            }
         } else {
             json_response(403, false, 'Akses ditolak. Anda belum terdaftar dalam Akses Modul E-Graduation.');
         }
     }
     return $user;
+}
+
+/**
+ * Ensure grad_teacher_access.access_role supports 'admin' in addition to 'wali_kelas'.
+ */
+function grad_ensure_access_role_schema()
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    try {
+        $stmt = db()->query("SHOW COLUMNS FROM grad_teacher_access LIKE 'access_role'");
+        $col = $stmt ? $stmt->fetch(PDO::FETCH_ASSOC) : null;
+        if ($col) {
+            $type = strtolower((string) ($col['Type'] ?? ''));
+            if (strpos($type, 'enum(') === 0 && strpos($type, "'admin'") === false) {
+                db()->exec("ALTER TABLE grad_teacher_access MODIFY COLUMN access_role VARCHAR(50) NOT NULL DEFAULT 'wali_kelas'");
+            }
+        }
+    } catch (Exception $e) {
+        // Ignore if schema check fails; save will report any DB error clearly.
+    }
 }
 
 function grad_require_manage()

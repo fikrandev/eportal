@@ -86,7 +86,7 @@ const ExamCard = {
             settings: ["Pengaturan Ujian", "Set kelas peserta, surat, dan kepala sekolah"],
             status: [this.state.user.is_teacher ? "Wali Kelas" : "Status Kartu", "Kelola akun siswa dan status OKE/DITANGGUHKAN"],
             reports: ["Laporan", "Rekap status dan download kartu ujian"],
-            access: ["Akses Guru", "Pengaturan akses wali kelas"]
+            access: ["Akses Guru", "Pengaturan akses admin dan wali kelas"]
         };
         return map[route] || map.dashboard;
     },
@@ -137,7 +137,14 @@ const ExamCard = {
             ${navButtons}
         `);
 
-        const role = (this.state.user.role || "").replace(/_/g, " ");
+        let roleLabel = (this.state.user.role || "").replace(/_/g, " ");
+        if (this.state.user.role === "superadmin") {
+            roleLabel = "Super Admin";
+        } else if (this.state.user.is_admin) {
+            roleLabel = "Admin E-Xam Card";
+        } else if (this.state.user.is_teacher) {
+            roleLabel = this.state.user.managed_class ? `Wali Kelas ${this.state.user.managed_class}` : "Wali Kelas";
+        }
         const fullName = this.state.user.nama_lengkap || "";
         const initials = fullName
             .split(" ")
@@ -151,7 +158,7 @@ const ExamCard = {
                 <div class="sp-user-avatar">${this.escapeHtml(initials)}</div>
                 <div class="sp-user-info">
                     <div class="sp-user-name" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px;">${this.escapeHtml(fullName)}</div>
-                    <div class="sp-user-role">${this.escapeHtml(role)}</div>
+                    <div class="sp-user-role">${this.escapeHtml(roleLabel)}</div>
                 </div>
                 <button class="sp-logout-btn" id="examLogoutBtn" title="Keluar Sesi">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
@@ -1142,7 +1149,7 @@ const ExamCard = {
     },
 
     renderAccess() {
-        if (!['superadmin', 'user'].includes(this.state.user.role)) {
+        if (!this.state.user?.is_admin) {
             $("#mainContent").html('<div class="sp-empty"><h3>Akses Ditolak</h3><p>Hanya admin yang dapat mengatur akses guru.</p></div>');
             return;
         }
@@ -1152,7 +1159,7 @@ const ExamCard = {
                     <div class="sp-card-header" style="display: flex; justify-content: space-between; align-items: center;">
                         <div>
                             <h3 style="margin:0;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg> Pengaturan Akses Guru</h3>
-                            <div class="grad-muted" style="margin-top:4px;">Hanya guru yang ditambahkan di sini yang bisa akses modul E-Xam Card.</div>
+                            <div class="grad-muted" style="margin-top:4px;">Hanya guru yang ditambahkan di sini yang bisa akses modul E-Xam Card (sebagai Admin dengan akses penuh atau Guru / Wali Kelas).</div>
                         </div>
                         <button class="btn btn-primary btn-sm" onclick="ExamCard.openAccessForm()" style="border-radius:8px;">Tambah Akses</button>
                     </div>
@@ -1177,18 +1184,27 @@ const ExamCard = {
     renderAccessTable() {
         const accesses = this.state.accessData.accesses || [];
         if (!accesses.length) {
-            $('#accessTable').html('<div class="sp-empty"><h3>Belum Ada Akses Guru</h3><p>Klik "Tambah Akses", cari guru, pilih kelas, lalu simpan.</p></div>');
+            $('#accessTable').html('<div class="sp-empty"><h3>Belum Ada Akses Guru</h3><p>Klik "Tambah Akses", cari guru, pilih tipe akses (Admin / Guru), lalu simpan.</p></div>');
             return;
         }
 
-        const rows = accesses.map(t => `
+        const rows = accesses.map(t => {
+            const isAdminRole = String(t.access_role || '').toLowerCase() === 'admin';
+            const roleBadge = isAdminRole
+                ? '<span class="badge" style="background:#ede9fe; color:#6d28d9; font-weight:600;">Admin (Full)</span>'
+                : '<span class="badge" style="background:#e0f2fe; color:#0369a1; font-weight:600;">Guru / Wali Kelas</span>';
+            const kelasCell = isAdminRole
+                ? '<span class="badge" style="background:#f1f5f9; color:#475569;">Semua Kelas</span>'
+                : (t.kelas ? `<span class="badge badge-success" style="background:#eaf6f3; color:#0f766e;">${this.escapeHtml(t.kelas)}</span>` : '<span class="badge badge-warning">Belum diatur</span>');
+            return `
             <tr>
                 <td>
                     <strong>${this.escapeHtml(t.nama_lengkap)}</strong>
                     <div class="grad-muted" style="color:var(--text-muted); font-size:0.8rem;">${this.escapeHtml(t.jabatan || '-')}</div>
                 </td>
                 <td><code class="sp-code" style="background:var(--bg-light); padding:2px 6px; border-radius:4px;">${this.escapeHtml(t.username || '-')}</code></td>
-                <td>${t.kelas ? `<span class="badge badge-success" style="background:#eaf6f3; color:#0f766e;">${this.escapeHtml(t.kelas)}</span>` : '<span class="badge badge-warning">Belum diatur</span>'}</td>
+                <td>${roleBadge}</td>
+                <td>${kelasCell}</td>
                 <td><span class="badge ${t.access_status == 1 ? 'badge-primary' : 'badge-danger'}" style="${t.access_status == 1 ? 'background:#eaf0ff; color:#2e57b8;' : 'background:#ffebee; color:#c62828;'}">${t.access_status == 1 ? 'Aktif' : (t.access_id ? 'Nonaktif' : 'Belum Ada')}</span></td>
                 <td>
                     <div style="display:flex; gap:6px;">
@@ -1197,9 +1213,10 @@ const ExamCard = {
                     </div>
                 </td>
             </tr>
-        `).join('');
+            `;
+        }).join('');
 
-        $('#accessTable').html(`<table class="sp-table"><thead><tr><th>Guru</th><th>Username</th><th>Kelas Wali</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
+        $('#accessTable').html(`<table class="sp-table"><thead><tr><th>Guru</th><th>Username</th><th>Tipe Akses</th><th>Kelas Wali</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
     },
 
     openAccessForm(userId = null) {
@@ -1207,6 +1224,7 @@ const ExamCard = {
         const teachers = this.state.accessData.teachers || [];
         const classes = this.state.accessData.classes || [];
         const existing = accesses.find(t => String(t.user_id) === String(userId)) || {};
+        const existingRole = String(existing.access_role || '').toLowerCase() === 'admin' ? 'admin' : 'wali_kelas';
         const usedTeacherIds = new Set(accesses.map(t => String(t.user_id)));
         const teacherChoices = userId
             ? teachers.filter(t => String(t.id) === String(userId))
@@ -1277,10 +1295,10 @@ const ExamCard = {
                 </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                     <div class="form-group" style="margin-bottom:0;">
-                        <label class="form-label">Kelas Wali</label>
-                        <select class="form-select" id="accessClass">
-                            <option value="">Pilih kelas</option>
-                            ${classOptions}
+                        <label class="form-label">Tipe Akses</label>
+                        <select class="form-select" id="accessRole">
+                            <option value="wali_kelas">Guru / Wali Kelas</option>
+                            <option value="admin">Admin (Akses Penuh)</option>
                         </select>
                     </div>
                     <div class="form-group" style="margin-bottom:0;">
@@ -1291,10 +1309,33 @@ const ExamCard = {
                         </select>
                     </div>
                 </div>
-                <div style="font-size: 0.85rem; color: #64748b; padding: 10px; background: #f8fafc; border-radius: 8px;">Guru yang dipilih akan diberi akses ke Status Ujian dan Laporan sesuai kelas wali.</div>
+                <div class="form-group" id="accessClassGroup">
+                    <label class="form-label">Kelas Wali</label>
+                    <select class="form-select" id="accessClass">
+                        <option value="">Pilih kelas</option>
+                        ${classOptions}
+                    </select>
+                </div>
+                <div id="accessRoleInfo" style="font-size: 0.85rem; color: #64748b; padding: 10px 12px; background: #f8fafc; border-radius: 8px; line-height: 1.45;">Guru yang dipilih akan diberi akses ke Status Kartu dan Laporan sesuai kelas wali.</div>
             `,
             confirmText: 'Simpan Akses',
             onOpen: () => {
+                const syncRoleUI = () => {
+                    const roleVal = $('#accessRole').val() || 'wali_kelas';
+                    const isAdminRole = roleVal === 'admin';
+                    $('#accessClassGroup').toggle(!isAdminRole);
+                    $('#accessClass').prop('disabled', isAdminRole);
+                    if (isAdminRole) {
+                        $('#accessRoleInfo')
+                            .css({ background: '#f5f3ff', color: '#5b21b6' })
+                            .text('Admin memiliki akses penuh ke seluruh fitur E-Xam Card: Dashboard, Master Ujian, Pengaturan Ujian, Status Kartu semua kelas, Laporan semua kelas, dan Akses Guru.');
+                    } else {
+                        $('#accessRoleInfo')
+                            .css({ background: '#f8fafc', color: '#64748b' })
+                            .text('Guru / Wali Kelas akan diberi akses ke Dashboard, Status Kartu, dan Laporan khusus untuk kelas wali yang dipilih.');
+                    }
+                };
+
                 const setSelectedTeacher = (id) => {
                     const selected = teacherChoices.find(t => String(t.id) === String(id));
                     if (selected) {
@@ -1321,8 +1362,11 @@ const ExamCard = {
                 };
 
                 setSelectedTeacher(existing.user_id || '');
+                $('#accessRole').val(existingRole);
                 $('#accessClass').val(existing.kelas || '');
                 $('#accessStatus').val(existing.access_status == 0 ? '0' : '1');
+                syncRoleUI();
+                $('#accessRole').on('change', syncRoleUI);
                 $(document).off('click.gradAccessTeacher');
 
                 if (!userId) {
@@ -1350,6 +1394,10 @@ const ExamCard = {
                         $('#accessTeacherSelectBtn').removeClass('active');
 
                         const selectedAccess = accesses.find(t => String(t.user_id) === String(selectedUserId)) || {};
+                        if (selectedAccess.access_role) {
+                            $('#accessRole').val(String(selectedAccess.access_role).toLowerCase() === 'admin' ? 'admin' : 'wali_kelas');
+                            syncRoleUI();
+                        }
                         if (selectedAccess.kelas) {
                             $('#accessClass').val(selectedAccess.kelas);
                         }
@@ -1364,18 +1412,24 @@ const ExamCard = {
                 });
             },
             onConfirm: () => {
+                const accessRole = $('#accessRole').val() || 'wali_kelas';
                 const data = {
                     user_id: $('#accessUser').val(),
-                    kelas: $('#accessClass').val(),
+                    access_role: accessRole,
+                    kelas: accessRole === 'admin' ? '' : $('#accessClass').val(),
                     status: $('#accessStatus').val()
                 };
-                if (!data.user_id || !data.kelas) {
-                    EModal.toast({ type: 'warning', title: 'Lengkapi data', message: 'Guru dan kelas wajib diisi.' });
+                if (!data.user_id) {
+                    EModal.toast({ type: 'warning', title: 'Lengkapi data', message: 'Guru wajib dipilih.' });
                     return false;
                 }
-                this.api('access.php', 'save', { ajax: { method: 'POST', data } }).done(() => {
+                if (accessRole !== 'admin' && !data.kelas) {
+                    EModal.toast({ type: 'warning', title: 'Lengkapi data', message: 'Kelas wali wajib dipilih untuk akses Guru / Wali Kelas.' });
+                    return false;
+                }
+                this.api('access.php', 'save', { ajax: { method: 'POST', data } }).done((res) => {
                     EModal.closeAll();
-                    EModal.toast({ type: 'success', title: 'Berhasil', message: 'Akses guru disimpan.' });
+                    EModal.toast({ type: 'success', title: 'Berhasil', message: res.message || 'Akses disimpan.' });
                     this.loadAccess();
                 }).fail(xhr => {
                     EModal.toast({ type: 'danger', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal menyimpan akses' });

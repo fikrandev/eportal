@@ -43,10 +43,26 @@ if (!$canManageGraduation) {
         $stmt->execute([$user['user_id']]);
         $access = $stmt->fetchAll();
         if ($access) {
-            $graduation_role = $access[0]['access_role'];
-            $scoped_classes = array_values(array_unique(array_filter(array_map(function ($row) {
-                return trim((string) ($row['kelas'] ?? ''));
-            }, $access))));
+            $hasAdminRow = false;
+            foreach ($access as $row) {
+                if (strtolower(trim((string) ($row['access_role'] ?? ''))) === 'admin') {
+                    $hasAdminRow = true;
+                    break;
+                }
+            }
+            if ($hasAdminRow) {
+                $canManageGraduation = true;
+                $graduation_role = 'admin';
+                $scoped_classes = [];
+            } else {
+                $graduation_role = $access[0]['access_role'] ?: 'wali_kelas';
+                $scoped_classes = array_values(array_unique(array_filter(array_map(function ($row) {
+                    return trim((string) ($row['kelas'] ?? ''));
+                }, $access))));
+                if (empty($scoped_classes)) {
+                    $user = null;
+                }
+            }
         } else {
             $user = null;
         }

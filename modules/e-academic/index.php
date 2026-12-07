@@ -131,8 +131,8 @@ $active_academic_year = get_active_academic_year();
         <main class="acad-main">
             <header class="acad-topbar" id="acadTopbar">
                 <div class="acad-topbar-left">
-                    <button class="acad-menu-toggle" id="menuToggle">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                    <button type="button" class="acad-menu-toggle" id="menuToggle" aria-label="Buka Menu">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
                     </button>
                     <div>
                         <h1 class="acad-page-title" id="pageTitle">Dashboard</h1>

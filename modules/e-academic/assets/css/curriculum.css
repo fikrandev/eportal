@@ -40,7 +40,7 @@ body {
     top: 0;
     bottom: 0;
     left: 0;
-    z-index: 100;
+    z-index: 500;
     transition: var(--acad-transition);
     border-right: 1px solid rgba(255, 255, 255, 0.05);
 }
@@ -242,10 +242,25 @@ body {
 
 .acad-menu-toggle {
     display: none;
-    background: none;
-    border: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: var(--acad-bg-light, #F3F4F6);
+    border: 1px solid var(--acad-border, #E5E7EB);
     outline: none;
     cursor: pointer;
+    color: var(--acad-text);
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.acad-menu-toggle svg {
+    width: 22px;
+    height: 22px;
+    display: block;
     color: var(--acad-text);
 }
 
@@ -546,9 +561,9 @@ body {
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.4);
+    background: rgba(0, 0, 0, 0.45);
     backdrop-filter: blur(2px);
-    z-index: 95;
+    z-index: 499;
 }
 
 @media (max-width: 991px) {
@@ -565,13 +580,13 @@ body {
         margin-left: 0;
     }
     .acad-menu-toggle {
-        display: block;
+        display: inline-flex;
     }
     .acad-topbar {
-        padding: 0 20px;
+        padding: 0 16px;
     }
     .acad-content {
-        padding: 20px;
+        padding: 16px;
     }
 }
 

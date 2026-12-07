@@ -61,6 +61,7 @@ function xam_auth_from_token($token)
                 'avatar' => $user['avatar'] ?? '',
                 'is_admin' => (bool)$user['is_admin'],
                 'is_teacher' => (bool)$user['is_teacher'],
+                'access_role' => $user['access_role'] ?? ($user['is_admin'] ? 'admin' : 'wali_kelas'),
                 'managed_class' => $user['managed_class'],
             ],
             'school' => [
