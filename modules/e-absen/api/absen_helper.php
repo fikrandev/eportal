@@ -224,13 +224,14 @@ function eabsen_get_mesin_peruntukan(int $mesinId): string {
  */
 function eabsen_role_mesin_where(string $role, string $mesinAlias = 'm'): string {
     $eff = eabsen_effective_peruntukan_sql($mesinAlias);
+    $activeCond = "({$mesinAlias}.id IS NULL OR {$mesinAlias}.status = 1)";
     if ($role === 'guru') {
-        return " AND ({$mesinAlias}.id IS NULL OR {$eff} IN ('semua', 'guru'))";
+        return " AND {$activeCond} AND ({$mesinAlias}.id IS NULL OR {$eff} IN ('semua', 'guru'))";
     }
     if ($role === 'siswa') {
-        return " AND ({$mesinAlias}.id IS NULL OR {$eff} IN ('semua', 'siswa'))";
+        return " AND {$activeCond} AND ({$mesinAlias}.id IS NULL OR {$eff} IN ('semua', 'siswa'))";
     }
-    return '';
+    return " AND {$activeCond}";
 }
 
 /**
@@ -481,7 +482,7 @@ function eabsen_partition_daily_logs(
 
     $roleWhere = eabsen_role_mesin_where($role, 'm');
     $maxTimeWhere = '';
-    $params = [$ist, $ist, $pul, $pul, $tanggal];
+    $params = [$ist, $ist, $ist, $ist, $pul, $pul, $tanggal];
 
     if ($maxScanTime !== null && trim($maxScanTime) !== '') {
         $maxTimeWhere = " AND TIME(l.waktu_absen) <= ?";
@@ -495,7 +496,18 @@ function eabsen_partition_daily_logs(
                MIN(TIME(l.waktu_absen)) AS first_tap,
                MAX(TIME(l.waktu_absen)) AS last_tap,
                COUNT(*) AS tap_count,
+               SUM(CASE WHEN TIME(l.waktu_absen) < ? THEN 1 ELSE 0 END) AS morning_tap_count,
                MIN(CASE WHEN TIME(l.waktu_absen) < ? THEN TIME(l.waktu_absen) END) AS jam_masuk,
+               SUBSTRING_INDEX(
+                   GROUP_CONCAT(
+                       CASE WHEN TIME(l.waktu_absen) < ?
+                            THEN COALESCE(NULLIF(TRIM(m.nama_mesin), ''), CONCAT('Mesin #', l.mesin_id))
+                       END
+                       ORDER BY l.waktu_absen ASC SEPARATOR '||'
+                   ),
+                   '||',
+                   1
+               ) AS jam_masuk_mesin,
                MIN(CASE WHEN TIME(l.waktu_absen) >= ? AND TIME(l.waktu_absen) < ? THEN TIME(l.waktu_absen) END) AS jam_istirahat,
                MAX(CASE WHEN TIME(l.waktu_absen) >= ? THEN TIME(l.waktu_absen) END) AS jam_pulang,
                GROUP_CONCAT(DISTINCT COALESCE(NULLIF(TRIM(m.nama_mesin), ''), CONCAT('Mesin #', l.mesin_id)) ORDER BY m.id SEPARATOR ', ') AS mesin_nama,

@@ -3064,46 +3064,59 @@ const Perf = {
             
             $c.html(`
                 <div class="pf-card" style="margin-bottom: 16px;">
-                    <div class="pf-card-body" style="display:flex; align-items:center; gap: 16px;">
-                        <h3 style="margin:0; font-size: 1rem; width: 140px;">Pilih Periode:</h3>
-                        <select class="form-input" id="laporanPeriodeSelector" style="flex-grow: 1;">
+                    <div class="pf-card-body" style="display:flex; align-items:center; gap: 12px; flex-wrap:wrap;">
+                        <h3 style="margin:0; font-size: 1rem; min-width: 120px;">Pilih Periode:</h3>
+                        <select class="form-input" id="laporanPeriodeSelector" style="flex: 1 1 220px; min-width: 0;">
                             ${opts}
                         </select>
                     </div>
                 </div>
                 
                 <div class="pf-card">
-                    <div class="pf-card-header" style="display:flex; justify-content:space-between; align-items:center;">
-                        <h3>Daftar Progress Penilaian PTK</h3>
-                        <div style="display:flex; gap:8px;">
-                            <button class="btn btn-primary btn-sm" onclick="Perf.renderMatrixManual($('#mainContent'))" style="background:var(--primary); color:white;">
+                    <div class="pf-card-header" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+                        <h3 style="margin:0;">Daftar Progress Penilaian PTK</h3>
+                        <div class="pf-toolbar" style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <button class="btn btn-primary btn-sm" onclick="Perf.renderMatrixManual($('#mainContent'))" style="background:var(--primary); color:white; white-space:nowrap;">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg> Penilaian Lainnya
                             </button>
-                            <button id="btnReleaseHasil" class="btn btn-outline btn-sm" onclick="Perf.toggleReleaseHasil()" style="display:none; color:#10B981; border-color:#10B981;">
+                            <button id="btnReleaseHasil" class="btn btn-outline btn-sm" onclick="Perf.toggleReleaseHasil()" style="display:none; color:#10B981; border-color:#10B981; white-space:nowrap;">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> <span>Release Hasil</span>
                             </button>
-                            <button id="btnCetakRekapKeseluruhan" class="btn btn-primary btn-sm" onclick="window.open(window.PERF_CONFIG.moduleUrl + 'api/cetak_semua.php?periode_id=' + $('#laporanPeriodeSelector').val() + '&token=' + window.PERF_CONFIG.token, '_blank')" style="display:none; background:#10B981; border-color:#10B981; color:white;">
+                            <button id="btnCetakRekapKeseluruhan" class="btn btn-primary btn-sm" onclick="window.open(window.PERF_CONFIG.moduleUrl + 'api/cetak_semua.php?periode_id=' + $('#laporanPeriodeSelector').val() + '&token=' + window.PERF_CONFIG.token, '_blank')" style="display:none; background:#10B981; border-color:#10B981; color:white; white-space:nowrap;">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg> Cetak Rekap Keseluruhan
                             </button>
-                            <button class="btn btn-outline btn-sm" onclick="Perf.loadLaporanData($('#laporanPeriodeSelector').val())">
+                            <button class="btn btn-outline btn-sm" onclick="Perf.loadLaporanData($('#laporanPeriodeSelector').val())" style="white-space:nowrap;">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> Refresh
                             </button>
                         </div>
                     </div>
                     <div class="pf-card-body">
-                        <div id="laporanTable">
+                        <div id="laporanSearchBar" class="pf-filter-bar" style="display:none; justify-content:space-between; margin-bottom:14px;">
+                            <div style="position:relative; flex:1 1 240px; max-width:360px;">
+                                <input type="text" id="laporanSearchInput" class="form-input" placeholder="🔍 Cari nama PTK atau tupoksi..." style="width:100%; padding-left:14px;">
+                            </div>
+                            <div id="laporanSearchCount" style="font-size:0.8rem; color:#64748B;"></div>
+                        </div>
+                        <div id="laporanTable" class="pf-table-wrapper">
                             <div class="pf-empty">Silakan pilih periode untuk melihat progress penilaian yang diterima PTK.</div>
                         </div>
                     </div>
                 </div>
             `);
 
+            $('#laporanSearchInput').on('input', function() {
+                Perf.renderLaporanTableRows($(this).val());
+            });
+
             $('#laporanPeriodeSelector').on('change', function() {
                 const pid = $(this).val();
                 Perf.state.selectedPeriodeId = pid || null;
+                $('#laporanSearchInput').val('');
                 if(pid) {
                     Perf.loadLaporanData(pid);
                 } else {
+                    Perf.state.laporanData = [];
+                    $('#laporanSearchBar').hide();
                     $('#laporanTable').html('<div class="pf-empty">Silakan pilih periode.</div>');
                 }
             });
@@ -3139,54 +3152,107 @@ const Perf = {
 
         this.api(`instrumen.php?action=list_laporan&periode_id=${periode_id}`).done(res => {
             if(!res.data || !res.data.length) {
+                this.state.laporanData = [];
+                $('#laporanSearchBar').hide();
                 $('#laporanTable').html('<div class="pf-empty">Tidak ada data PTK atau instruksi penilaian di periode ini.</div>');
                 return;
             }
 
-            let html = `<table class="pf-table">
-                <thead>
-                    <tr>
-                        <th width="30%">Nama PTK</th>
-                        <th width="15%">Tupoksi</th>
-                        <th width="35%">Progress Diterima</th>
-                        <th width="20%" style="text-align:right">Aksi</th>
-                    </tr>
-                </thead>
-                <tbody>`;
+            this.state.laporanData = res.data;
+            $('#laporanSearchBar').css('display', 'flex');
+            this.renderLaporanTableRows($('#laporanSearchInput').val() || '');
+        });
+    },
 
-            res.data.forEach(u => {
-                let color = u.percentage < 50 ? '#EF4444' : (u.percentage < 100 ? '#F59E0B' : '#10B981');
-                let barHtml = `
-                    <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-size:12px; font-weight:600;">
-                        <span>${u.answered} / ${u.total} Penilai</span>
-                        <span style="color:${color}">${u.percentage}%</span>
+    renderLaporanTableRows(query = '') {
+        const allRows = this.state.laporanData || [];
+        const q = String(query || '').trim().toLowerCase();
+        const filtered = q
+            ? allRows.filter(u =>
+                String(u.nama || '').toLowerCase().includes(q) ||
+                String(u.jenis_ptk || '').toLowerCase().includes(q)
+            )
+            : allRows;
+
+        $('#laporanSearchCount').text(
+            q
+                ? `Menampilkan ${filtered.length} dari ${allRows.length} PTK`
+                : `Total: ${allRows.length} PTK`
+        );
+
+        if (!filtered.length) {
+            $('#laporanTable').html('<div class="pf-empty">Tidak ditemukan PTK yang cocok dengan pencarian Anda.</div>');
+            return;
+        }
+
+        let html = `<table class="pf-table" style="min-width: 680px;">
+            <thead>
+                <tr>
+                    <th style="min-width:180px;">Nama PTK</th>
+                    <th style="min-width:130px;">Tupoksi</th>
+                    <th style="min-width:200px;">Progress Diterima</th>
+                    <th style="min-width:185px; text-align:right;">Aksi</th>
+                </tr>
+            </thead>
+            <tbody>`;
+
+        filtered.forEach(u => {
+            const color = u.percentage < 50 ? '#EF4444' : (u.percentage < 100 ? '#F59E0B' : '#10B981');
+            const barHtml = `
+                <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-size:12px; font-weight:600; gap:8px;">
+                    <span style="white-space:nowrap;">${u.answered} / ${u.total} Penilai</span>
+                    <span style="color:${color}">${u.percentage}%</span>
+                </div>
+                <div class="pf-progress-bg">
+                    <div class="pf-progress-bar" style="width: ${u.percentage}%; background: ${color}"></div>
+                </div>
+            `;
+            const safeNamaJs = String(u.nama || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+            html += `<tr>
+                <td><div style="font-weight:600; color:#1F2937;">${this.escapeHtml(u.nama)}</div></td>
+                <td><span class="pf-badge pf-badge-gray">${this.escapeHtml(u.jenis_ptk)}</span></td>
+                <td>${barHtml}</td>
+                <td style="text-align:right; white-space:nowrap;">
+                    <div style="display:inline-flex; gap:6px; justify-content:flex-end; flex-wrap:nowrap;">
+                        <button class="btn btn-outline btn-sm" style="white-space:nowrap;" onclick="Perf.openLihatLaporan(${u.id}, '${safeNamaJs}')">Lihat Laporan</button>
+                        <button class="btn btn-primary btn-sm" onclick="Perf.openModalCetak(${u.id}, '${safeNamaJs}')" style="background:#4F46E5; color:white; border:none; white-space:nowrap;">Cetak</button>
                     </div>
-                    <div class="pf-progress-bg">
-                        <div class="pf-progress-bar" style="width: ${u.percentage}%; background: ${color}"></div>
-                    </div>
-                `;
+                </td>
+            </tr>`;
+        });
+        html += '</tbody></table>';
+        $('#laporanTable').html(html);
+    },
 
-                html += `<tr>
-                    <td><div style="font-weight:600; color:#1F2937;">${u.nama}</div></td>
-                    <td><span class="pf-badge pf-badge-gray">${u.jenis_ptk}</span></td>
-                    <td>${barHtml}</td>
-                    <td style="text-align:right">
-                        <div style="display:flex; gap:4px; justify-content:flex-end">
+    openLihatLaporan(ptk_id, ptk_nama) {
+        if (!this.state.selectedPeriodeId) {
+            return EModal.toast({type: 'error', message: 'Pilih periode terlebih dahulu'});
+        }
+        const tokenParam = encodeURIComponent((window.PERF_CONFIG && window.PERF_CONFIG.token) || this.state.token || '');
+        const url = `${window.PERF_CONFIG.moduleUrl}api/cetak_lampiran.php?ptk_id=${encodeURIComponent(ptk_id)}&periode_id=${encodeURIComponent(this.state.selectedPeriodeId)}&token=${tokenParam}&l1=1&l2=1&diri=1&siswa=1`;
 
-                            <button class="btn btn-outline btn-sm" onclick="EModal.alert('Fitur Belum Siap', 'Lihat Laporan akan segera hadir di pembaruan selanjutnya.')">Lihat Laporan</button>
-                            <button class="btn btn-primary btn-sm" onclick="Perf.openModalCetak(${u.id}, '${u.nama.replace(/'/g, "\\'")}')" style="background:#4F46E5; color:white; border:none;">Cetak</button>
-                        </div>
-                    </td>
-                </tr>`;
-            });
-            html += '</tbody></table>';
-            $('#laporanTable').html(html);
+        EModal.form({
+            title: `Laporan Penilaian — ${this.escapeHtml(ptk_nama)}`,
+            size: 'xl',
+            confirmText: 'Buka / Cetak PDF',
+            cancelText: 'Tutup',
+            form: `
+                <div style="border:1px solid #e2e8f0; border-radius:8px; overflow:hidden; background:#525659;">
+                    <iframe src="${url}" style="width:100%; height:70vh; min-height:420px; border:none; display:block; background:#fff;"></iframe>
+                </div>
+            `,
+            onConfirm: () => {
+                window.open(url, '_blank');
+                return false;
+            }
         });
     },
 
     openModalCetak(ptk_id, ptk_nama) {
         if (!this.state.selectedPeriodeId) return EModal.toast({type: 'error', message: 'Pilih periode terlebih dahulu'});
-        const url = `${window.PERF_CONFIG.moduleUrl}api/cetak_lampiran.php?ptk_id=${ptk_id}&periode_id=${this.state.selectedPeriodeId}&token=${window.PERF_CONFIG.token}&l1=1&l2=1&diri=1&siswa=1`;
+        const tokenParam = encodeURIComponent((window.PERF_CONFIG && window.PERF_CONFIG.token) || this.state.token || '');
+        const url = `${window.PERF_CONFIG.moduleUrl}api/cetak_lampiran.php?ptk_id=${encodeURIComponent(ptk_id)}&periode_id=${encodeURIComponent(this.state.selectedPeriodeId)}&token=${tokenParam}&l1=1&l2=1&diri=1&siswa=1`;
         window.open(url, '_blank');
     },
 

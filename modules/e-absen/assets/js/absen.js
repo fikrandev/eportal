@@ -926,14 +926,19 @@ const Absen = {
                     </div>
                 </div>
                 <div class="card-body">
-                    <div class="filter-bar">
+                    <div class="filter-bar" style="flex-wrap:wrap; gap:10px; align-items:flex-end;">
                         <div class="filter-item"><label>Tanggal Log</label><input type="date" class="form-input" id="logTanggal" value="${today}"></div>
+                        <div class="filter-item" style="flex:1 1 200px; min-width:180px;"><label>Cari Nama / PIN</label><input type="text" class="form-input" id="logSearch" placeholder="🔍 Cari nama atau PIN..."></div>
+                        <div class="filter-item" style="min-width:160px;"><label>Filter Mesin</label><select class="form-select" id="logMesinFilter"><option value="">Semua Mesin</option></select></div>
                         <div class="filter-item"><button class="btn btn-outline" onclick="Absen.loadLogs()">🔍 Filter</button></div>
                     </div>
+                    <div id="logFilterInfo" style="font-size:0.8rem; color:#64748b; margin-bottom:8px;"></div>
                     <div id="logTableWrapper"><div class="skeleton-card" style="height:200px;"></div></div>
                 </div>
             </div>
         `);
+        $('#logSearch').on('input', () => this.renderLogsTable());
+        $('#logMesinFilter').on('change', () => this.renderLogsTable());
         this.loadLogs();
     },
 
@@ -955,67 +960,133 @@ const Absen = {
         const tgl = $('#logTanggal').val();
         this.api(`sync.php?action=logs&tanggal=${tgl}`).done(res => {
             const data = res.data || [];
-            if (!data.length) {
-                $('#logTableWrapper').html(`<div class="empty-state"><h3>Kosong</h3><p>Belum ada data log yang ditarik untuk tanggal ini.</p></div>`);
-                return;
-            }
-            
-            const stateLabels = {
-                0: 'Check-In',
-                1: 'Check-Out',
-                2: 'Break-Out',
-                3: 'Break-In',
-                4: 'OT-In',
-                5: 'OT-Out',
-                127: 'Normal (Auto)',
-                255: 'Normal (Auto)'
-            };
-            const typeLabels = {
-                0: 'Password',
-                1: 'Fingerprint',
-                2: 'Card',
-                3: 'Password',
-                4: 'Card',
-                15: 'Face',
-                16: 'Face',
-                25: 'Palm'
-            };
-            
-            const rows = data.map(l => {
-                const stCode = parseInt(l.status_absen, 10);
-                const stLabel = stateLabels[stCode] || String(l.status_absen);
-                const stBadgeClass = stCode === 0
-                    ? 'badge-success'
-                    : ((stCode === 127 || stCode === 255) ? 'badge-info' : 'badge-warning');
-                const vLabel = typeLabels[parseInt(l.verify_type, 10)] || String(l.verify_type);
-                const safeNama = this.escapeHtml(l.nama_pegawai || '(Belum di-mapping)');
-                const safeWaktu = this.escapeHtml(l.waktu_absen);
-                return `
-                <tr>
-                    <td>${safeWaktu}</td>
-                    <td><strong>${this.escapeHtml(l.jam_datang || '-')}</strong></td>
-                    <td><strong>${this.escapeHtml(l.jam_pulang || '-')}</strong></td>
-                    <td>${this.escapeHtml(l.mesin_pin)}</td>
-                    <td><strong>${safeNama}</strong><br><small class="text-muted">${this.escapeHtml(l.info_peran || '-')}</small></td>
-                    <td><span class="badge ${stBadgeClass}">${this.escapeHtml(stLabel)}</span></td>
-                    <td>${this.escapeHtml(vLabel)}</td>
-                    <td>${this.escapeHtml(l.nama_mesin)}</td>
-                    <td style="text-align:right;">
-                        <button class="btn btn-outline" style="padding:4px 8px; font-size:12px; color:#dc2626; border-color:#fecaca;" onclick="Absen.deleteLog(${parseInt(l.id, 10)}, '${safeNama.replace(/'/g, '&#39;')}', '${safeWaktu.replace(/'/g, '&#39;')}')">Hapus</button>
-                    </td>
-                </tr>
-            `;
-            }).join('');
-            
-            $('#logTableWrapper').html(`
-                <div class="data-table-wrapper">
-                    <table class="data-table">
-                        <thead><tr><th>Waktu Tap</th><th>Jam Datang</th><th>Jam Pulang</th><th>PIN Mesin</th><th>Nama (Mapping)</th><th>Status Mesin</th><th>Metode</th><th>Nama Mesin</th><th style="text-align:right;">Aksi</th></tr></thead>
-                        <tbody>${rows}</tbody>
-                    </table>
-                </div>
-            `);
+            this.state.logsCache = data;
+
+            // Populate machine filter dropdown dynamically
+            const prevMesin = $('#logMesinFilter').val() || '';
+            const mesinNames = Array.from(new Set(data.map(l => (l.nama_mesin || '').trim()).filter(Boolean))).sort();
+            let opts = '<option value="">Semua Mesin</option>';
+            mesinNames.forEach(mn => {
+                opts += `<option value="${this.escapeHtml(mn)}" ${mn === prevMesin ? 'selected' : ''}>${this.escapeHtml(mn)}</option>`;
+            });
+            $('#logMesinFilter').html(opts);
+            this.renderLogsTable();
         });
+    },
+
+    filterLogByPin(pin) {
+        $('#logSearch').val(pin || '').trigger('input');
+    },
+
+    renderLogsTable() {
+        const allData = this.state.logsCache || [];
+        if (!allData.length) {
+            $('#logFilterInfo').text('');
+            $('#logTableWrapper').html(`<div class="empty-state"><h3>Kosong</h3><p>Belum ada data log yang ditarik untuk tanggal ini.</p></div>`);
+            return;
+        }
+
+        const q = String($('#logSearch').val() || '').trim().toLowerCase();
+        const mesinFilter = String($('#logMesinFilter').val() || '').trim();
+        const data = allData.filter(l => {
+            if (mesinFilter && (l.nama_mesin || '').trim() !== mesinFilter) return false;
+            if (!q) return true;
+            return String(l.nama_pegawai || '').toLowerCase().includes(q)
+                || String(l.mesin_pin || '').toLowerCase().includes(q)
+                || String(l.nama_mesin || '').toLowerCase().includes(q)
+                || String(l.info_peran || '').toLowerCase().includes(q);
+        });
+
+        $('#logFilterInfo').html(
+            (q || mesinFilter)
+                ? `Menampilkan <strong>${data.length}</strong> dari ${allData.length} log. <a href="javascript:void(0)" onclick="$('#logSearch').val(''); $('#logMesinFilter').val(''); Absen.renderLogsTable();" style="margin-left:8px; color:var(--primary-color);">Reset Filter</a>`
+                : `Total: <strong>${allData.length}</strong> log tap mesin`
+        );
+
+        if (!data.length) {
+            $('#logTableWrapper').html(`<div class="empty-state"><h3>Tidak Ditemukan</h3><p>Tidak ada log yang cocok dengan filter pencarian.</p></div>`);
+            return;
+        }
+
+        const stateLabels = {
+            0: 'Check-In',
+            1: 'Check-Out',
+            2: 'Break-Out',
+            3: 'Break-In',
+            4: 'OT-In',
+            5: 'OT-Out',
+            127: 'Normal (Auto)',
+            255: 'Normal (Auto)'
+        };
+        const typeLabels = {
+            0: 'Password',
+            1: 'Fingerprint',
+            2: 'Card',
+            3: 'Password',
+            4: 'Card',
+            15: 'Face',
+            16: 'Face',
+            25: 'Palm'
+        };
+
+        const rows = data.map(l => {
+            const stCode = parseInt(l.status_absen, 10);
+            const stLabel = stateLabels[stCode] || String(l.status_absen);
+            const stBadgeClass = stCode === 0
+                ? 'badge-success'
+                : ((stCode === 127 || stCode === 255) ? 'badge-info' : 'badge-warning');
+            const vLabel = typeLabels[parseInt(l.verify_type, 10)] || String(l.verify_type);
+            const safeNama = this.escapeHtml(l.nama_pegawai || '(Belum di-mapping)');
+            const safeWaktu = this.escapeHtml(l.waktu_absen);
+            const safePin = this.escapeHtml(l.mesin_pin);
+            const tapTime = l.tap_time || (l.waktu_absen ? String(l.waktu_absen).substring(11, 16) : '-');
+            const jamDatang = l.jam_datang || '-';
+            let datangHint = '';
+            if (jamDatang !== '-' && tapTime !== '-' && jamDatang !== tapTime) {
+                const asalMesin = l.jam_masuk_mesin ? `di ${this.escapeHtml(l.jam_masuk_mesin)}` : '';
+                const jmlTap = l.morning_tap_count > 1 ? ` • ${l.morning_tap_count} tap pagi` : '';
+                datangHint = `<div style="font-size:0.7rem; color:#b45309; margin-top:2px;"><a href="javascript:void(0)" onclick="Absen.filterLogByPin('${safePin.replace(/'/g, '&#39;')}')" style="color:#b45309; text-decoration:underline;">Tap awal ${asalMesin}${jmlTap}</a></div>`;
+            }
+
+            // Show subtle server-received time hint if machine timestamp drifted >= 3 minutes from created_at
+            let driftHint = '';
+            if (l.created_at && l.waktu_absen) {
+                const tTap = new Date(String(l.waktu_absen).replace(' ', 'T')).getTime();
+                const tSrv = new Date(String(l.created_at).replace(' ', 'T')).getTime();
+                if (!isNaN(tTap) && !isNaN(tSrv)) {
+                    const diffMin = Math.round((tTap - tSrv) / 60000);
+                    if (Math.abs(diffMin) >= 3 && Math.abs(diffMin) <= 180) {
+                        const srvShort = String(l.created_at).substring(11, 16);
+                        driftHint = `<div style="font-size:0.7rem; color:#64748b; margin-top:2px;">Server WIB: ${this.escapeHtml(srvShort)} (${diffMin > 0 ? '+' : ''}${diffMin} mnt)</div>`;
+                    }
+                }
+            }
+
+            return `
+            <tr>
+                <td>${safeWaktu}${driftHint}</td>
+                <td><strong>${this.escapeHtml(jamDatang)}</strong>${datangHint}</td>
+                <td><strong>${this.escapeHtml(l.jam_pulang || '-')}</strong></td>
+                <td><a href="javascript:void(0)" onclick="Absen.filterLogByPin('${safePin.replace(/'/g, '&#39;')}')" title="Lihat semua tap PIN ini" style="font-weight:600; color:var(--primary-color); text-decoration:none;">${safePin}</a></td>
+                <td><strong>${safeNama}</strong><br><small class="text-muted">${this.escapeHtml(l.info_peran || '-')}</small></td>
+                <td><span class="badge ${stBadgeClass}">${this.escapeHtml(stLabel)}</span></td>
+                <td>${this.escapeHtml(vLabel)}</td>
+                <td>${this.escapeHtml(l.nama_mesin)}</td>
+                <td style="text-align:right;">
+                    <button class="btn btn-outline" style="padding:4px 8px; font-size:12px; color:#dc2626; border-color:#fecaca;" onclick="Absen.deleteLog(${parseInt(l.id, 10)}, '${safeNama.replace(/'/g, '&#39;')}', '${safeWaktu.replace(/'/g, '&#39;')}')">Hapus</button>
+                </td>
+            </tr>
+        `;
+        }).join('');
+
+        $('#logTableWrapper').html(`
+            <div class="data-table-wrapper">
+                <table class="data-table">
+                    <thead><tr><th>Waktu Tap</th><th>Jam Datang</th><th>Jam Pulang</th><th>PIN Mesin</th><th>Nama (Mapping)</th><th>Status Mesin</th><th>Metode</th><th>Nama Mesin</th><th style="text-align:right;">Aksi</th></tr></thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            </div>
+        `);
     },
 
     deleteLog(id, nama, waktu) {

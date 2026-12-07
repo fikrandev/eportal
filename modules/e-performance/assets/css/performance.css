@@ -307,7 +307,11 @@
     gap: 10px;
 }
 .pf-card-header h3 svg { width: 20px; height: 20px; color: #10B981; }
-.pf-card-body { padding: 24px; }
+.pf-card-body {
+    padding: 24px;
+    min-width: 0;
+    max-width: 100%;
+}
 .pf-card-footer {
     padding: 16px 24px;
     border-top: 1px solid var(--bg-dark);
@@ -359,6 +363,8 @@
 
 /* ============ DATA TABLE ============ */
 .pf-table-wrapper {
+    width: 100%;
+    max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
 }
@@ -605,7 +611,7 @@
     .pf-stats-grid { grid-template-columns: repeat(2, 1fr); }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 960px) {
     .pf-sidebar {
         transform: translateX(-100%);
         width: 280px;

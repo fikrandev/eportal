@@ -151,7 +151,7 @@ if ($action === 'pull') {
 
         // Fetch raw machine logs on $tanggal
         $stmt = $pdo->prepare("
-            SELECT l.*, m.nama_mesin{$peruntukanSel}
+            SELECT l.*, m.nama_mesin, COALESCE(m.status, 1) AS mesin_status{$peruntukanSel}
             FROM absen_logs l
             LEFT JOIN absen_mesin m ON l.mesin_id = m.id
             WHERE DATE(l.waktu_absen) = ?
@@ -197,8 +197,11 @@ if ($action === 'pull') {
 
         $rows = [];
         foreach ($rawLogs as $r) {
-            $cleanPin = ltrim(trim((string)$r['mesin_pin']), '0');
+            $cleanPin = eabsen_clean_pin((string)$r['mesin_pin']);
             $peruntukan = strtolower(trim((string)($r['mesin_peruntukan'] ?? 'semua')));
+            if ($peruntukan === 'semua') {
+                $peruntukan = eabsen_infer_peruntukan_from_name($r['nama_mesin'] ?? '');
+            }
             $isGuruRow = false;
 
             if ($peruntukan === 'guru') {
@@ -237,10 +240,15 @@ if ($action === 'pull') {
             $sum = $isGuruRow ? ($guruByPin[$cleanPin] ?? null) : ($siswaByPin[$cleanPin] ?? null);
             $jamMasuk = ($sum && !empty($sum['jam_masuk'])) ? substr($sum['jam_masuk'], 0, 5) : '-';
             $jamPulang = ($sum && !empty($sum['jam_pulang'])) ? substr($sum['jam_pulang'], 0, 5) : '-';
+            $tapTime = strlen((string)$r['waktu_absen']) >= 16 ? substr((string)$r['waktu_absen'], 11, 5) : '-';
 
+            $r['tap_time'] = $tapTime;
             $r['jam_datang'] = $jamMasuk;
             $r['jam_masuk'] = $jamMasuk;
             $r['jam_pulang'] = $jamPulang;
+            $r['jam_masuk_mesin'] = ($sum && !empty($sum['jam_masuk_mesin'])) ? (string)$sum['jam_masuk_mesin'] : '';
+            $r['morning_tap_count'] = ($sum && !empty($sum['morning_tap_count'])) ? (int)$sum['morning_tap_count'] : 0;
+            $r['tap_count'] = ($sum && !empty($sum['tap_count'])) ? (int)$sum['tap_count'] : 1;
             $rows[] = $r;
         }
 

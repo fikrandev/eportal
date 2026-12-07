@@ -254,8 +254,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isCdata) {
 
                 $validLineCount++;
                 $tapEpoch = strtotime($timestamp);
+                $nowEpoch = time();
                 if ($tapEpoch !== false && ($latestTapEpoch === null || $tapEpoch > $latestTapEpoch)) {
                     $latestTapEpoch = $tapEpoch;
+                }
+                // Jika jam fisik mesin lebih cepat dari WIB server (> 2 menit s/d 2 jam ke depan),
+                // tap tidak mungkin terjadi di masa depan — selaraskan ke waktu WIB server agar jam datang akurat.
+                if ($tapEpoch !== false && $tapEpoch > ($nowEpoch + 120) && $tapEpoch <= ($nowEpoch + 7200)) {
+                    $timestamp = date('Y-m-d H:i:s', $nowEpoch);
                 }
                 
                 try {
