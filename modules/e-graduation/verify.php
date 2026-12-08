@@ -48,6 +48,15 @@ if ($studentId > 0 && $yearId > 0 && $sig !== '') {
         $row = $stmt->fetch();
         if ($row) {
             $valid = graduation_verify_signature_matches($studentId, $yearId, $row['letter_number'] ?? '', $sig);
+            $row['graduation_status'] = 'belum_ditetapkan';
+            try {
+                $gsStmt = db()->prepare("SELECT graduation_status FROM grad_student_statuses WHERE academic_year_id = ? AND student_id = ? LIMIT 1");
+                $gsStmt->execute([$yearId, $studentId]);
+                $gsVal = $gsStmt->fetchColumn();
+                if (in_array($gsVal, ['lulus', 'tidak_lulus', 'belum_ditetapkan'], true)) {
+                    $row['graduation_status'] = $gsVal;
+                }
+            } catch (PDOException $e) {}
         }
     } catch (PDOException $e) {
         $row = null;
@@ -144,8 +153,14 @@ function indo_date($date, $padDay = false)
                 <div class="verify-row"><span>Tanggal Surat</span><span>:</span><span class="value"><?php echo h(indo_date($row['signing_date'] ?: $row['graduation_date'])); ?></span></div>
                 <div class="verify-row strong"><span>Penandatangan</span><span>:</span><span class="value"><?php echo h($row['headmaster_name'] ?: '-'); ?></span></div>
                 <div class="verify-row strong"><span></span><span></span><span class="value"><?php echo h($row['headmaster_position'] ?: 'Kepala Sekolah'); ?> <?php echo h($schoolName); ?></span></div>
-                <div class="verify-row strong"><span>Perihal</span><span>:</span><span class="value">Surat Keterangan Lulus <?php echo h($schoolName); ?></span></div>
+                <?php
+                    $vStatus = $row['graduation_status'] ?? 'belum_ditetapkan';
+                    $vStatusLabel = $vStatus === 'lulus' ? 'LULUS' : ($vStatus === 'tidak_lulus' ? 'TIDAK LULUS' : 'Belum Ditetapkan');
+                    $vPerihal = $vStatus === 'lulus' ? 'Surat Keterangan Lulus' : 'Surat Keterangan Kelulusan';
+                ?>
+                <div class="verify-row strong"><span>Perihal</span><span>:</span><span class="value"><?php echo h($vPerihal . ' ' . $schoolName); ?></span></div>
                 <div class="verify-row strong"><span></span><span></span><span class="value">Tahun Pelajaran <?php echo h($row['tahun_ajaran']); ?></span></div>
+                <div class="verify-row strong"><span>Status Kelulusan</span><span>:</span><span class="value" style="font-weight:700; color:<?php echo $vStatus === 'lulus' ? '#15803d' : ($vStatus === 'tidak_lulus' ? '#b91c1c' : '#b45309'); ?>;"><?php echo h($vStatusLabel); ?></span></div>
 
                 <div class="verify-block-title">Identitas Penerima</div>
                 <div class="verify-row strong"><span>Nama</span><span>:</span><span class="value"><?php echo h($row['nama']); ?></span></div>

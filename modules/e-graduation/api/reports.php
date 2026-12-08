@@ -33,15 +33,18 @@ function downloadStudentSkl()
     try {
         @ini_set('display_errors', '0');
         error_reporting(E_ALL & ~E_NOTICE & ~E_WARNING & ~E_DEPRECATED);
+        grad_ensure_status_schema();
         $studentAuth = grad_student_auth_for_reports();
         $yearId = (int) $studentAuth['academic_year_id'];
         $studentId = (int) $studentAuth['student_id'];
         $grade12Sql = grad_grade12_sql_condition('s');
         $activeStuSql = grad_active_student_sql('s');
         $stmt = db()->prepare("
-            SELECT s.*, l.letter_number, l.graduation_date, l.signing_date, l.headmaster_name, l.headmaster_niy, l.headmaster_position
+            SELECT s.*, l.letter_number, l.graduation_date, l.signing_date, l.headmaster_name, l.headmaster_niy, l.headmaster_position,
+                   COALESCE(gs.graduation_status, 'belum_ditetapkan') AS graduation_status
             FROM students s
             LEFT JOIN grad_student_letters l ON l.student_id = s.id AND l.academic_year_id = s.academic_year_id
+            LEFT JOIN grad_student_statuses gs ON gs.student_id = s.id AND gs.academic_year_id = s.academic_year_id
             WHERE s.id = ? AND s.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}
         ");
         $stmt->execute([$studentId, $yearId]);
@@ -57,6 +60,17 @@ function downloadStudentSkl()
         if ($mode !== 'published') {
             http_response_code(403);
             echo 'SKL belum dapat diunduh sebelum pengumuman kelulusan dibuka.';
+            exit;
+        }
+        $gradStatus = (string) ($student['graduation_status'] ?? 'belum_ditetapkan');
+        if ($gradStatus === 'belum_ditetapkan') {
+            http_response_code(403);
+            echo 'Status kelulusan Anda belum ditetapkan oleh sekolah.';
+            exit;
+        }
+        if ($gradStatus !== 'lulus') {
+            http_response_code(403);
+            echo 'SKL hanya tersedia untuk siswa yang dinyatakan LULUS.';
             exit;
         }
 
@@ -199,6 +213,7 @@ function downloadSkl($user)
         @ini_set('memory_limit', '512M');
         @set_time_limit(300);
 
+        grad_ensure_status_schema();
         $yearId = grad_active_year_id();
         $scope = sanitize($_GET['scope'] ?? 'student');
         $students = resolveStudentsForScope($yearId, $scope, $user);
@@ -206,6 +221,26 @@ function downloadSkl($user)
             http_response_code(404);
             echo 'Data siswa tidak ditemukan. (scope=' . $scope . ', yearId=' . $yearId . ')';
             exit;
+        }
+
+        if ($scope === 'student') {
+            $stuStatus = (string) ($students[0]['graduation_status'] ?? 'belum_ditetapkan');
+            if ($stuStatus === 'belum_ditetapkan') {
+                http_response_code(400);
+                echo 'Status kelulusan siswa ' . ($students[0]['nama'] ?? '') . ' belum ditetapkan oleh Admin. Silakan tetapkan status LULUS / TIDAK LULUS terlebih dahulu pada menu Penetapan Kelulusan.';
+                exit;
+            }
+        } else {
+            $determined = array_values(array_filter($students, function ($st) {
+                $stVal = (string) ($st['graduation_status'] ?? 'belum_ditetapkan');
+                return $stVal === 'lulus' || $stVal === 'tidak_lulus';
+            }));
+            if (empty($determined)) {
+                http_response_code(400);
+                echo 'Status kelulusan belum ditetapkan oleh Admin. Silakan tetapkan status LULUS / TIDAK LULUS (atau pilih Luluskan Semua) pada menu Penetapan Kelulusan terlebih dahulu.';
+                exit;
+            }
+            $students = $determined;
         }
 
         $school = get_setting('nama_sekolah', 'E-Portal Sekolah');
@@ -284,7 +319,10 @@ function renderSklPdfPage($pdf, $student, $school, $active, $setting, $yearId, $
     $upperX = $m + $upperInset;
     $upperW = $contentW - ($upperInset * 2);
 
-    $title = 'SURAT KETERANGAN LULUS';
+    $gradStatus = (string) ($student['graduation_status'] ?? 'belum_ditetapkan');
+    $isLulus = ($gradStatus === 'lulus');
+    $isTidakLulus = ($gradStatus === 'tidak_lulus');
+    $title = $isLulus ? 'SURAT KETERANGAN LULUS' : 'SURAT KETERANGAN KELULUSAN';
     // Gunakan center alignment bawaan PDF untuk posisi teks yang akurat.
     $pdf->text($m, $y, $title, 15, 'F2', 'center', $contentW);
     // Garis bawah judul: gunakan textWidth yang sama persis dengan centering teks.
@@ -331,7 +369,7 @@ function renderSklPdfPage($pdf, $student, $school, $active, $setting, $yearId, $
     $decisionAboutLabel = 'Penetapan Kelulusan';
     $decisionLine1 = 'Berdasarkan Keputusan Kepala ' . $school . ' Nomor : ' . $decisionNumber;
     $decisionLine2Prefix = 'Tanggal : ' . $decisionDateLabel . ', Tentang ' . $decisionAboutLabel . ', maka yang bersangkutan dinyatakan ';
-    $decisionLine2Bold = 'LULUS';
+    $decisionLine2Bold = $isLulus ? 'LULUS' : ($isTidakLulus ? 'TIDAK LULUS' : 'BELUM DITETAPKAN');
     $decisionLine3 = 'dengan hasil sebagai berikut:';
     // Samakan ukuran font blok keputusan agar konsisten.
     $decisionFontSize = 12.0;
@@ -359,7 +397,9 @@ function renderSklPdfPage($pdf, $student, $school, $active, $setting, $yearId, $
     $y = renderSklPdfSubjectTable($pdf, $yearId, $student, $scores, $y, $subjectsCache);
     $y += 13;
 
-    $footerLine1 = 'Surat Keterangan ini bersifat sementara sampai dikeluarkannya Ijazah Tahun Pelajaran ' . $year . '.';
+    $footerLine1 = $isLulus
+        ? ('Surat Keterangan ini bersifat sementara sampai dikeluarkannya Ijazah Tahun Pelajaran ' . $year . '.')
+        : ('Surat Keterangan ini dikeluarkan sebagai keterangan resmi hasil penetapan kelulusan Tahun Pelajaran ' . $year . '.');
     $footerLine1Size = 12.0;
     $pdf->text($m, $y, $footerLine1, $footerLine1Size, 'F1', 'left');
     $y += 14;
@@ -586,10 +626,13 @@ function resolveStudentsForScope($yearId, $scope, $user)
         $params = array_merge($params, $scoped);
     }
 
+    grad_ensure_status_schema();
     $stmt = db()->prepare("
-        SELECT s.*, l.letter_number, l.graduation_date, l.signing_date, l.headmaster_name, l.headmaster_niy, l.headmaster_position, s.rata_rata
+        SELECT s.*, l.letter_number, l.graduation_date, l.signing_date, l.headmaster_name, l.headmaster_niy, l.headmaster_position, s.rata_rata,
+               COALESCE(gs.graduation_status, 'belum_ditetapkan') AS graduation_status
         FROM students s
         LEFT JOIN grad_student_letters l ON l.student_id = s.id AND l.academic_year_id = s.academic_year_id
+        LEFT JOIN grad_student_statuses gs ON gs.student_id = s.id AND gs.academic_year_id = s.academic_year_id
         {$where}
         ORDER BY s.kelas ASC, s.no_urut ASC, s.nama ASC
     ");
@@ -638,9 +681,12 @@ function getStudents($yearId, $user = null)
         $where .= " AND LOWER(TRIM(s.kelas)) IN ($placeholders)";
         $params = array_merge($params, $scoped);
     }
+    grad_ensure_status_schema();
     $stmt = db()->prepare("
-        SELECT s.id, s.nis, s.nisn, s.nama, s.kelas
+        SELECT s.id, s.nis, s.nisn, s.nama, s.kelas,
+               COALESCE(gs.graduation_status, 'belum_ditetapkan') AS graduation_status
         FROM students s
+        LEFT JOIN grad_student_statuses gs ON gs.student_id = s.id AND gs.academic_year_id = s.academic_year_id
         WHERE {$where}
         ORDER BY s.kelas ASC, s.no_urut ASC, s.nama ASC
     ");
@@ -850,33 +896,35 @@ function renderDistributedSpacingLineWithBoldWord($pdf, $x, $y, $boxWidth, $line
         return;
     }
 
-    // Kasus utama SKL: kata bold ada di akhir ("... dinyatakan LULUS").
-    // Kunci kata bold tepat di ujung kanan, sisanya diratakan di tengah.
-    $lastWord = $words[count($words) - 1];
-    if ($boldWord !== '' && $lastWord === $boldWord) {
-        $prefixWords = array_slice($words, 0, -1);
-        $boldW = $pdf->textWidth($boldWord, $size);
-        $gapCount = count($prefixWords); // gap antarkata prefix + gap sebelum kata bold
-        $minGap = max(0.5, $pdf->textWidth(' ', $size) * 0.22);
+    // Kasus utama SKL: frasa bold ada di akhir ("... dinyatakan LULUS" atau "... dinyatakan TIDAK LULUS").
+    // Kunci frasa bold tepat di ujung kanan, sisanya diratakan di tengah.
+    if ($boldWord !== '' && strlen($line) >= strlen($boldWord) && substr($line, -strlen($boldWord)) === $boldWord) {
+        $prefixStr = trim(substr($line, 0, strlen($line) - strlen($boldWord)));
+        $prefixWords = preg_split('/\s+/u', $prefixStr, -1, PREG_SPLIT_NO_EMPTY);
+        if (!empty($prefixWords)) {
+            $boldW = $pdf->textWidth($boldWord, $size);
+            $gapCount = count($prefixWords); // gap antarkata prefix + gap sebelum frasa bold
+            $minGap = max(0.5, $pdf->textWidth(' ', $size) * 0.22);
 
-        $prefixWordsW = 0.0;
-        foreach ($prefixWords as $w) {
-            $prefixWordsW += $pdf->textWidth($w, $size);
+            $prefixWordsW = 0.0;
+            foreach ($prefixWords as $w) {
+                $prefixWordsW += $pdf->textWidth($w, $size);
+            }
+
+            $availableForPrefix = max(0.0, $boxWidth - max(0.0, (float) $rightPadding) - $boldW);
+            $gap = $gapCount > 0 ? (($availableForPrefix - $prefixWordsW) / $gapCount) : 0.0;
+            $gap = max($minGap, $gap);
+
+            $cursorX = $x;
+            foreach ($prefixWords as $w) {
+                $pdf->text($cursorX, $y, $w, $size, 'F1', 'left');
+                $cursorX += $pdf->textWidth($w, $size) + $gap;
+            }
+
+            $boldX = $x + $boxWidth - max(0.0, (float) $rightPadding) - $boldW;
+            $pdf->text($boldX, $y, $boldWord, $size, 'F2', 'left');
+            return;
         }
-
-        $availableForPrefix = max(0.0, $boxWidth - max(0.0, (float) $rightPadding) - $boldW);
-        $gap = $gapCount > 0 ? (($availableForPrefix - $prefixWordsW) / $gapCount) : 0.0;
-        $gap = max($minGap, $gap);
-
-        $cursorX = $x;
-        foreach ($prefixWords as $w) {
-            $pdf->text($cursorX, $y, $w, $size, 'F1', 'left');
-            $cursorX += $pdf->textWidth($w, $size) + $gap;
-        }
-
-        $boldX = $x + $boxWidth - max(0.0, (float) $rightPadding) - $boldW;
-        $pdf->text($boldX, $y, $boldWord, $size, 'F2', 'left');
-        return;
     }
 
     $gapCount = count($words) - 1;

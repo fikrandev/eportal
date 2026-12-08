@@ -18,6 +18,8 @@ const Graduation = {
         accessData: { accesses: [], teachers: [], classes: [] },
         scoreMeta: { classes: [], subjects: [], students: [], scores: {} },
         accountMeta: { classes: [], settings: {} },
+        gradStatusFilter: { kelas: '', status: '', search: '' },
+        gradStatusData: { classes: [], summary: {}, global_summary: {}, students: [] },
         subjectSearch: '',
         subjectGroupFilter: ''
     },
@@ -54,6 +56,10 @@ const Graduation = {
                 <button class="sp-nav-item" data-route="letters">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 14h6"/><path d="M9 18h6"/><path d="M9 10h1"/></svg>
                     Input No Surat
+                </button>
+                <button class="sp-nav-item" data-route="graduation-status">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                    Penetapan Kelulusan
                 </button>
                 <button class="sp-nav-item" data-route="access">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>
@@ -117,7 +123,7 @@ const Graduation = {
     renderPage(route) {
         const $content = $('#mainContent');
         const $title = $('#pageTitle');
-        const adminOnly = ['subjects', 'letters', 'access', 'accounts', 'reset'];
+        const adminOnly = ['subjects', 'letters', 'graduation-status', 'access', 'accounts', 'reset'];
         if (!this.state.user.can_manage_graduation && adminOnly.includes(route)) {
             this.navigate('scores');
             return;
@@ -133,6 +139,11 @@ const Graduation = {
                 $title.text('Input No Surat');
                 this.setBreadcrumbs([{ label: 'Input No Surat' }]);
                 this.renderLetters($content);
+                break;
+            case 'graduation-status':
+                $title.text('Penetapan Kelulusan');
+                this.setBreadcrumbs([{ label: 'Penetapan Kelulusan' }]);
+                this.renderGraduationStatus($content);
                 break;
             case 'reports':
                 $title.text('Laporan');
@@ -1710,12 +1721,23 @@ const Graduation = {
             // Populate searchable student dropdown
             const students = this.state.reportMeta.students;
             if (students.length) {
-                const optionsHtml = students.map(s => `
+                const optionsHtml = students.map(s => {
+                    const gs = s.graduation_status || 'belum_ditetapkan';
+                    const gsBadge = gs === 'lulus'
+                        ? '<span class="grad-mini-pill is-lulus">LULUS</span>'
+                        : (gs === 'tidak_lulus'
+                            ? '<span class="grad-mini-pill is-tidak">TIDAK LULUS</span>'
+                            : '<span class="grad-mini-pill is-belum">Belum Ditetapkan</span>');
+                    return `
                     <div class="sp-cs-option" data-id="${s.id}" data-nama="${this.escapeAttr(s.nama)}">
-                        <div class="cs-opt-m">${this.escapeHtml(s.nama)}</div>
+                        <div class="cs-opt-m" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                            <span>${this.escapeHtml(s.nama)}</span>
+                            ${gsBadge}
+                        </div>
                         <div class="cs-opt-k">${this.escapeHtml(s.kelas)} • NIS: ${this.escapeHtml(s.nis || '-')}</div>
                     </div>
-                `).join('');
+                `;
+                }).join('');
                 $('#sklStudentList').html(optionsHtml);
             } else {
                 $('#sklStudentList').html('<div style="padding:15px; text-align:center; color:#64748b; font-size:0.85rem;">Belum ada data siswa.</div>');
@@ -1758,7 +1780,7 @@ const Graduation = {
 
             $('#sklStudentList').off('click').on('click', '.sp-cs-option', function() {
                 const id = $(this).data('id');
-                const nama = $(this).find('.cs-opt-m').text();
+                const nama = $(this).data('nama') || $(this).find('.cs-opt-m').text();
                 $('#sklStudent').val(id);
                 $('#sklStudentText').text(nama).css('color', '#1e293b');
                 $('#sklStudentDropdown').hide();
@@ -2346,6 +2368,263 @@ const Graduation = {
             clearTimeout(t);
             t = setTimeout(() => fn.apply(this, args), wait);
         };
+    },
+
+    // ======================== PENETAPAN KELULUSAN ========================
+
+    renderGraduationStatus($container) {
+        if (!this.state.user.can_manage_graduation) {
+            $container.html('<div class="sp-empty"><h3>Akses Ditolak</h3><p>Hanya admin yang dapat menetapkan status kelulusan siswa.</p></div>');
+            return;
+        }
+        const f = this.state.gradStatusFilter;
+        $container.html(`
+            <div class="sp-stats-grid" id="gradStatusStats" style="margin-bottom:18px;">
+                <div class="sp-stat-card skeleton-stat"></div>
+                <div class="sp-stat-card skeleton-stat"></div>
+                <div class="sp-stat-card skeleton-stat"></div>
+                <div class="sp-stat-card skeleton-stat"></div>
+            </div>
+            <div class="sp-card">
+                <div class="sp-card-header" style="flex-wrap:wrap; gap:12px;">
+                    <div>
+                        <h3>Penetapan Status Kelulusan (LULUS / TIDAK LULUS)</h3>
+                        <div class="grad-muted">Status default siswa adalah <strong>Belum Ditetapkan</strong> (SKL tidak otomatis menyatakan LULUS). Klik <strong>Luluskan Semua</strong> lalu ubah siswa tertentu menjadi <strong>TIDAK LULUS</strong> bila diperlukan.</div>
+                    </div>
+                    <span class="grad-year-pill">${this.activeYearLabel()}</span>
+                </div>
+                <div class="sp-card-body">
+                    <div class="grad-status-toolbar">
+                        <div class="grad-status-filters">
+                            <select class="form-select" id="gradStatusKelasFilter" style="min-width:165px;">
+                                <option value="">Semua Kelas 12</option>
+                            </select>
+                            <select class="form-select" id="gradStatusFilterSelect" style="min-width:175px;">
+                                <option value="">Semua Status</option>
+                                <option value="belum_ditetapkan">Belum Ditetapkan</option>
+                                <option value="lulus">LULUS</option>
+                                <option value="tidak_lulus">TIDAK LULUS</option>
+                            </select>
+                            <input type="text" class="form-input" id="gradStatusSearch" placeholder="Cari nama / NIS / NISN..." value="${this.escapeAttr(f.search || '')}" style="min-width:210px;">
+                        </div>
+                        <div class="grad-status-bulk-actions">
+                            <button type="button" class="btn btn-sm grad-btn-lulus-all" id="btnBulkLulusAll" onclick="Graduation.confirmBulkGraduationStatus('lulus')">
+                                ✓ Luluskan Semua
+                            </button>
+                            <button type="button" class="btn btn-outline btn-sm" id="btnBulkResetStatus" onclick="Graduation.confirmBulkGraduationStatus('belum_ditetapkan')">
+                                Reset Belum Ditetapkan
+                            </button>
+                        </div>
+                    </div>
+                    <div class="sp-table-wrapper" id="gradStatusTableWrap">
+                        <div class="skeleton" style="height:260px"></div>
+                    </div>
+                </div>
+            </div>
+        `);
+
+        $('#gradStatusFilterSelect').val(f.status || '');
+        $('#gradStatusKelasFilter').on('change', () => {
+            this.state.gradStatusFilter.kelas = $('#gradStatusKelasFilter').val() || '';
+            this.updateBulkStatusButtonLabels();
+            this.loadGraduationStatuses();
+        });
+        $('#gradStatusFilterSelect').on('change', () => {
+            this.state.gradStatusFilter.status = $('#gradStatusFilterSelect').val() || '';
+            this.loadGraduationStatuses();
+        });
+        $('#gradStatusSearch').on('input', this.debounce(() => {
+            this.state.gradStatusFilter.search = ($('#gradStatusSearch').val() || '').trim();
+            this.loadGraduationStatuses();
+        }, 280));
+
+        this.loadGraduationStatuses();
+    },
+
+    updateBulkStatusButtonLabels() {
+        const kelas = this.state.gradStatusFilter.kelas || '';
+        const $btnLulus = $('#btnBulkLulusAll');
+        const $btnReset = $('#btnBulkResetStatus');
+        if ($btnLulus.length) {
+            $btnLulus.html(kelas ? `✓ Luluskan Semua (${this.escapeHtml(kelas)})` : '✓ Luluskan Semua Siswa');
+        }
+        if ($btnReset.length) {
+            $btnReset.text(kelas ? `Reset Kelas ${kelas}` : 'Reset Belum Ditetapkan');
+        }
+    },
+
+    loadGraduationStatuses() {
+        const f = this.state.gradStatusFilter;
+        const params = new URLSearchParams({ action: 'list' });
+        if (f.kelas) params.set('kelas', f.kelas);
+        if (f.status) params.set('status', f.status);
+        if (f.search) params.set('search', f.search);
+
+        return this.api(`graduation_status.php?${params.toString()}`).done(res => {
+            const data = res.data || { classes: [], summary: {}, global_summary: {}, students: [] };
+            this.state.gradStatusData = data;
+
+            // Populate class dropdown once or keep synced
+            const $kelasSel = $('#gradStatusKelasFilter');
+            if ($kelasSel.length) {
+                const curVal = f.kelas || '';
+                const opts = ['<option value="">Semua Kelas 12</option>'].concat(
+                    (data.classes || []).map(c => `<option value="${this.escapeAttr(c.kelas)}">${this.escapeHtml(c.kelas)} (${c.total_siswa} siswa)</option>`)
+                ).join('');
+                $kelasSel.html(opts).val(curVal);
+            }
+
+            this.updateBulkStatusButtonLabels();
+            this.renderGraduationStatusSummary(data.summary || {});
+            this.renderGraduationStatusTable(data.students || []);
+        }).fail(xhr => this.showAjaxError(xhr));
+    },
+
+    renderGraduationStatusSummary(s) {
+        const kelas = this.state.gradStatusFilter.kelas || '';
+        const scopeSuffix = kelas ? ` (${this.escapeHtml(kelas)})` : '';
+        $('#gradStatusStats').html(`
+            <div class="sp-stat-card">
+                <div class="sp-stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+                <div class="sp-stat-content">
+                    <div class="sp-stat-value">${this.formatNumber(s.total || 0)}</div>
+                    <div class="sp-stat-label">Total Siswa${scopeSuffix}</div>
+                </div>
+            </div>
+            <div class="sp-stat-card">
+                <div class="sp-stat-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>
+                <div class="sp-stat-content">
+                    <div class="sp-stat-value" style="color:#15803d">${this.formatNumber(s.lulus || 0)}</div>
+                    <div class="sp-stat-label">Dinyatakan LULUS</div>
+                </div>
+            </div>
+            <div class="sp-stat-card">
+                <div class="sp-stat-icon red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></div>
+                <div class="sp-stat-content">
+                    <div class="sp-stat-value" style="color:#b91c1c">${this.formatNumber(s.tidak_lulus || 0)}</div>
+                    <div class="sp-stat-label">TIDAK LULUS</div>
+                </div>
+            </div>
+            <div class="sp-stat-card">
+                <div class="sp-stat-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div>
+                <div class="sp-stat-content">
+                    <div class="sp-stat-value" style="color:#b45309">${this.formatNumber(s.belum_ditetapkan || 0)}</div>
+                    <div class="sp-stat-label">Belum Ditetapkan</div>
+                </div>
+            </div>
+        `);
+    },
+
+    renderGraduationStatusTable(students) {
+        if (!students.length) {
+            $('#gradStatusTableWrap').html(`
+                <div class="sp-empty">
+                    <h3>Tidak Ada Data Siswa</h3>
+                    <p>Tidak ditemukan siswa kelas 12 yang sesuai dengan filter.</p>
+                </div>
+            `);
+            return;
+        }
+
+        const rows = students.map((st, idx) => {
+            const gs = st.graduation_status || 'belum_ditetapkan';
+            const avgText = (st.rata_rata !== null && st.rata_rata !== undefined && st.rata_rata !== '')
+                ? Number(st.rata_rata).toFixed(2).replace('.', ',')
+                : '-';
+            return `
+                <tr data-student-id="${st.student_id}" class="grad-status-row is-${gs}">
+                    <td>${idx + 1}</td>
+                    <td>
+                        <strong>${this.escapeHtml(st.nama)}</strong>
+                        <div class="grad-muted">NIS: ${this.escapeHtml(st.nis || '-')} • NISN: ${this.escapeHtml(st.nisn || '-')}</div>
+                    </td>
+                    <td><span class="badge badge-success">${this.escapeHtml(st.kelas || '-')}</span></td>
+                    <td style="font-weight:700; color:#0f766e;">${avgText}</td>
+                    <td>
+                        <div class="grad-status-pills" role="group" aria-label="Status Kelulusan">
+                            <button type="button" class="grad-st-pill pill-belum ${gs === 'belum_ditetapkan' ? 'active' : ''}" onclick="Graduation.setStudentGraduationStatus(${st.student_id}, 'belum_ditetapkan', this)">Belum</button>
+                            <button type="button" class="grad-st-pill pill-lulus ${gs === 'lulus' ? 'active' : ''}" onclick="Graduation.setStudentGraduationStatus(${st.student_id}, 'lulus', this)">✓ LULUS</button>
+                            <button type="button" class="grad-st-pill pill-tidak ${gs === 'tidak_lulus' ? 'active' : ''}" onclick="Graduation.setStudentGraduationStatus(${st.student_id}, 'tidak_lulus', this)">✕ TIDAK LULUS</button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+
+        $('#gradStatusTableWrap').html(`
+            <table class="sp-table">
+                <thead>
+                    <tr>
+                        <th style="width:48px;">No</th>
+                        <th>Siswa</th>
+                        <th style="width:95px;">Kelas</th>
+                        <th style="width:95px;">Rata-rata</th>
+                        <th style="min-width:270px;">Status Kelulusan</th>
+                    </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+            </table>
+        `);
+    },
+
+    setStudentGraduationStatus(studentId, status, btnEl) {
+        const $btn = $(btnEl);
+        if ($btn.hasClass('active')) return;
+        const $group = $btn.closest('.grad-status-pills');
+        const $row = $btn.closest('tr');
+        $group.find('button').prop('disabled', true);
+
+        this.api('graduation_status.php?action=set-single', {
+            method: 'POST',
+            data: {
+                student_id: studentId,
+                status: status,
+                filter_kelas: this.state.gradStatusFilter.kelas || ''
+            }
+        }).done(res => {
+            $group.find('button').removeClass('active');
+            $btn.addClass('active');
+            $row.removeClass('is-belum_ditetapkan is-lulus is-tidak_lulus').addClass(`is-${status}`);
+            if (res.data && res.data.summary) {
+                this.renderGraduationStatusSummary(res.data.summary);
+            }
+            EModal.toast({ type: 'success', title: 'Tersimpan', message: res.message });
+            // If a specific status filter is active, refresh list so row moves out cleanly
+            if (this.state.gradStatusFilter.status) {
+                this.loadGraduationStatuses();
+            }
+        }).fail(xhr => {
+            this.showAjaxError(xhr);
+        }).always(() => {
+            $group.find('button').prop('disabled', false);
+        });
+    },
+
+    confirmBulkGraduationStatus(status) {
+        const kelas = this.state.gradStatusFilter.kelas || '';
+        const scope = kelas ? 'class' : 'all';
+        const scopeText = kelas ? `seluruh siswa di kelas <strong>${this.escapeHtml(kelas)}</strong>` : '<strong>SELURUH siswa kelas 12</strong> pada tahun ajaran aktif';
+        const isLulus = (status === 'lulus');
+
+        EModal.confirm({
+            title: isLulus ? 'Konfirmasi Luluskan Semua' : 'Reset Status Kelulusan',
+            message: isLulus
+                ? `<p>Tetapkan status <strong style="color:#15803d;">LULUS</strong> untuk ${scopeText}?</p><p class="grad-muted" style="margin-top:8px;">Setelah ini, jika ada siswa tertentu yang tidak lulus, Anda tinggal mengganti statusnya menjadi <strong>TIDAK LULUS</strong> di tabel.</p>`
+                : `<p>Ubah kembali status kelulusan ${scopeText} menjadi <strong>Belum Ditetapkan</strong>?</p>`,
+            type: isLulus ? 'primary' : 'danger',
+            confirmText: isLulus ? 'Ya, Luluskan Semua' : 'Ya, Reset Status',
+            onConfirm: () => {
+                const loader = EModal.loading('Menyimpan penetapan kelulusan...');
+                this.api('graduation_status.php?action=bulk-set', {
+                    method: 'POST',
+                    data: { status, scope, kelas }
+                }).done(res => {
+                    EModal.toast({ type: 'success', title: 'Berhasil', message: res.message });
+                    this.loadGraduationStatuses();
+                }).fail(xhr => this.showAjaxError(xhr))
+                .always(() => EModal.close(loader));
+            }
+        });
     },
 
     // ======================== RESET DATA ========================

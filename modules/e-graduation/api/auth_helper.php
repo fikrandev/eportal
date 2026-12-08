@@ -186,6 +186,35 @@ function grad_sync_stale_accounts($academicYearId)
 }
 
 /**
+ * Ensure grad_student_statuses table exists for per-student graduation status (LULUS / TIDAK LULUS / Belum Ditetapkan).
+ */
+function grad_ensure_status_schema()
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    try {
+        db()->exec("
+            CREATE TABLE IF NOT EXISTS `grad_student_statuses` (
+                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `academic_year_id` INT NOT NULL,
+                `student_id` INT NOT NULL,
+                `graduation_status` ENUM('belum_ditetapkan', 'lulus', 'tidak_lulus') NOT NULL DEFAULT 'belum_ditetapkan',
+                `notes` VARCHAR(255) NULL,
+                `updated_by` INT NULL,
+                `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY `uk_grad_status_year_student` (`academic_year_id`, `student_id`),
+                INDEX `idx_grad_status_year_status` (`academic_year_id`, `graduation_status`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+    } catch (Exception $e) {
+        // Ignore if creation fails; queries will report clearly.
+    }
+}
+
+/**
  * Validates if a class name is Grade 12.
  */
 function grad_is_grade12_class($kelas)

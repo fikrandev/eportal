@@ -67,8 +67,8 @@ $active = get_active_academic_year();
                 <p class="muted" id="announcementText"></p>
                 <div id="statusPanel"></div>
                 <div class="actions" id="studentActions">
-                    <button class="btn btn-light" onclick="StudentPortal.loadScores()">Lihat Nilai</button>
-                    <button class="btn btn-light" onclick="StudentPortal.downloadSkl()">Download SKL</button>
+                    <button class="btn btn-light" id="btnStudentScores" onclick="StudentPortal.loadScores()">Lihat Nilai</button>
+                    <button class="btn btn-light" id="btnStudentSkl" onclick="StudentPortal.downloadSkl()">Download SKL</button>
                     <button class="btn btn-danger" onclick="StudentPortal.logout()">Logout</button>
                 </div>
                 <div id="scoresWrap"></div>
@@ -128,16 +128,26 @@ $active = get_active_academic_year();
                 document.getElementById('studentName').textContent = student.nama;
                 document.getElementById('studentMeta').textContent = `NIS: ${student.nis} | Kelas: ${student.kelas}`;
                 document.getElementById('studentAvatar').innerHTML = student.foto_url ? `<img src="${student.foto_url}" onerror="this.onerror=null;this.parentElement.innerHTML='${this.escapeHtml(student.nama.substring(0,2).toUpperCase())}';">` : this.escapeHtml(student.nama.substring(0,2).toUpperCase());
+                const gs = announcement.graduation_status || 'belum_ditetapkan';
                 document.getElementById('studentActions').classList.toggle('hidden', announcement.mode !== 'published');
+                document.getElementById('btnStudentScores').classList.toggle('hidden', gs === 'belum_ditetapkan');
+                document.getElementById('btnStudentSkl').classList.toggle('hidden', gs !== 'lulus');
                 document.getElementById('announcementText').textContent = '';
                 this.renderStatusPanel();
                 this.showMessage();
             },
             renderStatusPanel() {
                 const a = this.announcement;
+                const gs = a.graduation_status || 'belum_ditetapkan';
                 const panel = document.getElementById('statusPanel');
                 if (a.mode === 'published') {
-                    panel.innerHTML = `<div class="status-panel success"><div class="status-icon">✓</div><div class="status-copy"><span class="status-eyebrow">Status pengumuman</span><h3>Pengumuman Dibuka</h3><p style="font-size:15px;">Selamat! Kamu dinyatakan <strong style="font-size:22px; font-weight:900; color:#14532d; display:inline-block; margin:0 4px; padding:2px 8px; background:#bbf7d0; border-radius:6px;">LULUS</strong> dari ${this.schoolName}. Kamu bisa membuka nilai dan mengunduh SKL PDF melalui tombol di bawah.</p></div></div>`;
+                    if (gs === 'lulus') {
+                        panel.innerHTML = `<div class="status-panel success"><div class="status-icon">✓</div><div class="status-copy"><span class="status-eyebrow">Status pengumuman</span><h3>Pengumuman Dibuka</h3><p style="font-size:15px;">Selamat! Kamu dinyatakan <strong style="font-size:22px; font-weight:900; color:#14532d; display:inline-block; margin:0 4px; padding:2px 8px; background:#bbf7d0; border-radius:6px;">LULUS</strong> dari ${this.schoolName}. Kamu bisa membuka nilai dan mengunduh SKL PDF melalui tombol di bawah.</p></div></div>`;
+                    } else if (gs === 'tidak_lulus') {
+                        panel.innerHTML = `<div class="status-panel warning" style="border-color:#fecaca; background:#fef2f2;"><div class="status-icon" style="background:#fee2e2; color:#b91c1c;">✕</div><div class="status-copy"><span class="status-eyebrow" style="color:#991b1b;">Status pengumuman</span><h3 style="color:#7f1d1d;">Pengumuman Dibuka</h3><p style="font-size:15px; color:#7f1d1d;">Berdasarkan keputusan sekolah, kamu dinyatakan <strong style="font-size:20px; font-weight:900; color:#991b1b; display:inline-block; margin:0 4px; padding:2px 8px; background:#fecaca; border-radius:6px;">TIDAK LULUS</strong>. Silakan hubungi wali kelas atau pihak sekolah untuk informasi lebih lanjut.</p></div></div>`;
+                    } else {
+                        panel.innerHTML = `<div class="status-panel warning"><div class="status-icon">!</div><div class="status-copy"><span class="status-eyebrow">Menunggu penetapan</span><h3>Status Kelulusan Belum Ditetapkan</h3><p>Status kelulusan kamu belum ditetapkan oleh admin sekolah. Silakan hubungi wali kelas atau admin sekolah.</p></div></div>`;
+                    }
                 } else if (a.mode === 'countdown') {
                     panel.innerHTML = `<div class="status-panel countdown-state"><div class="status-icon">H</div><div class="status-copy"><span class="status-eyebrow">Hitung mundur aktif</span><h3>Sedang Menunggu Waktu</h3><p>Pengumuman kelulusan sudah dijadwalkan. Tenang, halaman ini akan menampilkan hasil saat waktunya tiba.</p></div></div>`;
                 } else {
@@ -151,6 +161,7 @@ $active = get_active_academic_year();
             },
             showMessage() {
                 const a = this.announcement;
+                const gs = a.graduation_status || 'belum_ditetapkan';
                 const year = this.escapeHtml(a.tahun_ajaran || '-');
                 let html = '';
                 if (a.mode === 'not_set') {
@@ -161,7 +172,13 @@ $active = get_active_academic_year();
                     const nameEscaped = this.escapeHtml(a.student_name);
                     const nisEscaped = this.escapeHtml(a.nis);
                     const kelasEscaped = this.escapeHtml(a.kelas);
-                    html = `${a.foto_url ? `<img class="modal-photo" src="${a.foto_url}" onerror="this.style.display='none'">` : ''}<h2>SELAMAT</h2><p><strong>${nameEscaped}</strong> / NIS : ${nisEscaped} / KELAS ${kelasEscaped}<br>DINYATAKAN <strong style="font-size:24px; color:#14532d;">LULUS</strong></p><br><button class="btn btn-primary" onclick="StudentPortal.closeMessage()">OK</button>`;
+                    if (gs === 'lulus') {
+                        html = `${a.foto_url ? `<img class="modal-photo" src="${a.foto_url}" onerror="this.style.display='none'">` : ''}<h2>SELAMAT</h2><p><strong>${nameEscaped}</strong> / NIS : ${nisEscaped} / KELAS ${kelasEscaped}<br>DINYATAKAN <strong style="font-size:24px; color:#14532d;">LULUS</strong></p><br><button class="btn btn-primary" onclick="StudentPortal.closeMessage()">OK</button>`;
+                    } else if (gs === 'tidak_lulus') {
+                        html = `${a.foto_url ? `<img class="modal-photo" src="${a.foto_url}" onerror="this.style.display='none'">` : ''}<h2 style="color:#991b1b;">MOHON MAAF</h2><p><strong>${nameEscaped}</strong> / NIS : ${nisEscaped} / KELAS ${kelasEscaped}<br>DINYATAKAN <strong style="font-size:24px; color:#991b1b;">TIDAK LULUS</strong><br><small style="color:#64748b;">Silakan menghubungi wali kelas atau pihak sekolah untuk informasi lebih lanjut.</small></p><br><button class="btn btn-primary" onclick="StudentPortal.closeMessage()">OK</button>`;
+                    } else {
+                        html = `<h2>MENUNGGU PENETAPAN</h2><p>Status kelulusan untuk <strong>${nameEscaped}</strong><br><strong>BELUM DITETAPKAN</strong> oleh sekolah.</p><br><button class="btn btn-primary" onclick="StudentPortal.closeMessage()">OK</button>`;
+                    }
                 }
                 document.getElementById('messageBody').innerHTML = html;
                 document.getElementById('messageModal').classList.add('show');

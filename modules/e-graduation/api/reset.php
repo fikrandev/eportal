@@ -24,12 +24,14 @@ switch ($action) {
 function resetInfo()
 {
     try {
+        grad_ensure_status_schema();
         $yearId = grad_active_year_id();
 
         $counts = [];
         $tables = [
-            'grad_student_scores'  => ['label' => 'Nilai Siswa', 'where' => 'academic_year_id = ?'],
-            'grad_student_letters' => ['label' => 'Nomor Surat', 'where' => 'academic_year_id = ?'],
+            'grad_student_scores'   => ['label' => 'Nilai Siswa', 'where' => 'academic_year_id = ?'],
+            'grad_student_statuses' => ['label' => 'Status Kelulusan', 'where' => 'academic_year_id = ?'],
+            'grad_student_letters'  => ['label' => 'Nomor Surat', 'where' => 'academic_year_id = ?'],
             'grad_subjects'        => ['label' => 'Mata Pelajaran', 'where' => 'academic_year_id = ?'],
             'grad_subject_groups'  => ['label' => 'Kelompok Mapel', 'where' => 'academic_year_id = ?'],
             'grad_student_accounts'=> ['label' => 'Akun Siswa', 'where' => 'academic_year_id = ?'],
@@ -88,6 +90,7 @@ function executeReset()
     }
 
     try {
+        grad_ensure_status_schema();
         $yearId = grad_active_year_id();
         $results = [];
 
@@ -95,6 +98,7 @@ function executeReset()
         $deleteOrder = [
             'grad_student_sessions',
             'grad_student_scores',
+            'grad_student_statuses',
             'grad_student_letters',
             'grad_student_accounts',
             'grad_subjects',
@@ -117,6 +121,12 @@ function executeReset()
 
                 case 'grad_student_scores':
                     $stmt = db()->prepare("DELETE FROM grad_student_scores WHERE academic_year_id = ?");
+                    $stmt->execute([$yearId]);
+                    $deleted = $stmt->rowCount();
+                    break;
+
+                case 'grad_student_statuses':
+                    $stmt = db()->prepare("DELETE FROM grad_student_statuses WHERE academic_year_id = ?");
                     $stmt->execute([$yearId]);
                     $deleted = $stmt->rowCount();
                     break;

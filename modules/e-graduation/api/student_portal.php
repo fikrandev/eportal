@@ -127,6 +127,9 @@ function studentScores()
     if ($announcement['mode'] !== 'published') {
         json_response(403, false, 'Nilai belum dapat dilihat sebelum pengumuman kelulusan dibuka.');
     }
+    if (($announcement['graduation_status'] ?? 'belum_ditetapkan') === 'belum_ditetapkan') {
+        json_response(403, false, 'Status kelulusan Anda belum ditetapkan oleh sekolah.');
+    }
 
     try {
         $subjects = subjectsForStudent((int) $auth['academic_year_id'], $auth['kelas']);
@@ -183,6 +186,7 @@ function studentAuth()
 
 function announcementPayload($yearId, $student)
 {
+    grad_ensure_status_schema();
     $stmt = db()->prepare("SELECT announcement_status, announcement_at FROM grad_letter_settings WHERE academic_year_id = ?");
     $stmt->execute([$yearId]);
     $setting = $stmt->fetch() ?: ['announcement_status' => 'not_set', 'announcement_at' => null];
@@ -199,8 +203,22 @@ function announcementPayload($yearId, $student)
         $seconds = max(0, $seconds);
     }
 
+    $gradStatus = 'belum_ditetapkan';
+    $sid = (int) ($student['student_id'] ?? $student['id'] ?? 0);
+    if ($sid > 0) {
+        try {
+            $gsStmt = db()->prepare("SELECT graduation_status FROM grad_student_statuses WHERE academic_year_id = ? AND student_id = ? LIMIT 1");
+            $gsStmt->execute([$yearId, $sid]);
+            $gsVal = $gsStmt->fetchColumn();
+            if (in_array($gsVal, ['lulus', 'tidak_lulus', 'belum_ditetapkan'], true)) {
+                $gradStatus = $gsVal;
+            }
+        } catch (Exception $e) {}
+    }
+
     return [
         'mode' => $mode,
+        'graduation_status' => $gradStatus,
         'announcement_at' => $at,
         'seconds_remaining' => $seconds,
         'tahun_ajaran' => $active['tahun_ajaran'] ?? '',
