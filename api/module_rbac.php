@@ -150,6 +150,20 @@ function module_rbac_catalog($moduleKey = null)
                     ['key' => 'access',    'label' => 'Akses Modul',      'group' => 'Sistem',     'scopes' => ['all'], 'admin' => [0, 0, 'all'], 'guru' => [0, 0, 'all']],
                 ],
             ],
+            'presence-events' => [
+                'name' => 'Presence Events',
+                'access_menu' => 'access',
+                'menus' => [
+                    ['key' => 'dashboard', 'label' => 'Dashboard',              'group' => 'Utama',       'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'all']],
+                    ['key' => 'panitia',   'label' => 'Akun Panitia',           'group' => 'Pengguna',    'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
+                    ['key' => 'peserta',   'label' => 'Data Peserta',           'group' => 'Peserta',     'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'all']],
+                    ['key' => 'undangan',  'label' => 'Acara & Undangan QR',    'group' => 'Acara',       'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'all']],
+                    ['key' => 'scanner',   'label' => 'Pemindaian QR',          'group' => 'Presensi',    'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [1, 1, 'all']],
+                    ['key' => 'live',      'label' => 'Rekap Kehadiran Live',   'group' => 'Presensi',    'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'all']],
+                    ['key' => 'report',    'label' => 'Report & Download',      'group' => 'Laporan',     'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'all']],
+                    ['key' => 'access',    'label' => 'Akses Modul',            'group' => 'Sistem',      'scopes' => ['all'], 'admin' => [0, 0, 'all'], 'guru' => [0, 0, 'all']],
+                ],
+            ],
         ];
     }
 

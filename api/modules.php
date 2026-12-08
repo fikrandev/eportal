@@ -34,9 +34,40 @@ switch ($action) {
 }
 
 /**
+ * Auto-register built-in Presence Events module if missing (idempotent).
+ */
+function ensurePresenceEventsModule() {
+    static $checked = false;
+    if ($checked) return;
+    $checked = true;
+    try {
+        $pdo = db();
+        $chk = $pdo->prepare("SELECT id FROM modules WHERE slug = 'presence-events' LIMIT 1");
+        $chk->execute();
+        if (!$chk->fetch()) {
+            $nextOrder = (int)$pdo->query("SELECT COALESCE(MAX(urutan), 0) + 1 FROM modules")->fetchColumn();
+            $svg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="m9 16 2 2 4-4"/></svg>';
+            $ins = $pdo->prepare("INSERT INTO modules (nama_modul, slug, deskripsi, icon_svg, url_path, color, status, urutan) VALUES (?, ?, ?, ?, ?, ?, 1, ?)");
+            $ins->execute([
+                'Presence Events',
+                'presence-events',
+                'Presensi kehadiran kegiatan (event), QR undangan, pemindaian panitia & live monitor real-time',
+                $svg,
+                'modules/presence-events/',
+                '#4F46E5',
+                $nextOrder
+            ]);
+        }
+    } catch (Exception $e) {
+        // Ignore if modules table not yet initialized
+    }
+}
+
+/**
  * List all active modules (for dashboard)
  */
 function listModules() {
+    ensurePresenceEventsModule();
     try {
         $user = auth_get_optional_user();
 
@@ -85,6 +116,7 @@ function listModules() {
  */
 function listAllModules() {
     portal_require_permission('modules_manage');
+    ensurePresenceEventsModule();
     try {
         $stmt = db()->query("SELECT * FROM modules ORDER BY urutan ASC, nama_modul ASC");
         json_response(200, true, 'Data semua modul berhasil dimuat.', $stmt->fetchAll());

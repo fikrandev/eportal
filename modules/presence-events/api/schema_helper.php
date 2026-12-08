@@ -1,0 +1,400 @@
+<?php
+/**
+ * Presence Events (THE EVENTS) — Shared Schema, Auth & Utility Helper
+ */
+
+require_once __DIR__ . '/../../../api/config.php';
+require_once __DIR__ . '/../../../api/module_rbac.php';
+
+function pe_ensure_schema($pdo = null)
+{
+    static $done = false;
+    if ($done) return;
+    $pdo = $pdo ?: db();
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS pe_committee_users (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            nama VARCHAR(150) NOT NULL,
+            username VARCHAR(80) NOT NULL UNIQUE,
+            password_hash VARCHAR(255) NOT NULL,
+            status TINYINT(1) NOT NULL DEFAULT 1,
+            created_by INT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS pe_participants (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            nama VARCHAR(160) NOT NULL,
+            jabatan VARCHAR(160) NOT NULL DEFAULT '',
+            asal_unit VARCHAR(160) NOT NULL DEFAULT '',
+            kode_unit VARCHAR(40) NOT NULL,
+            berlaku_untuk VARCHAR(120) NOT NULL DEFAULT '1 Undangan',
+            username VARCHAR(80) NOT NULL UNIQUE,
+            password_plain VARCHAR(80) NOT NULL,
+            password_hash VARCHAR(255) NOT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX idx_pe_part_unit (asal_unit),
+            INDEX idx_pe_part_kode (kode_unit)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS pe_events (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            nama_acara VARCHAR(200) NOT NULL,
+            penyelenggara VARCHAR(200) NOT NULL,
+            tanggal VARCHAR(100) NOT NULL,
+            tanggal_iso DATE NULL,
+            jam VARCHAR(80) NOT NULL DEFAULT '',
+            tempat VARCHAR(200) NOT NULL DEFAULT '',
+            status TINYINT(1) NOT NULL DEFAULT 1,
+            created_by INT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS pe_invitations (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            event_id INT NOT NULL,
+            participant_id INT NOT NULL,
+            qr_token VARCHAR(64) NOT NULL UNIQUE,
+            attended TINYINT(1) NOT NULL DEFAULT 0,
+            attended_at DATETIME NULL,
+            scanned_by_type VARCHAR(20) NULL,
+            scanned_by_id INT NULL,
+            scanned_by_name VARCHAR(150) NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uniq_pe_event_participant (event_id, participant_id),
+            INDEX idx_pe_inv_event (event_id),
+            INDEX idx_pe_inv_part (participant_id),
+            INDEX idx_pe_inv_att (event_id, attended)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    $done = true;
+}
+
+/**
+ * Normalize unit code (e.g. "yys ", "RT-RW" -> "YYS", "RT-RW")
+ */
+function pe_normalize_kode_unit($kode)
+{
+    $k = strtoupper(trim((string)$kode));
+    $k = preg_replace('/[^A-Z0-9_-]+/', '', $k);
+    return $k !== '' ? substr($k, 0, 24) : 'USR';
+}
+
+/**
+ * Generate next unique username/password for a given Kode Unit (e.g., YYS-01, YYS-02).
+ * Username and password are identical per specification.
+ */
+function pe_generate_next_credential($pdo, $kodeUnit, &$usedCache = null)
+{
+    $prefix = pe_normalize_kode_unit($kodeUnit);
+    $maxNum = 0;
+
+    if (is_array($usedCache) && isset($usedCache[$prefix])) {
+        $maxNum = $usedCache[$prefix];
+    } else {
+        $stmt = $pdo->prepare("SELECT username FROM pe_participants WHERE username LIKE ?");
+        $stmt->execute([$prefix . '-%']);
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $u) {
+            if (preg_match('/^' . preg_quote($prefix, '/') . '-(\d+)$/i', (string)$u, $m)) {
+                $num = (int)$m[1];
+                if ($num > $maxNum) $maxNum = $num;
+            }
+        }
+    }
+
+    do {
+        $maxNum++;
+        $candidate = $prefix . '-' . str_pad((string)$maxNum, 2, '0', STR_PAD_LEFT);
+        $chk = $pdo->prepare("SELECT 1 FROM pe_participants WHERE username = ? LIMIT 1");
+        $chk->execute([$candidate]);
+    } while ($chk->fetchColumn());
+
+    if (is_array($usedCache)) {
+        $usedCache[$prefix] = $maxNum;
+    }
+
+    return $candidate;
+}
+
+/**
+ * Generate compact unique QR token for an event invitation
+ */
+function pe_generate_qr_token($eventId, $participantId)
+{
+    $rand = strtoupper(bin2hex(random_bytes(5)));
+    return 'EV' . (int)$eventId . '-' . (int)$participantId . '-' . $rand;
+}
+
+/**
+ * Format Indonesian uppercase date string from YYYY-MM-DD (e.g. 2027-05-16 -> 16 MEI 2027)
+ */
+function pe_format_tanggal_display($tanggalInput)
+{
+    $raw = trim((string)$tanggalInput);
+    if ($raw === '') return ['', null];
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m)) {
+        $months = [
+            '01' => 'JANUARI', '02' => 'FEBRUARI', '03' => 'MARET', '04' => 'APRIL',
+            '05' => 'MEI', '06' => 'JUNI', '07' => 'JULI', '08' => 'AGUSTUS',
+            '09' => 'SEPTEMBER', '10' => 'OKTOBER', '11' => 'NOVEMBER', '12' => 'DESEMBER'
+        ];
+        $day = (int)$m[3];
+        $mon = $months[$m[2]] ?? $m[2];
+        return [$day . ' ' . $mon . ' ' . $m[1], $raw];
+    }
+    return [$raw, null];
+}
+
+/**
+ * HMAC signing secret derived from DB config (deterministic per installation)
+ */
+function pe_token_secret()
+{
+    $seed = (defined('DB_PASS') ? DB_PASS : '') . '|' . (defined('DB_NAME') ? DB_NAME : 'eportal') . '|presence_events_v1';
+    return hash('sha256', $seed);
+}
+
+function pe_sign_token(array $payload, $ttlSeconds = 86400)
+{
+    $payload['exp'] = time() + (int)$ttlSeconds;
+    $data = rtrim(strtr(base64_encode(json_encode($payload)), '+/', '-_'), '=');
+    $sig = hash_hmac('sha256', $data, pe_token_secret());
+    return $data . '.' . $sig;
+}
+
+function pe_verify_token($token)
+{
+    $token = trim((string)$token);
+    if ($token === '' || strpos($token, '.') === false) return null;
+    [$data, $sig] = explode('.', $token, 2);
+    $expected = hash_hmac('sha256', $data, pe_token_secret());
+    if (!hash_equals($expected, $sig)) return null;
+    $json = base64_decode(strtr($data, '-_', '+/'));
+    if ($json === false) return null;
+    $payload = json_decode($json, true);
+    if (!is_array($payload) || empty($payload['exp']) || (int)$payload['exp'] < time()) {
+        return null;
+    }
+    return $payload;
+}
+
+/**
+ * Authenticate E-Portal Admin / User via sessions table + Module RBAC
+ */
+function pe_resolve_portal_user($token)
+{
+    $token = trim((string)$token);
+    if ($token === '') return null;
+    try {
+        $stmt = db()->prepare("
+            SELECT u.id AS user_id, u.username, u.nama_lengkap, u.role, u.avatar
+            FROM sessions s
+            JOIN users u ON s.user_id = u.id
+            WHERE s.token = ? AND s.expired_at > NOW() AND u.status = 1
+            LIMIT 1
+        ");
+        $stmt->execute([$token]);
+        $user = $stmt->fetch();
+        if (!$user) return null;
+        $user['rbac'] = module_rbac_resolve('presence-events', $user);
+        return $user;
+    } catch (Exception $e) {
+        return null;
+    }
+}
+
+function pe_auth_admin()
+{
+    $token = get_bearer_token(true);
+    $user = pe_resolve_portal_user($token);
+    if (!$user) {
+        json_response(401, false, 'Sesi tidak valid atau telah berakhir. Silakan login kembali.');
+    }
+    return $user;
+}
+
+/**
+ * Authenticate Panitia (committee token OR portal admin/scanner session token)
+ */
+function pe_auth_scanner()
+{
+    $token = get_bearer_token(true);
+    if ($token === '') {
+        json_response(401, false, 'Silakan login sebagai Panitia terlebih dahulu.');
+    }
+
+    // 1. Try Panitia HMAC token
+    $payload = pe_verify_token($token);
+    if ($payload && ($payload['type'] ?? '') === 'panitia' && !empty($payload['id'])) {
+        $pdo = db();
+        pe_ensure_schema($pdo);
+        $stmt = $pdo->prepare("SELECT id, nama, username, status FROM pe_committee_users WHERE id = ? AND status = 1 LIMIT 1");
+        $stmt->execute([(int)$payload['id']]);
+        $row = $stmt->fetch();
+        if ($row) {
+            return [
+                'type' => 'panitia',
+                'id' => (int)$row['id'],
+                'nama' => $row['nama'],
+                'username' => $row['username']
+            ];
+        }
+    }
+
+    // 2. Fallback: Portal session token with scanner view/edit access
+    $portalUser = pe_resolve_portal_user($token);
+    if ($portalUser) {
+        $rbac = $portalUser['rbac'] ?? null;
+        if (!$rbac || module_rbac_can_view($rbac, 'scanner')) {
+            return [
+                'type' => 'admin',
+                'id' => (int)$portalUser['user_id'],
+                'nama' => $portalUser['nama_lengkap'],
+                'username' => $portalUser['username']
+            ];
+        }
+    }
+
+    json_response(401, false, 'Sesi panitia tidak valid atau telah berakhir.');
+}
+
+/**
+ * Authenticate Peserta (HMAC token)
+ */
+function pe_auth_peserta()
+{
+    $token = get_bearer_token(true);
+    $payload = pe_verify_token($token);
+    if (!$payload || ($payload['type'] ?? '') !== 'peserta' || empty($payload['id'])) {
+        json_response(401, false, 'Sesi peserta tidak valid atau telah berakhir.');
+    }
+
+    $pdo = db();
+    pe_ensure_schema($pdo);
+    $stmt = $pdo->prepare("
+        SELECT id, nama, jabatan, asal_unit, kode_unit, berlaku_untuk, username
+        FROM pe_participants
+        WHERE id = ?
+        LIMIT 1
+    ");
+    $stmt->execute([(int)$payload['id']]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        json_response(401, false, 'Data peserta tidak ditemukan.');
+    }
+    $row['id'] = (int)$row['id'];
+    return $row;
+}
+
+/**
+ * Build live & unit recap data for an event
+ */
+function pe_build_event_recap($pdo, $eventId)
+{
+    pe_ensure_schema($pdo);
+
+    if ($eventId <= 0) {
+        $eventId = (int)$pdo->query("SELECT id FROM pe_events WHERE status = 1 ORDER BY id DESC LIMIT 1")->fetchColumn();
+        if ($eventId <= 0) {
+            $eventId = (int)$pdo->query("SELECT id FROM pe_events ORDER BY id DESC LIMIT 1")->fetchColumn();
+        }
+    }
+
+    $event = null;
+    if ($eventId > 0) {
+        $stmtE = $pdo->prepare("SELECT * FROM pe_events WHERE id = ? LIMIT 1");
+        $stmtE->execute([$eventId]);
+        $event = $stmtE->fetch();
+    }
+
+    if (!$event) {
+        return [
+            'event' => null,
+            'totals' => ['undangan' => 0, 'hadir' => 0, 'tidak_hadir' => 0, 'persentase' => 0],
+            'units' => [],
+            'recent' => []
+        ];
+    }
+
+    $stmtU = $pdo->prepare("
+        SELECT
+            COALESCE(NULLIF(TRIM(p.asal_unit), ''), p.kode_unit, 'UMUM') AS nama_unit,
+            p.kode_unit,
+            COUNT(i.id) AS undangan,
+            SUM(i.attended = 1) AS hadir,
+            SUM(i.attended = 0) AS tidak_hadir
+        FROM pe_invitations i
+        JOIN pe_participants p ON p.id = i.participant_id
+        WHERE i.event_id = ?
+        GROUP BY COALESCE(NULLIF(TRIM(p.asal_unit), ''), p.kode_unit, 'UMUM'), p.kode_unit
+        ORDER BY nama_unit ASC
+    ");
+    $stmtU->execute([$eventId]);
+    $unitsRaw = $stmtU->fetchAll();
+
+    // Merge rows that share the same nama_unit (in case kode_unit varied slightly)
+    $unitMap = [];
+    $totUndangan = 0;
+    $totHadir = 0;
+    foreach ($unitsRaw as $r) {
+        $uName = trim((string)$r['nama_unit']);
+        if (!isset($unitMap[$uName])) {
+            $unitMap[$uName] = [
+                'nama_unit' => $uName,
+                'kode_unit' => $r['kode_unit'],
+                'undangan' => 0,
+                'hadir' => 0,
+                'tidak_hadir' => 0
+            ];
+        }
+        $u = (int)$r['undangan'];
+        $h = (int)$r['hadir'];
+        $t = (int)$r['tidak_hadir'];
+        $unitMap[$uName]['undangan'] += $u;
+        $unitMap[$uName]['hadir'] += $h;
+        $unitMap[$uName]['tidak_hadir'] += $t;
+        $totUndangan += $u;
+        $totHadir += $h;
+    }
+
+    $units = array_values($unitMap);
+    $totTidak = max(0, $totUndangan - $totHadir);
+    $pct = $totUndangan > 0 ? round(($totHadir / $totUndangan) * 100, 1) : 0;
+
+    $stmtRecent = $pdo->prepare("
+        SELECT i.id, i.attended_at, i.scanned_by_name,
+               p.nama, p.jabatan, p.asal_unit, p.kode_unit, p.berlaku_untuk
+        FROM pe_invitations i
+        JOIN pe_participants p ON p.id = i.participant_id
+        WHERE i.event_id = ? AND i.attended = 1
+        ORDER BY i.attended_at DESC, i.id DESC
+        LIMIT 12
+    ");
+    $stmtRecent->execute([$eventId]);
+    $recent = $stmtRecent->fetchAll();
+
+    return [
+        'event' => $event,
+        'totals' => [
+            'undangan' => $totUndangan,
+            'hadir' => $totHadir,
+            'tidak_hadir' => $totTidak,
+            'persentase' => $pct
+        ],
+        'units' => $units,
+        'recent' => $recent,
+        'server_time' => date('H:i:s')
+    ];
+}
