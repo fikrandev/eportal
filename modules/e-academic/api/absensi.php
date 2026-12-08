@@ -13,7 +13,14 @@ require_once __DIR__ . '/../../../api/notifications.php';
 
 if (!defined('ACAD_LIB_ONLY')) {
     $user = acad_auth();
+    $rbac = $user['rbac'] ?? module_rbac_resolve('e-academic', $user);
     $action = isset($_GET['action']) ? $_GET['action'] : '';
+
+    if (in_array($action, ['list', 'students', 'rekap', 'export_excel', 'get_settings'], true)) {
+        module_rbac_require_view($rbac, 'absensi');
+    } elseif (in_array($action, ['save', 'reset_manual', 'save_settings'], true)) {
+        module_rbac_require_edit($rbac, 'absensi');
+    }
 
     switch ($action) {
         case 'list':
@@ -69,6 +76,15 @@ function listAbsensi($user) {
         $stmtK->execute([$kelas_id]);
         $kelas = $stmtK->fetch();
         if (!$kelas) json_response(404, false, 'Kelas tidak ditemukan.');
+
+        // Enforce homeroom scope if configured
+        $rbac = $user['rbac'] ?? module_rbac_resolve('e-academic', $user);
+        if (module_rbac_scope($rbac, 'absensi') === 'homeroom') {
+            $allowedNames = array_map('strtolower', $rbac['homeroom_classes'] ?? []);
+            if (!in_array(strtolower(trim((string)$kelas['nama_kelas'])), $allowedNames, true)) {
+                json_response(403, false, 'Akses dibatasi: Wali kelas hanya dapat melihat absensi pada kelas yang diampu.');
+            }
+        }
 
         // Get students in this class (filter active academic year & active status)
         $active_year = get_active_academic_year();

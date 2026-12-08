@@ -3,12 +3,33 @@
  * Distribusi API for E-Schedule
  */
 require_once __DIR__ . '/../../../api/config.php';
+require_once __DIR__ . '/../../../api/module_rbac.php';
 
 $user = auth_check();
+$rbac = module_rbac_resolve('e-schedule', $user);
 $action = isset($_GET['action']) ? $_GET['action'] : 'list';
+
+if ($action === 'list') {
+    module_rbac_require_view($rbac, 'distribusi');
+} else {
+    module_rbac_require_edit($rbac, 'distribusi');
+}
 
 switch ($action) {
     case 'list':
+        $scope = module_rbac_scope($rbac, 'distribusi');
+        $selfWhere = '';
+        $params = [];
+        if ($scope === 'self') {
+            $uRow = db()->prepare("SELECT username, kode_guru, nama_lengkap FROM users WHERE id = ? LIMIT 1");
+            $uRow->execute([(int)($user['user_id'] ?? $user['id'] ?? 0)]);
+            $uInfo = $uRow->fetch(PDO::FETCH_ASSOC) ?: [];
+            $uName = trim((string)($uInfo['username'] ?? $user['username'] ?? ''));
+            $uKode = trim((string)($uInfo['kode_guru'] ?? ''));
+            $uFull = trim((string)($uInfo['nama_lengkap'] ?? $user['nama_lengkap'] ?? ''));
+            $selfWhere = " AND (g.kode_guru COLLATE utf8mb4_unicode_ci = ? OR (? <> '' AND g.kode_guru COLLATE utf8mb4_unicode_ci = ?) OR LOWER(TRIM(g.nama_guru)) = LOWER(TRIM(?)))";
+            $params = [$uName, $uKode, $uKode, $uFull];
+        }
         $query = "
             SELECT d.*, 
                    g.nama_guru, g.kode_guru,
@@ -24,9 +45,11 @@ switch ($action) {
                   AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
                        OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
             )
+            {$selfWhere}
             ORDER BY k.rombel ASC, k.nama_kelas ASC, g.nama_guru ASC
         ";
-        $stmt = db()->query($query);
+        $stmt = db()->prepare($query);
+        $stmt->execute($params);
         json_response(200, true, 'Sukses', $stmt->fetchAll());
         break;
 

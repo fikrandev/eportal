@@ -4,6 +4,7 @@
  */
 require_once __DIR__ . '/../../api/config.php';
 require_once __DIR__ . '/../../api/theme_helper.php';
+require_once __DIR__ . '/../../api/module_rbac.php';
 
 $token = isset($_GET['token']) ? $_GET['token'] : '';
 $user = null;
@@ -76,6 +77,8 @@ if (!$user) {
     exit;
 }
 
+$user['can_manage_graduation'] = $canManageGraduation;
+$rbac = module_rbac_resolve('e-graduation', $user);
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -112,6 +115,7 @@ if (!$user) {
                 'graduation_role' => $graduation_role,
                 'scoped_classes' => $scoped_classes,
             ],
+            'rbac' => $rbac,
             'school' => [
                 'nama' => $school_name,
                 'icon' => $school_icon,
@@ -190,6 +194,7 @@ if (!$user) {
     <script src="<?php echo BASE_URL; ?>assets/js/modal.js?v=<?php echo asset_ver('assets/js/modal.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
+    <script src="<?php echo BASE_URL; ?>assets/js/module-rbac.js?v=<?php echo asset_ver('assets/js/module-rbac.js'); ?>"></script>
     <script src="assets/js/graduation.js?v=<?php echo asset_ver('modules/e-graduation/assets/js/graduation.js'); ?>"></script>
 </body>
 </html>

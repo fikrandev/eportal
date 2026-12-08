@@ -33,6 +33,14 @@ const Curriculum = {
      * Initialization
      */
     init() {
+        if (window.ModuleRBAC) {
+            ModuleRBAC.init({
+                moduleKey: 'e-academic',
+                baseUrl: this.baseUrl,
+                token: this.state.token,
+                rbac: window.CURRICULUM_CONFIG ? window.CURRICULUM_CONFIG.rbac : null
+            });
+        }
         this.bindEvents();
         this.renderSidebar();
         this.loadRouteFromHash();
@@ -527,6 +535,36 @@ const Curriculum = {
     canAccessRoute(route) {
         const u = this.state.user || {};
         if (u.role === 'superadmin') return true;
+
+        if (window.ModuleRBAC && ModuleRBAC.data) {
+            const routeMap = {
+                dashboard: 'dashboard',
+                sch_jam: 'sch_jam',
+                sch_mapel: 'sch_mapel',
+                sch_kelas: 'sch_kelas',
+                sch_guru: 'sch_guru',
+                sch_distribusi: 'sch_distribusi',
+                sch_kesediaan: 'sch_kesediaan',
+                sch_jadwal: 'sch_jadwal',
+                kelas: 'sch_kelas',
+                mapel: 'sch_mapel',
+                jurnal: 'jurnal',
+                absensi: 'absensi',
+                absensi_guru: 'absensi_guru',
+                ketidakhadiran: 'ketidakhadiran',
+                piket: 'piket',
+                buku_penghubung: 'buku_penghubung',
+                dokumen: 'dokumen',
+                laporan_jurnal: 'laporan_jurnal',
+                laporan_kehadiran: 'laporan_kehadiran',
+                users: 'users',
+                mengajar: 'sch_jadwal'
+            };
+            if (route === 'users') return ModuleRBAC.canManageAccess();
+            const key = routeMap[route];
+            if (key) return ModuleRBAC.canView(key);
+        }
+
         const hasCustomPerms = Array.isArray(u.permissions) && u.permissions.length > 0;
         const isTeacher = u.role === 'guru';
 
@@ -572,6 +610,13 @@ const Curriculum = {
     getDefaultRoute() {
         const u = this.state.user || {};
         if (u.role === 'superadmin') return 'dashboard';
+        if (window.ModuleRBAC && ModuleRBAC.data) {
+            const order = ['dashboard', 'sch_jam', 'sch_distribusi', 'sch_kesediaan', 'sch_jadwal', 'jurnal', 'absensi', 'absensi_guru', 'ketidakhadiran', 'piket', 'buku_penghubung', 'dokumen', 'laporan_jurnal', 'laporan_kehadiran', 'users'];
+            for (const r of order) {
+                if (this.canAccessRoute(r)) return r;
+            }
+            return 'dashboard';
+        }
         
         if (this.can('dashboard_view')) return 'dashboard';
         if (this.can('buku_penghubung_manage')) return 'buku_penghubung';
@@ -597,16 +642,11 @@ const Curriculum = {
      * Sidebar Management
      */
     renderSidebar() {
-        const u = this.state.user || {};
-        const isSuperAdmin = u.role === 'superadmin';
-        const hasCustomPerms = Array.isArray(u.permissions) && u.permissions.length > 0;
-        const isTeacher = u.role === 'guru';
-        
+        const canV = (r) => this.canAccessRoute(r);
         let navHtml = '';
 
         // 0. MENU UTAMA (Dashboard)
-        const showDashboard = isSuperAdmin || this.can('dashboard_view') || (!hasCustomPerms && isTeacher);
-        if (showDashboard) {
+        if (canV('dashboard')) {
             navHtml += `
                 <div class="acad-nav-group">
                     <div class="acad-nav-label">Menu Utama</div>
@@ -618,51 +658,36 @@ const Curriculum = {
             `;
         }
 
-        // 1. DATA JADWAL (Admin Kurikulum / Permissions jadwal_manage)
-        if (isSuperAdmin || this.can('jadwal_manage')) {
-            navHtml += `
-                <div class="acad-nav-group">
-                    <div class="acad-nav-label">Data Jadwal</div>
-                    <button class="acad-nav-item" data-route="sch_jam">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                        Jam Belajar
+        // 1. DATA JADWAL (Per-Menu RBAC View/Edit/Scope)
+        const schMenus = [
+            { route: 'sch_jam', label: 'Jam Belajar', icon: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>' },
+            { route: 'sch_mapel', label: 'Mata Pelajaran', icon: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>' },
+            { route: 'sch_kelas', label: 'Data Kelas', icon: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>' },
+            { route: 'sch_guru', label: 'Data Guru', icon: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>' },
+            { route: 'sch_distribusi', label: 'Distribusi Mengajar', icon: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M9 14h6"/><path d="M9 10h6"/>' },
+            { route: 'sch_kesediaan', label: 'Kesediaan Guru', icon: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/>' },
+            { route: 'sch_jadwal', label: 'Jadwal Pelajaran', icon: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>' }
+        ].filter(item => canV(item.route));
+
+        if (schMenus.length > 0) {
+            navHtml += `<div class="acad-nav-group"><div class="acad-nav-label">Data Jadwal</div>` +
+                schMenus.map(item => `
+                    <button class="acad-nav-item" data-route="${item.route}">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${item.icon}</svg>
+                        ${item.label}
                     </button>
-                    <button class="acad-nav-item" data-route="sch_mapel">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                        Mata Pelajaran
-                    </button>
-                    <button class="acad-nav-item" data-route="sch_kelas">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                        Data Kelas
-                    </button>
-                    <button class="acad-nav-item" data-route="sch_guru">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                        Data Guru
-                    </button>
-                    <button class="acad-nav-item" data-route="sch_distribusi">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M9 14h6"/><path d="M9 10h6"/></svg>
-                        Distribusi Mengajar
-                    </button>
-                    <button class="acad-nav-item" data-route="sch_kesediaan">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
-                        Kesediaan Guru
-                    </button>
-                    <button class="acad-nav-item" data-route="sch_jadwal">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                        Jadwal Pelajaran
-                    </button>
-                </div>
-            `;
+                `).join('') +
+                `</div>`;
         }
 
-        // 2. LAYANAN AKADEMIK & KURIKULUM (Sesuai Izin Role)
-        const showJurnal = isSuperAdmin || this.can('jurnal_manage');
-        const showAbsenSiswa = isSuperAdmin || this.can('absensi_manage');
-        const showAbsenGuru = isSuperAdmin || this.can('absensi_guru_manage');
-        const showKetidakhadiran = isSuperAdmin || this.can('ketidakhadiran_manage');
-        const showPiket = isSuperAdmin || this.can('piket_manage');
-        const showBukuPenghubung = isSuperAdmin || this.can('buku_penghubung_manage') || (!hasCustomPerms && isTeacher);
-        const showDokumen = isSuperAdmin || this.can('dokumen_manage');
+        // 2. LAYANAN AKADEMIK & KURIKULUM
+        const showJurnal = canV('jurnal');
+        const showAbsenSiswa = canV('absensi');
+        const showAbsenGuru = canV('absensi_guru');
+        const showKetidakhadiran = canV('ketidakhadiran');
+        const showPiket = canV('piket');
+        const showBukuPenghubung = canV('buku_penghubung');
+        const showDokumen = canV('dokumen');
 
         if (showJurnal || showAbsenSiswa || showAbsenGuru || showKetidakhadiran || showPiket || showBukuPenghubung || showDokumen) {
             navHtml += `<div class="acad-nav-group"><div class="acad-nav-label">Akademik &amp; Layanan</div>`;
@@ -726,52 +751,37 @@ const Curriculum = {
         }
 
         // 3. LAPORAN (Laporan Jurnal & Kehadiran)
-        if (isSuperAdmin || this.can('laporan_view')) {
-            navHtml += `
-                <div class="acad-nav-group">
-                    <div class="acad-nav-label">Laporan</div>
+        const showLapJurnal = canV('laporan_jurnal');
+        const showLapKehadiran = canV('laporan_kehadiran');
+        if (showLapJurnal || showLapKehadiran) {
+            navHtml += `<div class="acad-nav-group"><div class="acad-nav-label">Laporan</div>`;
+            if (showLapJurnal) {
+                navHtml += `
                     <button class="acad-nav-item" data-route="laporan_jurnal">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                         Laporan Jurnal
                     </button>
+                `;
+            }
+            if (showLapKehadiran) {
+                navHtml += `
                     <button class="acad-nav-item" data-route="laporan_kehadiran">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
                         Laporan Kehadiran
                     </button>
-                </div>
-            `;
+                `;
+            }
+            navHtml += `</div>`;
         }
 
         // 4. PENGATURAN MODUL (Role Access)
-        const showRoles = isSuperAdmin || this.can('roles_manage');
-        if (showRoles) {
+        if (canV('users')) {
             navHtml += `
                 <div class="acad-nav-group">
                     <div class="acad-nav-label">Pengaturan Modul</div>
                     <button class="acad-nav-item" data-route="users">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                         Akses Modul
-                    </button>
-                </div>
-            `;
-        }
-
-        // 5. KHUSUS GURU PENGAJAR (Akademik Saya) — hanya untuk guru reguler yang tidak memiliki custom role RBAC
-        if (isTeacher && !isSuperAdmin && !hasCustomPerms) {
-            navHtml += `
-                <div class="acad-nav-group">
-                    <div class="acad-nav-label">Akademik Saya</div>
-                    <button class="acad-nav-item" data-route="mengajar">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                        Jadwal Mengajar
-                    </button>
-                    <button class="acad-nav-item" data-route="buku_penghubung">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-                        Buku Penghubung
-                    </button>
-                    <button class="acad-nav-item" data-route="dokumen">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                        Dokumen Saya
                     </button>
                 </div>
             `;
@@ -869,7 +879,11 @@ const Curriculum = {
             case 'users':
                 $title.text('Akses Modul');
                 this.setBreadcrumbs([{ label: 'Pengaturan' }, { label: 'Akses Modul' }]);
-                this.renderRoles($content);
+                if (window.ModuleRBAC) {
+                    ModuleRBAC.renderAccessPage($content);
+                } else {
+                    this.renderRoles($content);
+                }
                 break;
             case 'kelas':
                 $title.text('Manajemen Kelas');
@@ -963,6 +977,11 @@ const Curriculum = {
                 break;
             default:
                 this.navigate(this.getDefaultRoute());
+                return;
+        }
+
+        if (window.ModuleRBAC && route !== 'users') {
+            ModuleRBAC.applyViewOnlyGuard($content, route);
         }
     },
 

@@ -5,6 +5,7 @@
  */
 require_once __DIR__ . '/api/config_exam.php';
 require_once __DIR__ . '/../../api/theme_helper.php';
+require_once __DIR__ . '/../../api/module_rbac.php';
 
 // ============================================
 // AUTH: Validate token
@@ -68,6 +69,7 @@ if (!$user) {
 
 $school_name = get_setting('nama_sekolah', 'E-Portal');
 $school_icon = get_setting('icon_sekolah', '');
+$rbac = module_rbac_resolve('e-examination', $user);
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -113,6 +115,7 @@ $school_icon = get_setting('icon_sekolah', '');
                 'exam_role' => $user['exam_role'],
                 'avatar' => $user['avatar'] ?? '',
             ],
+            'rbac' => $rbac,
             'school' => [
                 'nama' => $school_name,
                 'icon' => $school_icon,
@@ -211,6 +214,7 @@ $school_icon = get_setting('icon_sekolah', '');
     <!-- Module Script -->
     <script src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
+    <script src="<?php echo BASE_URL; ?>assets/js/module-rbac.js?v=<?php echo asset_ver('assets/js/module-rbac.js'); ?>"></script>
     <script src="assets/js/examination.js?v=<?php echo asset_ver('modules/e-examination/assets/js/examination.js'); ?>"></script>
 </body>
 </html>

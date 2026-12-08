@@ -4,6 +4,7 @@
  */
 require_once __DIR__ . '/../../api/config.php';
 require_once __DIR__ . '/../../api/theme_helper.php';
+require_once __DIR__ . '/../../api/module_rbac.php';
 require_once __DIR__ . '/api/xam_helper.php';
 
 $token = isset($_GET['token']) ? $_GET['token'] : '';
@@ -17,6 +18,7 @@ if (!$user) {
 $school_name = get_setting('nama_sekolah', 'E-Portal');
 $school_icon = get_setting('icon_sekolah', '');
 $active_academic_year = get_active_academic_year();
+$rbac = module_rbac_resolve('e-xam-card', $user);
 
 function xam_auth_from_token($token)
 {
@@ -64,6 +66,7 @@ function xam_auth_from_token($token)
                 'access_role' => $user['access_role'] ?? ($user['is_admin'] ? 'admin' : 'wali_kelas'),
                 'managed_class' => $user['managed_class'],
             ],
+            'rbac' => $rbac,
             'school' => [
                 'nama' => $school_name,
                 'icon' => $school_icon,
@@ -133,6 +136,7 @@ function xam_auth_from_token($token)
     <script src="<?php echo BASE_URL; ?>assets/js/modal.js?v=<?php echo asset_ver('assets/js/modal.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
+    <script src="<?php echo BASE_URL; ?>assets/js/module-rbac.js?v=<?php echo asset_ver('assets/js/module-rbac.js'); ?>"></script>
     <script src="assets/js/examcard.js?v=<?php echo asset_ver('modules/e-xam-card/assets/js/examcard.js'); ?>"></script>
 </body>
 </html>

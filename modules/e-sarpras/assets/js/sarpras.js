@@ -151,6 +151,14 @@ const Sarpras = {
      * Initialization
      */
     init() {
+        if (window.ModuleRBAC) {
+            ModuleRBAC.init({
+                moduleKey: 'e-sarpras',
+                baseUrl: this.state.baseUrl,
+                token: this.state.token,
+                rbac: window.SARPRAS_CONFIG ? window.SARPRAS_CONFIG.rbac : null
+            });
+        }
         this.bindEvents();
         this.renderSidebar();
         this.loadMyRooms(); // Load assigned rooms for PJ
@@ -191,17 +199,19 @@ const Sarpras = {
     renderSidebar() {
         const u = this.state.user;
         const myRooms = this.state.myRooms || [];
-        const canTanah = this.hasPermission('tanah_manage');
-        const canBangunan = this.hasPermission('bangunan_manage');
-        const canRuang = this.hasPermission('ruang_manage');
-        const canSarpras = this.hasPermission('sarpras_manage');
-        const canPeminjaman = this.hasPermission('peminjaman_manage');
-        const canPerbaikan = this.hasPermission('perbaikan_manage');
-        const canPenghapusan = this.hasAnyPermission(['penghapusan_manage', 'perbaikan_manage']);
-        const canReport = this.hasPermission('report_view');
-        const canReferensi = this.hasPermission('referensi_manage');
-        const canRoles = this.hasPermission('roles_manage');
-        const canSettings = this.hasPermission('settings_manage');
+        const hasRbac = !!(window.ModuleRBAC && ModuleRBAC.data);
+        const canV = (k, fb) => hasRbac ? ModuleRBAC.canView(k) : fb;
+        const canTanah = canV('tanah', this.hasPermission('tanah_manage'));
+        const canBangunan = canV('bangunan', this.hasPermission('bangunan_manage'));
+        const canRuang = canV('ruang', this.hasPermission('ruang_manage'));
+        const canSarpras = canV('master-sarpras', this.hasPermission('sarpras_manage'));
+        const canPeminjaman = canV('peminjaman', this.hasPermission('peminjaman_manage'));
+        const canPerbaikan = canV('perbaikan', this.hasPermission('perbaikan_manage'));
+        const canPenghapusan = canV('penghapusan', this.hasAnyPermission(['penghapusan_manage', 'perbaikan_manage']));
+        const canReport = canV('laporan', this.hasPermission('report_view'));
+        const canReferensi = canV('referensi', this.hasPermission('referensi_manage'));
+        const canRoles = hasRbac ? ModuleRBAC.canManageAccess() : this.hasPermission('roles_manage');
+        const canSettings = canV('settings-surat', this.hasPermission('settings_manage'));
         const isPJ = u.custom_role_name === 'Penanggung Jawab Ruangan' || (u.scoped_ruang_ids && u.scoped_ruang_ids.length > 0);
         const hasAssetSection = (canTanah || canBangunan || canRuang || canSarpras) && !isPJ;
 
@@ -597,7 +607,14 @@ const Sarpras = {
             case 'roles':
                 $title.text('Akses Modul');
                 this.setBreadcrumbs([{ label: 'Roles' }]);
-                this.renderRoles($content);
+                if (window.ModuleRBAC && ModuleRBAC.data) {
+                    ModuleRBAC.renderAccessPage($content, {
+                        extraTabLabel: 'Akses PJ Ruangan / Legacy',
+                        onExtraTabOpen: ($el) => this.renderRoles($el)
+                    });
+                } else {
+                    this.renderRoles($content);
+                }
                 break;
             case 'penghapusan':
                 $title.text('Data Penghapusan Sarpras');
@@ -616,6 +633,9 @@ const Sarpras = {
                 break;
             default:
                 $content.html('<div class="sp-empty"><h3>Halaman Tidak Ditemukan</h3></div>');
+        }
+        if (window.ModuleRBAC && ModuleRBAC.data && route !== 'roles') {
+            ModuleRBAC.applyViewOnlyGuard($content, route);
         }
     },
 

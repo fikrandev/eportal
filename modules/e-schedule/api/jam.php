@@ -3,9 +3,17 @@
  * Jam Belajar API for E-Schedule
  */
 require_once __DIR__ . '/../../../api/config.php';
+require_once __DIR__ . '/../../../api/module_rbac.php';
 
 $user = auth_check();
+$rbac = module_rbac_resolve('e-schedule', $user);
 $action = isset($_GET['action']) ? $_GET['action'] : 'list';
+
+if ($action === 'list') {
+    module_rbac_require_view($rbac, 'jam');
+} else {
+    module_rbac_require_edit($rbac, 'jam');
+}
 
 switch ($action) {
     case 'list':

@@ -14,6 +14,14 @@ const ExamCard = {
     },
 
     init() {
+        if (window.ModuleRBAC) {
+            ModuleRBAC.init({
+                moduleKey: 'e-xam-card',
+                baseUrl: this.state.baseUrl,
+                token: this.state.token,
+                rbac: window.EXAMCARD_CONFIG ? window.EXAMCARD_CONFIG.rbac : null
+            });
+        }
         this.bindEvents();
         this.renderSidebar();
         this.resolveRoute();
@@ -125,7 +133,9 @@ const ExamCard = {
             }
         ];
 
-        if (this.state.user.is_teacher) {
+        if (window.ModuleRBAC && ModuleRBAC.data) {
+            nav = nav.filter(item => item.key === "access" ? ModuleRBAC.canManageAccess() : ModuleRBAC.canView(item.key));
+        } else if (this.state.user.is_teacher) {
             nav = nav.filter(item => ["dashboard", "status", "reports"].includes(item.key));
         }
 
@@ -216,12 +226,25 @@ const ExamCard = {
         $("#pageTitle").text(title);
         $("#pageSubTitle").text(subtitle);
 
-        if (this.state.route === "exams") return this.renderExamMaster();
-        if (this.state.route === "settings") return this.renderExamSettings();
-        if (this.state.route === "status") return this.renderExamStatus();
-        if (this.state.route === "reports") return this.renderReports();
-        if (this.state.route === "access") return this.renderAccess();
-        return this.renderDashboard();
+        if (this.state.route === "access") {
+            if (window.ModuleRBAC && ModuleRBAC.data) {
+                return ModuleRBAC.renderAccessPage($("#mainContent"));
+            }
+            return this.renderAccess();
+        }
+        const res = (this.state.route === "exams")
+            ? this.renderExamMaster()
+            : (this.state.route === "settings")
+                ? this.renderExamSettings()
+                : (this.state.route === "status")
+                    ? this.renderExamStatus()
+                    : (this.state.route === "reports")
+                        ? this.renderReports()
+                        : this.renderDashboard();
+        if (window.ModuleRBAC && ModuleRBAC.data) {
+            ModuleRBAC.applyViewOnlyGuard($("#mainContent"), this.state.route);
+        }
+        return res;
     },
 
     renderDashboard() {

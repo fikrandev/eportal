@@ -74,6 +74,7 @@ $active_academic_year = get_active_academic_year();
                 'permissions' => array_values($user['permissions'] ?? []),
                 'avatar' => $user['avatar'] ?? '',
             ],
+            'rbac' => $user['rbac'] ?? null,
             'school' => [
                 'nama' => $school_name,
                 'icon' => $school_icon,
@@ -170,6 +171,7 @@ $active_academic_year = get_active_academic_year();
     <!-- Academic SPA JS -->
     <script src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
+    <script src="<?php echo BASE_URL; ?>assets/js/module-rbac.js?v=<?php echo asset_ver('assets/js/module-rbac.js'); ?>"></script>
     <script src="assets/js/curriculum.js?v=<?php echo asset_ver('modules/e-academic/assets/js/curriculum.js'); ?>"></script>
 </body>
 </html>

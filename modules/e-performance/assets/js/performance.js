@@ -161,6 +161,14 @@ const Perf = {
     init() {
         console.log('E-Performance Script Loaded (v2)');
         try {
+            if (window.ModuleRBAC && window.PERF_CONFIG && window.PERF_CONFIG.rbac) {
+                ModuleRBAC.init({
+                    moduleKey: 'e-performance',
+                    baseUrl: this.state.baseUrl,
+                    token: this.state.token,
+                    rbac: window.PERF_CONFIG.rbac
+                });
+            }
             this.bindEvents();
             this.renderSidebar();
             this.loadRouteFromHash();
@@ -216,9 +224,12 @@ const Perf = {
         const role = u.role;
         const perms = u.permissions || [];
         const isAdmin = (role === 'admin' || role === 'superadmin');
+        const hasRbac = !!(window.ModuleRBAC && ModuleRBAC.data);
+        const canV = (k, fallback) => hasRbac ? ModuleRBAC.canView(k) : fallback;
+        const canMgr = hasRbac ? ModuleRBAC.canManageAccess() : (isAdmin || perms.includes('akses_modul'));
         let navHtml = '';
 
-        if (isAdmin || perms.includes('dashboard') || perms.length === 0) {
+        if (canV('dashboard', isAdmin || perms.includes('dashboard') || perms.length === 0)) {
             navHtml += `
                 <div class="pf-nav-group">
                     <div class="pf-nav-label">Menu Utama</div>
@@ -230,14 +241,14 @@ const Perf = {
         }
 
         let masterHtml = '';
-        if (isAdmin || perms.includes('ptk')) {
+        if (canV('ptk', isAdmin || perms.includes('ptk'))) {
             masterHtml += `
                 <button class="pf-nav-item" data-route="ptk">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                     Data PTK
                 </button>`;
         }
-        if (isAdmin || perms.includes('siswa')) {
+        if (canV('siswa', isAdmin || perms.includes('siswa'))) {
             masterHtml += `
                 <button class="pf-nav-item" data-route="siswa">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
@@ -249,40 +260,42 @@ const Perf = {
         }
 
         let settingsHtml = '';
-        if (isAdmin || perms.includes('periode')) {
+        if (canV('periode', isAdmin || perms.includes('periode'))) {
             settingsHtml += `
                 <button class="pf-nav-item" data-route="periode">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                     Periode Penilaian
                 </button>`;
         }
-        if (isAdmin || perms.includes('instrumen')) {
+        if (canV('instrumen', isAdmin || perms.includes('instrumen'))) {
             settingsHtml += `
                 <button class="pf-nav-item" data-route="instrumen">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                     Buat Penilaian
                 </button>`;
         }
-        if (isAdmin || perms.includes('progress')) {
+        if (canV('progress', isAdmin || perms.includes('progress'))) {
             settingsHtml += `
                 <button class="pf-nav-item" data-route="progress">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
                     Progress Penilaian
                 </button>`;
         }
-        if (isAdmin || perms.includes('hasil')) {
+        if (canV('hasil', isAdmin || perms.includes('hasil'))) {
             settingsHtml += `
                 <button class="pf-nav-item" data-route="hasil">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                     Hasil Penilaian
                 </button>`;
         }
-        if (isAdmin) {
+        if (canV('acak_penilai', isAdmin)) {
             settingsHtml += `
                 <button class="pf-nav-item" data-route="acak_penilai">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
                     Acak Penilai
                 </button>`;
+        }
+        if (canV('deskripsi', isAdmin)) {
             settingsHtml += `
                 <button class="pf-nav-item" data-route="deskripsi">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
@@ -294,7 +307,7 @@ const Perf = {
         }
 
         let assessHtml = '';
-        if (perms.includes('penilaian') || (!isAdmin && ['kepsek','guru','tu','it','pustakawan','siswa'].includes(role) && perms.length === 0)) {
+        if (canV('penilaian', perms.includes('penilaian') || (!isAdmin && ['kepsek','guru','tu','it','pustakawan','siswa'].includes(role) && perms.length === 0))) {
             assessHtml += `
                 <button class="pf-nav-item" data-route="penilaian">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
@@ -308,7 +321,7 @@ const Perf = {
         let ptkHasilHtml = '';
         const userTupoksiLower = (u.tupoksi || '').toLowerCase().trim();
         const isStrictlyKepsek = (userTupoksiLower === 'kepala sekolah' || userTupoksiLower === 'plt. kepala sekolah' || userTupoksiLower === 'plt kepala sekolah' || (!userTupoksiLower && role === 'kepsek'));
-        if (!isAdmin && !isStrictlyKepsek && ['guru','tu','it','pustakawan'].includes(role) && !perms.includes('hasil')) {
+        if (canV('hasil_saya', !isAdmin && !isStrictlyKepsek && ['guru','tu','it','pustakawan'].includes(role) && !perms.includes('hasil'))) {
             ptkHasilHtml += `
                 <button class="pf-nav-item" data-route="hasil_saya">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
@@ -320,7 +333,7 @@ const Perf = {
         }
 
         let sysHtml = '';
-        if (isAdmin || perms.includes('akses_modul')) {
+        if (canMgr) {
             sysHtml += `
                 <button class="pf-nav-item" data-route="akses_modul">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -1419,9 +1432,21 @@ const Perf = {
             case 'hasil_saya':
                 $t.text('Hasil Penilaian Saya'); this.setBreadcrumbs([{label:'Hasil Penilaian Saya'}]); this.renderHasilSaya($c); break;
             case 'akses_modul':
-                $t.text('Akses Modul'); this.setBreadcrumbs([{label:'Sistem'},{label:'Akses Modul'}]); this.renderAksesModul($c); break;
+                $t.text('Akses Modul'); this.setBreadcrumbs([{label:'Sistem'},{label:'Akses Modul'}]);
+                if (window.ModuleRBAC && ModuleRBAC.data) {
+                    ModuleRBAC.renderAccessPage($c, {
+                        extraTabLabel: 'Pengaturan Akun & Role (Legacy)',
+                        onExtraTabOpen: ($el) => this.renderAksesModul($el)
+                    });
+                } else {
+                    this.renderAksesModul($c);
+                }
+                break;
             default:
                 $c.html('<div class="pf-empty"><h3>Halaman Tidak Ditemukan</h3></div>');
+        }
+        if (window.ModuleRBAC && ModuleRBAC.data && route !== 'akses_modul') {
+            ModuleRBAC.applyViewOnlyGuard($c, route);
         }
     },
 

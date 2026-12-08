@@ -5,6 +5,7 @@
  */
 
 require_once __DIR__ . '/../../../api/config.php';
+require_once __DIR__ . '/../../../api/module_rbac.php';
 
 /**
  * Extract token from Authorization header or query parameter
@@ -83,6 +84,11 @@ function acad_resolve_user_by_token($token, $jsonOnFail = true) {
                     }
                 }
             } catch (Exception $ex) {}
+        }
+
+        $user['rbac'] = module_rbac_resolve('e-academic', $user);
+        if (empty($user['custom_role_nama']) && !empty($user['rbac']['role_name'])) {
+            $user['custom_role_nama'] = $user['rbac']['role_name'];
         }
 
         return $user;

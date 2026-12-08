@@ -6,6 +6,7 @@
  */
 require_once __DIR__ . '/../../api/config.php';
 require_once __DIR__ . '/../../api/theme_helper.php';
+require_once __DIR__ . '/../../api/module_rbac.php';
 require_once __DIR__ . '/api/auth_helper.php';
 
 // ============================================
@@ -23,6 +24,7 @@ if (!$user) {
 $school_name = get_setting('nama_sekolah', 'E-Portal');
 $school_icon = get_setting('icon_sekolah', '');
 $active_academic_year = get_active_academic_year();
+$rbac = module_rbac_resolve('e-sarpras', $user);
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -64,6 +66,7 @@ $active_academic_year = get_active_academic_year();
                 'permissions' => array_values($user['permissions'] ?? []),
                 'scoped_ruang_ids' => array_map('intval', $user['scoped_ruang_ids'] ?? []),
             ],
+            'rbac' => $rbac,
             'school' => [
                 'nama' => $school_name,
                 'icon' => $school_icon,
@@ -157,6 +160,7 @@ $active_academic_year = get_active_academic_year();
     <!-- Sarpras SPA -->
     <script src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
+    <script src="<?php echo BASE_URL; ?>assets/js/module-rbac.js?v=<?php echo asset_ver('assets/js/module-rbac.js'); ?>"></script>
     <script src="assets/js/sarpras.js?v=<?php echo asset_ver('modules/e-sarpras/assets/js/sarpras.js'); ?>"></script>
 </body>
 </html>

@@ -26,6 +26,14 @@ const Absen = {
 
     init() {
         try {
+            if (window.ModuleRBAC) {
+                ModuleRBAC.init({
+                    moduleKey: 'e-absen',
+                    baseUrl: this.baseUrl,
+                    token: this.state.token || (window.ABSEN_CONFIG ? window.ABSEN_CONFIG.token : ''),
+                    rbac: window.ABSEN_CONFIG ? window.ABSEN_CONFIG.rbac : null
+                });
+            }
             this.bindEvents();
         this.renderSidebar();
         this.loadRouteFromHash();
@@ -53,41 +61,68 @@ const Absen = {
     },
 
     renderSidebar() {
+        const hasRbac = !!(window.ModuleRBAC && ModuleRBAC.data);
         const isAdmin = this.state.user.role === 'superadmin';
-        
-        let navHtml = `
-            <div class="ea-nav-group">
-                <div class="ea-nav-label">Menu Utama</div>
+        const canV = (k) => hasRbac ? ModuleRBAC.canView(k) : (isAdmin || ['dashboard', 'rekap'].includes(k));
+        const canAccessMgr = hasRbac ? ModuleRBAC.canManageAccess() : isAdmin;
+
+        let mainItems = '';
+        if (canV('dashboard')) {
+            mainItems += `
                 <button class="ea-nav-item" data-route="dashboard">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
                     Dashboard
-                </button>
+                </button>`;
+        }
+        if (canV('rekap')) {
+            mainItems += `
                 <button class="ea-nav-item" data-route="rekap">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                     Data Kehadiran
-                </button>
-            </div>
-        `;
+                </button>`;
+        }
+        let navHtml = mainItems ? `<div class="ea-nav-group"><div class="ea-nav-label">Menu Utama</div>${mainItems}</div>` : '';
 
-        if (isAdmin) {
+        let mesinItems = '';
+        if (canV('mesin')) {
+            mesinItems += `
+                <button class="ea-nav-item" data-route="mesin">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+                    Koneksi Mesin
+                </button>`;
+        }
+        if (canV('mapping')) {
+            mesinItems += `
+                <button class="ea-nav-item" data-route="mapping">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    Mapping Pegawai
+                </button>`;
+        }
+        if (canV('log')) {
+            mesinItems += `
+                <button class="ea-nav-item" data-route="log">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                    Data Log / Sinkronisasi
+                </button>`;
+        }
+        if (canV('wagateway')) {
+            mesinItems += `
+                <button class="ea-nav-item" data-route="wagateway">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                    WhatsApp Gateway
+                </button>`;
+        }
+        if (mesinItems) {
+            navHtml += `<div class="ea-nav-group"><div class="ea-nav-label">Pengaturan Mesin</div>${mesinItems}</div>`;
+        }
+
+        if (canAccessMgr) {
             navHtml += `
                 <div class="ea-nav-group">
-                    <div class="ea-nav-label">Pengaturan Mesin</div>
-                    <button class="ea-nav-item" data-route="mesin">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
-                        Koneksi Mesin
-                    </button>
-                    <button class="ea-nav-item" data-route="mapping">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                        Mapping Pegawai
-                    </button>
-                    <button class="ea-nav-item" data-route="log">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-                        Data Log / Sinkronisasi
-                    </button>
-                    <button class="ea-nav-item" data-route="wagateway">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                        WhatsApp Gateway
+                    <div class="ea-nav-label">Pengaturan Modul</div>
+                    <button class="ea-nav-item" data-route="akses_modul">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        Akses Modul
                     </button>
                 </div>
             `;
@@ -159,8 +194,16 @@ const Absen = {
                 $title.text('WhatsApp Gateway');
                 this.renderWAGateway($content);
                 break;
+            case 'akses_modul':
+                $title.text('Akses Modul');
+                if (window.ModuleRBAC) ModuleRBAC.renderAccessPage($content);
+                break;
             default:
                 this.navigate('dashboard');
+                return;
+        }
+        if (window.ModuleRBAC && route !== 'akses_modul') {
+            ModuleRBAC.applyViewOnlyGuard($content, route);
         }
     },
 

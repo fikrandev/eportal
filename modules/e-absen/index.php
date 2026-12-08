@@ -4,6 +4,7 @@
  */
 require_once __DIR__ . '/../../api/config.php';
 require_once __DIR__ . '/../../api/theme_helper.php';
+require_once __DIR__ . '/../../api/module_rbac.php';
 require_once __DIR__ . '/api/auth_helper.php';
 
 $token = isset($_GET['token']) ? $_GET['token'] : '';
@@ -16,10 +17,13 @@ if (!$user) {
 }
 
 // Pass configuration to JS
+$rbac = module_rbac_resolve('e-absen', $user);
 $config = [
     'baseUrl' => BASE_URL,
     'moduleUrl' => BASE_URL . 'modules/e-absen/',
+    'token' => $token,
     'user' => $user,
+    'rbac' => $rbac,
     'school' => [
         'nama' => get_setting('nama_sekolah', 'E-Portal'),
         'icon' => get_setting('icon_sekolah', '')
@@ -156,6 +160,8 @@ $config = [
         src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
     <script
         src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
+    <script
+        src="<?php echo BASE_URL; ?>assets/js/module-rbac.js?v=<?php echo asset_ver('assets/js/module-rbac.js'); ?>"></script>
     <script src="assets/js/absen.js?v=<?php echo asset_ver('modules/e-absen/assets/js/absen.js'); ?>"></script>
 </body>
 

@@ -7,7 +7,14 @@ if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
 require_once __DIR__ . '/../../../api/notifications.php';
 
 $user = acad_auth();
+$rbac = $user['rbac'] ?? module_rbac_resolve('e-academic', $user);
 $action = isset($_GET['action']) ? $_GET['action'] : '';
+
+if (in_array($action, ['list', 'student_detail', 'list_types'], true)) {
+    module_rbac_require_view($rbac, 'buku_penghubung');
+} elseif (in_array($action, ['create', 'update', 'delete', 'save_type', 'delete_type'], true)) {
+    module_rbac_require_edit($rbac, 'buku_penghubung');
+}
 
 switch ($action) {
     case 'list':
@@ -114,6 +121,18 @@ function listBuku($user) {
         if (!empty($jenis)) {
             $where .= " AND b.jenis = ?";
             $params[] = $jenis;
+        }
+
+        // Enforce homeroom scope if configured
+        $rbac = $user['rbac'] ?? module_rbac_resolve('e-academic', $user);
+        if (module_rbac_scope($rbac, 'buku_penghubung') === 'homeroom') {
+            $allowedClasses = $rbac['homeroom_classes'] ?? [];
+            if (empty($allowedClasses)) {
+                json_response(200, true, 'Data buku penghubung dimuat.', []);
+            }
+            $ph = implode(',', array_fill(0, count($allowedClasses), '?'));
+            $where .= " AND s.kelas IN ($ph)";
+            $params = array_merge($params, $allowedClasses);
         }
 
         $stmt = db()->prepare("

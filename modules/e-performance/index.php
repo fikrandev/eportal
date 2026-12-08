@@ -6,6 +6,7 @@
  */
 require_once __DIR__ . '/../../api/config.php';
 require_once __DIR__ . '/../../api/theme_helper.php';
+require_once __DIR__ . '/../../api/module_rbac.php';
 require_once __DIR__ . '/api/config_perf.php';
 
 // ============================================
@@ -214,6 +215,7 @@ $active_academic_year = get_active_academic_year();
                 'avatar' => $user['avatar'] ?? '',
                 'permissions' => $user['permissions'] ?? [],
             ],
+            'rbac' => ($mode === 'eportal') ? module_rbac_resolve('e-performance', array_merge($user, ['perf_role' => $perfRole])) : null,
             'school' => [
                 'nama' => $school_name,
                 'icon' => $school_icon,
@@ -311,6 +313,7 @@ $active_academic_year = get_active_academic_year();
     <script src="<?php echo BASE_URL; ?>assets/js/modal.js?v=<?php echo asset_ver('assets/js/modal.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/pagination.js?v=<?php echo asset_ver('assets/js/pagination.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
+    <script src="<?php echo BASE_URL; ?>assets/js/module-rbac.js?v=<?php echo asset_ver('assets/js/module-rbac.js'); ?>"></script>
     <script src="assets/js/performance.js?v=<?php echo asset_ver('modules/e-performance/assets/js/performance.js'); ?>"></script>
 </body>
 </html>

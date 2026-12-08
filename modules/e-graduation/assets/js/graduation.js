@@ -25,6 +25,14 @@ const Graduation = {
     },
 
     init() {
+        if (window.ModuleRBAC) {
+            ModuleRBAC.init({
+                moduleKey: 'e-graduation',
+                baseUrl: this.state.baseUrl,
+                token: this.state.token,
+                rbac: window.GRADUATION_CONFIG ? window.GRADUATION_CONFIG.rbac : null
+            });
+        }
         this.bindEvents();
         this.renderSidebar();
         this.loadRouteFromHash();
@@ -44,35 +52,68 @@ const Graduation = {
     renderSidebar() {
         const u = this.state.user;
         const isAdmin = !!u.can_manage_graduation;
-        const adminMenus = isAdmin ? `
+        const hasRbac = !!(window.ModuleRBAC && ModuleRBAC.data);
+        const canV = (k, fallback) => hasRbac ? ModuleRBAC.canView(k) : fallback;
+        const canMgr = hasRbac ? ModuleRBAC.canManageAccess() : isAdmin;
+
+        let mainNav = '';
+        if (canV('dashboard', true)) {
+            mainNav += `
+                <button class="sp-nav-item" data-route="dashboard">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                    Dashboard
+                </button>`;
+        }
+        if (canV('accounts', isAdmin)) {
+            mainNav += `
                 <button class="sp-nav-item" data-route="accounts">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10"/><path d="M7 12h5"/><path d="M7 16h8"/></svg>
                     Data Siswa
-                </button>
+                </button>`;
+        }
+        if (canV('subjects', isAdmin)) {
+            mainNav += `
                 <button class="sp-nav-item" data-route="subjects">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8"/><path d="M8 11h8"/></svg>
                     Input Mapel
-                </button>
+                </button>`;
+        }
+        if (canV('letters', isAdmin)) {
+            mainNav += `
                 <button class="sp-nav-item" data-route="letters">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 14h6"/><path d="M9 18h6"/><path d="M9 10h1"/></svg>
                     Input No Surat
-                </button>
+                </button>`;
+        }
+        if (canV('graduation-status', isAdmin)) {
+            mainNav += `
                 <button class="sp-nav-item" data-route="graduation-status">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
                     Penetapan Kelulusan
-                </button>
-                <button class="sp-nav-item" data-route="access">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>
-                    Akses Modul
-                </button>
-        ` : '';
-        const teacherMenus = !isAdmin ? `
+                </button>`;
+        }
+        if (canV('scores', !isAdmin)) {
+            mainNav += `
                 <button class="sp-nav-item" data-route="scores">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h18v18H3z"/><path d="M8 8h8"/><path d="M8 12h8"/><path d="M8 16h4"/></svg>
                     Input Nilai
-                </button>
-        ` : '';
-        const resetMenu = isAdmin ? `
+                </button>`;
+        }
+        if (canV('reports', true)) {
+            mainNav += `
+                <button class="sp-nav-item" data-route="reports">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h8"/><path d="M8 17h5"/><path d="M10 9H8"/></svg>
+                    Laporan
+                </button>`;
+        }
+        if (canMgr) {
+            mainNav += `
+                <button class="sp-nav-item" data-route="access">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>
+                    Akses Modul
+                </button>`;
+        }
+        const resetMenu = canV('reset', isAdmin) ? `
             <div class="sp-nav-group" style="margin-top:auto; border-top:1px solid #e2e8f0; padding-top:8px;">
                 <button class="sp-nav-item" data-route="reset" style="color:#ef4444">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
@@ -84,16 +125,7 @@ const Graduation = {
         $('#sidebarNav').html(`
             <div class="sp-nav-group">
                 <div class="sp-nav-label">Menu Utama</div>
-                <button class="sp-nav-item" data-route="dashboard">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-                    Dashboard
-                </button>
-                ${adminMenus}
-                ${teacherMenus}
-                <button class="sp-nav-item" data-route="reports">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h8"/><path d="M8 17h5"/><path d="M10 9H8"/></svg>
-                    Laporan
-                </button>
+                ${mainNav}
             </div>
             ${resetMenu}
         `);
@@ -153,7 +185,14 @@ const Graduation = {
             case 'access':
                 $title.text('Akses Modul');
                 this.setBreadcrumbs([{ label: 'Akses Modul' }]);
-                this.renderAccess($content);
+                if (window.ModuleRBAC && ModuleRBAC.data) {
+                    ModuleRBAC.renderAccessPage($content, {
+                        extraTabLabel: 'Akses Wali Kelas (Legacy)',
+                        onExtraTabOpen: ($el) => this.renderAccess($el)
+                    });
+                } else {
+                    this.renderAccess($content);
+                }
                 break;
             case 'accounts':
                 $title.text('Data Siswa');
@@ -176,6 +215,9 @@ const Graduation = {
                 this.setBreadcrumbs([]);
                 this.renderDashboard($content);
                 break;
+        }
+        if (window.ModuleRBAC && route !== 'access') {
+            ModuleRBAC.applyViewOnlyGuard($content, route);
         }
     },
 

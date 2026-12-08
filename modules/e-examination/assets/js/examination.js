@@ -69,6 +69,14 @@ const Exam = {
     init() {
         console.log('E-Examination Script Loaded');
         try {
+            if (window.ModuleRBAC) {
+                ModuleRBAC.init({
+                    moduleKey: 'e-examination',
+                    baseUrl: this.state.baseUrl,
+                    token: this.state.token,
+                    rbac: window.EXAM_CONFIG ? window.EXAM_CONFIG.rbac : null
+                });
+            }
             this.bindEvents();
             this.renderSidebar();
             this.loadRouteFromHash();
@@ -305,8 +313,20 @@ const Exam = {
                     this.renderLaporan($c);
                 }
                 break;
-            case 'akses_modul': this.renderAksesModul($c); break;
+            case 'akses_modul':
+                if (window.ModuleRBAC) {
+                    ModuleRBAC.renderAccessPage($c, {
+                        extraTabLabel: 'Akses Proktor / Legacy',
+                        onExtraTabOpen: ($el) => this.renderAksesModul($el)
+                    });
+                } else {
+                    this.renderAksesModul($c);
+                }
+                break;
             default: this.renderDashboard($c);
+        }
+        if (window.ModuleRBAC && route !== 'akses_modul') {
+            ModuleRBAC.applyViewOnlyGuard($c, route === 'detail_bank' ? 'bank_soal' : route);
         }
     },
 
@@ -324,90 +344,81 @@ const Exam = {
     renderSidebar() {
         const u = this.state.user;
         const examRole = u.exam_role || (u.role === 'superadmin' ? 'admin' : (u.role === 'guru' ? 'guru' : 'admin'));
+        const hasRbac = !!(window.ModuleRBAC && ModuleRBAC.data);
+        const canV = (k, fallback) => hasRbac ? ModuleRBAC.canView(k) : fallback;
+        const canMgr = hasRbac ? ModuleRBAC.canManageAccess() : (examRole === 'admin');
         let navHtml = '';
 
-        navHtml += `
-            <div class="ex-nav-group">
-                <div class="ex-nav-label">Menu Utama</div>
-                <button class="ex-nav-item" data-route="dashboard">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-                    Dashboard
-                </button>
-            </div>`;
-
-        if (examRole === 'admin' || examRole === 'guru') {
+        if (canV('dashboard', true)) {
             navHtml += `
                 <div class="ex-nav-group">
-                    <div class="ex-nav-label">Bank Soal</div>
-                    <button class="ex-nav-item" data-route="mapel">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                        Mata Pelajaran
-                    </button>
-                    <button class="ex-nav-item" data-route="bank_soal">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                        Bank Soal
+                    <div class="ex-nav-label">Menu Utama</div>
+                    <button class="ex-nav-item" data-route="dashboard">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                        Dashboard
                     </button>
                 </div>`;
         }
 
-        if (examRole === 'admin') {
+        let bankHtml = '';
+        if (canV('mapel', examRole === 'admin' || examRole === 'guru')) {
+            bankHtml += `
+                <button class="ex-nav-item" data-route="mapel">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                    Mata Pelajaran
+                </button>`;
+        }
+        if (canV('bank_soal', examRole === 'admin' || examRole === 'guru')) {
+            bankHtml += `
+                <button class="ex-nav-item" data-route="bank_soal">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                    Bank Soal
+                </button>`;
+        }
+        if (bankHtml) {
+            navHtml += `<div class="ex-nav-group"><div class="ex-nav-label">Bank Soal</div>${bankHtml}</div>`;
+        }
+
+        let examHtml = '';
+        if (canV('ujian', true)) {
+            examHtml += `
+                <button class="ex-nav-item" data-route="ujian">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                    Kelola Ujian
+                </button>`;
+        }
+        if (canV('proktor', examRole === 'admin' || examRole === 'proktor')) {
+            examHtml += `
+                <button class="ex-nav-item" data-route="proktor">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+                    Proktor &amp; Monitoring
+                </button>`;
+        }
+        if (canV('laporan', true)) {
+            examHtml += `
+                <button class="ex-nav-item" data-route="laporan">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                    Laporan &amp; Hasil
+                </button>`;
+        }
+        if (examHtml) {
+            navHtml += `<div class="ex-nav-group"><div class="ex-nav-label">Ujian &amp; Monitoring</div>${examHtml}</div>`;
+        }
+
+        if (canMgr || examRole === 'admin') {
             navHtml += `
                 <div class="ex-nav-group">
-                    <div class="ex-nav-label">Ujian & Proktor</div>
-                    <button class="ex-nav-item" data-route="ujian">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-                        Kelola Ujian
-                    </button>
-                    <button class="ex-nav-item" data-route="proktor">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
-                        Proktor & Monitoring
-                    </button>
-                    <button class="ex-nav-item" data-route="laporan">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                        Laporan & Hasil
-                    </button>
-                </div>
-                <div class="ex-nav-group">
                     <div class="ex-nav-label">Pengaturan</div>
+                    ${canMgr ? `
                     <button class="ex-nav-item" data-route="akses_modul">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
                         Akses Modul
-                    </button>
+                    </button>` : ''}
+                    ${examRole === 'admin' ? `
                     <button class="ex-nav-item" onclick="Exam.settingGemini()">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="7.5 4.21 12 6.81 16.5 4.21"/><polyline points="7.5 19.79 7.5 14.6 3 12"/><polyline points="21 12 16.5 14.6 16.5 19.79"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
                         Koreksi AI (Gemini)
-                    </button>
-                </div>`;
-        } else if (examRole === 'proktor') {
-            navHtml += `
-                <div class="ex-nav-group">
-                    <div class="ex-nav-label">Proktor & Ujian</div>
-                    <button class="ex-nav-item" data-route="proktor">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
-                        Proktor & Monitoring
-                    </button>
-                    <button class="ex-nav-item" data-route="ujian">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-                        Jadwal & Token Ujian
-                    </button>
-                    <button class="ex-nav-item" data-route="laporan">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                        Laporan & Hasil
-                    </button>
-                </div>`;
-        } else {
-            // Guru
-            navHtml += `
-                <div class="ex-nav-group">
-                    <div class="ex-nav-label">Ujian</div>
-                    <button class="ex-nav-item" data-route="ujian">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-                        Kelola Ujian
-                    </button>
-                    <button class="ex-nav-item" data-route="laporan">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                        Laporan & Hasil
-                    </button>
+                    </button>` : ''}
                 </div>`;
         }
 
