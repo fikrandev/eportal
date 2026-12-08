@@ -1,0 +1,288 @@
+<?php
+/**
+ * E-Academic Ekskur / Pengembangan Diri API
+ * CRUD Ekskur (Guru dari Portal Admin, Nama Ekskur dari Referensi Portal Admin, Kuota/Pagu)
+ * + Rekapitulasi Kegiatan Ekskur (Daftar Hadir, Daftar Nama, Catatan Kegiatan, Download Excel)
+ */
+
+require_once __DIR__ . '/auth_helper.php';
+require_once __DIR__ . '/../../../api/ekskur_helper.php';
+
+$user = acad_auth();
+$rbac = $user['rbac'] ?? null;
+$pdo = db();
+ekskur_ensure_schema($pdo);
+
+$action = $_GET['action'] ?? 'list';
+$ayId = ekskur_active_year_id();
+
+function ekskur_acad_require_view($rbac)
+{
+    if ($rbac) {
+        module_rbac_require_view($rbac, 'ekskur');
+    }
+}
+
+function ekskur_acad_require_edit($rbac)
+{
+    if ($rbac) {
+        module_rbac_require_edit($rbac, 'ekskur');
+    }
+}
+
+function ekskur_acad_is_self_scope($rbac)
+{
+    return $rbac && module_rbac_scope($rbac, 'ekskur') === 'self';
+}
+
+switch ($action) {
+    case 'meta':
+        ekskur_acad_require_view($rbac);
+        // Active teachers from Portal Admin (users)
+        $stmtT = $pdo->query("
+            SELECT id, username, nama_lengkap, kode_guru, jabatan, role
+            FROM users
+            WHERE status = 1 AND role IN ('guru', 'admin', 'superadmin')
+            ORDER BY (role = 'guru') DESC, nama_lengkap ASC
+        ");
+        $teachers = $stmtT->fetchAll();
+
+        // Ekskur references from Portal Admin Referensi (sarpras_referensi)
+        $stmtR = $pdo->query("
+            SELECT id, kategori, nama, keterangan
+            FROM sarpras_referensi
+            WHERE LOWER(kategori) IN ('ekskur', 'ekstrakurikuler', 'pengembangan_diri', 'pengembangan diri')
+            ORDER BY nama ASC
+        ");
+        $refs = $stmtR->fetchAll();
+
+        json_response(200, true, 'OK', [
+            'teachers' => $teachers,
+            'referensi' => $refs,
+            'academic_year_id' => $ayId,
+            'academic_year_label' => ekskur_active_year_label()
+        ]);
+        break;
+
+    case 'add_ref':
+        ekskur_acad_require_edit($rbac);
+        $in = get_input();
+        $nama = trim((string)($in['nama'] ?? ''));
+        $ket = trim((string)($in['keterangan'] ?? ''));
+        if ($nama === '') {
+            json_response(400, false, 'Nama referensi ekskur wajib diisi.');
+        }
+        $chk = $pdo->prepare("SELECT id FROM sarpras_referensi WHERE LOWER(kategori) = 'ekskur' AND LOWER(nama) = LOWER(?) LIMIT 1");
+        $chk->execute([$nama]);
+        if ($chk->fetch()) {
+            json_response(409, false, 'Nama ekskur sudah ada di Referensi Portal Admin.');
+        }
+        $ins = $pdo->prepare("INSERT INTO sarpras_referensi (kategori, nama, keterangan) VALUES ('ekskur', ?, ?)");
+        $ins->execute([$nama, $ket !== '' ? $ket : null]);
+        json_response(201, true, 'Referensi ekskur berhasil ditambahkan ke Portal Admin.', [
+            'id' => (int)$pdo->lastInsertId(),
+            'kategori' => 'ekskur',
+            'nama' => $nama,
+            'keterangan' => $ket
+        ]);
+        break;
+
+    case 'list':
+        ekskur_acad_require_view($rbac);
+        $pembinaFilter = ekskur_acad_is_self_scope($rbac) ? (int)$user['user_id'] : 0;
+        $rows = ekskur_list_enriched($pdo, $ayId, $pembinaFilter, false);
+        json_response(200, true, 'OK', [
+            'items' => $rows,
+            'can_edit' => !$rbac || module_rbac_can_edit($rbac, 'ekskur'),
+            'scope' => $rbac ? module_rbac_scope($rbac, 'ekskur') : 'all',
+            'academic_year_label' => ekskur_active_year_label()
+        ]);
+        break;
+
+    case 'create':
+        ekskur_acad_require_edit($rbac);
+        $in = get_input();
+        $refId = !empty($in['ref_ekskur_id']) ? (int)$in['ref_ekskur_id'] : null;
+        $namaEkskur = trim((string)($in['nama_ekskur'] ?? ''));
+        $pembinaId = (int)($in['pembina_user_id'] ?? 0);
+        $kuota = max(1, (int)($in['kuota'] ?? 30));
+        $hari = trim((string)($in['hari'] ?? ''));
+        $jam = trim((string)($in['jam'] ?? ''));
+        $lokasi = trim((string)($in['lokasi'] ?? ''));
+        $deskripsi = trim((string)($in['deskripsi'] ?? ''));
+
+        if ($refId) {
+            $stmtRef = $pdo->prepare("SELECT nama FROM sarpras_referensi WHERE id = ? LIMIT 1");
+            $stmtRef->execute([$refId]);
+            $refNama = $stmtRef->fetchColumn();
+            if ($refNama) {
+                $namaEkskur = (string)$refNama;
+            }
+        }
+
+        if ($namaEkskur === '') {
+            json_response(400, false, 'Nama ekskur wajib dipilih dari Referensi Portal Admin.');
+        }
+        if ($pembinaId <= 0) {
+            json_response(400, false, 'Guru / Pembina wajib dipilih.');
+        }
+
+        // Prevent duplicate same ekskur + pembina in same academic year
+        $dup = $pdo->prepare("SELECT id FROM acad_ekskur WHERE academic_year_id = ? AND LOWER(nama_ekskur) = LOWER(?) AND pembina_user_id = ? LIMIT 1");
+        $dup->execute([$ayId, $namaEkskur, $pembinaId]);
+        if ($dup->fetch()) {
+            json_response(409, false, 'Ekskur dengan pembina tersebut sudah terdaftar pada tahun ajaran aktif.');
+        }
+
+        $stmt = $pdo->prepare("
+            INSERT INTO acad_ekskur (academic_year_id, ref_ekskur_id, nama_ekskur, pembina_user_id, kuota, hari, jam, lokasi, deskripsi, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        ");
+        $stmt->execute([
+            $ayId,
+            $refId,
+            $namaEkskur,
+            $pembinaId,
+            $kuota,
+            $hari !== '' ? $hari : null,
+            $jam !== '' ? $jam : null,
+            $lokasi !== '' ? $lokasi : null,
+            $deskripsi !== '' ? $deskripsi : null
+        ]);
+
+        json_response(201, true, 'Ekskur berhasil ditambahkan.', ['id' => (int)$pdo->lastInsertId()]);
+        break;
+
+    case 'update':
+        ekskur_acad_require_edit($rbac);
+        $in = get_input();
+        $id = (int)($in['id'] ?? 0);
+        if ($id <= 0) json_response(400, false, 'ID ekskur tidak valid.');
+
+        $existing = $pdo->prepare("SELECT * FROM acad_ekskur WHERE id = ? LIMIT 1");
+        $existing->execute([$id]);
+        $row = $existing->fetch();
+        if (!$row) json_response(404, false, 'Data ekskur tidak ditemukan.');
+
+        if (ekskur_acad_is_self_scope($rbac) && (int)$row['pembina_user_id'] !== (int)$user['user_id']) {
+            json_response(403, false, 'Anda hanya dapat mengubah ekskur yang Anda bina.');
+        }
+
+        $refId = isset($in['ref_ekskur_id']) && $in['ref_ekskur_id'] !== '' ? (int)$in['ref_ekskur_id'] : null;
+        $namaEkskur = trim((string)($in['nama_ekskur'] ?? $row['nama_ekskur']));
+        $pembinaId = (int)($in['pembina_user_id'] ?? $row['pembina_user_id']);
+        $kuota = max(1, (int)($in['kuota'] ?? $row['kuota']));
+        $hari = trim((string)($in['hari'] ?? ''));
+        $jam = trim((string)($in['jam'] ?? ''));
+        $lokasi = trim((string)($in['lokasi'] ?? ''));
+        $deskripsi = trim((string)($in['deskripsi'] ?? ''));
+        $status = isset($in['status']) ? ((int)$in['status'] ? 1 : 0) : (int)$row['status'];
+
+        if ($refId) {
+            $stmtRef = $pdo->prepare("SELECT nama FROM sarpras_referensi WHERE id = ? LIMIT 1");
+            $stmtRef->execute([$refId]);
+            $refNama = $stmtRef->fetchColumn();
+            if ($refNama) {
+                $namaEkskur = (string)$refNama;
+            }
+        }
+
+        if ($namaEkskur === '' || $pembinaId <= 0) {
+            json_response(400, false, 'Nama ekskur dan guru pembina wajib diisi.');
+        }
+
+        $stmt = $pdo->prepare("
+            UPDATE acad_ekskur
+            SET ref_ekskur_id = ?, nama_ekskur = ?, pembina_user_id = ?, kuota = ?,
+                hari = ?, jam = ?, lokasi = ?, deskripsi = ?, status = ?
+            WHERE id = ?
+        ");
+        $stmt->execute([
+            $refId,
+            $namaEkskur,
+            $pembinaId,
+            $kuota,
+            $hari !== '' ? $hari : null,
+            $jam !== '' ? $jam : null,
+            $lokasi !== '' ? $lokasi : null,
+            $deskripsi !== '' ? $deskripsi : null,
+            $status,
+            $id
+        ]);
+
+        json_response(200, true, 'Data ekskur berhasil diperbarui.');
+        break;
+
+    case 'delete':
+        ekskur_acad_require_edit($rbac);
+        $in = get_input();
+        $id = (int)($in['id'] ?? $_GET['id'] ?? 0);
+        if ($id <= 0) json_response(400, false, 'ID ekskur tidak valid.');
+
+        $existing = $pdo->prepare("SELECT * FROM acad_ekskur WHERE id = ? LIMIT 1");
+        $existing->execute([$id]);
+        $row = $existing->fetch();
+        if (!$row) json_response(404, false, 'Data ekskur tidak ditemukan.');
+
+        if (ekskur_acad_is_self_scope($rbac) && (int)$row['pembina_user_id'] !== (int)$user['user_id']) {
+            json_response(403, false, 'Anda hanya dapat menghapus ekskur yang Anda bina.');
+        }
+
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare("DELETE FROM acad_ekskur_attendance WHERE ekskur_id = ?")->execute([$id]);
+            $pdo->prepare("DELETE FROM acad_ekskur_journals WHERE ekskur_id = ?")->execute([$id]);
+            $pdo->prepare("DELETE FROM acad_ekskur_members WHERE ekskur_id = ?")->execute([$id]);
+            $pdo->prepare("DELETE FROM acad_ekskur WHERE id = ?")->execute([$id]);
+            $pdo->commit();
+        } catch (Exception $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            json_response(500, false, 'Gagal menghapus ekskur: ' . $e->getMessage());
+        }
+
+        json_response(200, true, 'Ekskur berhasil dihapus.');
+        break;
+
+    case 'rekap':
+        ekskur_acad_require_view($rbac);
+        $ekskurId = (int)($_GET['ekskur_id'] ?? 0);
+        $dateFrom = trim((string)($_GET['date_from'] ?? ''));
+        $dateTo = trim((string)($_GET['date_to'] ?? ''));
+        if ($ekskurId <= 0) {
+            json_response(400, false, 'Pilih ekskur terlebih dahulu.');
+        }
+
+        $rekap = ekskur_build_rekap($pdo, $ekskurId, $dateFrom, $dateTo);
+        if (!$rekap) {
+            json_response(404, false, 'Data ekskur tidak ditemukan.');
+        }
+        if (ekskur_acad_is_self_scope($rbac) && (int)$rekap['ekskur']['pembina_user_id'] !== (int)$user['user_id']) {
+            json_response(403, false, 'Anda tidak memiliki akses ke ekskur ini.');
+        }
+
+        json_response(200, true, 'OK', $rekap);
+        break;
+
+    case 'export':
+        ekskur_acad_require_view($rbac);
+        $ekskurId = (int)($_GET['ekskur_id'] ?? 0);
+        $dateFrom = trim((string)($_GET['date_from'] ?? ''));
+        $dateTo = trim((string)($_GET['date_to'] ?? ''));
+        if ($ekskurId <= 0) {
+            json_response(400, false, 'Pilih ekskur terlebih dahulu.');
+        }
+
+        $rekap = ekskur_build_rekap($pdo, $ekskurId, $dateFrom, $dateTo);
+        if (!$rekap) {
+            json_response(404, false, 'Data ekskur tidak ditemukan.');
+        }
+        if (ekskur_acad_is_self_scope($rbac) && (int)$rekap['ekskur']['pembina_user_id'] !== (int)$user['user_id']) {
+            json_response(403, false, 'Anda tidak memiliki akses ke ekskur ini.');
+        }
+
+        ekskur_output_excel($rekap);
+        break;
+
+    default:
+        json_response(400, false, 'Action tidak dikenal.');
+}

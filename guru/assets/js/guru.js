@@ -340,6 +340,9 @@
                 case 'absen':
                     Pages.renderAbsen();
                     break;
+                case 'ekskur':
+                    Pages.renderEkskur();
+                    break;
                 default:
                     Pages.renderHome();
             }
@@ -519,6 +522,13 @@
                                 </div>
                                 <span style="font-size:0.75rem; font-weight:700; color:var(--text-primary);">Rekap Absen</span>
                             </div>
+                            <div class="shortcut-card" onclick="location.hash='#/ekskur'" style="background:white; border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #f1f5f9; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease; position:relative;">
+                                <span id="homeEkskurPendingBadge" style="display:none; position:absolute; top:8px; right:8px; background:#ef4444; color:#fff; font-size:0.65rem; font-weight:800; padding:2px 6px; border-radius:99px;">0</span>
+                                <div style="width:40px; height:40px; border-radius:12px; background:rgba(245,158,11,0.12); color:#d97706; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                                </div>
+                                <span style="font-size:0.75rem; font-weight:700; color:var(--text-primary);">Ekskur</span>
+                            </div>
                     </div>
 
                     <!-- Ringkasan Absensi Kelas (Untuk Wali Kelas) -->
@@ -586,6 +596,15 @@
                         GuruApp.checkAndPushNotifications();
                     }
                     GuruApp.renderNotifPanel();
+
+                    // Load Ekskur pending badge silently
+                    API.get('api/ekskur.php?action=list').then(ekRes => {
+                        const badge = $('#homeEkskurPendingBadge');
+                        if (badge && ekRes && ekRes.success && ekRes.data && ekRes.data.total_pending > 0) {
+                            badge.textContent = ekRes.data.total_pending;
+                            badge.style.display = 'inline-block';
+                        }
+                    }).catch(() => {});
 
                     // Render Wali Kelas stats if applicable
                     const waliContainer = $('#homeWaliAbsenSummary');
@@ -4277,6 +4296,513 @@
             } finally {
                 btn?.classList.remove('loading');
             }
+        },
+
+        // --- EKSKUR / PENGEMBANGAN DIRI PAGE ---
+        _ekskurState: {
+            items: [],
+            selectedId: 0,
+            subTab: 'approval',
+            membersData: null,
+            journalsData: null,
+            rekapData: null
+        },
+
+        async renderEkskur() {
+            const content = $('#appContent');
+            if (!content) return;
+            content.innerHTML = `
+                <div class="page-enter">
+                    <div style="display:flex; align-items:center; gap:10px; margin-bottom:16px;">
+                        <button onclick="location.hash='#/home'" style="width:36px; height:36px; border-radius:12px; border:1px solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                        </button>
+                        <div>
+                            <h2 style="margin:0; font-size:1.15rem; font-weight:800; color:var(--text-primary);">Ekskur / Pengembangan Diri</h2>
+                            <div style="font-size:0.75rem; color:var(--text-secondary);">Approval join murid, jurnal kegiatan, daftar hadir &amp; rekap</div>
+                        </div>
+                    </div>
+                    <div id="guruEkskurContainer">
+                        <div class="skeleton skeleton-card" style="height:120px; margin-bottom:12px;"></div>
+                        <div class="skeleton skeleton-card" style="height:160px;"></div>
+                    </div>
+                </div>
+            `;
+            await this.loadGuruEkskurList();
+        },
+
+        async loadGuruEkskurList() {
+            const box = $('#guruEkskurContainer');
+            if (!box) return;
+            try {
+                const res = await API.get('api/ekskur.php?action=list');
+                if (!res.success) {
+                    box.innerHTML = `<div style="background:#fff;border-radius:16px;padding:24px;text-align:center;color:#ef4444;">${escapeHtml(res.message || 'Gagal memuat data ekskur.')}</div>`;
+                    return;
+                }
+                const items = (res.data && res.data.items) ? res.data.items : [];
+                this._ekskurState.items = items;
+
+                if (!items.length) {
+                    box.innerHTML = `
+                        <div style="background:#fff; border-radius:18px; padding:32px 20px; text-align:center; border:1px solid #e2e8f0;">
+                            <div style="font-size:2.4rem; margin-bottom:8px;">⭐</div>
+                            <div style="font-weight:800; font-size:1rem; color:#0f172a; margin-bottom:6px;">Belum Ada Ekskur yang Dibina</div>
+                            <div style="font-size:0.82rem; color:#64748b; line-height:1.5;">Anda belum ditetapkan sebagai pembina ekskur pada tahun ajaran aktif. Hubungi Admin E-Academic untuk penetapan pembina ekskur.</div>
+                        </div>
+                    `;
+                    return;
+                }
+
+                if (!this._ekskurState.selectedId || !items.some(i => i.id === this._ekskurState.selectedId)) {
+                    this._ekskurState.selectedId = items[0].id;
+                }
+
+                this._renderGuruEkskurWorkspace();
+            } catch (e) {
+                box.innerHTML = `<div style="background:#fff;border-radius:16px;padding:24px;text-align:center;color:#ef4444;">Tidak dapat terhubung ke server.</div>`;
+            }
+        },
+
+        _renderGuruEkskurWorkspace() {
+            const box = $('#guruEkskurContainer');
+            if (!box) return;
+            const st = this._ekskurState;
+            const items = st.items || [];
+            const active = items.find(i => i.id === st.selectedId) || items[0];
+
+            const selectorCards = items.map(it => {
+                const isSel = it.id === active.id;
+                const pct = it.kuota > 0 ? Math.min(100, Math.round((it.terpakai / it.kuota) * 100)) : 0;
+                return `
+                    <div onclick="Pages.selectGuruEkskur(${it.id})" style="min-width:210px; flex:1; background:${isSel ? 'linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%)' : '#fff'}; color:${isSel ? '#fff' : '#0f172a'}; border-radius:16px; padding:14px; border:1.5px solid ${isSel ? '#1e3a8a' : '#e2e8f0'}; cursor:pointer; box-shadow:var(--shadow-sm); position:relative;">
+                        ${it.pending_count > 0 ? `<span style="position:absolute; top:10px; right:10px; background:#ef4444; color:#fff; font-size:0.65rem; font-weight:800; padding:2px 7px; border-radius:99px;">${it.pending_count} Pending</span>` : ''}
+                        <div style="font-weight:800; font-size:0.95rem; padding-right:55px; margin-bottom:4px;">${escapeHtml(it.nama_ekskur)}</div>
+                        <div style="font-size:0.74rem; opacity:0.85; margin-bottom:8px;">Peserta: <strong>${it.terpakai}/${it.kuota}</strong> (Sisa ${it.sisa}) &bull; ${it.total_kegiatan} kegiatan</div>
+                        <div style="height:5px; background:${isSel ? 'rgba(255,255,255,0.2)' : '#e2e8f0'}; border-radius:99px; overflow:hidden;">
+                            <div style="height:100%; width:${pct}%; background:${pct >= 100 ? '#f87171' : '#34d399'};"></div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            const tabBtnStyle = (tab) => st.subTab === tab
+                ? 'flex:1; padding:10px 8px; border:none; border-radius:12px; background:var(--primary); color:#fff; font-weight:700; font-size:0.78rem; cursor:pointer;'
+                : 'flex:1; padding:10px 8px; border:none; border-radius:12px; background:transparent; color:#475569; font-weight:700; font-size:0.78rem; cursor:pointer;';
+
+            box.innerHTML = `
+                <div style="display:flex; gap:10px; overflow-x:auto; padding-bottom:4px; margin-bottom:14px;">
+                    ${selectorCards}
+                </div>
+
+                <div style="display:flex; gap:6px; background:#f1f5f9; padding:5px; border-radius:14px; margin-bottom:14px;">
+                    <button type="button" style="${tabBtnStyle('approval')}" onclick="Pages.switchGuruEkskurTab('approval')">
+                        Approval ${active.pending_count > 0 ? `(${active.pending_count})` : ''}
+                    </button>
+                    <button type="button" style="${tabBtnStyle('jurnal')}" onclick="Pages.switchGuruEkskurTab('jurnal')">
+                        Jurnal &amp; Hadir
+                    </button>
+                    <button type="button" style="${tabBtnStyle('rekap')}" onclick="Pages.switchGuruEkskurTab('rekap')">
+                        Rekap &amp; Unduh
+                    </button>
+                </div>
+
+                <div id="guruEkskurSubBody">
+                    <div class="skeleton skeleton-card" style="height:160px;"></div>
+                </div>
+            `;
+
+            this._loadGuruEkskurSubTab();
+        },
+
+        selectGuruEkskur(id) {
+            this._ekskurState.selectedId = Number(id);
+            this._renderGuruEkskurWorkspace();
+        },
+
+        switchGuruEkskurTab(tab) {
+            this._ekskurState.subTab = tab;
+            this._renderGuruEkskurWorkspace();
+        },
+
+        async _loadGuruEkskurSubTab() {
+            const sub = $('#guruEkskurSubBody');
+            if (!sub) return;
+            const eid = this._ekskurState.selectedId;
+            const tab = this._ekskurState.subTab;
+
+            if (tab === 'approval') {
+                const res = await API.get(`api/ekskur.php?action=members&ekskur_id=${eid}`);
+                if (!res.success) {
+                    sub.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px;color:#ef4444;">${escapeHtml(res.message || 'Gagal memuat anggota.')}</div>`;
+                    return;
+                }
+                this._ekskurState.membersData = res.data;
+                const d = res.data;
+                const pending = d.pending || [];
+                const approved = d.approved || [];
+                const rejected = d.rejected || [];
+
+                const pendingHtml = pending.length ? pending.map(m => `
+                    <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:14px; padding:12px 14px; margin-bottom:10px;">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                            <div>
+                                <div style="font-weight:800; font-size:0.9rem; color:#0f172a;">${escapeHtml(m.nama)}</div>
+                                <div style="font-size:0.75rem; color:#64748b;">NIS: ${escapeHtml(m.nis || '-')} &bull; Kelas ${escapeHtml(m.kelas || '-')}</div>
+                                ${m.catatan_daftar ? `<div style="font-size:0.76rem; color:#92400e; margin-top:4px; font-style:italic;">"${escapeHtml(m.catatan_daftar)}"</div>` : ''}
+                            </div>
+                            <span style="background:#f59e0b; color:#fff; font-size:0.65rem; font-weight:800; padding:3px 8px; border-radius:99px;">Menunggu</span>
+                        </div>
+                        <div style="display:flex; gap:8px; margin-top:10px;">
+                            <button type="button" onclick="Pages.handleEkskurMemberAction(${m.id}, 'approve')" style="flex:1; background:#10b981; color:#fff; border:none; border-radius:10px; padding:8px; font-weight:700; font-size:0.78rem; cursor:pointer;">✓ Setujui</button>
+                            <button type="button" onclick="Pages.handleEkskurMemberAction(${m.id}, 'reject')" style="flex:1; background:#fee2e2; color:#dc2626; border:1px solid #fecaca; border-radius:10px; padding:8px; font-weight:700; font-size:0.78rem; cursor:pointer;">✕ Tolak</button>
+                        </div>
+                    </div>
+                `).join('') : `<div style="background:#f8fafc; border-radius:12px; padding:16px; text-align:center; font-size:0.8rem; color:#64748b; margin-bottom:14px;">Tidak ada permintaan join yang menunggu approval.</div>`;
+
+                const approvedHtml = approved.length ? approved.map((m, idx) => `
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid #f1f5f9;">
+                        <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                            <div style="width:28px; height:28px; border-radius:8px; background:#e0f2fe; color:#0284c7; font-size:0.75rem; font-weight:800; display:flex; align-items:center; justify-content:center; flex-shrink:0;">${idx + 1}</div>
+                            <div style="min-width:0;">
+                                <div style="font-weight:700; font-size:0.86rem; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(m.nama)}</div>
+                                <div style="font-size:0.72rem; color:#64748b;">NIS ${escapeHtml(m.nis || '-')} &bull; Kelas ${escapeHtml(m.kelas || '-')}</div>
+                            </div>
+                        </div>
+                        <button type="button" onclick="Pages.handleEkskurMemberAction(${m.id}, 'remove')" style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; border-radius:8px; padding:5px 9px; font-size:0.72rem; font-weight:700; cursor:pointer; flex-shrink:0;">Keluarkan</button>
+                    </div>
+                `).join('') : `<div style="padding:18px; text-align:center; font-size:0.8rem; color:#64748b;">Belum ada peserta yang disetujui.</div>`;
+
+                sub.innerHTML = `
+                    <div style="background:#fff; border-radius:16px; padding:14px; border:1px solid #e2e8f0; margin-bottom:14px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                            <div style="font-weight:800; font-size:0.9rem; color:#0f172a;">🔔 Permintaan Join (${pending.length})</div>
+                            <div style="font-size:0.74rem; color:#475569; font-weight:700;">Kuota: ${d.ekskur.terpakai}/${d.ekskur.kuota}</div>
+                        </div>
+                        ${pendingHtml}
+                    </div>
+
+                    <div style="background:#fff; border-radius:16px; padding:14px; border:1px solid #e2e8f0;">
+                        <div style="font-weight:800; font-size:0.9rem; color:#0f172a; margin-bottom:6px;">✅ Peserta Aktif Disetujui (${approved.length})</div>
+                        ${approvedHtml}
+                        ${rejected.length ? `<div style="margin-top:12px; font-size:0.74rem; color:#94a3b8;">Ditolak: ${rejected.length} siswa</div>` : ''}
+                    </div>
+                `;
+            } else if (tab === 'jurnal') {
+                const res = await API.get(`api/ekskur.php?action=journals&ekskur_id=${eid}`);
+                if (!res.success) {
+                    sub.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px;color:#ef4444;">${escapeHtml(res.message || 'Gagal memuat jurnal.')}</div>`;
+                    return;
+                }
+                this._ekskurState.journalsData = res.data;
+                const journals = res.data.journals || [];
+                const members = res.data.members || [];
+
+                const listHtml = journals.length ? journals.map(j => `
+                    <div style="background:#fff; border-radius:16px; padding:14px; border:1px solid #e2e8f0; margin-bottom:10px;">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
+                            <div>
+                                <div style="font-size:0.74rem; font-weight:700; color:var(--primary);">📅 ${formatTanggal(j.tanggal)}</div>
+                                <div style="font-weight:800; font-size:0.95rem; color:#0f172a; margin-top:2px;">${escapeHtml(j.judul_kegiatan)}</div>
+                            </div>
+                            <div style="display:flex; gap:6px; flex-shrink:0;">
+                                <button type="button" onclick="Pages.openEkskurJournalModal(${j.id})" style="background:#eff6ff; color:#2563eb; border:none; border-radius:8px; padding:5px 9px; font-size:0.72rem; font-weight:700; cursor:pointer;">Edit</button>
+                                <button type="button" onclick="Pages.deleteEkskurJournal(${j.id})" style="background:#fef2f2; color:#dc2626; border:none; border-radius:8px; padding:5px 9px; font-size:0.72rem; font-weight:700; cursor:pointer;">Hapus</button>
+                            </div>
+                        </div>
+                        ${j.catatan ? `<div style="font-size:0.82rem; color:#334155; background:#f8fafc; padding:8px 10px; border-radius:10px; margin-bottom:8px; white-space:pre-wrap;">${escapeHtml(j.catatan)}</div>` : ''}
+                        <div style="display:flex; gap:6px; flex-wrap:wrap; font-size:0.72rem; font-weight:700;">
+                            <span style="background:#dcfce7; color:#15803d; padding:3px 8px; border-radius:8px;">Hadir: ${j.hadir}</span>
+                            <span style="background:#fef3c7; color:#b45309; padding:3px 8px; border-radius:8px;">Izin: ${j.izin}</span>
+                            <span style="background:#e0f2fe; color:#0369a1; padding:3px 8px; border-radius:8px;">Sakit: ${j.sakit}</span>
+                            <span style="background:#fee2e2; color:#b91c1c; padding:3px 8px; border-radius:8px;">Alpha: ${j.alpha}</span>
+                        </div>
+                    </div>
+                `).join('') : `
+                    <div style="background:#fff; border-radius:16px; padding:26px 16px; text-align:center; color:#64748b; border:1px dashed #cbd5e1;">
+                        Belum ada jurnal kegiatan ekskur. Klik tombol di atas untuk mencatat daftar hadir &amp; catatan kegiatan.
+                    </div>
+                `;
+
+                sub.innerHTML = `
+                    <button type="button" onclick="Pages.openEkskurJournalModal(0)" style="width:100%; background:linear-gradient(135deg,#0f172a 0%,#1e40af 100%); color:#fff; border:none; border-radius:14px; padding:13px 16px; font-weight:800; font-size:0.88rem; cursor:pointer; margin-bottom:14px; box-shadow:var(--shadow-sm);">
+                        + Catat Jurnal Kegiatan &amp; Daftar Hadir (${members.length} Peserta)
+                    </button>
+                    ${listHtml}
+                `;
+            } else {
+                const res = await API.get(`api/ekskur.php?action=rekap&ekskur_id=${eid}`);
+                if (!res.success) {
+                    sub.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px;color:#ef4444;">${escapeHtml(res.message || 'Gagal memuat rekap.')}</div>`;
+                    return;
+                }
+                const d = res.data;
+                this._ekskurState.rekapData = d;
+                const sm = d.summary || {};
+                const members = d.members || [];
+                const journals = d.journals || [];
+
+                const memberRows = members.length ? members.map((m, idx) => `
+                    <tr>
+                        <td style="padding:8px 6px; border-bottom:1px solid #f1f5f9; font-size:0.78rem;">${idx + 1}</td>
+                        <td style="padding:8px 6px; border-bottom:1px solid #f1f5f9; font-size:0.78rem;">
+                            <div style="font-weight:700; color:#0f172a;">${escapeHtml(m.nama)}</div>
+                            <div style="font-size:0.68rem; color:#64748b;">${escapeHtml(m.kelas || '-')}</div>
+                        </td>
+                        <td style="padding:8px 4px; border-bottom:1px solid #f1f5f9; text-align:center; font-weight:700; color:#15803d; font-size:0.78rem;">${m.hadir}</td>
+                        <td style="padding:8px 4px; border-bottom:1px solid #f1f5f9; text-align:center; font-weight:700; color:#b45309; font-size:0.78rem;">${m.izin}</td>
+                        <td style="padding:8px 4px; border-bottom:1px solid #f1f5f9; text-align:center; font-weight:700; color:#0369a1; font-size:0.78rem;">${m.sakit}</td>
+                        <td style="padding:8px 4px; border-bottom:1px solid #f1f5f9; text-align:center; font-weight:700; color:#dc2626; font-size:0.78rem;">${m.alpha}</td>
+                        <td style="padding:8px 6px; border-bottom:1px solid #f1f5f9; text-align:right; font-weight:800; font-size:0.78rem;">${m.persentase}%</td>
+                    </tr>
+                `).join('') : `<tr><td colspan="7" style="padding:18px;text-align:center;color:#64748b;font-size:0.8rem;">Belum ada peserta disetujui.</td></tr>`;
+
+                sub.innerHTML = `
+                    <div style="background:#fff; border-radius:16px; padding:14px; border:1px solid #e2e8f0; margin-bottom:12px;">
+                        <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px; text-align:center;">
+                            <div style="background:#f8fafc; padding:10px 6px; border-radius:12px;">
+                                <div style="font-size:1.2rem; font-weight:800; color:#0f172a;">${sm.total_peserta || 0}</div>
+                                <div style="font-size:0.7rem; color:#64748b; font-weight:600;">Peserta</div>
+                            </div>
+                            <div style="background:#f8fafc; padding:10px 6px; border-radius:12px;">
+                                <div style="font-size:1.2rem; font-weight:800; color:#2563eb;">${sm.total_kegiatan || 0}</div>
+                                <div style="font-size:0.7rem; color:#64748b; font-weight:600;">Pertemuan</div>
+                            </div>
+                            <div style="background:#f8fafc; padding:10px 6px; border-radius:12px;">
+                                <div style="font-size:1.2rem; font-weight:800; color:#059669;">${sm.rata_kehadiran || 0}%</div>
+                                <div style="font-size:0.7rem; color:#64748b; font-weight:600;">Rata Hadir</div>
+                            </div>
+                        </div>
+                        <button type="button" onclick="Pages.downloadGuruEkskurExcel()" style="width:100%; background:#10b981; color:#fff; border:none; border-radius:12px; padding:11px; font-weight:800; font-size:0.84rem; cursor:pointer;">
+                            📥 Download Rekap Excel (.xls)
+                        </button>
+                    </div>
+
+                    <div style="background:#fff; border-radius:16px; padding:14px; border:1px solid #e2e8f0; margin-bottom:12px; overflow-x:auto;">
+                        <div style="font-weight:800; font-size:0.88rem; color:#0f172a; margin-bottom:8px;">📋 Rekap Daftar Hadir Peserta</div>
+                        <table style="width:100%; border-collapse:collapse;">
+                            <thead>
+                                <tr style="background:#f8fafc; font-size:0.72rem; color:#475569;">
+                                    <th style="padding:7px 6px; text-align:left;">No</th>
+                                    <th style="padding:7px 6px; text-align:left;">Nama</th>
+                                    <th style="padding:7px 4px; text-align:center;">H</th>
+                                    <th style="padding:7px 4px; text-align:center;">I</th>
+                                    <th style="padding:7px 4px; text-align:center;">S</th>
+                                    <th style="padding:7px 4px; text-align:center;">A</th>
+                                    <th style="padding:7px 6px; text-align:right;">%</th>
+                                </tr>
+                            </thead>
+                            <tbody>${memberRows}</tbody>
+                        </table>
+                    </div>
+
+                    <div style="background:#fff; border-radius:16px; padding:14px; border:1px solid #e2e8f0;">
+                        <div style="font-weight:800; font-size:0.88rem; color:#0f172a; margin-bottom:8px;">📝 Ringkasan Catatan Kegiatan (${journals.length})</div>
+                        ${journals.length ? journals.map(j => `
+                            <div style="padding:10px 0; border-bottom:1px solid #f1f5f9;">
+                                <div style="font-size:0.74rem; font-weight:700; color:var(--primary);">${formatTanggal(j.tanggal)}</div>
+                                <div style="font-weight:700; font-size:0.85rem; color:#0f172a;">${escapeHtml(j.judul_kegiatan)}</div>
+                                ${j.catatan ? `<div style="font-size:0.78rem; color:#475569; margin-top:3px;">${escapeHtml(j.catatan)}</div>` : ''}
+                            </div>
+                        `).join('') : '<div style="font-size:0.8rem; color:#64748b; text-align:center; padding:14px;">Belum ada catatan kegiatan.</div>'}
+                    </div>
+                `;
+            }
+        },
+
+        async handleEkskurMemberAction(memberId, mode) {
+            const actionMap = {
+                approve: 'approve_member',
+                reject: 'reject_member',
+                remove: 'remove_member'
+            };
+            if (mode === 'remove' && !confirm('Keluarkan siswa ini dari daftar peserta ekskur?')) return;
+            try {
+                const res = await API.post(`api/ekskur.php?action=${actionMap[mode]}`, { member_id: memberId });
+                if (res.success) {
+                    Toast.show(res.message || 'Berhasil diperbarui.', 'success');
+                    await this.loadGuruEkskurList();
+                } else {
+                    Toast.show(res.message || 'Gagal memproses permintaan.', 'error');
+                }
+            } catch (e) {
+                Toast.show('Gagal terhubung ke server.', 'error');
+            }
+        },
+
+        openEkskurJournalModal(journalId = 0) {
+            const data = this._ekskurState.journalsData || { members: [], journals: [] };
+            const members = data.members || [];
+            const existing = journalId ? (data.journals || []).find(j => Number(j.id) === Number(journalId)) : null;
+
+            const attMap = {};
+            if (existing && Array.isArray(existing.attendances)) {
+                existing.attendances.forEach(a => { attMap[Number(a.student_id)] = a; });
+            }
+
+            const existingModal = document.getElementById('ekskurJournalModal');
+            if (existingModal) existingModal.remove();
+
+            const studentRows = members.length ? members.map((m, idx) => {
+                const prev = attMap[Number(m.student_id)] || { status: 'H', catatan_pembina: '' };
+                const st = prev.status || 'H';
+                return `
+                    <div class="ek-att-row" data-sid="${m.student_id}" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:10px; margin-bottom:8px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+                            <div>
+                                <div style="font-weight:700; font-size:0.84rem; color:#0f172a;">${idx + 1}. ${escapeHtml(m.nama)}</div>
+                                <div style="font-size:0.7rem; color:#64748b;">Kelas ${escapeHtml(m.kelas || '-')}</div>
+                            </div>
+                            <div style="display:flex; gap:4px;">
+                                ${['H', 'I', 'S', 'A'].map(code => `
+                                    <label style="cursor:pointer;">
+                                        <input type="radio" name="ek_att_${m.student_id}" value="${code}" ${st === code ? 'checked' : ''} style="display:none;" onchange="Pages._syncEkskurAttPill(this)">
+                                        <span class="ek-att-pill" data-code="${code}" style="display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:8px; font-size:0.75rem; font-weight:800; border:1.5px solid #cbd5e1; background:${st === code ? (code === 'H' ? '#10b981' : code === 'I' ? '#f59e0b' : code === 'S' ? '#0ea5e9' : '#ef4444') : '#fff'}; color:${st === code ? '#fff' : '#475569'};">${code}</span>
+                                    </label>
+                                `).join('')}
+                            </div>
+                        </div>
+                        <input type="text" class="ek-att-note" placeholder="Catatan pembina untuk siswa ini (opsional)..." value="${escapeHtml(prev.catatan_pembina || '')}" style="width:100%; border:1px solid #cbd5e1; border-radius:8px; padding:7px 10px; font-size:0.78rem; box-sizing:border-box;">
+                    </div>
+                `;
+            }).join('') : `<div style="padding:14px; text-align:center; font-size:0.8rem; color:#64748b; background:#f8fafc; border-radius:10px;">Belum ada peserta yang disetujui. Jurnal tetap dapat disimpan.</div>`;
+
+            const overlay = document.createElement('div');
+            overlay.id = 'ekskurJournalModal';
+            overlay.className = 'confirm-dialog-overlay';
+            overlay.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:9999; display:flex; align-items:flex-end; justify-content:center; padding:0;';
+            overlay.innerHTML = `
+                <div style="background:#fff; width:100%; max-width:520px; max-height:92vh; border-radius:22px 22px 0 0; display:flex; flex-direction:column; overflow:hidden;">
+                    <div style="padding:16px 18px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center;">
+                        <div style="font-weight:800; font-size:1rem; color:#0f172a;">${existing ? 'Edit Jurnal Kegiatan Ekskur' : 'Catat Jurnal Kegiatan Ekskur'}</div>
+                        <button type="button" onclick="GuruApp.closeModal('ekskurJournalModal')" style="background:#f1f5f9; border:none; width:32px; height:32px; border-radius:10px; font-size:1rem; cursor:pointer;">✕</button>
+                    </div>
+                    <div style="padding:16px 18px; overflow-y:auto; flex:1;">
+                        <div style="margin-bottom:12px;">
+                            <label style="display:block; font-size:0.78rem; font-weight:700; color:#334155; margin-bottom:4px;">Tanggal Kegiatan *</label>
+                            <input type="date" id="ekJournalDate" value="${existing ? existing.tanggal : getTanggalIni()}" style="width:100%; border:1px solid #cbd5e1; border-radius:10px; padding:10px 12px; font-size:0.88rem; box-sizing:border-box;">
+                        </div>
+                        <div style="margin-bottom:12px;">
+                            <label style="display:block; font-size:0.78rem; font-weight:700; color:#334155; margin-bottom:4px;">Judul / Materi Kegiatan *</label>
+                            <input type="text" id="ekJournalTitle" value="${escapeHtml(existing?.judul_kegiatan || '')}" placeholder="Contoh: Latihan Baris Berbaris / Uji Teknik Dasar" style="width:100%; border:1px solid #cbd5e1; border-radius:10px; padding:10px 12px; font-size:0.88rem; box-sizing:border-box;">
+                        </div>
+                        <div style="margin-bottom:14px;">
+                            <label style="display:block; font-size:0.78rem; font-weight:700; color:#334155; margin-bottom:4px;">Catatan Kegiatan &amp; Evaluasi Pembina</label>
+                            <textarea id="ekJournalNote" rows="3" placeholder="Tuliskan uraian kegiatan, capaian, atau catatan umum pembina..." style="width:100%; border:1px solid #cbd5e1; border-radius:10px; padding:10px 12px; font-size:0.85rem; box-sizing:border-box;">${escapeHtml(existing?.catatan || '')}</textarea>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                            <div style="font-weight:800; font-size:0.86rem; color:#0f172a;">Daftar Hadir &amp; Catatan Peserta (${members.length})</div>
+                            ${members.length ? `<button type="button" onclick="Pages._setAllEkskurHadir()" style="background:#dcfce7; color:#15803d; border:none; border-radius:8px; padding:4px 10px; font-size:0.72rem; font-weight:700; cursor:pointer;">Semua Hadir</button>` : ''}
+                        </div>
+                        <div id="ekJournalAttList">${studentRows}</div>
+                    </div>
+                    <div style="padding:12px 18px; border-top:1px solid #e2e8f0; display:flex; gap:10px; background:#fff;">
+                        <button type="button" onclick="GuruApp.closeModal('ekskurJournalModal')" style="flex:1; background:#f1f5f9; color:#334155; border:none; border-radius:12px; padding:12px; font-weight:700; cursor:pointer;">Batal</button>
+                        <button type="button" id="btnSaveEkskurJournal" onclick="Pages.saveEkskurJournal(${existing ? existing.id : 0})" style="flex:2; background:var(--primary); color:#fff; border:none; border-radius:12px; padding:12px; font-weight:800; cursor:pointer;">💾 Simpan Jurnal</button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(overlay);
+            overlay.addEventListener('click', (e) => {
+                if (e.target === overlay) GuruApp.closeModal('ekskurJournalModal');
+            });
+        },
+
+        _syncEkskurAttPill(radio) {
+            const row = radio.closest('.ek-att-row');
+            if (!row) return;
+            const colors = { H: '#10b981', I: '#f59e0b', S: '#0ea5e9', A: '#ef4444' };
+            row.querySelectorAll('input[type="radio"]').forEach(inp => {
+                const pill = inp.nextElementSibling;
+                if (!pill) return;
+                if (inp.checked) {
+                    pill.style.background = colors[inp.value] || '#10b981';
+                    pill.style.color = '#fff';
+                    pill.style.borderColor = colors[inp.value] || '#10b981';
+                } else {
+                    pill.style.background = '#fff';
+                    pill.style.color = '#475569';
+                    pill.style.borderColor = '#cbd5e1';
+                }
+            });
+        },
+
+        _setAllEkskurHadir() {
+            document.querySelectorAll('#ekJournalAttList .ek-att-row input[type="radio"][value="H"]').forEach(inp => {
+                inp.checked = true;
+                this._syncEkskurAttPill(inp);
+            });
+        },
+
+        async saveEkskurJournal(journalId = 0) {
+            const tanggal = ($('#ekJournalDate')?.value || '').trim();
+            const judul = ($('#ekJournalTitle')?.value || '').trim();
+            const catatan = ($('#ekJournalNote')?.value || '').trim();
+
+            if (!tanggal || !judul) {
+                Toast.show('Tanggal dan Judul kegiatan wajib diisi.', 'warning');
+                return;
+            }
+
+            const attendance = [];
+            document.querySelectorAll('#ekJournalAttList .ek-att-row').forEach(row => {
+                const sid = Number(row.dataset.sid || 0);
+                const checked = row.querySelector('input[type="radio"]:checked');
+                const noteInp = row.querySelector('.ek-att-note');
+                if (sid > 0) {
+                    attendance.push({
+                        student_id: sid,
+                        status: checked ? checked.value : 'H',
+                        catatan_pembina: (noteInp?.value || '').trim()
+                    });
+                }
+            });
+
+            const btn = $('#btnSaveEkskurJournal');
+            if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+            try {
+                const res = await API.post('api/ekskur.php?action=save_journal', {
+                    id: journalId || 0,
+                    ekskur_id: this._ekskurState.selectedId,
+                    tanggal,
+                    judul_kegiatan: judul,
+                    catatan,
+                    attendance
+                });
+                if (res.success) {
+                    Toast.show(res.message || 'Jurnal kegiatan berhasil disimpan.', 'success');
+                    GuruApp.closeModal('ekskurJournalModal');
+                    await this.loadGuruEkskurList();
+                } else {
+                    Toast.show(res.message || 'Gagal menyimpan jurnal.', 'error');
+                }
+            } catch (e) {
+                Toast.show('Gagal terhubung ke server.', 'error');
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = '💾 Simpan Jurnal'; }
+            }
+        },
+
+        async deleteEkskurJournal(journalId) {
+            if (!confirm('Hapus jurnal kegiatan dan daftar hadir pertemuan ini?')) return;
+            try {
+                const res = await API.post('api/ekskur.php?action=delete_journal', { id: journalId });
+                if (res.success) {
+                    Toast.show(res.message || 'Jurnal berhasil dihapus.', 'success');
+                    await this.loadGuruEkskurList();
+                } else {
+                    Toast.show(res.message || 'Gagal menghapus jurnal.', 'error');
+                }
+            } catch (e) {
+                Toast.show('Gagal terhubung ke server.', 'error');
+            }
+        },
+
+        downloadGuruEkskurExcel() {
+            const eid = this._ekskurState.selectedId;
+            if (!eid) return;
+            const tok = Auth.token || localStorage.getItem('guru_token') || '';
+            window.open(`api/ekskur.php?action=export&ekskur_id=${eid}&token=${encodeURIComponent(tok)}`, '_blank');
         }
     };
 

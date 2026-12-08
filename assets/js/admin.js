@@ -4519,14 +4519,16 @@ const Admin = {
         tupoksi: 'Tupoksi',
         status_guru: 'Kepegawaian (GTT/GTY/PTT/PTY)',
         ijazah: 'Pendidikan Terakhir',
-        kelas: 'Data Kelas'
+        kelas: 'Data Kelas',
+        ekskur: 'Ekskur / Pengembangan Diri'
     },
     refCategoryDescriptions: {
         jabatan: 'Pilihan jabatan yang muncul pada form Data Guru/PTK.',
         tupoksi: 'Daftar tupoksi Pendidik (Guru) & Tenaga Kependidikan (TU, IT-Support, Pustakawan, Tukang Kebun, Satpam, Tenaga Kebersihan).',
         status_guru: 'Jenis kepegawaian PTK (GTT, GTY, PTT, PTY, dll).',
         ijazah: 'Daftar pendidikan terakhir PTK (SMP, SMA, DI, DII, DIII, DIV, S1, S2).',
-        kelas: 'Kelola referensi data kelas dan tingkat.'
+        kelas: 'Kelola referensi data kelas dan tingkat.',
+        ekskur: 'Daftar nama Ekskur / Pengembangan Diri yang digunakan di E-Academic, WebApp Guru, dan WebApp Murid.'
     },
 
     renderReferensi() {

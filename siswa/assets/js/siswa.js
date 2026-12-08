@@ -300,6 +300,16 @@ const App = {
                     }
                 });
                 break;
+            case 'ekskur':
+                this.apiGet('api/ekskur.php?action=list').then(res => {
+                    if (res.success) {
+                        this.state.ekskurData = res.data || { my_ekskur: [], available: [] };
+                        contentDiv.innerHTML = this.views.ekskur(this.state.ekskurData);
+                    } else {
+                        contentDiv.innerHTML = this.views.error(res.message || 'Gagal memuat data Ekskur', () => this.loadView('ekskur'));
+                    }
+                });
+                break;
             default:
                 contentDiv.innerHTML = `
                     <div style="text-align:center; padding:50px 20px;">
@@ -417,6 +427,113 @@ const App = {
             }
             html += '</div>';
             return html;
+        },
+
+        ekskur(data) {
+            const esc = (v) => App._escHtml(v);
+            const myEkskur = Array.isArray(data.my_ekskur) ? data.my_ekskur : [];
+            const available = Array.isArray(data.available) ? data.available : [];
+
+            const myHtml = myEkskur.length ? myEkskur.map(e => {
+                const att = e.attendance_summary || { hadir: 0, izin: 0, sakit: 0, alpha: 0 };
+                const meta = [e.hari, e.jam, e.lokasi].filter(Boolean).join(' • ');
+                return `
+                    <div class="card" onclick="App.openEkskurDetail(${e.id})" style="padding: 15px 16px; margin-bottom: 10px; border-left: 4px solid #10b981; cursor: pointer; transition: transform 0.15s;">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
+                            <div>
+                                <div style="font-weight: 800; font-size: 1rem; color: #0f172a;">${esc(e.nama_ekskur)}</div>
+                                <div style="font-size: 0.8rem; color: #475569; margin-top: 2px;">👨‍🏫 Pembina: <strong>${esc(e.pembina_nama)}</strong></div>
+                                ${meta ? `<div style="font-size: 0.74rem; color: #64748b; margin-top: 2px;">📍 ${esc(meta)}</div>` : ''}
+                            </div>
+                            <span style="background: #dcfce7; color: #15803d; font-size: 0.7rem; font-weight: 800; padding: 3px 9px; border-radius: 99px; white-space: nowrap;">✓ Aktif</span>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; padding-top:8px; border-top:1px solid #f1f5f9;">
+                            <div style="display:flex; gap:6px; font-size:0.72rem; font-weight:700;">
+                                <span style="background:#dcfce7; color:#15803d; padding:2px 7px; border-radius:6px;">H: ${att.hadir}</span>
+                                <span style="background:#fef3c7; color:#b45309; padding:2px 7px; border-radius:6px;">I: ${att.izin}</span>
+                                <span style="background:#e0f2fe; color:#0369a1; padding:2px 7px; border-radius:6px;">S: ${att.sakit}</span>
+                                <span style="background:#fee2e2; color:#b91c1c; padding:2px 7px; border-radius:6px;">A: ${att.alpha}</span>
+                            </div>
+                            <span style="font-size:0.75rem; font-weight:700; color:var(--primary);">Lihat Keaktifan &rsaquo;</span>
+                        </div>
+                    </div>
+                `;
+            }).join('') : `
+                <div class="card" style="padding: 20px; text-align: center; color: #64748b; border: 1px dashed #cbd5e1; background: #f8fafc; margin-bottom: 14px;">
+                    <div style="font-size: 0.86rem; font-weight: 700; color: #334155; margin-bottom: 4px;">Belum Ada Ekskur yang Diikuti</div>
+                    <div style="font-size: 0.76rem;">Pilih ekskur di bawah lalu ajukan join. Setelah disetujui pembina, ekskur akan muncul di sini.</div>
+                </div>
+            `;
+
+            const availHtml = available.length ? available.map(e => {
+                const pct = e.kuota > 0 ? Math.min(100, Math.round((e.terpakai / e.kuota) * 100)) : 0;
+                const isFull = e.sisa <= 0;
+                const meta = [e.hari, e.jam, e.lokasi].filter(Boolean).join(' • ');
+
+                let actionBtn = '';
+                if (e.join_status === 'approved') {
+                    actionBtn = `<button type="button" onclick="App.openEkskurDetail(${e.id})" style="width:100%; background:#ecfdf5; color:#059669; border:1px solid #a7f3d0; border-radius:10px; padding:9px; font-weight:800; font-size:0.8rem; cursor:pointer;">✓ Sudah Disetujui — Lihat Keaktifan</button>`;
+                } else if (e.join_status === 'pending') {
+                    actionBtn = `
+                        <div style="display:flex; gap:8px; align-items:center;">
+                            <div style="flex:1; background:#fffbeb; color:#b45309; border:1px solid #fde68a; border-radius:10px; padding:8px 10px; font-size:0.76rem; font-weight:700; text-align:center;">⏳ Menunggu Approval Pembina</div>
+                            <button type="button" onclick="App.cancelJoinEkskur(${e.id})" style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; border-radius:10px; padding:8px 12px; font-size:0.76rem; font-weight:700; cursor:pointer;">Batal</button>
+                        </div>
+                    `;
+                } else if (isFull) {
+                    actionBtn = `<button type="button" disabled style="width:100%; background:#f1f5f9; color:#94a3b8; border:none; border-radius:10px; padding:9px; font-weight:700; font-size:0.8rem; cursor:not-allowed;">Kuota Penuh</button>`;
+                } else {
+                    const labelBtn = e.join_status === 'rejected' ? 'Ajukan Join Ulang' : '+ Ajukan Join Ekskur';
+                    actionBtn = `<button type="button" onclick="App.joinEkskur(${e.id}, '${esc(e.nama_ekskur).replace(/'/g, "\\'")}')" style="width:100%; background:var(--primary); color:#fff; border:none; border-radius:10px; padding:10px; font-weight:800; font-size:0.82rem; cursor:pointer;">${labelBtn}</button>`;
+                }
+
+                return `
+                    <div class="card" style="padding: 15px 16px; margin-bottom: 12px;">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
+                            <div>
+                                <div style="font-weight: 800; font-size: 0.98rem; color: #0f172a;">${esc(e.nama_ekskur)}</div>
+                                <div style="font-size: 0.8rem; color: #475569; margin-top: 2px;">👨‍🏫 Pembina: <strong>${esc(e.pembina_nama)}</strong></div>
+                                ${meta ? `<div style="font-size: 0.74rem; color: #64748b; margin-top: 2px;">📍 ${esc(meta)}</div>` : ''}
+                            </div>
+                            ${e.join_status === 'rejected' ? `<span style="background:#fee2e2; color:#dc2626; font-size:0.68rem; font-weight:800; padding:3px 8px; border-radius:99px;">Ditolak</span>` : ''}
+                        </div>
+                        ${e.deskripsi ? `<div style="font-size:0.78rem; color:#64748b; margin-bottom:10px; line-height:1.45;">${esc(e.deskripsi)}</div>` : ''}
+                        <div style="background:#f8fafc; border-radius:10px; padding:9px 11px; margin-bottom:10px;">
+                            <div style="display:flex; justify-content:space-between; font-size:0.76rem; margin-bottom:5px;">
+                                <span style="color:#475569;">Kuota Terpakai: <strong>${e.terpakai} / ${e.kuota}</strong></span>
+                                <span style="font-weight:800; color:${isFull ? '#dc2626' : '#059669'};">${isFull ? 'Penuh' : `Tersedia ${e.sisa}`}</span>
+                            </div>
+                            <div style="height:6px; background:#e2e8f0; border-radius:99px; overflow:hidden;">
+                                <div style="height:100%; width:${pct}%; background:${isFull ? '#ef4444' : (pct >= 80 ? '#f59e0b' : '#10b981')};"></div>
+                            </div>
+                        </div>
+                        ${actionBtn}
+                    </div>
+                `;
+            }).join('') : `
+                <div class="card" style="padding: 28px 16px; text-align: center; color: #64748b;">
+                    Belum ada ekskur yang dibuka pada tahun ajaran aktif.
+                </div>
+            `;
+
+            return `
+                <div class="page-enter">
+                    <div style="margin-bottom: 16px;">
+                        <h2 style="margin: 0 0 2px; font-size: 1.35rem;">Ekskur / Pengembangan Diri</h2>
+                        <p style="margin: 0; font-size: 0.8rem; color: var(--text-muted);">Pilih ekskur, pantau status approval, kehadiran &amp; catatan pembina</p>
+                    </div>
+
+                    <div style="margin-bottom: 18px;">
+                        <h3 style="font-size: 0.98rem; font-weight: 800; color: #0f172a; margin: 0 0 10px;">⭐ Ekskur yang Saya Ikuti (${myEkskur.length})</h3>
+                        ${myHtml}
+                    </div>
+
+                    <div>
+                        <h3 style="font-size: 0.98rem; font-weight: 800; color: #0f172a; margin: 0 0 10px;">📋 Pilih Join Ekskur (${available.length})</h3>
+                        ${availHtml}
+                    </div>
+                </div>
+            `;
         },
 
         dashboard(data) {
@@ -598,6 +715,21 @@ const App = {
                                 <div style="font-weight: 700; font-size: 0.95rem; color: var(--text-primary);">Konsultasi</div>
                                 <div style="font-size: 0.75rem; color: var(--text-muted);">Guru Wali</div>
                             </div>
+                        </button>
+                    </div>
+
+                    <div style="margin-top: 12px;">
+                        <button class="card" onclick="location.hash='#/ekskur'" style="text-align: left; padding: 15px 16px; border-radius: 18px; cursor: pointer; border: 1px solid #fde68a; background: linear-gradient(135deg, #fffbeb 0%, #ffffff 100%); display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;">
+                            <div style="display: flex; align-items: center; gap: 12px;">
+                                <div style="width: 42px; height: 42px; border-radius: 12px; background: #fef3c7; color: #d97706; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                                    <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                                </div>
+                                <div>
+                                    <div style="font-weight: 800; font-size: 0.96rem; color: #0f172a;">Ekskur / Pengembangan Diri</div>
+                                    <div style="font-size: 0.76rem; color: #64748b;">Daftar join, cek kuota, kehadiran &amp; catatan pembina</div>
+                                </div>
+                            </div>
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#94a3b8" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
                         </button>
                     </div>
 
@@ -1776,6 +1908,177 @@ const App = {
                     panel.style.display = 'none';
                 }
             }
+        });
+    },
+
+    _escHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    },
+
+    joinEkskur(ekskurId, namaEkskur) {
+        const container = document.getElementById('modalContainer');
+        if (!container) return;
+        const esc = (v) => this._escHtml(v);
+        container.innerHTML = `
+            <div id="ekskurJoinOverlay" style="position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:9999; display:flex; align-items:center; justify-content:center; padding:16px;">
+                <div style="background:#fff; width:100%; max-width:420px; border-radius:20px; padding:20px; box-shadow:0 20px 40px rgba(0,0,0,0.2);">
+                    <h3 style="margin:0 0 6px; font-size:1.05rem; color:#0f172a;">Ajukan Join Ekskur</h3>
+                    <p style="margin:0 0 12px; font-size:0.82rem; color:#64748b;">Kamu akan mendaftar ke ekskur <strong>${esc(namaEkskur)}</strong>. Pendaftaran memerlukan approval pembina agar aktif.</p>
+                    <div style="margin-bottom:14px;">
+                        <label style="display:block; font-size:0.78rem; font-weight:700; color:#334155; margin-bottom:4px;">Catatan / Alasan Bergabung (Opsional)</label>
+                        <textarea id="ekskurJoinNote" rows="2" placeholder="Contoh: Berminat mengembangkan bakat..." style="width:100%; border:1px solid #cbd5e1; border-radius:10px; padding:9px 11px; font-size:0.84rem; box-sizing:border-box;"></textarea>
+                    </div>
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" onclick="document.getElementById('modalContainer').innerHTML=''" style="flex:1; background:#f1f5f9; color:#334155; border:none; border-radius:10px; padding:10px; font-weight:700; cursor:pointer;">Batal</button>
+                        <button type="button" id="btnConfirmJoinEkskur" onclick="App.submitJoinEkskur(${ekskurId})" style="flex:1.4; background:var(--primary); color:#fff; border:none; border-radius:10px; padding:10px; font-weight:800; cursor:pointer;">Kirim Pengajuan</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    },
+
+    submitJoinEkskur(ekskurId) {
+        const noteEl = document.getElementById('ekskurJoinNote');
+        const btn = document.getElementById('btnConfirmJoinEkskur');
+        const catatan = noteEl ? noteEl.value.trim() : '';
+        if (btn) { btn.disabled = true; btn.textContent = 'Mengirim...'; }
+
+        this.apiPost('api/ekskur.php?action=join', { ekskur_id: ekskurId, catatan }).then(res => {
+            if (res.success) {
+                document.getElementById('modalContainer').innerHTML = '';
+                this.showToast(res.message || 'Pengajuan berhasil dikirim!', 'success');
+                this.loadView('ekskur');
+            } else {
+                this.showToast(res.message || 'Gagal mengajukan join.', 'error');
+                if (btn) { btn.disabled = false; btn.textContent = 'Kirim Pengajuan'; }
+            }
+        }).catch(() => {
+            this.showToast('Koneksi gagal.', 'error');
+            if (btn) { btn.disabled = false; btn.textContent = 'Kirim Pengajuan'; }
+        });
+    },
+
+    cancelJoinEkskur(ekskurId) {
+        if (!confirm('Batalkan pengajuan join ekskur ini?')) return;
+        this.apiPost('api/ekskur.php?action=cancel', { ekskur_id: ekskurId }).then(res => {
+            if (res.success) {
+                this.showToast(res.message || 'Pengajuan dibatalkan.', 'info');
+                this.loadView('ekskur');
+            } else {
+                this.showToast(res.message || 'Gagal membatalkan.', 'error');
+            }
+        });
+    },
+
+    openEkskurDetail(ekskurId) {
+        const container = document.getElementById('modalContainer');
+        if (!container) return;
+        container.innerHTML = `
+            <div id="ekskurDetailOverlay" style="position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:9999; display:flex; align-items:flex-end; justify-content:center;">
+                <div style="background:#fff; width:100%; max-width:520px; max-height:90vh; border-radius:22px 22px 0 0; display:flex; flex-direction:column; overflow:hidden;">
+                    <div style="padding:16px 18px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center;">
+                        <div style="font-weight:800; font-size:1rem; color:#0f172a;">Keaktifan &amp; Catatan Pembina</div>
+                        <button type="button" onclick="document.getElementById('modalContainer').innerHTML=''" style="background:#f1f5f9; border:none; width:32px; height:32px; border-radius:10px; font-size:1rem; cursor:pointer;">✕</button>
+                    </div>
+                    <div id="ekskurDetailBody" style="padding:18px; overflow-y:auto; flex:1;">
+                        <div class="loader-spinner"></div>
+                    </div>
+                </div>
+            </div>
+        `;
+        const overlay = document.getElementById('ekskurDetailOverlay');
+        if (overlay) {
+            overlay.addEventListener('click', (e) => {
+                if (e.target === overlay) container.innerHTML = '';
+            });
+        }
+
+        this.apiGet(`api/ekskur.php?action=detail&ekskur_id=${ekskurId}`).then(res => {
+            const body = document.getElementById('ekskurDetailBody');
+            if (!body) return;
+            if (!res.success || !res.data) {
+                body.innerHTML = `<div style="text-align:center; padding:24px; color:#ef4444;">${this._escHtml(res.message || 'Gagal memuat detail keaktifan.')}</div>`;
+                return;
+            }
+            const esc = (v) => this._escHtml(v);
+            const ek = res.data.ekskur || {};
+            const sm = res.data.summary || {};
+            const acts = Array.isArray(res.data.activities) ? res.data.activities : [];
+
+            const statusBadge = (st) => {
+                if (st === 'H') return '<span style="background:#dcfce7; color:#15803d; padding:3px 9px; border-radius:99px; font-size:0.72rem; font-weight:800;">✓ Hadir</span>';
+                if (st === 'I') return '<span style="background:#fef3c7; color:#b45309; padding:3px 9px; border-radius:99px; font-size:0.72rem; font-weight:800;">Izin</span>';
+                if (st === 'S') return '<span style="background:#e0f2fe; color:#0369a1; padding:3px 9px; border-radius:99px; font-size:0.72rem; font-weight:800;">Sakit</span>';
+                if (st === 'A') return '<span style="background:#fee2e2; color:#dc2626; padding:3px 9px; border-radius:99px; font-size:0.72rem; font-weight:800;">Alpha</span>';
+                return '<span style="background:#f1f5f9; color:#64748b; padding:3px 9px; border-radius:99px; font-size:0.72rem; font-weight:700;">Belum Dicatat</span>';
+            };
+
+            const actsHtml = acts.length ? acts.map(a => `
+                <div style="border:1px solid #e2e8f0; border-radius:14px; padding:12px 14px; margin-bottom:10px; background:#fff;">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
+                        <div>
+                            <div style="font-size:0.74rem; font-weight:700; color:var(--primary);">📅 ${esc(a.tanggal)}</div>
+                            <div style="font-weight:800; font-size:0.9rem; color:#0f172a; margin-top:2px;">${esc(a.judul_kegiatan)}</div>
+                        </div>
+                        ${statusBadge(a.status_hadir)}
+                    </div>
+                    ${a.catatan_kegiatan ? `
+                        <div style="font-size:0.8rem; color:#334155; background:#f8fafc; padding:8px 10px; border-radius:10px; margin-top:6px; white-space:pre-wrap;">
+                            <div style="font-size:0.7rem; font-weight:700; color:#64748b; margin-bottom:2px;">Catatan Kegiatan:</div>
+                            ${esc(a.catatan_kegiatan)}
+                        </div>
+                    ` : ''}
+                    ${a.catatan_pembina ? `
+                        <div style="font-size:0.8rem; color:#1e3a8a; background:#eff6ff; border:1px solid #bfdbfe; padding:8px 10px; border-radius:10px; margin-top:6px; white-space:pre-wrap;">
+                            <div style="font-size:0.7rem; font-weight:800; color:#1d4ed8; margin-bottom:2px;">💬 Catatan Pembina untuk Kamu:</div>
+                            ${esc(a.catatan_pembina)}
+                        </div>
+                    ` : ''}
+                </div>
+            `).join('') : `
+                <div style="text-align:center; padding:26px 16px; color:#64748b; background:#f8fafc; border-radius:14px; border:1px dashed #cbd5e1;">
+                    Belum ada kegiatan / kehadiran yang dicatat pembina untuk ekskur ini.
+                </div>
+            `;
+
+            body.innerHTML = `
+                <div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%); color:#fff; border-radius:16px; padding:15px 16px; margin-bottom:14px;">
+                    <div style="font-weight:800; font-size:1.05rem;">${esc(ek.nama_ekskur)}</div>
+                    <div style="font-size:0.8rem; opacity:0.9; margin-top:3px;">👨‍🏫 Pembina: <strong>${esc(ek.pembina_nama)}</strong></div>
+                    ${[ek.hari, ek.jam, ek.lokasi].filter(Boolean).length ? `<div style="font-size:0.74rem; opacity:0.8; margin-top:3px;">📍 ${esc([ek.hari, ek.jam, ek.lokasi].filter(Boolean).join(' • '))}</div>` : ''}
+                </div>
+
+                <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:14px; text-align:center;">
+                    <div style="background:#dcfce7; border-radius:12px; padding:10px 4px;">
+                        <div style="font-size:1.25rem; font-weight:800; color:#15803d;">${sm.hadir || 0}</div>
+                        <div style="font-size:0.7rem; font-weight:700; color:#166534;">Hadir</div>
+                    </div>
+                    <div style="background:#fef3c7; border-radius:12px; padding:10px 4px;">
+                        <div style="font-size:1.25rem; font-weight:800; color:#b45309;">${sm.izin || 0}</div>
+                        <div style="font-size:0.7rem; font-weight:700; color:#92400e;">Izin</div>
+                    </div>
+                    <div style="background:#e0f2fe; border-radius:12px; padding:10px 4px;">
+                        <div style="font-size:1.25rem; font-weight:800; color:#0369a1;">${sm.sakit || 0}</div>
+                        <div style="font-size:0.7rem; font-weight:700; color:#075985;">Sakit</div>
+                    </div>
+                    <div style="background:#fee2e2; border-radius:12px; padding:10px 4px;">
+                        <div style="font-size:1.25rem; font-weight:800; color:#dc2626;">${sm.alpha || 0}</div>
+                        <div style="font-size:0.7rem; font-weight:700; color:#991b1b;">Alpha</div>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                    <div style="font-weight:800; font-size:0.9rem; color:#0f172a;">Riwayat Kehadiran &amp; Catatan (${sm.total_kegiatan || 0})</div>
+                    <span style="font-size:0.76rem; font-weight:800; color:#059669;">Keaktifan ${sm.persentase || 0}%</span>
+                </div>
+                ${actsHtml}
+            `;
         });
     },
 
