@@ -2919,15 +2919,17 @@ const Exam = {
     // AKSES MODUL (MANAJEMEN PENGGUNA)
     // ==========================================
     renderAksesModul($c) {
+        this._aksesContainer = ($c && $c.length) ? $c : (this._aksesContainer && this._aksesContainer.length ? this._aksesContainer : $('#mainContent'));
+        const $target = this._aksesContainer;
         this.api('akses.php?action=list').then(r => {
             if (!r.success) {
-                $c.html(`
+                $target.html(`
                     <div class="ex-card">
                         <div class="ex-card-body" style="text-align:center;padding:40px;">
                             <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="#ef4444" stroke-width="1.5" style="margin-bottom:12px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
                             <h4 style="margin-bottom:8px;color:#991b1b;">Akses Gagal Dimuat</h4>
                             <p style="font-size:13px;color:#64748b;max-width:500px;margin:0 auto 16px;">${this.esc(r.message || 'Gagal memuat akses modul.')}</p>
-                            <button class="btn btn-primary btn-sm" onclick="Exam.renderAksesModul($('#mainContent'))">Coba Lagi</button>
+                            <button class="btn btn-primary btn-sm" onclick="Exam.renderAksesModul()">Coba Lagi</button>
                         </div>
                     </div>
                 `);
@@ -2941,7 +2943,7 @@ const Exam = {
             const totalGuru = accesses.filter(a => a.exam_role === 'guru' && parseInt(a.access_status) === 1).length;
             const totalProktor = accesses.filter(a => a.exam_role === 'proktor' && parseInt(a.access_status) === 1).length;
 
-            $c.html(`
+            $target.html(`
                 <div class="ex-card ex-slide-up" style="margin-bottom:24px;">
                     <div class="ex-card-header" style="flex-wrap:wrap; gap:16px;">
                         <div>
@@ -3012,13 +3014,13 @@ const Exam = {
             });
         }).catch(err => {
             const msg = (err.responseJSON && err.responseJSON.message) ? err.responseJSON.message : (err.responseText || 'Terjadi kesalahan saat memuat data akses modul.');
-            $c.html(`
+            $target.html(`
                 <div class="ex-card">
                     <div class="ex-card-body" style="text-align:center;padding:40px;">
                         <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="#ef4444" stroke-width="1.5" style="margin-bottom:12px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
                         <h4 style="margin-bottom:8px;color:#991b1b;">Terjadi Kesalahan Akses Modul</h4>
                         <p style="font-size:13px;color:#64748b;max-width:500px;margin:0 auto 16px;">${this.esc(msg)}</p>
-                        <button class="btn btn-primary btn-sm" onclick="Exam.renderAksesModul($('#mainContent'))">Coba Lagi</button>
+                        <button class="btn btn-primary btn-sm" onclick="Exam.renderAksesModul()">Coba Lagi</button>
                     </div>
                 </div>
             `);
@@ -3066,12 +3068,12 @@ const Exam = {
                     <td>${statusBadge}</td>
                     <td>
                         <div class="ex-actions">
-                            <button class="ex-action-btn" title="Edit Akses" onclick="Exam.openAccessForm(${a.user_id})">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                            <button type="button" class="ex-btn-icon" title="Edit Akses" onclick="Exam.openAccessForm(${a.user_id})">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                             </button>
                             ${!isSuperadmin ? `
-                            <button class="ex-action-btn danger" title="Cabut Akses" onclick="Exam.deleteAccess(${a.user_id}, '${this.esc(a.nama_lengkap)}')">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                            <button type="button" class="ex-btn-icon danger" title="Cabut Akses" onclick="Exam.deleteAccess(${a.user_id})" style="background:#fef2f2;color:#dc2626;">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                             </button>` : ''}
                         </div>
                     </td>
@@ -3269,7 +3271,7 @@ const Exam = {
                     EModal.close(loader);
                     if (res.success) {
                         EModal.toast({ type: 'success', title: res.message || 'Akses berhasil disimpan' });
-                        this.renderAksesModul($('#mainContent'));
+                        this.renderAksesModul();
                     } else {
                         EModal.alert('Gagal', res.message);
                     }
@@ -3282,9 +3284,13 @@ const Exam = {
     },
 
     deleteAccess(userId, userName) {
+        if (!userName && this.state.accessData && Array.isArray(this.state.accessData.accesses)) {
+            const found = this.state.accessData.accesses.find(a => parseInt(a.user_id) === parseInt(userId));
+            userName = found ? found.nama_lengkap : `User #${userId}`;
+        }
         EModal.confirm({
             title: 'Cabut Akses Modul',
-            message: `Apakah Anda yakin ingin mencabut hak akses E-Examination untuk <strong>${this.esc(userName)}</strong>?`,
+            message: `Apakah Anda yakin ingin mencabut hak akses E-Examination untuk <strong>${this.esc(userName || '')}</strong>?`,
             type: 'danger',
             confirmText: 'Ya, Cabut Akses',
             onConfirm: () => {
@@ -3296,7 +3302,7 @@ const Exam = {
                     EModal.close(loader);
                     if (res.success) {
                         EModal.toast({ type: 'success', title: 'Akses berhasil dicabut' });
-                        this.renderAksesModul($('#mainContent'));
+                        this.renderAksesModul();
                     } else {
                         EModal.alert('Gagal', res.message);
                     }
