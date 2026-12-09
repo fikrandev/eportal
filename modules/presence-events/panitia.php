@@ -58,6 +58,16 @@ $school_icon = get_setting('icon_sekolah', '');
         .circle-icon.ok { background: #16a34a; }
         .circle-icon.err { background: #dc2626; }
         .toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 10px 18px; border-radius: 99px; font-size: 0.82rem; font-weight: 700; z-index: 1200; box-shadow: 0 10px 25px rgba(0,0,0,0.25); }
+        .cam-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+        .cam-reader { width: 100%; min-height: 260px; background: #0f172a; border-radius: 14px; overflow: hidden; position: relative; }
+        .cam-reader #qr-shaded-region { display: none !important; }
+        .cam-reader video { width: 100% !important; height: 100% !important; object-fit: cover !important; display: block; }
+        .cam-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+        .cam-card.is-fullscreen { position: fixed; inset: 0; z-index: 900; width: 100vw; height: 100vh; height: 100dvh; margin: 0; padding: 0; border: none; border-radius: 0; background: #000; display: flex; flex-direction: column; }
+        .cam-card.is-fullscreen .cam-card-head { position: absolute; top: 0; left: 0; right: 0; z-index: 20; margin: 0; padding: 14px 16px; background: linear-gradient(180deg, rgba(15,23,42,0.82) 0%, rgba(15,23,42,0) 100%); color: #fff; }
+        .cam-card.is-fullscreen .cam-reader { flex: 1; width: 100%; height: 100%; min-height: 0; border-radius: 0; background: #000; }
+        .cam-card.is-fullscreen .cam-actions { position: absolute; bottom: 0; left: 0; right: 0; z-index: 20; margin: 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(0deg, rgba(15,23,42,0.86) 0%, rgba(15,23,42,0) 100%); justify-content: center; }
+        .cam-card.is-fullscreen .btn-ghost { background: rgba(255,255,255,0.18); color: #fff; }
     </style>
 </head>
 <body>
@@ -103,12 +113,16 @@ $school_icon = get_setting('icon_sekolah', '');
 
             <!-- TAB SCAN -->
             <div id="tabScan">
-                <div class="card">
-                    <div style="font-weight:800;font-size:0.95rem;margin-bottom:8px;">📷 Pemindaian Kamera HP</div>
-                    <div id="qrReader" style="width:100%;min-height:260px;background:#0f172a;border-radius:14px;overflow:hidden;"></div>
-                    <div style="display:flex;gap:8px;margin-top:10px;">
+                <div id="panitiaCamCard" class="card cam-card">
+                    <div class="cam-card-head">
+                        <div style="font-weight:800;font-size:0.95rem;">📷 Pemindaian Kamera HP</div>
+                        <button type="button" id="btnCamFsTop" class="btn btn-ghost" style="padding:7px 12px;font-size:0.78rem;" onclick="PanitiaApp.toggleCameraFullscreen()">⛶ Fullscreen</button>
+                    </div>
+                    <div id="qrReader" class="cam-reader"></div>
+                    <div class="cam-actions">
                         <button type="button" class="btn btn-primary" style="flex:1;" onclick="PanitiaApp.startCamera()">▶ Nyalakan Kamera</button>
                         <button type="button" class="btn btn-ghost" onclick="PanitiaApp.stopCamera()">⏹ Stop</button>
+                        <button type="button" id="btnCamFs" class="btn btn-dark" onclick="PanitiaApp.toggleCameraFullscreen()">⛶ Fullscreen</button>
                     </div>
                 </div>
 
@@ -145,6 +159,7 @@ $school_icon = get_setting('icon_sekolah', '');
             events: [],
             tab: 'scan',
             qrScanner: null,
+            camFullscreen: false,
             scanLocked: false,
             liveTimer: null,
 
@@ -254,6 +269,7 @@ $school_icon = get_setting('icon_sekolah', '');
 
                 if (this.liveTimer) { clearInterval(this.liveTimer); this.liveTimer = null; }
                 if (tab === 'rekap') {
+                    this.exitCameraFullscreen();
                     this.stopCamera();
                     this.loadRekap();
                     this.liveTimer = setInterval(() => this.loadRekap(), 2500);
@@ -273,11 +289,18 @@ $school_icon = get_setting('icon_sekolah', '');
                 }
                 await this.stopCamera();
                 try {
-                    const qr = new Html5Qrcode('qrReader');
+                    const qrOpts = {
+                        verbose: false,
+                        experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+                    };
+                    if (typeof Html5QrcodeSupportedFormats !== 'undefined') {
+                        qrOpts.formatsToSupport = [Html5QrcodeSupportedFormats.QR_CODE];
+                    }
+                    const qr = new Html5Qrcode('qrReader', qrOpts);
                     this.qrScanner = qr;
                     await qr.start(
                         { facingMode: 'environment' },
-                        { fps: 10, qrbox: { width: 230, height: 230 } },
+                        { fps: 15, disableFlip: false },
                         (decodedText) => {
                             if (this.scanLocked) return;
                             this.scanLocked = true;
@@ -291,8 +314,58 @@ $school_icon = get_setting('icon_sekolah', '');
 
             async stopCamera() {
                 if (this.qrScanner) {
-                    try { await this.qrScanner.stop(); } catch (e) {}
+                    const inst = this.qrScanner;
                     this.qrScanner = null;
+                    try { await inst.stop(); } catch (e) {}
+                    try { inst.clear(); } catch (e) {}
+                }
+            },
+
+            _syncFsButtons(isFs) {
+                const label = isFs ? '✕ Keluar Fullscreen' : '⛶ Fullscreen';
+                const b1 = document.getElementById('btnCamFs');
+                const b2 = document.getElementById('btnCamFsTop');
+                if (b1) b1.textContent = label;
+                if (b2) b2.textContent = label;
+            },
+
+            toggleCameraFullscreen() {
+                if (this.camFullscreen) {
+                    this.exitCameraFullscreen();
+                    return;
+                }
+                const card = document.getElementById('panitiaCamCard');
+                if (!card) return;
+                this.camFullscreen = true;
+                card.classList.add('is-fullscreen');
+                document.body.style.overflow = 'hidden';
+                this._syncFsButtons(true);
+
+                const docEl = document.documentElement;
+                if (!document.fullscreenElement) {
+                    if (docEl.requestFullscreen) {
+                        docEl.requestFullscreen().catch(() => {});
+                    } else if (docEl.webkitRequestFullscreen) {
+                        try { docEl.webkitRequestFullscreen(); } catch (e) {}
+                    }
+                }
+                if (!this.qrScanner) {
+                    this.startCamera();
+                }
+            },
+
+            exitCameraFullscreen(fromNativeExit = false) {
+                const card = document.getElementById('panitiaCamCard');
+                if (card) card.classList.remove('is-fullscreen');
+                this.camFullscreen = false;
+                document.body.style.overflow = '';
+                this._syncFsButtons(false);
+                if (!fromNativeExit && document.fullscreenElement) {
+                    if (document.exitFullscreen) {
+                        document.exitFullscreen().catch(() => {});
+                    } else if (document.webkitExitFullscreen) {
+                        try { document.webkitExitFullscreen(); } catch (e) {}
+                    }
                 }
             },
 
@@ -458,6 +531,16 @@ $school_icon = get_setting('icon_sekolah', '');
             }
         };
 
+        document.addEventListener('fullscreenchange', () => {
+            if (!document.fullscreenElement && PanitiaApp.camFullscreen) {
+                PanitiaApp.exitCameraFullscreen(true);
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && PanitiaApp.camFullscreen) {
+                PanitiaApp.exitCameraFullscreen();
+            }
+        });
         document.addEventListener('DOMContentLoaded', () => PanitiaApp.init());
     </script>
 </body>

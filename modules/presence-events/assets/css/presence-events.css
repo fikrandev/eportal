@@ -366,3 +366,100 @@
 .pe-live-unit-table td.hadir-num {
     color: #16a34a;
 }
+
+/* ==================== QR SCANNER FULL-FRAME & FULLSCREEN ==================== */
+.pe-cam-card {
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 16px;
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+}
+
+.pe-cam-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.pe-cam-reader {
+    width: 100%;
+    min-height: 260px;
+    background: #0f172a;
+    border-radius: 12px;
+    overflow: hidden;
+    position: relative;
+}
+
+.pe-cam-reader #qr-shaded-region {
+    display: none !important;
+}
+
+.pe-cam-reader video {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+    display: block;
+}
+
+.pe-cam-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.pe-cam-card.is-fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 9000;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    background: #000000;
+}
+
+.pe-cam-card.is-fullscreen .pe-cam-head {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 20;
+    margin: 0;
+    padding: 14px 18px;
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.82) 0%, rgba(15, 23, 42, 0) 100%);
+    color: #ffffff;
+}
+
+.pe-cam-card.is-fullscreen .pe-cam-reader {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    border-radius: 0;
+    background: #000000;
+}
+
+.pe-cam-card.is-fullscreen .pe-cam-actions {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 20;
+    margin: 0;
+    padding: 16px 18px calc(16px + env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(0deg, rgba(15, 23, 42, 0.86) 0%, rgba(15, 23, 42, 0) 100%);
+    justify-content: center;
+}
+
+.pe-cam-card.is-fullscreen .btn-ghost {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.25);
+}

@@ -148,6 +148,7 @@ const PresenceEvents = {
             try { this.state.html5Qr.stop().catch(() => {}); } catch (e) {}
             this.state.html5Qr = null;
         }
+        this.exitAdminCameraFullscreen();
     },
 
     navigate(route, updateHash = true) {
@@ -1269,12 +1270,16 @@ const PresenceEvents = {
                 </div>
                 <div class="pe-card-body">
                     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;">
-                        <div style="border:1px solid #e2e8f0;border-radius:14px;padding:16px;">
-                            <div style="font-weight:800;margin-bottom:8px;">📷 Kamera QR Scanner</div>
-                            <div id="adminQrReader" style="width:100%;min-height:240px;background:#0f172a;border-radius:12px;overflow:hidden;"></div>
-                            <div style="display:flex;gap:8px;margin-top:10px;">
+                        <div id="adminCamCard" class="pe-cam-card">
+                            <div class="pe-cam-head">
+                                <div style="font-weight:800;">📷 Kamera QR Scanner</div>
+                                <button type="button" id="btnAdminCamFsTop" class="btn btn-sm btn-ghost" onclick="PresenceEvents.toggleAdminCameraFullscreen()" title="Mode Layar Penuh">⛶ Fullscreen</button>
+                            </div>
+                            <div id="adminQrReader" class="pe-cam-reader"></div>
+                            <div class="pe-cam-actions">
                                 <button type="button" class="btn btn-sm btn-primary" onclick="PresenceEvents.startAdminCamera()">▶ Mulai Kamera</button>
                                 <button type="button" class="btn btn-sm btn-ghost" onclick="PresenceEvents.stopAdminCamera()">⏹ Stop Kamera</button>
+                                <button type="button" id="btnAdminCamFs" class="btn btn-sm btn-ghost" onclick="PresenceEvents.toggleAdminCameraFullscreen()">⛶ Fullscreen</button>
                             </div>
                         </div>
                         <div style="border:1px solid #e2e8f0;border-radius:14px;padding:16px;">
@@ -1301,13 +1306,20 @@ const PresenceEvents = {
             this.toast('Library kamera scanner tidak tersedia. Gunakan scanner USB/input manual.', 'warning');
             return;
         }
-        this.stopAdminCamera();
+        await this.stopAdminCamera();
         try {
-            const qr = new Html5Qrcode('adminQrReader');
+            const qrOpts = {
+                verbose: false,
+                experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+            };
+            if (typeof Html5QrcodeSupportedFormats !== 'undefined') {
+                qrOpts.formatsToSupport = [Html5QrcodeSupportedFormats.QR_CODE];
+            }
+            const qr = new Html5Qrcode('adminQrReader', qrOpts);
             this.state.html5Qr = qr;
             await qr.start(
                 { facingMode: 'environment' },
-                { fps: 10, qrbox: { width: 220, height: 220 } },
+                { fps: 15, disableFlip: false },
                 (decoded) => {
                     if (this.state.lastScanLock) return;
                     this.state.lastScanLock = true;
@@ -1319,10 +1331,73 @@ const PresenceEvents = {
         }
     },
 
-    stopAdminCamera() {
+    async stopAdminCamera() {
         if (this.state.html5Qr) {
-            try { this.state.html5Qr.stop().catch(() => {}); } catch (e) {}
+            const inst = this.state.html5Qr;
             this.state.html5Qr = null;
+            try { await inst.stop(); } catch (e) {}
+            try { inst.clear(); } catch (e) {}
+        }
+    },
+
+    _bindAdminFsListeners() {
+        if (this._adminFsBound) return;
+        this._adminFsBound = true;
+        document.addEventListener('fullscreenchange', () => {
+            if (!document.fullscreenElement && this.state.camFullscreen) {
+                this.exitAdminCameraFullscreen(true);
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && this.state.camFullscreen) {
+                this.exitAdminCameraFullscreen();
+            }
+        });
+    },
+
+    _syncAdminFsButtons(isFs) {
+        const label = isFs ? '✕ Keluar Fullscreen' : '⛶ Fullscreen';
+        $('#btnAdminCamFs, #btnAdminCamFsTop').text(label);
+    },
+
+    toggleAdminCameraFullscreen() {
+        this._bindAdminFsListeners();
+        if (this.state.camFullscreen) {
+            this.exitAdminCameraFullscreen();
+            return;
+        }
+        const card = document.getElementById('adminCamCard');
+        if (!card) return;
+        this.state.camFullscreen = true;
+        card.classList.add('is-fullscreen');
+        document.body.style.overflow = 'hidden';
+        this._syncAdminFsButtons(true);
+
+        const docEl = document.documentElement;
+        if (!document.fullscreenElement) {
+            if (docEl.requestFullscreen) {
+                docEl.requestFullscreen().catch(() => {});
+            } else if (docEl.webkitRequestFullscreen) {
+                try { docEl.webkitRequestFullscreen(); } catch (e) {}
+            }
+        }
+        if (!this.state.html5Qr) {
+            this.startAdminCamera();
+        }
+    },
+
+    exitAdminCameraFullscreen(fromNativeExit = false) {
+        const card = document.getElementById('adminCamCard');
+        if (card) card.classList.remove('is-fullscreen');
+        this.state.camFullscreen = false;
+        document.body.style.overflow = '';
+        this._syncAdminFsButtons(false);
+        if (!fromNativeExit && document.fullscreenElement) {
+            if (document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+            } else if (document.webkitExitFullscreen) {
+                try { document.webkitExitFullscreen(); } catch (e) {}
+            }
         }
     },
 
