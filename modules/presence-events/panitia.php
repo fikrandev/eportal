@@ -325,6 +325,11 @@ $school_icon = get_setting('icon_sekolah', '');
             },
 
             showConfirmModal(inv) {
+                const maxScans = Number(inv.max_scans || 1);
+                const nextNo = Number(inv.next_scan_no || 1);
+                const scanBadge = maxScans > 1
+                    ? `<div style="display:inline-block;margin-top:8px;padding:4px 12px;border-radius:99px;background:#eef2ff;color:#4338ca;font-size:0.8rem;font-weight:800;border:1px solid #c7d2fe;">Scan ke-${nextNo} dari ${maxScans} Orang${nextNo === maxScans ? ' (Scan Terakhir)' : ''}</div>`
+                    : '';
                 document.getElementById('modalRoot').innerHTML = `
                     <div class="modal-bg">
                         <div class="modal-card">
@@ -336,6 +341,7 @@ $school_icon = get_setting('icon_sekolah', '');
                             <div style="font-size:0.86rem;color:#334155;margin-top:2px;">${this.esc(inv.jabatan || '')}</div>
                             <div style="font-size:0.86rem;color:#334155;">${this.esc(inv.asal_unit || '')}</div>
                             <div style="font-size:0.9rem;font-weight:800;color:#4F46E5;margin-top:6px;">Berlaku ${this.esc(inv.berlaku_untuk || '1 Undangan')}</div>
+                            ${scanBadge}
                             <div style="display:flex;gap:10px;justify-content:center;margin-top:20px;">
                                 <button id="btnOkConfirm" type="button" class="btn btn-success" style="min-width:115px;" onclick="PanitiaApp.confirmPresence(${inv.invitation_id})">[OK]</button>
                                 <button type="button" class="btn btn-ghost" style="min-width:115px;" onclick="PanitiaApp.closeModal()">[BATAL]</button>
@@ -346,18 +352,23 @@ $school_icon = get_setting('icon_sekolah', '');
             },
 
             showAlreadyAttendedModal(inv) {
+                const maxScans = Number(inv.max_scans || 1);
+                const scanCnt = Number(inv.scan_count || 1);
+                const headline = maxScans > 1
+                    ? `KUOTA PRESENSI QR SUDAH PENUH (${scanCnt}/${maxScans} Orang)`
+                    : 'MAAF ANDA TELAH MELAKUKAN PRESENSI KEHADIRAN';
                 document.getElementById('modalRoot').innerHTML = `
                     <div class="modal-bg">
                         <div class="modal-card">
                             <div class="circle-icon err">✕</div>
-                            <div style="font-weight:900;font-size:1.05rem;color:#dc2626;margin-bottom:12px;">MAAF ANDA TELAH MELAKUKAN PRESENSI KEHADIRAN</div>
+                            <div style="font-weight:900;font-size:1.05rem;color:#dc2626;margin-bottom:12px;">${headline}</div>
                             <div style="font-weight:800;font-size:0.96rem;">${this.esc(inv.nama_acara)}</div>
                             <div style="font-size:0.82rem;font-weight:700;color:#334155;">${this.esc(inv.penyelenggara)}</div>
                             <div style="font-size:0.8rem;color:#475569;margin-bottom:14px;">${this.esc(inv.tempat)}${inv.tanggal ? ', ' + this.esc(inv.tanggal) : ''}</div>
                             <div style="font-weight:900;font-size:1.08rem;color:#0f172a;">${this.esc(inv.nama)}</div>
                             <div style="font-size:0.84rem;color:#334155;">${this.esc(inv.jabatan || '')}</div>
                             <div style="font-size:0.84rem;color:#334155;">${this.esc(inv.asal_unit || '')}</div>
-                            ${inv.attended_time ? `<div style="margin-top:8px;font-size:0.78rem;color:#dc2626;font-weight:700;">Presensi tercatat pukul ${this.esc(inv.attended_time)}</div>` : ''}
+                            ${inv.attended_time ? `<div style="margin-top:8px;font-size:0.78rem;color:#dc2626;font-weight:700;">Scan terakhir pukul ${this.esc(inv.attended_time)}</div>` : ''}
                             <div style="margin-top:20px;">
                                 <button type="button" class="btn btn-dark" style="min-width:130px;" onclick="PanitiaApp.closeModal()">[OK]</button>
                             </div>
@@ -372,7 +383,7 @@ $school_icon = get_setting('icon_sekolah', '');
                 try {
                     const res = await this.api('scan.php?action=confirm', 'POST', { invitation_id: invId });
                     if (res.success && res.data?.scan_status === 'confirmed') {
-                        this.toast('✓ Presensi berhasil dicatat!', '#16a34a');
+                        this.toast('✓ ' + (res.message || 'Presensi berhasil dicatat!'), '#16a34a');
                         this.closeModal();
                     } else if (res.data?.scan_status === 'already_attended') {
                         this.showAlreadyAttendedModal(res.data.invitation);

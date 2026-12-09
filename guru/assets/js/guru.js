@@ -4318,8 +4318,8 @@
                             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
                         </button>
                         <div>
-                            <h2 style="margin:0; font-size:1.15rem; font-weight:800; color:var(--text-primary);">Ekskur / Pengembangan Diri</h2>
-                            <div style="font-size:0.75rem; color:var(--text-secondary);">Approval join murid, jurnal kegiatan, daftar hadir &amp; rekap</div>
+                            <h2 style="margin:0; font-size:1.15rem; font-weight:800; color:var(--text-primary);">Ekskur</h2>
+                            <div style="font-size:0.75rem; color:var(--text-secondary);">Pengembangan Diri dan Kemampuan</div>
                         </div>
                     </div>
                     <div id="guruEkskurContainer">
@@ -4498,19 +4498,29 @@
                 const journals = res.data.journals || [];
                 const members = res.data.members || [];
 
-                const listHtml = journals.length ? journals.map(j => `
+                const listHtml = journals.length ? journals.map(j => {
+                    const cleanFoto = j.foto_path ? String(j.foto_path).replace(/^\/+/, '') : '';
+                    return `
                     <div style="background:#fff; border-radius:16px; padding:14px; border:1px solid #e2e8f0; margin-bottom:10px;">
                         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
                             <div>
                                 <div style="font-size:0.74rem; font-weight:700; color:var(--primary);">📅 ${formatTanggal(j.tanggal)}</div>
                                 <div style="font-weight:800; font-size:0.95rem; color:#0f172a; margin-top:2px;">${escapeHtml(j.judul_kegiatan)}</div>
                             </div>
-                            <div style="display:flex; gap:6px; flex-shrink:0;">
+                            <div style="display:flex; gap:6px; flex-shrink:0; flex-wrap:wrap; justify-content:flex-end;">
+                                <button type="button" onclick="Pages.printEkskurJournal(${j.id})" style="background:#f0fdf4; color:#15803d; border:none; border-radius:8px; padding:5px 9px; font-size:0.72rem; font-weight:700; cursor:pointer;">🖨️ Cetak</button>
                                 <button type="button" onclick="Pages.openEkskurJournalModal(${j.id})" style="background:#eff6ff; color:#2563eb; border:none; border-radius:8px; padding:5px 9px; font-size:0.72rem; font-weight:700; cursor:pointer;">Edit</button>
                                 <button type="button" onclick="Pages.deleteEkskurJournal(${j.id})" style="background:#fef2f2; color:#dc2626; border:none; border-radius:8px; padding:5px 9px; font-size:0.72rem; font-weight:700; cursor:pointer;">Hapus</button>
                             </div>
                         </div>
                         ${j.catatan ? `<div style="font-size:0.82rem; color:#334155; background:#f8fafc; padding:8px 10px; border-radius:10px; margin-bottom:8px; white-space:pre-wrap;">${escapeHtml(j.catatan)}</div>` : ''}
+                        ${cleanFoto ? `
+                        <div style="margin-bottom:8px;">
+                            <a href="../${escapeHtml(cleanFoto)}" target="_blank" rel="noopener">
+                                <img src="../${escapeHtml(cleanFoto)}" alt="Foto Kegiatan" style="width:100%; max-height:210px; object-fit:cover; border-radius:12px; border:1px solid #e2e8f0; display:block;">
+                            </a>
+                        </div>
+                        ` : ''}
                         <div style="display:flex; gap:6px; flex-wrap:wrap; font-size:0.72rem; font-weight:700;">
                             <span style="background:#dcfce7; color:#15803d; padding:3px 8px; border-radius:8px;">Hadir: ${j.hadir}</span>
                             <span style="background:#fef3c7; color:#b45309; padding:3px 8px; border-radius:8px;">Izin: ${j.izin}</span>
@@ -4518,7 +4528,8 @@
                             <span style="background:#fee2e2; color:#b91c1c; padding:3px 8px; border-radius:8px;">Alpha: ${j.alpha}</span>
                         </div>
                     </div>
-                `).join('') : `
+                `;
+                }).join('') : `
                     <div style="background:#fff; border-radius:16px; padding:26px 16px; text-align:center; color:#64748b; border:1px dashed #cbd5e1;">
                         Belum ada jurnal kegiatan ekskur. Klik tombol di atas untuk mencatat daftar hadir &amp; catatan kegiatan.
                     </div>
@@ -4573,9 +4584,14 @@
                                 <div style="font-size:0.7rem; color:#64748b; font-weight:600;">Rata Hadir</div>
                             </div>
                         </div>
-                        <button type="button" onclick="Pages.downloadGuruEkskurExcel()" style="width:100%; background:#10b981; color:#fff; border:none; border-radius:12px; padding:11px; font-weight:800; font-size:0.84rem; cursor:pointer;">
-                            📥 Download Rekap Excel (.xls)
-                        </button>
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                            <button type="button" onclick="Pages.printGuruEkskurRekap()" style="width:100%; background:#2563eb; color:#fff; border:none; border-radius:12px; padding:11px; font-weight:800; font-size:0.82rem; cursor:pointer;">
+                                🖨️ Cetak Rekap + Foto
+                            </button>
+                            <button type="button" onclick="Pages.downloadGuruEkskurExcel()" style="width:100%; background:#10b981; color:#fff; border:none; border-radius:12px; padding:11px; font-weight:800; font-size:0.82rem; cursor:pointer;">
+                                📥 Download Excel
+                            </button>
+                        </div>
                     </div>
 
                     <div style="background:#fff; border-radius:16px; padding:14px; border:1px solid #e2e8f0; margin-bottom:12px; overflow-x:auto;">
@@ -4598,13 +4614,20 @@
 
                     <div style="background:#fff; border-radius:16px; padding:14px; border:1px solid #e2e8f0;">
                         <div style="font-weight:800; font-size:0.88rem; color:#0f172a; margin-bottom:8px;">📝 Ringkasan Catatan Kegiatan (${journals.length})</div>
-                        ${journals.length ? journals.map(j => `
+                        ${journals.length ? journals.map(j => {
+                            const cleanFoto = j.foto_path ? String(j.foto_path).replace(/^\/+/, '') : '';
+                            return `
                             <div style="padding:10px 0; border-bottom:1px solid #f1f5f9;">
-                                <div style="font-size:0.74rem; font-weight:700; color:var(--primary);">${formatTanggal(j.tanggal)}</div>
+                                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                                    <div style="font-size:0.74rem; font-weight:700; color:var(--primary);">${formatTanggal(j.tanggal)}</div>
+                                    <button type="button" onclick="Pages.printEkskurJournal(${j.id})" style="background:#f0fdf4; color:#15803d; border:none; border-radius:8px; padding:3px 8px; font-size:0.7rem; font-weight:700; cursor:pointer;">🖨️ Cetak</button>
+                                </div>
                                 <div style="font-weight:700; font-size:0.85rem; color:#0f172a;">${escapeHtml(j.judul_kegiatan)}</div>
-                                ${j.catatan ? `<div style="font-size:0.78rem; color:#475569; margin-top:3px;">${escapeHtml(j.catatan)}</div>` : ''}
+                                ${j.catatan ? `<div style="font-size:0.78rem; color:#475569; margin-top:3px; white-space:pre-wrap;">${escapeHtml(j.catatan)}</div>` : ''}
+                                ${cleanFoto ? `<div style="margin-top:8px;"><a href="../${escapeHtml(cleanFoto)}" target="_blank" rel="noopener"><img src="../${escapeHtml(cleanFoto)}" alt="Foto Kegiatan" style="width:100%; max-height:180px; object-fit:cover; border-radius:10px; border:1px solid #e2e8f0; display:block;"></a></div>` : ''}
                             </div>
-                        `).join('') : '<div style="font-size:0.8rem; color:#64748b; text-align:center; padding:14px;">Belum ada catatan kegiatan.</div>'}
+                        `;
+                        }).join('') : '<div style="font-size:0.8rem; color:#64748b; text-align:center; padding:14px;">Belum ada catatan kegiatan.</div>'}
                     </div>
                 `;
             }
@@ -4690,6 +4713,23 @@
                             <label style="display:block; font-size:0.78rem; font-weight:700; color:#334155; margin-bottom:4px;">Catatan Kegiatan &amp; Evaluasi Pembina</label>
                             <textarea id="ekJournalNote" rows="3" placeholder="Tuliskan uraian kegiatan, capaian, atau catatan umum pembina..." style="width:100%; border:1px solid #cbd5e1; border-radius:10px; padding:10px 12px; font-size:0.85rem; box-sizing:border-box;">${escapeHtml(existing?.catatan || '')}</textarea>
                         </div>
+                        <div style="margin-bottom:14px;">
+                            <label style="display:block; font-size:0.78rem; font-weight:700; color:#334155; margin-bottom:6px;">Foto Dokumentasi Kegiatan (Opsional)</label>
+                            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                                <label style="flex:1; min-width:130px; display:inline-flex; align-items:center; justify-content:center; gap:6px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:10px; padding:9px 12px; font-size:0.8rem; font-weight:700; cursor:pointer;">
+                                    📷 Ambil Foto
+                                    <input type="file" id="ekJournalPhotoCam" accept="image/*" capture="environment" style="display:none;" onchange="Pages._handleEkskurPhotoSelect(this)">
+                                </label>
+                                <label style="flex:1; min-width:130px; display:inline-flex; align-items:center; justify-content:center; gap:6px; background:#f8fafc; color:#334155; border:1px solid #cbd5e1; border-radius:10px; padding:9px 12px; font-size:0.8rem; font-weight:700; cursor:pointer;">
+                                    🖼️ Pilih Galeri
+                                    <input type="file" id="ekJournalPhotoFile" accept="image/*" style="display:none;" onchange="Pages._handleEkskurPhotoSelect(this)">
+                                </label>
+                            </div>
+                            <div id="ekJournalPhotoPreviewWrap" style="${existing?.foto_path ? '' : 'display:none;'} position:relative; border:1px solid #e2e8f0; border-radius:12px; overflow:hidden; background:#f8fafc;">
+                                <img id="ekJournalPhotoPreview" src="${existing?.foto_path ? '../' + escapeHtml(String(existing.foto_path).replace(/^\/+/, '')) : ''}" alt="Preview Foto Kegiatan" style="width:100%; max-height:200px; object-fit:cover; display:block;">
+                                <button type="button" onclick="Pages._clearEkskurPhoto()" style="position:absolute; top:8px; right:8px; background:rgba(15,23,42,0.75); color:#fff; border:none; border-radius:8px; padding:4px 9px; font-size:0.72rem; font-weight:700; cursor:pointer;">✕ Hapus Foto</button>
+                            </div>
+                        </div>
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
                             <div style="font-weight:800; font-size:0.86rem; color:#0f172a;">Daftar Hadir &amp; Catatan Peserta (${members.length})</div>
                             ${members.length ? `<button type="button" onclick="Pages._setAllEkskurHadir()" style="background:#dcfce7; color:#15803d; border:none; border-radius:8px; padding:4px 10px; font-size:0.72rem; font-weight:700; cursor:pointer;">Semua Hadir</button>` : ''}
@@ -4703,9 +4743,53 @@
                 </div>
             `;
             document.body.appendChild(overlay);
+            this._ekskurPhotoBase64 = '';
+            this._ekskurRemovePhoto = false;
             overlay.addEventListener('click', (e) => {
                 if (e.target === overlay) GuruApp.closeModal('ekskurJournalModal');
             });
+        },
+
+        _handleEkskurPhotoSelect(input) {
+            const file = input && input.files && input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    const maxDim = 1280;
+                    let w = img.width;
+                    let h = img.height;
+                    if (w > maxDim || h > maxDim) {
+                        if (w >= h) { h = Math.round(h * (maxDim / w)); w = maxDim; }
+                        else { w = Math.round(w * (maxDim / h)); h = maxDim; }
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+                    this._ekskurPhotoBase64 = dataUrl;
+                    this._ekskurRemovePhoto = false;
+                    const prev = document.getElementById('ekJournalPhotoPreview');
+                    const wrap = document.getElementById('ekJournalPhotoPreviewWrap');
+                    if (prev) prev.src = dataUrl;
+                    if (wrap) wrap.style.display = 'block';
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+            input.value = '';
+        },
+
+        _clearEkskurPhoto() {
+            this._ekskurPhotoBase64 = '';
+            this._ekskurRemovePhoto = true;
+            const prev = document.getElementById('ekJournalPhotoPreview');
+            const wrap = document.getElementById('ekJournalPhotoPreviewWrap');
+            if (prev) prev.src = '';
+            if (wrap) wrap.style.display = 'none';
         },
 
         _syncEkskurAttPill(radio) {
@@ -4767,6 +4851,8 @@
                     tanggal,
                     judul_kegiatan: judul,
                     catatan,
+                    foto_base64: this._ekskurPhotoBase64 || '',
+                    remove_foto: !!this._ekskurRemovePhoto,
                     attendance
                 });
                 if (res.success) {
@@ -4803,6 +4889,144 @@
             if (!eid) return;
             const tok = Auth.token || localStorage.getItem('guru_token') || '';
             window.open(`api/ekskur.php?action=export&ekskur_id=${eid}&token=${encodeURIComponent(tok)}`, '_blank');
+        },
+
+        printEkskurJournal(journalId) {
+            const src = this._ekskurState.journalsData || this._ekskurState.rekapData || {};
+            const journals = src.journals || [];
+            const ek = src.ekskur || (this._ekskurState.items || []).find(i => Number(i.id) === Number(this._ekskurState.selectedId)) || {};
+            const j = journals.find(item => Number(item.id) === Number(journalId));
+            if (!j) {
+                Toast.show('Data catatan kegiatan tidak ditemukan.', 'warning');
+                return;
+            }
+            const cleanFoto = j.foto_path ? String(j.foto_path).replace(/^\/+/, '') : '';
+            const fotoUrl = cleanFoto ? new URL('../' + cleanFoto, window.location.href).href : '';
+            const attList = Array.isArray(j.attendances) ? j.attendances : [];
+            const stLabel = { H: 'Hadir', I: 'Izin', S: 'Sakit', A: 'Alpha' };
+            const attRows = attList.length ? attList.map((a, idx) => `
+                <tr>
+                    <td style="text-align:center;">${idx + 1}</td>
+                    <td>${escapeHtml(a.nis || '-')}</td>
+                    <td><strong>${escapeHtml(a.nama || '-')}</strong></td>
+                    <td style="text-align:center;">${escapeHtml(a.kelas || '-')}</td>
+                    <td style="text-align:center;font-weight:700;">${escapeHtml(stLabel[a.status] || a.status || '-')}</td>
+                    <td>${escapeHtml(a.catatan_pembina || '-')}</td>
+                </tr>
+            `).join('') : '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:14px;">Belum ada daftar hadir tercatat.</td></tr>';
+
+            const w = window.open('', '_blank', 'width=900,height=720');
+            if (!w) { Toast.show('Izinkan pop-up browser untuk mencetak.', 'warning'); return; }
+            w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Catatan Kegiatan Ekskur — ${escapeHtml(j.judul_kegiatan)}</title><style>
+                body{font-family:Arial,sans-serif;padding:24px;color:#0f172a;font-size:13px;line-height:1.5;}
+                h2{margin:0 0 2px;font-size:18px;}
+                .sub{color:#475569;font-size:12px;margin-bottom:16px;}
+                .meta{border-collapse:collapse;margin-bottom:16px;}
+                .meta td{padding:3px 8px 3px 0;vertical-align:top;}
+                .box{border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;margin-bottom:16px;background:#f8fafc;white-space:pre-wrap;}
+                .photo-wrap{margin-bottom:18px;text-align:center;}
+                .photo-wrap img{max-width:100%;max-height:340px;border-radius:10px;border:1px solid #cbd5e1;object-fit:contain;}
+                table.tbl{width:100%;border-collapse:collapse;font-size:12px;}
+                table.tbl th,table.tbl td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;}
+                table.tbl th{background:#f1f5f9;}
+                .sign{margin-top:32px;display:flex;justify-content:flex-end;}
+                .sign-box{text-align:center;min-width:200px;}
+                @media print{body{padding:10px;}}
+            </style></head><body>
+                <h2>CATATAN KEGIATAN EKSKUR</h2>
+                <div class="sub">Pengembangan Diri dan Kemampuan</div>
+                <table class="meta">
+                    <tr><td><strong>Nama Ekskur</strong></td><td>: ${escapeHtml(ek.nama_ekskur || '-')}</td></tr>
+                    <tr><td><strong>Pembina</strong></td><td>: ${escapeHtml(ek.pembina_nama || Auth.user?.nama_lengkap || '-')}</td></tr>
+                    <tr><td><strong>Tanggal Kegiatan</strong></td><td>: ${escapeHtml(formatTanggal(j.tanggal))}</td></tr>
+                    <tr><td><strong>Judul / Materi</strong></td><td>: ${escapeHtml(j.judul_kegiatan || '-')}</td></tr>
+                    <tr><td><strong>Rekap Hadir</strong></td><td>: Hadir ${j.hadir || 0} • Izin ${j.izin || 0} • Sakit ${j.sakit || 0} • Alpha ${j.alpha || 0}</td></tr>
+                </table>
+                <div style="font-weight:700;margin-bottom:6px;">Uraian / Catatan Kegiatan:</div>
+                <div class="box">${escapeHtml(j.catatan || '-')}</div>
+                ${fotoUrl ? `<div style="font-weight:700;margin-bottom:6px;">Foto Dokumentasi Kegiatan:</div><div class="photo-wrap"><img src="${escapeHtml(fotoUrl)}" alt="Foto Kegiatan"></div>` : ''}
+                <div style="font-weight:700;margin-bottom:6px;">Daftar Hadir &amp; Catatan Peserta:</div>
+                <table class="tbl">
+                    <thead><tr><th style="text-align:center;width:36px;">No</th><th>NIS</th><th>Nama Peserta</th><th style="text-align:center;">Kelas</th><th style="text-align:center;">Status</th><th>Catatan Pembina</th></tr></thead>
+                    <tbody>${attRows}</tbody>
+                </table>
+                <div class="sign"><div class="sign-box">Pembina Ekskur,<br><br><br><br><strong>${escapeHtml(ek.pembina_nama || Auth.user?.nama_lengkap || '')}</strong></div></div>
+                <script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script>
+            </body></html>`);
+            w.document.close();
+        },
+
+        printGuruEkskurRekap() {
+            const d = this._ekskurState.rekapData;
+            if (!d) { Toast.show('Data rekap belum dimuat.', 'warning'); return; }
+            const ek = d.ekskur || {};
+            const sm = d.summary || {};
+            const members = d.members || [];
+            const journals = d.journals || [];
+
+            const memRows = members.length ? members.map((m, idx) => `
+                <tr>
+                    <td style="text-align:center;">${idx + 1}</td>
+                    <td>${escapeHtml(m.nis || '-')}</td>
+                    <td><strong>${escapeHtml(m.nama || '-')}</strong></td>
+                    <td style="text-align:center;">${escapeHtml(m.kelas || '-')}</td>
+                    <td style="text-align:center;">${m.hadir}</td>
+                    <td style="text-align:center;">${m.izin}</td>
+                    <td style="text-align:center;">${m.sakit}</td>
+                    <td style="text-align:center;">${m.alpha}</td>
+                    <td style="text-align:center;font-weight:700;">${m.persentase}%</td>
+                    <td>${escapeHtml(m.catatan_terbaru || '-')}</td>
+                </tr>
+            `).join('') : '<tr><td colspan="10" style="text-align:center;color:#64748b;padding:12px;">Belum ada peserta.</td></tr>';
+
+            const jRows = journals.length ? journals.map((j, idx) => {
+                const cleanFoto = j.foto_path ? String(j.foto_path).replace(/^\/+/, '') : '';
+                const fotoUrl = cleanFoto ? new URL('../' + cleanFoto, window.location.href).href : '';
+                return `
+                <tr>
+                    <td style="text-align:center;">${idx + 1}</td>
+                    <td style="white-space:nowrap;">${escapeHtml(formatTanggal(j.tanggal))}</td>
+                    <td><strong>${escapeHtml(j.judul_kegiatan || '-')}</strong></td>
+                    <td style="white-space:pre-wrap;">${escapeHtml(j.catatan || '-')}</td>
+                    <td style="text-align:center;">${fotoUrl ? `<img src="${escapeHtml(fotoUrl)}" style="width:140px;height:100px;object-fit:cover;border-radius:6px;border:1px solid #cbd5e1;">` : '-'}</td>
+                    <td style="text-align:center;white-space:nowrap;">H:${j.hadir} I:${j.izin} S:${j.sakit} A:${j.alpha}</td>
+                </tr>`;
+            }).join('') : '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:12px;">Belum ada catatan kegiatan.</td></tr>';
+
+            const w = window.open('', '_blank', 'width=960,height=740');
+            if (!w) { Toast.show('Izinkan pop-up browser untuk mencetak.', 'warning'); return; }
+            w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Rekap Ekskur — ${escapeHtml(ek.nama_ekskur || '')}</title><style>
+                body{font-family:Arial,sans-serif;padding:22px;color:#0f172a;font-size:12px;line-height:1.45;}
+                h2{margin:0 0 2px;font-size:17px;}
+                .sub{color:#475569;margin-bottom:14px;}
+                .meta{border-collapse:collapse;margin-bottom:14px;}
+                .meta td{padding:2px 8px 2px 0;}
+                h3{margin:16px 0 6px;font-size:13px;}
+                table.tbl{width:100%;border-collapse:collapse;margin-bottom:14px;}
+                table.tbl th,table.tbl td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;vertical-align:top;}
+                table.tbl th{background:#f1f5f9;}
+                @media print{body{padding:8px;}}
+            </style></head><body>
+                <h2>REKAPITULASI KEGIATAN EKSKUR</h2>
+                <div class="sub">Pengembangan Diri dan Kemampuan</div>
+                <table class="meta">
+                    <tr><td><strong>Nama Ekskur</strong></td><td>: ${escapeHtml(ek.nama_ekskur || '-')}</td></tr>
+                    <tr><td><strong>Pembina</strong></td><td>: ${escapeHtml(ek.pembina_nama || Auth.user?.nama_lengkap || '-')}</td></tr>
+                    <tr><td><strong>Total Peserta / Pertemuan</strong></td><td>: ${sm.total_peserta || 0} peserta • ${sm.total_kegiatan || 0} pertemuan (Rata-rata Hadir ${sm.rata_kehadiran || 0}%)</td></tr>
+                </table>
+                <h3>A. Daftar Peserta &amp; Kehadiran</h3>
+                <table class="tbl">
+                    <thead><tr><th style="text-align:center;">No</th><th>NIS</th><th>Nama</th><th style="text-align:center;">Kelas</th><th style="text-align:center;">H</th><th style="text-align:center;">I</th><th style="text-align:center;">S</th><th style="text-align:center;">A</th><th style="text-align:center;">%</th><th>Catatan Pembina</th></tr></thead>
+                    <tbody>${memRows}</tbody>
+                </table>
+                <h3>B. Catatan Kegiatan &amp; Foto Dokumentasi</h3>
+                <table class="tbl">
+                    <thead><tr><th style="text-align:center;">No</th><th>Tanggal</th><th>Judul / Materi</th><th>Catatan Kegiatan</th><th style="text-align:center;">Foto</th><th style="text-align:center;">Hadir</th></tr></thead>
+                    <tbody>${jRows}</tbody>
+                </table>
+                <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
+            </body></html>`);
+            w.document.close();
         }
     };
 
@@ -5382,9 +5606,7 @@
         },
 
         async disablePushNotification() {
-            if (!window.EPortalPush) return;
-            const res = await window.EPortalPush.disable();
-            Toast.show(res.message, res.ok ? 'info' : 'error');
+            Toast.show('Notifikasi wajib aktif. Pengaturan izin notifikasi hanya melalui Setting HP.', 'info');
             this.refreshPushStatusUI();
         },
 
@@ -5417,10 +5639,9 @@
                     </div>`;
                 profHtml = `
                     <div style="font-size:0.82rem; color:#15803d; font-weight:700; margin-bottom:6px;">✅ Notifikasi Background Aktif</div>
-                    <div style="font-size:0.78rem; color:#64748b; line-height:1.45; margin-bottom:12px;">Pengingat absen akan muncul sebagai popup sistem walau aplikasi ditutup, memakai nada notifikasi default perangkat Anda.</div>
+                    <div style="font-size:0.78rem; color:#64748b; line-height:1.45; margin-bottom:12px;">Pengingat absen akan muncul sebagai popup sistem walau aplikasi ditutup, memakai nada notifikasi default perangkat Anda. Notifikasi ini wajib aktif dan hanya dapat diatur melalui Setting HP.</div>
                     <div style="display:flex; gap:8px; flex-wrap:wrap;">
                         <button type="button" class="btn btn-primary btn-sm" onclick="GuruApp.testPushNotification()">Tes Kirim Push</button>
-                        <button type="button" class="btn btn-outline btn-sm" onclick="GuruApp.disablePushNotification()">Nonaktifkan</button>
                     </div>`;
             } else {
                 barHtml = `

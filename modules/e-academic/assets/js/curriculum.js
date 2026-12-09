@@ -978,8 +978,8 @@ const Curriculum = {
                 this.renderBukuPenghubung($content);
                 break;
             case 'ekskur':
-                $title.text('Ekskur / Pengembangan Diri');
-                this.setBreadcrumbs([{ label: 'Ekskur' }]);
+                $title.text('Ekskur');
+                this.setBreadcrumbs([{ label: 'Ekskur' }, { label: 'Pengembangan Diri dan Kemampuan' }]);
                 this.renderEkskur($content);
                 break;
             case 'laporan_jurnal':
@@ -3279,19 +3279,32 @@ const Curriculum = {
         });
     },
 
+    _filterHomeroomClasses(menuKey, kelasList) {
+        const list = Array.isArray(kelasList) ? kelasList : [];
+        if (!window.ModuleRBAC || ModuleRBAC.getScope(menuKey) !== 'homeroom') {
+            return { isHomeroom: false, classes: list };
+        }
+        const allowed = new Set((ModuleRBAC.homeroomClasses() || []).map(c => String(c || '').trim().toLowerCase()).filter(Boolean));
+        const filtered = list.filter(k => allowed.has(String(k.nama_kelas || '').trim().toLowerCase()));
+        return { isHomeroom: true, classes: filtered };
+    },
+
     // ==================== ABSENSI SISWA VIEW ====================
     renderAbsensi($container) {
         const today = Curriculum.getLocalDateStr();
         const firstDayOfMonth = today.substring(0, 8) + '01';
         this.state.absensiSesi = 1; // 1 = Masuk, 2 = Istirahat, 3 = Pulang
+        const canEdit = !window.ModuleRBAC || ModuleRBAC.canEdit('absensi');
+        const isHomeroomScope = !!(window.ModuleRBAC && ModuleRBAC.getScope('absensi') === 'homeroom');
 
         $container.html(`
             <div class="acad-card">
-                <div class="acad-card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <div class="acad-card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                     <div>
                         <h3>✅ Absensi Siswa</h3>
                         <p class="acad-subtitle">Terintegrasi otomatis dengan mesin E-Absen & Rekapitulasi Kehadiran 3 Sesi (Masuk, Istirahat, Pulang).</p>
                     </div>
+                    ${(canEdit && !isHomeroomScope) ? `
                     <div style="display:flex; gap:8px;">
                         <button class="btn-acad btn-acad-outline" onclick="Curriculum.showHariLiburModal()">
                             🏖️ Pengaturan Hari Libur
@@ -3300,6 +3313,7 @@ const Curriculum = {
                             ⚙️ Setting Jam Absensi Siswa
                         </button>
                     </div>
+                    ` : ''}
                 </div>
                 <div class="acad-card-body">
                     <!-- Main Navigation Tabs -->
@@ -3342,7 +3356,7 @@ const Curriculum = {
                     <!-- Tab 2: Rekapitulasi Absensi -->
                     <div id="absensiTabRekap" class="absensi-tab-content" style="display:none;">
                         <div class="filter-bar">
-                            <div class="filter-item"><label>Kelas</label><select class="form-select-acad" id="rekapAbsensiKelas"><option value="0">Semua Kelas</option></select></div>
+                            <div class="filter-item"><label>Kelas</label><select class="form-select-acad" id="rekapAbsensiKelas">${isHomeroomScope ? '' : '<option value="0">Semua Kelas</option>'}</select></div>
                             <div class="filter-item"><label>Tanggal Awal</label><input type="date" class="form-input-acad" id="rekapTglAwal" value="${firstDayOfMonth}"></div>
                             <div class="filter-item"><label>Tanggal Akhir</label><input type="date" class="form-input-acad" id="rekapTglAkhir" value="${today}"></div>
                             <div class="filter-item" style="display:flex; flex-direction:row; align-items:flex-end; gap:8px;">
@@ -3357,12 +3371,24 @@ const Curriculum = {
             </div>
         `);
 
-        // Load kelas for dropdowns
+        // Load kelas for dropdowns (strictly scoped to homeroom classes when scope = homeroom)
         this.api('sch_kelas.php?action=list').done(res => {
             if (!res.success) return;
-            const opts = res.data.map(c => `<option value="${c.id}">${this.escapeHtml(c.nama_kelas)}</option>`).join('');
-            $('#absensiKelas').append(opts);
-            $('#rekapAbsensiKelas').append(opts);
+            const { isHomeroom, classes } = this._filterHomeroomClasses('absensi', res.data);
+            const opts = classes.map(c => `<option value="${c.id}">${this.escapeHtml(c.nama_kelas)}</option>`).join('');
+            if (isHomeroom) {
+                $('#absensiKelas').html(opts || '<option value="">Tidak ada kelas wali</option>');
+                $('#rekapAbsensiKelas').html(opts || '<option value="">Tidak ada kelas wali</option>');
+                if (classes.length > 0) {
+                    const firstId = String(classes[0].id);
+                    $('#absensiKelas').val(firstId);
+                    $('#rekapAbsensiKelas').val(firstId);
+                    this.loadAbsensiTable();
+                }
+            } else {
+                $('#absensiKelas').append(opts);
+                $('#rekapAbsensiKelas').append(opts);
+            }
         });
 
         // Load current time settings
@@ -3428,6 +3454,7 @@ const Curriculum = {
     },
 
     setAllAbsensiStatus(status) {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('absensi')) return;
         const sesi = this.state.absensiSesi || 1;
         $('#absensiDataTable tbody tr').each(function() {
             const badgeText = $(this).find('td:nth-child(4)').text() || '';
@@ -3465,6 +3492,10 @@ const Curriculum = {
                 $('#absensiTableWrapper').html(`<div class="acad-empty"><h3>Tidak Ada Siswa</h3><p>Tidak ditemukan siswa aktif untuk kelas ini.</p></div>`);
                 return;
             }
+
+            const canEdit = !window.ModuleRBAC || ModuleRBAC.canEdit('absensi');
+            const roStyle = canEdit ? '' : ' style="pointer-events:none;cursor:default;"';
+            const roAttr = canEdit ? '' : ' disabled';
 
             const rows = data.map((s, idx) => {
                 const isScanLate = (sesi === 1 && s.scan_info && s.scan_info.indexOf('Terlambat') === 0);
@@ -3504,24 +3535,28 @@ const Curriculum = {
                     <td><strong>${this.escapeHtml(s.nama)}</strong></td>
                     <td>${scanBadge}${sumberBadge}</td>
                     <td>
-                        <div class="absensi-radio-group">
-                            <label class="absensi-radio ${currentStatus === 'H' ? 'active-h' : ''}"><input type="radio" name="abs_${s.student_id}" value="H" ${currentStatus === 'H' ? 'checked' : ''}> Hadir</label>
-                            <label class="absensi-radio ${currentStatus === 'T' ? 'active-t' : ''}"><input type="radio" name="abs_${s.student_id}" value="T" ${currentStatus === 'T' ? 'checked' : ''}> Terlambat</label>
-                            <label class="absensi-radio ${currentStatus === 'S' ? 'active-s' : ''}"><input type="radio" name="abs_${s.student_id}" value="S" ${currentStatus === 'S' ? 'checked' : ''}> Sakit</label>
-                            <label class="absensi-radio ${currentStatus === 'I' ? 'active-i' : ''}"><input type="radio" name="abs_${s.student_id}" value="I" ${currentStatus === 'I' ? 'checked' : ''}> Izin</label>
-                            <label class="absensi-radio ${currentStatus === 'A' ? 'active-a' : ''}"><input type="radio" name="abs_${s.student_id}" value="A" ${currentStatus === 'A' ? 'checked' : ''}> Alpha</label>
+                        <div class="absensi-radio-group"${roStyle}>
+                            <label class="absensi-radio ${currentStatus === 'H' ? 'active-h' : ''}"${roStyle}><input type="radio" name="abs_${s.student_id}" value="H" ${currentStatus === 'H' ? 'checked' : ''}${roAttr}> Hadir</label>
+                            <label class="absensi-radio ${currentStatus === 'T' ? 'active-t' : ''}"${roStyle}><input type="radio" name="abs_${s.student_id}" value="T" ${currentStatus === 'T' ? 'checked' : ''}${roAttr}> Terlambat</label>
+                            <label class="absensi-radio ${currentStatus === 'S' ? 'active-s' : ''}"${roStyle}><input type="radio" name="abs_${s.student_id}" value="S" ${currentStatus === 'S' ? 'checked' : ''}${roAttr}> Sakit</label>
+                            <label class="absensi-radio ${currentStatus === 'I' ? 'active-i' : ''}"${roStyle}><input type="radio" name="abs_${s.student_id}" value="I" ${currentStatus === 'I' ? 'checked' : ''}${roAttr}> Izin</label>
+                            <label class="absensi-radio ${currentStatus === 'A' ? 'active-a' : ''}"${roStyle}><input type="radio" name="abs_${s.student_id}" value="A" ${currentStatus === 'A' ? 'checked' : ''}${roAttr}> Alpha</label>
                         </div>
                     </td>
                     <td>
-                        <input type="text" class="form-input-acad abs-keterangan" data-studentid="${s.student_id}" value="${this.escapeHtml(s.keterangan || '')}" placeholder="Keterangan..." style="width:100%; font-size:0.85rem;">
+                        ${canEdit
+                            ? `<input type="text" class="form-input-acad abs-keterangan" data-studentid="${s.student_id}" value="${this.escapeHtml(s.keterangan || '')}" placeholder="Keterangan..." style="width:100%; font-size:0.85rem;">`
+                            : `<span style="font-size:0.85rem; color:#475569;">${this.escapeHtml(s.keterangan || '-')}</span>`
+                        }
                     </td>
                 </tr>
             `;
             }).join('');
 
             $('#absensiTableWrapper').html(`
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                    <div style="display:flex; gap:8px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        ${canEdit ? `
                         <button class="btn-acad btn-acad-outline btn-acad-sm" onclick="Curriculum.setAllAbsensiStatus('H')" style="font-size:0.8rem; border-color:#10B981; color:#059669;">
                             ✅ Set Semua Hadir
                         </button>
@@ -3531,6 +3566,7 @@ const Curriculum = {
                         <button class="btn-acad btn-acad-outline btn-acad-sm" onclick="Curriculum.resetManualAbsensiToMachine()" style="font-size:0.8rem;">
                             🔄 Reset Sesuai Mesin
                         </button>
+                        ` : ''}
                     </div>
                     <div style="font-size:0.85rem; color:#64748B;">Total: <strong>${data.length} Siswa</strong></div>
                 </div>
@@ -3540,22 +3576,36 @@ const Curriculum = {
                         <tbody>${rows}</tbody>
                     </table>
                 </div>
+                ${canEdit ? `
                 <div style="margin-top:16px; display:flex; justify-content:flex-end;">
                     <button class="btn-acad btn-acad-primary" id="btnSaveAbsensiMurid" onclick="Curriculum.saveAbsensi()">💾 Simpan Absensi ${labelSesi}</button>
                 </div>
+                ` : ''}
             `);
 
-            // Radio change handler for visual feedback
-            $('#absensiDataTable input[type=radio]').on('change', function() {
-                const $group = $(this).closest('.absensi-radio-group');
-                $group.find('.absensi-radio').removeClass('active-h active-s active-i active-a active-t');
-                const val = $(this).val();
-                $(this).parent().addClass(`active-${val.toLowerCase()}`);
-            });
+            // Radio change handler for visual feedback (only when editable)
+            if (canEdit) {
+                $('#absensiDataTable input[type=radio]').on('change', function() {
+                    const $group = $(this).closest('.absensi-radio-group');
+                    $group.find('.absensi-radio').removeClass('active-h active-s active-i active-a active-t');
+                    const val = $(this).val();
+                    $(this).parent().addClass(`active-${val.toLowerCase()}`);
+                });
+            }
+        }).fail(xhr => {
+            const msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Gagal memuat data absensi siswa.';
+            $('#absensiTableWrapper').html(`
+                <div class="acad-empty" style="color:#dc2626;">
+                    <h3>Gagal Memuat Data</h3>
+                    <p>${this.escapeHtml(msg)}</p>
+                    <button class="btn-acad btn-acad-sm btn-acad-primary" style="margin-top:10px;" onclick="Curriculum.loadAbsensiTable()">🔄 Coba Lagi</button>
+                </div>
+            `);
         });
     },
 
     resetManualAbsensiToMachine() {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('absensi')) return;
         const tanggal = $('#absensiTanggal').val();
         const kelas_id = $('#absensiKelas').val();
         const sesi = this.state.absensiSesi || 1;
@@ -3588,6 +3638,7 @@ const Curriculum = {
     },
 
     saveAbsensi() {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('absensi')) return;
         const tanggal = $('#absensiTanggal').val();
         const kelas_id = $('#absensiKelas').val();
         const sesi = this.state.absensiSesi || 1;
@@ -4353,14 +4404,17 @@ const Curriculum = {
         const today = Curriculum.getLocalDateStr();
         const firstDayOfMonth = today.substring(0, 8) + '01';
         this.state.absensiGuruSesi = 'masuk'; // 'masuk', 'istirahat', 'pulang'
+        const canEdit = !window.ModuleRBAC || ModuleRBAC.canEdit('absensi_guru');
+        const isSelfScope = !!(window.ModuleRBAC && ModuleRBAC.getScope('absensi_guru') === 'self');
 
         $container.html(`
             <div class="acad-card">
-                <div class="acad-card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <div class="acad-card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                     <div>
                         <h3>📋 Absensi PTK</h3>
                         <p class="acad-subtitle">Terintegrasi otomatis dengan mesin E-Absen & Rekapitulasi Kehadiran 3 Sesi (Masuk, Istirahat, Pulang).</p>
                     </div>
+                    ${(canEdit && !isSelfScope) ? `
                     <div style="display:flex; gap:8px; flex-wrap:wrap;">
                         <button class="btn-acad btn-acad-outline" onclick="Curriculum.showHariLiburModal()">
                             🏖️ Pengaturan Hari Libur
@@ -4372,6 +4426,7 @@ const Curriculum = {
                             ⚙️ Setting Jam & WA PTK
                         </button>
                     </div>
+                    ` : ''}
                 </div>
                 <div class="acad-card-body">
                     <!-- Main Navigation Tabs -->
@@ -4579,6 +4634,10 @@ const Curriculum = {
                 return;
             }
 
+            const canEdit = !window.ModuleRBAC || ModuleRBAC.canEdit('absensi_guru');
+            const roStyle = canEdit ? '' : ' style="pointer-events:none;cursor:default;"';
+            const roAttr = canEdit ? '' : ' disabled';
+
             let trs = '';
             data.forEach((t, i) => {
                 const hasScan = t.jam_scan !== null;
@@ -4633,18 +4692,21 @@ const Curriculum = {
                             <input type="hidden" class="absensi-guru-id" value="${t.guru_id}">
                         </td>
                         <td>
-                            <div class="absensi-radio-group absensi-guru-radio-group" data-guruid="${t.guru_id}">
-                                <label class="absensi-radio ${isH ? 'active-h' : ''}"><input type="radio" name="abs_guru_${t.guru_id}" value="H" ${isH ? 'checked' : ''}> Hadir</label>
-                                <label class="absensi-radio ${isT ? 'active-t' : ''}"><input type="radio" name="abs_guru_${t.guru_id}" value="T" ${isT ? 'checked' : ''}> Terlambat</label>
-                                <label class="absensi-radio ${isS ? 'active-s' : ''}"><input type="radio" name="abs_guru_${t.guru_id}" value="S" ${isS ? 'checked' : ''}> Sakit</label>
-                                <label class="absensi-radio ${isI ? 'active-i' : ''}"><input type="radio" name="abs_guru_${t.guru_id}" value="I" ${isI ? 'checked' : ''}> Izin</label>
-                                <label class="absensi-radio ${isA ? 'active-a' : ''}"><input type="radio" name="abs_guru_${t.guru_id}" value="A" ${isA ? 'checked' : ''}> Alpha</label>
-                                <label class="absensi-radio ${isTA ? 'active-ta' : ''}"><input type="radio" name="abs_guru_${t.guru_id}" value="TA" ${isTA ? 'checked' : ''}> TA</label>
-                                <label class="absensi-radio ${isDNS ? 'active-dns' : ''}"><input type="radio" name="abs_guru_${t.guru_id}" value="DNS" ${isDNS ? 'checked' : ''}> DNS</label>
+                            <div class="absensi-radio-group absensi-guru-radio-group" data-guruid="${t.guru_id}"${roStyle}>
+                                <label class="absensi-radio ${isH ? 'active-h' : ''}"${roStyle}><input type="radio" name="abs_guru_${t.guru_id}" value="H" ${isH ? 'checked' : ''}${roAttr}> Hadir</label>
+                                <label class="absensi-radio ${isT ? 'active-t' : ''}"${roStyle}><input type="radio" name="abs_guru_${t.guru_id}" value="T" ${isT ? 'checked' : ''}${roAttr}> Terlambat</label>
+                                <label class="absensi-radio ${isS ? 'active-s' : ''}"${roStyle}><input type="radio" name="abs_guru_${t.guru_id}" value="S" ${isS ? 'checked' : ''}${roAttr}> Sakit</label>
+                                <label class="absensi-radio ${isI ? 'active-i' : ''}"${roStyle}><input type="radio" name="abs_guru_${t.guru_id}" value="I" ${isI ? 'checked' : ''}${roAttr}> Izin</label>
+                                <label class="absensi-radio ${isA ? 'active-a' : ''}"${roStyle}><input type="radio" name="abs_guru_${t.guru_id}" value="A" ${isA ? 'checked' : ''}${roAttr}> Alpha</label>
+                                <label class="absensi-radio ${isTA ? 'active-ta' : ''}"${roStyle}><input type="radio" name="abs_guru_${t.guru_id}" value="TA" ${isTA ? 'checked' : ''}${roAttr}> TA</label>
+                                <label class="absensi-radio ${isDNS ? 'active-dns' : ''}"${roStyle}><input type="radio" name="abs_guru_${t.guru_id}" value="DNS" ${isDNS ? 'checked' : ''}${roAttr}> DNS</label>
                             </div>
                         </td>
                         <td>
-                            <input type="text" class="form-input-acad absensi-guru-keterangan" value="${this.escapeHtml(t.keterangan || '')}" placeholder="Keterangan..." style="width:100%; font-size:0.85rem;">
+                            ${canEdit
+                                ? `<input type="text" class="form-input-acad absensi-guru-keterangan" value="${this.escapeHtml(t.keterangan || '')}" placeholder="Keterangan..." style="width:100%; font-size:0.85rem;">`
+                                : `<span style="font-size:0.85rem; color:#475569;">${this.escapeHtml(t.keterangan || '-')}</span>`
+                            }
                         </td>
                     </tr>
                 `;
@@ -4653,6 +4715,7 @@ const Curriculum = {
             $wrapper.html(`
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
                     <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        ${canEdit ? `
                         <button class="btn-acad btn-acad-outline btn-acad-sm" onclick="Curriculum.setAllAbsensiGuruStatus('H')" style="font-size:0.8rem; border-color:#10B981; color:#059669;">
                             ✅ Set Semua Hadir
                         </button>
@@ -4662,6 +4725,7 @@ const Curriculum = {
                         <button class="btn-acad btn-acad-outline btn-acad-sm" onclick="Curriculum.loadAbsensiGuruTable(true)" style="font-size:0.8rem;">
                             🔄 Reset Sesuai Mesin
                         </button>
+                        ` : ''}
                     </div>
                     <div style="font-size:0.85rem; color:#64748B;">Total: <strong>${data.length} Guru</strong></div>
                 </div>
@@ -4679,18 +4743,31 @@ const Curriculum = {
                         <tbody>${trs}</tbody>
                     </table>
                 </div>
+                ${canEdit ? `
                 <div style="margin-top:16px; text-align:right;">
                     <button class="btn-acad btn-acad-primary" id="btnSaveAbsensiGuru" onclick="Curriculum.saveAbsensiGuru()">💾 Simpan Data Absensi PTK ${labelSesi}</button>
                 </div>
+                ` : ''}
             `);
 
-            // Radio change handler for PTK visual feedback
-            $('#absensiGuruTableWrapper input[type=radio]').on('change', function() {
-                const $group = $(this).closest('.absensi-radio-group');
-                $group.find('.absensi-radio').removeClass('active-h active-s active-i active-a active-t active-ta active-dns');
-                const val = $(this).val();
-                $(this).parent().addClass(`active-${val.toLowerCase()}`);
-            });
+            // Radio change handler for PTK visual feedback (only when editable)
+            if (canEdit) {
+                $('#absensiGuruTableWrapper input[type=radio]').on('change', function() {
+                    const $group = $(this).closest('.absensi-radio-group');
+                    $group.find('.absensi-radio').removeClass('active-h active-s active-i active-a active-t active-ta active-dns');
+                    const val = $(this).val();
+                    $(this).parent().addClass(`active-${val.toLowerCase()}`);
+                });
+            }
+        }).fail(xhr => {
+            const msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Gagal memuat data absensi PTK.';
+            $wrapper.html(`
+                <div class="acad-empty" style="color:#dc2626;">
+                    <h3>Gagal Memuat Data</h3>
+                    <p>${this.escapeHtml(msg)}</p>
+                    <button class="btn-acad btn-acad-sm btn-acad-primary" style="margin-top:10px;" onclick="Curriculum.loadAbsensiGuruTable()">🔄 Coba Lagi</button>
+                </div>
+            `);
         });
     },
 
@@ -6324,16 +6401,27 @@ const Curriculum = {
             </div>
         `);
 
-        // Load classes
+        // Load classes (strictly scoped to homeroom classes when scope = homeroom)
         this.api('kelas.php?action=list').done(res => {
-            const opts = (res.data || []).map(k => `<option value="${k.id}">${this.escapeHtml(k.nama_kelas)}</option>`).join('');
-            $('#bukuKelas').append(opts);
+            const { isHomeroom, classes } = this._filterHomeroomClasses('buku_penghubung', res.data);
+            const opts = classes.map(k => `<option value="${k.id}">${this.escapeHtml(k.nama_kelas)}</option>`).join('');
+            if (isHomeroom) {
+                $('#bukuKelas').html(opts || '<option value="">Tidak ada kelas wali</option>');
+                if (classes.length > 0) {
+                    $('#bukuKelas').val(String(classes[0].id));
+                }
+                this.loadBukuTable();
+            } else {
+                $('#bukuKelas').append(opts);
+            }
         });
 
         // Load dynamic Jenis Catatan options
         this._populateBukuJenisFilter('#bukuJenis');
 
-        this.loadBukuTable();
+        if (!window.ModuleRBAC || ModuleRBAC.getScope('buku_penghubung') !== 'homeroom') {
+            this.loadBukuTable();
+        }
     },
 
     _populateBukuJenisFilter(selector, selectedVal = '') {
@@ -7276,8 +7364,14 @@ const Curriculum = {
             </div>
         `);
         this.api('kelas.php?action=list').done(res => {
-            const opts = (res.data || []).map(k => `<option value="${k.id}">${this.escapeHtml(k.nama_kelas)}</option>`).join('');
-            $('#lapJurnalKelas').append(opts);
+            const { isHomeroom, classes } = this._filterHomeroomClasses('laporan_jurnal', res.data);
+            const opts = classes.map(k => `<option value="${k.id}">${this.escapeHtml(k.nama_kelas)}</option>`).join('');
+            if (isHomeroom) {
+                $('#lapJurnalKelas').html(opts || '<option value="">Tidak ada kelas wali</option>');
+                if (classes.length > 0) $('#lapJurnalKelas').val(String(classes[0].id));
+            } else {
+                $('#lapJurnalKelas').append(opts);
+            }
         });
     },
 
@@ -9380,23 +9474,26 @@ exportJadwalExcel() {
     // KESEDIAAN GURU
     // ==============================================
     renderSchKesediaan($container) {
+        const canEdit = !window.ModuleRBAC || ModuleRBAC.canEdit('sch_kesediaan');
         $container.html(`
             <div class="sch-card">
                 <div class="sch-card-header">
                     <h3>Matriks Ketersediaan Guru</h3>
                     <div class="sch-toolbar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                        ${canEdit ? `
                         <button class="btn btn-sm" id="btnBulkDeleteKesediaan" style="display:none;background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;font-weight:600;" onclick="Curriculum.bulkDeleteKesediaan()">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:2px"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg> Hapus Terpilih (<span id="bulkKesediaanCount">0</span>)
                         </button>
                         <button class="btn btn-sm" style="background:#fef2f2;color:#ef4444;border:1px solid #fecaca;font-weight:600;" onclick="Curriculum.clearAllKesediaan()">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:2px"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> Hapus Semua
                         </button>
+                        ` : ''}
                         <button class="btn btn-outline" onclick="Curriculum.exportData('kesediaan')">Export</button>
-                        <button class="btn btn-outline" onclick="Curriculum.importData('kesediaan')">Import</button>
+                        ${canEdit ? `<button class="btn btn-outline" onclick="Curriculum.importData('kesediaan')">Import</button>` : ''}
                     </div>
                 </div>
                 <div class="sch-card-body">
-                    <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:16px">Pilih hari dimana guru <strong>siap</strong> untuk mengajar. Hari yang kosong dan tipe non-pembelajaran diabaikan. <span style="color:var(--success);font-weight:600;margin-left:8px">✓ Tersimpan Otomatis (Auto-Save)</span></p>
+                    <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:16px">${canEdit ? 'Pilih hari dimana guru <strong>siap</strong> untuk mengajar. Hari yang kosong dan tipe non-pembelajaran diabaikan. <span style="color:var(--success);font-weight:600;margin-left:8px">✓ Tersimpan Otomatis (Auto-Save)</span>' : 'Menampilkan jam ketersediaan mengajar yang sudah ditetapkan (mode lihat saja).'}</p>
                     <div class="matrix-container" id="kesediaanTable"><div class="sch-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><h3>Memuat matriks...</h3></div></div>
                 </div>
             </div>
@@ -9419,17 +9516,25 @@ exportJadwalExcel() {
             if (!data.length || !jams.length) { $('#kesediaanTable').html('<div class="sch-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg><h3>Master Jam / Guru belum lengkap</h3><p>Pastikan jam belajar harian dan data guru sudah disiapkan terlebih dahulu.</p></div>'); return; }
 
             let html = '<table class="matrix-table"><thead><tr>';
-            html += '<th style="width:40px;text-align:center"><input type="checkbox" id="selectAllKesediaanGuru" onchange="Curriculum.toggleSelectAllKesediaanGuru(this.checked)" title="Pilih Semua Guru"></th>';
-            html += '<th style="min-width:150px;text-align:left">Nama Guru</th><th style="width:110px;text-align:center">Aksi</th>';
+            if (canEdit) {
+                html += '<th style="width:40px;text-align:center"><input type="checkbox" id="selectAllKesediaanGuru" onchange="Curriculum.toggleSelectAllKesediaanGuru(this.checked)" title="Pilih Semua Guru"></th>';
+            }
+            html += '<th style="min-width:150px;text-align:left">Nama Guru</th>';
+            if (canEdit) {
+                html += '<th style="width:110px;text-align:center">Aksi</th>';
+            }
             days.forEach(d => html += `<th>${d} <br><small style="font-weight:400">Jam: ${daysMap[d].map(j=>j.nama_jam).join(',')}</small></th>`);
             html += '</tr></thead><tbody>';
 
             data.forEach(g => {
                 const escapedName = this.escapeHtml(g.nama_guru);
-                html += `<tr data-gid="${g.id}">
-                    <td style="text-align:center"><input type="checkbox" class="ks-guru-cb" value="${g.id}" onchange="Curriculum.updateBulkDeleteKesediaanState()"></td>
-                    <td style="text-align:left"><strong>${escapedName}</strong><br><small>${this.escapeHtml(g.kode_guru)}</small></td>
-                    <td style="text-align:center">
+                html += `<tr data-gid="${g.id}">`;
+                if (canEdit) {
+                    html += `<td style="text-align:center"><input type="checkbox" class="ks-guru-cb" value="${g.id}" onchange="Curriculum.updateBulkDeleteKesediaanState()"></td>`;
+                }
+                html += `<td style="text-align:left"><strong>${escapedName}</strong><br><small>${this.escapeHtml(g.kode_guru)}</small></td>`;
+                if (canEdit) {
+                    html += `<td style="text-align:center">
                         <div style="display:flex;gap:4px;justify-content:center;align-items:center">
                             <button class="btn btn-sm btn-outline" onclick="Curriculum.checkAllRow(${g.id}, true)" title="Pilih Semua Jam">All</button>
                             <button class="btn btn-sm btn-outline" onclick="Curriculum.checkAllRow(${g.id}, false)" title="Kosongkan Jam">0</button>
@@ -9438,19 +9543,20 @@ exportJadwalExcel() {
                             </button>
                         </div>
                     </td>`;
+                }
                 
                 days.forEach(d => {
                     html += `<td>
-                        <div style="text-align:center; margin-bottom:6px;">
+                        ${canEdit ? `<div style="text-align:center; margin-bottom:6px;">
                             <span style="font-size:0.75rem; color:var(--primary-color,#3b82f6); cursor:pointer; font-weight:600; background:var(--bg-color,#f8fafc); padding:2px 8px; border-radius:12px; border:1px solid #e2e8f0; user-select:none" onclick="Curriculum.toggleDayCell(${g.id}, '${d}')">Pilih Semua</span>
-                        </div>
+                        </div>` : ''}
                         <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center">`;
                     daysMap[d].forEach(j => {
                         const isChecked = g.jam_ids.includes(j.id) ? 'checked' : '';
                         html += `
-                        <label title="Jam ke-${j.jam_ke} (${j.nama_jam})">
-                            <input type="checkbox" onchange="Curriculum.saveGuruKesediaan(${g.id})" class="matrix-checkbox jcb-${g.id} jcb-${g.id}-${d}" style="display:none" value="${j.id}" ${isChecked}>
-                            <div class="chk-btn">${j.nama_jam}</div>
+                        <label title="Jam ke-${j.jam_ke} (${j.nama_jam})" ${canEdit ? '' : 'style="pointer-events:none;cursor:default;"'}>
+                            <input type="checkbox" ${canEdit ? `onchange="Curriculum.saveGuruKesediaan(${g.id})"` : 'disabled'} class="matrix-checkbox jcb-${g.id} jcb-${g.id}-${d}" style="display:none" value="${j.id}" ${isChecked}>
+                            <div class="chk-btn" ${canEdit ? '' : 'style="cursor:default;"'}>${j.nama_jam}</div>
                         </label>`;
                     });
                     html += `</div></td>`;
@@ -9460,16 +9566,21 @@ exportJadwalExcel() {
             html += '</tbody></table>';
 
             $('#kesediaanTable').html(html);
-            this.updateBulkDeleteKesediaanState();
+            if (canEdit) this.updateBulkDeleteKesediaanState();
         });
     },
 
     toggleSelectAllKesediaanGuru(checked) {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('sch_kesediaan')) return;
         $('.ks-guru-cb').prop('checked', checked);
         this.updateBulkDeleteKesediaanState();
     },
 
     updateBulkDeleteKesediaanState() {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('sch_kesediaan')) {
+            $('#btnBulkDeleteKesediaan').hide();
+            return;
+        }
         const selectedCount = $('.ks-guru-cb:checked').length;
         const totalCount = $('.ks-guru-cb').length;
         $('#selectAllKesediaanGuru').prop('checked', totalCount > 0 && selectedCount === totalCount);
@@ -9482,6 +9593,7 @@ exportJadwalExcel() {
     },
 
     deleteSingleKesediaan(gid, namaGuru) {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('sch_kesediaan')) return;
         EModal.confirm({
             title: 'Hapus Ketersediaan Guru',
             message: `Yakin ingin menghapus semua jam ketersediaan mengajar untuk <strong>${namaGuru}</strong>?`,
@@ -9501,6 +9613,7 @@ exportJadwalExcel() {
     },
 
     bulkDeleteKesediaan() {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('sch_kesediaan')) return;
         const selectedGids = [];
         $('.ks-guru-cb:checked').each(function() {
             selectedGids.push(parseInt($(this).val()));
@@ -9525,6 +9638,7 @@ exportJadwalExcel() {
     },
 
     clearAllKesediaan() {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('sch_kesediaan')) return;
         EModal.confirm({
             title: 'Hapus Semua Ketersediaan',
             message: '<strong>PERINGATAN!</strong> Yakin ingin menghapus SELURUH data ketersediaan mengajar semua guru? Tindakan ini tidak dapat dibatalkan.',
@@ -9542,11 +9656,13 @@ exportJadwalExcel() {
     },
 
     checkAllRow(gid, state) {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('sch_kesediaan')) return;
         $(`.jcb-${gid}`).prop('checked', state);
         this.saveGuruKesediaan(gid);
     },
 
     toggleDayCell(gid, day) {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('sch_kesediaan')) return;
         const $chks = $(`.jcb-${gid}-${day}`);
         const allChecked = $chks.length === $chks.filter(':checked').length;
         $chks.prop('checked', !allChecked);
@@ -9558,6 +9674,7 @@ exportJadwalExcel() {
     },
 
     saveGuruKesediaan(gid) {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('sch_kesediaan')) return;
         if (!this._saveTimers) this._saveTimers = {};
         clearTimeout(this._saveTimers[gid]);
         
@@ -12516,6 +12633,8 @@ title: 'Gagal Mengunci',
             this._ekskurState.meta = mData;
             this._ekskurState.items = lData.items || [];
             this._ekskurState.canEdit = lData.can_edit !== false;
+            this._ekskurState.scope = lData.scope || 'all';
+            this._ekskurState.homeroomClasses = Array.isArray(lData.homeroom_classes) ? lData.homeroom_classes : [];
             if (!this._ekskurState.selectedRekapId && this._ekskurState.items.length > 0) {
                 this._ekskurState.selectedRekapId = this._ekskurState.items[0].id;
             }
@@ -12541,6 +12660,8 @@ title: 'Gagal Mengunci',
             if (listRes[0] && listRes[0].success) {
                 this._ekskurState.items = listRes[0].data.items || [];
                 this._ekskurState.canEdit = listRes[0].data.can_edit !== false;
+                this._ekskurState.scope = listRes[0].data.scope || 'all';
+                this._ekskurState.homeroomClasses = Array.isArray(listRes[0].data.homeroom_classes) ? listRes[0].data.homeroom_classes : [];
             }
             if (thenTab) this._ekskurState.tab = thenTab;
             this._renderEkskurCurrentTab();
@@ -12564,6 +12685,8 @@ title: 'Gagal Mengunci',
 
     _renderEkskurMasterView(canEdit) {
         const items = this._ekskurState.items || [];
+        const isHomeroomScope = this._ekskurState.scope === 'homeroom';
+        const homeroomLabel = (this._ekskurState.homeroomClasses || []).join(', ');
         const q = (this._ekskurState.search || '').trim().toLowerCase();
         const filtered = q
             ? items.filter(it => (`${it.nama_ekskur || ''} ${it.pembina_nama || ''} ${it.hari || ''} ${it.lokasi || ''}`).toLowerCase().includes(q))
@@ -12574,7 +12697,8 @@ title: 'Gagal Mengunci',
         const totalPending = items.reduce((a, b) => a + (Number(b.pending_count) || 0), 0);
 
         const rowsHtml = filtered.length ? filtered.map((it, idx) => {
-            const pct = it.kuota > 0 ? Math.min(100, Math.round((it.terpakai / it.kuota) * 100)) : 0;
+            const totalUsedForBar = isHomeroomScope ? (Number(it.terpakai_total) || Number(it.terpakai) || 0) : (Number(it.terpakai) || 0);
+            const pct = it.kuota > 0 ? Math.min(100, Math.round((totalUsedForBar / it.kuota) * 100)) : 0;
             const barColor = pct >= 100 ? '#ef4444' : (pct >= 80 ? '#f59e0b' : '#10b981');
             const jadwalMeta = [it.hari, it.jam, it.lokasi].filter(Boolean).join(' • ');
             return `
@@ -12589,7 +12713,7 @@ title: 'Gagal Mengunci',
                     </td>
                     <td style="min-width:170px;">
                         <div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:4px;">
-                            <span><strong>${it.terpakai}</strong> / ${it.kuota} terpakai</span>
+                            <span>${isHomeroomScope ? `<strong>${it.terpakai}</strong> siswa kelas (${totalUsedForBar}/${it.kuota})` : `<strong>${it.terpakai}</strong> / ${it.kuota} terpakai`}</span>
                             <span style="color:${it.sisa > 0 ? '#059669' : '#dc2626'};font-weight:700;">Sisa ${it.sisa}</span>
                         </div>
                         <div style="height:6px;background:#e2e8f0;border-radius:99px;overflow:hidden;">
@@ -12619,7 +12743,7 @@ title: 'Gagal Mengunci',
         }).join('') : `
             <tr>
                 <td colspan="8" style="text-align:center;padding:36px 16px;color:#64748b;">
-                    ${q ? 'Tidak ada ekskur yang cocok dengan pencarian.' : 'Belum ada data Ekskur / Pengembangan Diri. Klik <strong>+ Tambah Ekskur</strong> untuk memulai.'}
+                    ${q ? 'Tidak ada ekskur yang cocok dengan pencarian.' : (isHomeroomScope ? `Belum ada siswa dari kelas wali <strong>${this.escapeHtml(homeroomLabel || '-')}</strong> yang terdaftar pada ekskur.` : 'Belum ada data Ekskur / Pengembangan Diri. Klik <strong>+ Tambah Ekskur</strong> untuk memulai.')}
                 </td>
             </tr>
         `;
@@ -12627,7 +12751,7 @@ title: 'Gagal Mengunci',
         $('#ekskurBody').html(`
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px;">
                 <div class="acad-card" style="padding:14px 16px;">
-                    <div style="font-size:0.78rem;color:#64748b;font-weight:600;">Total Ekskur</div>
+                    <div style="font-size:0.78rem;color:#64748b;font-weight:600;">${isHomeroomScope ? 'Ekskur Diikuti Kelas' : 'Total Ekskur'}</div>
                     <div style="font-size:1.55rem;font-weight:800;color:#0f172a;margin-top:4px;">${items.length}</div>
                 </div>
                 <div class="acad-card" style="padding:14px 16px;">
@@ -12635,7 +12759,7 @@ title: 'Gagal Mengunci',
                     <div style="font-size:1.55rem;font-weight:800;color:#2563eb;margin-top:4px;">${totalKuota}</div>
                 </div>
                 <div class="acad-card" style="padding:14px 16px;">
-                    <div style="font-size:0.78rem;color:#64748b;font-weight:600;">Peserta Disetujui</div>
+                    <div style="font-size:0.78rem;color:#64748b;font-weight:600;">${isHomeroomScope ? `Peserta Kelas ${this.escapeHtml(homeroomLabel)}` : 'Peserta Disetujui'}</div>
                     <div style="font-size:1.55rem;font-weight:800;color:#059669;margin-top:4px;">${totalTerpakai}</div>
                 </div>
                 <div class="acad-card" style="padding:14px 16px;">
@@ -12647,8 +12771,8 @@ title: 'Gagal Mengunci',
             <div class="acad-card">
                 <div class="acad-card-header" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid #e2e8f0;">
                     <div>
-                        <h3 style="margin:0;font-size:1rem;font-weight:800;color:#0f172a;">Daftar Ekskur / Pengembangan Diri</h3>
-                        <p style="margin:2px 0 0;font-size:0.8rem;color:#64748b;">Nama ekskur diambil dari Referensi Portal Admin &amp; Pembina dari Data Guru Portal Admin.</p>
+                        <h3 style="margin:0;font-size:1rem;font-weight:800;color:#0f172a;">Daftar Ekskur / Pengembangan Diri${isHomeroomScope && homeroomLabel ? ` — Kelas ${this.escapeHtml(homeroomLabel)}` : ''}</h3>
+                        <p style="margin:2px 0 0;font-size:0.8rem;color:#64748b;">${isHomeroomScope ? `Menampilkan ekskur yang diikuti siswa kelas wali Anda (${this.escapeHtml(homeroomLabel || '-')}).` : 'Nama ekskur diambil dari Referensi Portal Admin &amp; Pembina dari Data Guru Portal Admin.'}</p>
                     </div>
                     <input type="text" id="ekskurSearchInput" class="form-input" placeholder="Cari ekskur atau pembina..." value="${this.escapeHtml(this._ekskurState.search)}" style="max-width:260px;">
                 </div>
@@ -12980,6 +13104,8 @@ title: 'Gagal Mengunci',
         const sm = data.summary || {};
         const members = data.members || [];
         const journals = data.journals || [];
+        const kelasFilter = Array.isArray(data.kelas_filter) ? data.kelas_filter : [];
+        const kelasLabel = kelasFilter.join(', ');
 
         const memberRows = members.length ? members.map((m, i) => `
             <tr>
@@ -12996,26 +13122,34 @@ title: 'Gagal Mengunci',
             </tr>
         `).join('') : '<tr><td colspan="10" style="text-align:center;padding:24px;color:#64748b;">Belum ada peserta yang disetujui pada ekskur ini.</td></tr>';
 
-        const journalRows = journals.length ? journals.map((j, i) => `
+        const journalRows = journals.length ? journals.map((j, i) => {
+            const cleanFoto = j.foto_path ? String(j.foto_path).replace(/^\/+/, '') : '';
+            const fotoUrl = cleanFoto ? `${this.baseUrl}${cleanFoto}` : '';
+            return `
             <tr>
                 <td style="text-align:center;width:48px;">${i + 1}</td>
                 <td style="white-space:nowrap;font-weight:600;">${this.escapeHtml(j.tanggal)}</td>
                 <td style="font-weight:700;color:#0f172a;">${this.escapeHtml(j.judul_kegiatan)}</td>
                 <td style="font-size:0.85rem;color:#334155;white-space:pre-wrap;">${this.escapeHtml(j.catatan || '-')}</td>
+                <td style="text-align:center;width:130px;">
+                    ${fotoUrl ? `<a href="${this.escapeHtml(fotoUrl)}" target="_blank" rel="noopener"><img src="${this.escapeHtml(fotoUrl)}" alt="Foto Kegiatan" style="width:110px;height:78px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;display:inline-block;"></a>` : '<span style="color:#94a3b8;font-size:0.8rem;">-</span>'}
+                </td>
                 <td style="text-align:center;white-space:nowrap;">
                     <span class="badge badge-success" style="margin-right:2px;">H:${j.hadir}</span>
                     <span class="badge badge-warning" style="margin-right:2px;">I:${j.izin}</span>
                     <span class="badge badge-info" style="margin-right:2px;">S:${j.sakit}</span>
                     <span class="badge badge-danger">A:${j.alpha}</span>
+                    <div style="margin-top:6px;" class="no-print"><button type="button" class="btn btn-xs btn-ghost" onclick="Curriculum.printSingleEkskurJournal(${j.id})">🖨️ Cetak</button></div>
                 </td>
             </tr>
-        `).join('') : '<tr><td colspan="5" style="text-align:center;padding:24px;color:#64748b;">Belum ada catatan kegiatan / jurnal yang diisi oleh pembina.</td></tr>';
+        `;
+        }).join('') : '<tr><td colspan="6" style="text-align:center;padding:24px;color:#64748b;">Belum ada catatan kegiatan / jurnal yang diisi oleh pembina.</td></tr>';
 
         $('#ekskurRekapResult').html(`
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px;">
                 <div class="acad-card" style="padding:14px 16px;">
-                    <div style="font-size:0.76rem;color:#64748b;font-weight:600;">Peserta Aktif / Kuota</div>
-                    <div style="font-size:1.4rem;font-weight:800;color:#0f172a;margin-top:4px;">${ek.terpakai || 0} / ${ek.kuota || 0}</div>
+                    <div style="font-size:0.76rem;color:#64748b;font-weight:600;">${kelasLabel ? `Peserta Kelas ${this.escapeHtml(kelasLabel)}` : 'Peserta Aktif / Kuota'}</div>
+                    <div style="font-size:1.4rem;font-weight:800;color:#0f172a;margin-top:4px;">${kelasLabel ? `${sm.total_peserta || 0} siswa` : `${ek.terpakai || 0} / ${ek.kuota || 0}`}</div>
                 </div>
                 <div class="acad-card" style="padding:14px 16px;">
                     <div style="font-size:0.76rem;color:#64748b;font-weight:600;">Total Pertemuan</div>
@@ -13038,7 +13172,7 @@ title: 'Gagal Mengunci',
 
             <div class="acad-card" style="margin-bottom:16px;">
                 <div class="acad-card-header" style="padding:14px 18px;border-bottom:1px solid #e2e8f0;">
-                    <h3 style="margin:0;font-size:0.98rem;font-weight:800;">Daftar Nama Peserta &amp; Rekap Daftar Hadir — ${this.escapeHtml(ek.nama_ekskur || '')}</h3>
+                    <h3 style="margin:0;font-size:0.98rem;font-weight:800;">Daftar Nama Peserta &amp; Rekap Daftar Hadir — ${this.escapeHtml(ek.nama_ekskur || '')}${kelasLabel ? ` (Kelas ${this.escapeHtml(kelasLabel)})` : ''}</h3>
                     <div style="font-size:0.8rem;color:#64748b;margin-top:2px;">Pembina: <strong>${this.escapeHtml(ek.pembina_nama || '-')}</strong></div>
                 </div>
                 <div class="acad-card-body" style="padding:0;overflow-x:auto;">
@@ -13074,6 +13208,7 @@ title: 'Gagal Mengunci',
                                 <th>Tanggal</th>
                                 <th>Judul / Materi Kegiatan</th>
                                 <th>Catatan Kegiatan</th>
+                                <th style="text-align:center;">Foto Dokumentasi</th>
                                 <th style="text-align:center;">Kehadiran</th>
                             </tr>
                         </thead>
@@ -13099,15 +13234,76 @@ title: 'Gagal Mengunci',
         const html = $('#ekskurRekapResult').html();
         if (!html) return;
         const w = window.open('', '_blank', 'width=960,height=720');
-        w.document.write(`<!DOCTYPE html><html><head><title>Rekap Kegiatan Ekskur</title><style>
+        w.document.write(`<!DOCTYPE html><html><head><title>Rekap Kegiatan Ekskur — Pengembangan Diri dan Kemampuan</title><style>
             body{font-family:Arial,sans-serif;padding:20px;color:#0f172a;}
             table{width:100%;border-collapse:collapse;margin-bottom:18px;font-size:12px;}
-            th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;}
+            th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;vertical-align:top;}
             th{background:#f1f5f9;}
+            img{max-width:160px;max-height:115px;object-fit:cover;border-radius:6px;border:1px solid #cbd5e1;}
             .acad-card{border:1px solid #e2e8f0;border-radius:8px;margin-bottom:14px;overflow:hidden;}
             .acad-card-header{background:#f8fafc;padding:10px 14px;border-bottom:1px solid #e2e8f0;}
             .badge{display:inline-block;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:700;background:#e2e8f0;}
-        </style></head><body>${html}<script>window.onload=function(){window.print();}</script></body></html>`);
+            .no-print{display:none !important;}
+        </style></head><body><h2 style="margin:0 0 2px;">REKAPITULASI KEGIATAN EKSKUR</h2><div style="color:#475569;font-size:12px;margin-bottom:14px;">Pengembangan Diri dan Kemampuan</div>${html}<script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script></body></html>`);
+        w.document.close();
+    },
+
+    printSingleEkskurJournal(journalId) {
+        const data = this._ekskurState.rekapData;
+        if (!data) return;
+        const ek = data.ekskur || {};
+        const j = (data.journals || []).find(item => Number(item.id) === Number(journalId));
+        if (!j) return;
+        const cleanFoto = j.foto_path ? String(j.foto_path).replace(/^\/+/, '') : '';
+        const fotoUrl = cleanFoto ? new URL(`${this.baseUrl}${cleanFoto}`, window.location.origin).href : '';
+        const stLabel = { H: 'Hadir', I: 'Izin', S: 'Sakit', A: 'Alpha' };
+        const attRows = (j.attendances || []).length ? j.attendances.map((a, idx) => `
+            <tr>
+                <td style="text-align:center;">${idx + 1}</td>
+                <td>${this.escapeHtml(a.nis || '-')}</td>
+                <td><strong>${this.escapeHtml(a.nama || '-')}</strong></td>
+                <td style="text-align:center;">${this.escapeHtml(a.kelas || '-')}</td>
+                <td style="text-align:center;font-weight:700;">${this.escapeHtml(stLabel[a.status] || a.status || '-')}</td>
+                <td>${this.escapeHtml(a.catatan_pembina || '-')}</td>
+            </tr>
+        `).join('') : '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:12px;">Belum ada daftar hadir tercatat.</td></tr>';
+
+        const w = window.open('', '_blank', 'width=900,height=720');
+        w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Catatan Kegiatan Ekskur — ${this.escapeHtml(j.judul_kegiatan || '')}</title><style>
+            body{font-family:Arial,sans-serif;padding:24px;color:#0f172a;font-size:13px;line-height:1.5;}
+            h2{margin:0 0 2px;font-size:18px;}
+            .sub{color:#475569;font-size:12px;margin-bottom:14px;}
+            .meta{border-collapse:collapse;margin-bottom:14px;}
+            .meta td{padding:3px 8px 3px 0;vertical-align:top;}
+            .box{border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;margin-bottom:16px;background:#f8fafc;white-space:pre-wrap;}
+            .photo-wrap{margin-bottom:18px;text-align:center;}
+            .photo-wrap img{max-width:100%;max-height:360px;border-radius:10px;border:1px solid #cbd5e1;object-fit:contain;}
+            table.tbl{width:100%;border-collapse:collapse;font-size:12px;}
+            table.tbl th,table.tbl td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;}
+            table.tbl th{background:#f1f5f9;}
+            .sign{margin-top:32px;display:flex;justify-content:flex-end;}
+            .sign-box{text-align:center;min-width:200px;}
+        </style></head><body>
+            <h2>CATATAN KEGIATAN EKSKUR</h2>
+            <div class="sub">Pengembangan Diri dan Kemampuan</div>
+            <table class="meta">
+                <tr><td><strong>Nama Ekskur</strong></td><td>: ${this.escapeHtml(ek.nama_ekskur || '-')}</td></tr>
+                <tr><td><strong>Pembina</strong></td><td>: ${this.escapeHtml(ek.pembina_nama || '-')}</td></tr>
+                <tr><td><strong>Tanggal Kegiatan</strong></td><td>: ${this.escapeHtml(j.tanggal || '-')}</td></tr>
+                <tr><td><strong>Judul / Materi</strong></td><td>: ${this.escapeHtml(j.judul_kegiatan || '-')}</td></tr>
+                <tr><td><strong>Kehadiran</strong></td><td>: Hadir ${j.hadir || 0} • Izin ${j.izin || 0} • Sakit ${j.sakit || 0} • Alpha ${j.alpha || 0}</td></tr>
+            </table>
+            <div style="font-weight:700;margin-bottom:6px;">Uraian / Catatan Kegiatan:</div>
+            <div class="box">${this.escapeHtml(j.catatan || '-')}</div>
+            ${fotoUrl ? `<div style="font-weight:700;margin-bottom:6px;">Foto Dokumentasi Kegiatan:</div><div class="photo-wrap"><img src="${this.escapeHtml(fotoUrl)}" alt="Foto Kegiatan"></div>` : ''}
+            <div style="font-weight:700;margin-bottom:6px;">Daftar Hadir &amp; Catatan Peserta:</div>
+            <table class="tbl">
+                <thead><tr><th style="text-align:center;width:36px;">No</th><th>NIS</th><th>Nama Peserta</th><th style="text-align:center;">Kelas</th><th style="text-align:center;">Status</th><th>Catatan Pembina</th></tr></thead>
+                <tbody>${attRows}</tbody>
+            </table>
+            <div class="sign"><div class="sign-box">Pembina Ekskur,<br><br><br><br><strong>${this.escapeHtml(ek.pembina_nama || '')}</strong></div></div>
+            <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
+        </body></html>`);
         w.document.close();
     }
 

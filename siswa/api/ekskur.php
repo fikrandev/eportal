@@ -190,7 +190,7 @@ switch ($action) {
 
         // Fetch all journals for this ekskur joined with this student's attendance & mentor note
         $stmtJ = $pdo->prepare("
-            SELECT j.id, j.tanggal, j.judul_kegiatan, j.catatan AS catatan_kegiatan,
+            SELECT j.id, j.tanggal, j.judul_kegiatan, j.catatan AS catatan_kegiatan, j.foto_path,
                    a.status AS status_hadir, a.catatan_pembina
             FROM acad_ekskur_journals j
             LEFT JOIN acad_ekskur_attendance a ON a.journal_id = j.id AND a.student_id = ?
@@ -210,6 +210,7 @@ switch ($action) {
             $act['id'] = (int)$act['id'];
             $act['status_hadir'] = $st !== '' ? $st : '-';
             $act['catatan_kegiatan'] = $act['catatan_kegiatan'] ?? '';
+            $act['foto_path'] = $act['foto_path'] ?? '';
             $act['catatan_pembina'] = $act['catatan_pembina'] ?? '';
         }
         unset($act);

@@ -9,6 +9,8 @@ window.ModuleRBAC = {
     token: '',
     data: null,
     _matrixState: null,
+    _viewOnlyObserver: null,
+    _viewOnlyTimer: null,
 
     init(options) {
         this.moduleKey = options.moduleKey || '';
@@ -60,6 +62,15 @@ window.ModuleRBAC = {
      */
     applyViewOnlyGuard($container, menuKey) {
         if (!$container || !$container.length) return;
+        if (this._viewOnlyObserver) {
+            try { this._viewOnlyObserver.disconnect(); } catch (e) {}
+            this._viewOnlyObserver = null;
+        }
+        if (this._viewOnlyTimer) {
+            clearTimeout(this._viewOnlyTimer);
+            this._viewOnlyTimer = null;
+        }
+
         const canEdit = this.canEdit(menuKey);
         const scope = this.getScope(menuKey);
 
@@ -77,26 +88,56 @@ window.ModuleRBAC = {
                 </div>
             `);
             $container.addClass('mrbac-view-only');
-            // Hide obvious mutation buttons while keeping view/filter/export/print controls intact
+
+            const mutatorTextRe = /(tambah|buat baru|simpan|hapus|delete|edit|ubah|import|impor|tarik|sinkron|\bsync\b|upload|unggah|reset|generate|terbitkan|aktifkan|nonaktifkan|setuju|approve|tolak|selesai|kunci|unlock|verifikasi|kirim|mutasi|pulihkan|restore|tetapkan|plotting|salin jadwal|pengaturan|setting|set semua)/i;
+            const mutatorActionRe = /(import|bulkdelete|delete|hapus|create|save|simpan|update|sync|tarik|upload|reset|generate|approve|reject|verify|publish)/i;
+            const readOnlySafeRe = /(export|ekspor|cetak|print|download|unduh|pdf|excel|filter|cari|search|tampilkan|lihat|detail|preview|refresh|muat ulang|tutup|close|batal|cancel|kembali|back|salin link)/i;
+
+            // Hide obvious mutation buttons & bulk selection checkboxes while keeping view/filter/export/print controls intact
             const hideMutators = () => {
-                $container.find('button, a.btn').each(function() {
+                $container.find('button, a.btn, input[type="submit"]').each(function() {
                     const $el = $(this);
-                    if ($el.closest('.mrbac-keep, .mrbac-readonly-banner').length) return;
-                    const txt = ($el.text() || '').trim().toLowerCase();
+                    if ($el.closest('.mrbac-keep, .mrbac-readonly-banner, .mrbac-tabs, .sp-pagination, .pagination').length) return;
+                    const txt = ($el.text() || $el.val() || '').trim().toLowerCase();
                     const title = ($el.attr('title') || '').trim().toLowerCase();
-                    const combined = txt + ' ' + title;
-                    const isMutator = /(tambah|buat baru|simpan|hapus|delete|edit|ubah|import|reset|generate|generate jadwal|terbitkan|aktifkan|nonaktifkan|setuju|tolak|selesai|kunci|unlock)/i.test(combined);
-                    const isReadOnlySafe = /(export|cetak|print|download|unduh|pdf|excel|filter|cari|tampilkan|lihat|detail|preview|refresh|tutup|batal|kembali)/i.test(combined);
+                    const aria = ($el.attr('aria-label') || '').trim().toLowerCase();
+                    const onclick = ($el.attr('onclick') || '').trim().toLowerCase();
+                    const id = ($el.attr('id') || '').trim().toLowerCase();
+                    const combined = txt + ' ' + title + ' ' + aria;
+                    const isReadOnlySafe = readOnlySafeRe.test(combined);
+                    const isMutator = mutatorTextRe.test(combined) || mutatorActionRe.test(onclick + ' ' + id);
                     if (isMutator && !isReadOnlySafe) {
-                        $el.hide();
+                        $el.attr('data-mrbac-hidden', '1').hide();
+                    }
+                });
+
+                // Hide bulk-action checkboxes in View Only tables
+                $container.find('input[type="checkbox"][onchange*="BulkDelete"], input[type="checkbox"][id^="selectAll"], .sch-kelas-checkbox, .kelas-checkbox, .sch-guru-checkbox, .ks-guru-cb, .bulk-checkbox').each(function() {
+                    const $cb = $(this);
+                    if ($cb.closest('.mrbac-keep, .mrbac-readonly-banner').length) return;
+                    $cb.attr('data-mrbac-hidden', '1').hide();
+                    const $cell = $cb.closest('th, td');
+                    if ($cell.length && $cell.text().trim() === '' && $cell.children().length === 1) {
+                        $cell.attr('data-mrbac-hidden', '1').hide();
                     }
                 });
             };
+
             hideMutators();
             setTimeout(hideMutators, 350);
             setTimeout(hideMutators, 900);
+
+            if (typeof MutationObserver !== 'undefined' && $container[0]) {
+                const self = this;
+                this._viewOnlyObserver = new MutationObserver(() => {
+                    if (self._viewOnlyTimer) clearTimeout(self._viewOnlyTimer);
+                    self._viewOnlyTimer = setTimeout(hideMutators, 60);
+                });
+                this._viewOnlyObserver.observe($container[0], { childList: true, subtree: true });
+            }
         } else {
             $container.removeClass('mrbac-view-only');
+            $container.find('[data-mrbac-hidden="1"]').removeAttr('data-mrbac-hidden').show();
         }
     },
 
@@ -559,6 +600,7 @@ window.ModuleRBAC = {
             .mrbac-role-mini-btn { border:none; background:none; cursor:pointer; font-size:0.8rem; padding:2px 4px; border-radius:4px; }
             .mrbac-role-mini-btn:hover { background:#e2e8f0; }
             .mrbac-readonly-banner { background:#eff6ff; border:1px solid #93c5fd; color:#1d4ed8; padding:10px 14px; border-radius:10px; font-size:0.84rem; margin-bottom:14px; display:flex; align-items:center; gap:8px; }
+            .mrbac-view-only [data-mrbac-hidden="1"] { display:none !important; }
         `;
         document.head.appendChild(style);
     }

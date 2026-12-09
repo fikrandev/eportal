@@ -154,9 +154,23 @@ $school_icon = get_setting('icon_sekolah', '');
                     return;
                 }
 
-                container.innerHTML = this.invitations.map((inv, idx) => `
+                container.innerHTML = this.invitations.map((inv, idx) => {
+                    const maxScans = Number(inv.max_scans || 1);
+                    const scanCount = Number(inv.scan_count || (inv.attended ? 1 : 0));
+                    const rem = Math.max(0, maxScans - scanCount);
+                    let statusBadge = '';
+                    if (scanCount > 0) {
+                        if (maxScans > 1 && rem > 0) {
+                            statusBadge = `<div style="display:inline-block;background:#fef3c7;color:#b45309;font-size:0.74rem;font-weight:800;padding:4px 12px;border-radius:99px;margin-bottom:10px;">✓ Presensi ${scanCount}/${maxScans} Orang (Tersisa ${rem}× scan lagi • ${this.esc(inv.attended_time)} WIB)</div>`;
+                        } else if (maxScans > 1) {
+                            statusBadge = `<div style="display:inline-block;background:#dcfce7;color:#15803d;font-size:0.74rem;font-weight:800;padding:4px 12px;border-radius:99px;margin-bottom:10px;">✓ Presensi Lengkap ${scanCount}/${maxScans} Orang (${this.esc(inv.attended_time)} WIB)</div>`;
+                        } else {
+                            statusBadge = `<div style="display:inline-block;background:#dcfce7;color:#15803d;font-size:0.74rem;font-weight:800;padding:4px 12px;border-radius:99px;margin-bottom:10px;">✓ Sudah Melakukan Presensi (${this.esc(inv.attended_time)} WIB)</div>`;
+                        }
+                    }
+                    return `
                     <div class="invite-card" id="inviteCard_${idx}">
-                        ${inv.attended ? `<div style="display:inline-block;background:#dcfce7;color:#15803d;font-size:0.74rem;font-weight:800;padding:4px 12px;border-radius:99px;margin-bottom:10px;">✓ Sudah Melakukan Presensi (${this.esc(inv.attended_time)} WIB)</div>` : ''}
+                        ${statusBadge}
                         <div class="ev-name">${this.esc(inv.nama_acara)}</div>
                         <div class="ev-org">${this.esc(inv.penyelenggara)}</div>
                         <div class="ev-meta">${this.esc(inv.tempat)}${inv.tanggal ? ', ' + this.esc(inv.tanggal) : ''}</div>
@@ -175,7 +189,8 @@ $school_icon = get_setting('icon_sekolah', '');
                             <button type="button" class="btn btn-dark" onclick="PesertaApp.saveInvitationPng(${idx})">💾 Save Undangan &amp; QR Code (PNG)</button>
                         </div>
                     </div>
-                `).join('');
+                `;
+                }).join('');
 
                 this.invitations.forEach((inv, idx) => {
                     const slot = document.getElementById('qrSlot_' + idx);

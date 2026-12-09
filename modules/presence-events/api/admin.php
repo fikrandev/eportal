@@ -309,48 +309,83 @@ switch ($action) {
 
     case 'peserta_import_bulk':
         pe_req_edit($rbac, 'peserta');
+        @set_time_limit(180);
         $in = get_input();
         $rows = is_array($in['rows'] ?? null) ? $in['rows'] : [];
         if (empty($rows)) {
             json_response(400, false, 'Tidak ada data peserta yang diimport.');
         }
 
+        // Preload existing usernames once into memory (eliminates N+1 queries and bcrypt overhead)
+        $existingUsers = $pdo->query("SELECT username FROM pe_participants")->fetchAll(PDO::FETCH_COLUMN);
+        $usedUsernames = [];
+        $maxByPrefix = [];
+        foreach ($existingUsers as $eu) {
+            $uUpper = strtoupper(trim((string)$eu));
+            if ($uUpper === '') continue;
+            $usedUsernames[$uUpper] = true;
+            if (preg_match('/^([A-Z0-9_-]+)-(\d+)$/', $uUpper, $m)) {
+                $pfx = $m[1];
+                $num = (int)$m[2];
+                if (!isset($maxByPrefix[$pfx]) || $num > $maxByPrefix[$pfx]) {
+                    $maxByPrefix[$pfx] = $num;
+                }
+            }
+        }
+
         $inserted = 0;
         $skipped = 0;
-        $usedCache = [];
+        $toInsert = [];
 
-        $ins = $pdo->prepare("
-            INSERT INTO pe_participants (nama, jabatan, asal_unit, kode_unit, berlaku_untuk, username, password_plain, password_hash)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ");
+        foreach ($rows as $r) {
+            $nama = trim((string)($r['nama'] ?? ''));
+            if ($nama === '') {
+                $skipped++;
+                continue;
+            }
+            $jabatan = trim((string)($r['jabatan'] ?? ''));
+            $asalUnit = trim((string)($r['asal_unit'] ?? ''));
+            $kodeUnit = pe_normalize_kode_unit($r['kode_unit'] ?? ($asalUnit !== '' ? $asalUnit : 'USR'));
+            if ($asalUnit === '') $asalUnit = $kodeUnit;
+            $berlaku = trim((string)($r['berlaku_untuk'] ?? '1 Undangan'));
+            if ($berlaku === '') $berlaku = '1 Undangan';
+
+            $curNum = $maxByPrefix[$kodeUnit] ?? 0;
+            do {
+                $curNum++;
+                $cred = $kodeUnit . '-' . str_pad((string)$curNum, 2, '0', STR_PAD_LEFT);
+            } while (isset($usedUsernames[strtoupper($cred)]));
+            $maxByPrefix[$kodeUnit] = $curNum;
+            $usedUsernames[strtoupper($cred)] = true;
+
+            $toInsert[] = [
+                $nama,
+                $jabatan,
+                $asalUnit,
+                $kodeUnit,
+                $berlaku,
+                $cred,
+                $cred,
+                '' // Login peserta mendukung verifikasi password_plain secara cepat tanpa membebani bcrypt saat bulk import
+            ];
+        }
 
         $pdo->beginTransaction();
         try {
-            foreach ($rows as $r) {
-                $nama = trim((string)($r['nama'] ?? ''));
-                if ($nama === '') {
-                    $skipped++;
-                    continue;
+            foreach (array_chunk($toInsert, 150) as $chunk) {
+                $placeholders = implode(',', array_fill(0, count($chunk), '(?, ?, ?, ?, ?, ?, ?, ?)'));
+                $flatParams = [];
+                foreach ($chunk as $item) {
+                    foreach ($item as $v) {
+                        $flatParams[] = $v;
+                    }
                 }
-                $jabatan = trim((string)($r['jabatan'] ?? ''));
-                $asalUnit = trim((string)($r['asal_unit'] ?? ''));
-                $kodeUnit = pe_normalize_kode_unit($r['kode_unit'] ?? ($asalUnit !== '' ? $asalUnit : 'USR'));
-                if ($asalUnit === '') $asalUnit = $kodeUnit;
-                $berlaku = trim((string)($r['berlaku_untuk'] ?? '1 Undangan'));
-                if ($berlaku === '') $berlaku = '1 Undangan';
-
-                $cred = pe_generate_next_credential($pdo, $kodeUnit, $usedCache);
-                $ins->execute([
-                    $nama,
-                    $jabatan,
-                    $asalUnit,
-                    $kodeUnit,
-                    $berlaku,
-                    $cred,
-                    $cred,
-                    password_hash($cred, PASSWORD_DEFAULT)
-                ]);
-                $inserted++;
+                $stmtBulk = $pdo->prepare("
+                    INSERT INTO pe_participants (nama, jabatan, asal_unit, kode_unit, berlaku_untuk, username, password_plain, password_hash)
+                    VALUES {$placeholders}
+                ");
+                $stmtBulk->execute($flatParams);
+                $inserted += count($chunk);
             }
             $pdo->commit();
         } catch (Exception $e) {
@@ -470,7 +505,7 @@ switch ($action) {
         }
 
         $stmt = $pdo->prepare("
-            SELECT i.id, i.event_id, i.participant_id, i.qr_token, i.attended, i.attended_at, i.scanned_by_name,
+            SELECT i.id, i.event_id, i.participant_id, i.qr_token, i.attended, i.scan_count, i.attended_at, i.scanned_by_name,
                    p.nama, p.jabatan, p.asal_unit, p.kode_unit, p.berlaku_untuk, p.username, p.password_plain
             FROM pe_invitations i
             JOIN pe_participants p ON p.id = i.participant_id
@@ -479,6 +514,14 @@ switch ($action) {
         ");
         $stmt->execute($params);
         $invitations = $stmt->fetchAll();
+        foreach ($invitations as &$invRow) {
+            $maxScans = pe_parse_max_scans($invRow['berlaku_untuk'] ?? '1 Undangan');
+            $sc = (int)($invRow['scan_count'] ?? 0);
+            if ($sc === 0 && (int)$invRow['attended'] === 1) $sc = 1;
+            $invRow['scan_count'] = $sc;
+            $invRow['max_scans'] = $maxScans;
+        }
+        unset($invRow);
 
         $unitsStmt = $pdo->prepare("
             SELECT p.asal_unit, p.kode_unit, COUNT(i.id) AS total
@@ -567,7 +610,7 @@ switch ($action) {
         $in = get_input();
         $id = (int)($in['id'] ?? 0);
         if ($id <= 0) json_response(400, false, 'ID undangan tidak valid.');
-        $pdo->prepare("UPDATE pe_invitations SET attended = 0, attended_at = NULL, scanned_by_type = NULL, scanned_by_id = NULL, scanned_by_name = NULL WHERE id = ?")->execute([$id]);
+        $pdo->prepare("UPDATE pe_invitations SET attended = 0, scan_count = 0, scan_logs = NULL, attended_at = NULL, scanned_by_type = NULL, scanned_by_id = NULL, scanned_by_name = NULL WHERE id = ?")->execute([$id]);
         json_response(200, true, 'Status presensi peserta direset menjadi belum hadir.');
         break;
 
@@ -602,7 +645,7 @@ switch ($action) {
         }
 
         $stmtP = $pdo->prepare("
-            SELECT i.id, i.attended, i.attended_at, i.scanned_by_name,
+            SELECT i.id, i.attended, i.scan_count, i.attended_at, i.scanned_by_name,
                    p.nama, p.jabatan, p.asal_unit, p.kode_unit, p.berlaku_untuk, p.username
             FROM pe_invitations i
             JOIN pe_participants p ON p.id = i.participant_id
@@ -612,10 +655,17 @@ switch ($action) {
         $stmtP->execute($params);
         $people = [];
         foreach ($stmtP->fetchAll() as $r) {
-            $isAtt = (int)$r['attended'] === 1;
+            $maxScans = pe_parse_max_scans($r['berlaku_untuk'] ?? '1 Undangan');
+            $sc = (int)($r['scan_count'] ?? 0);
+            if ($sc === 0 && (int)$r['attended'] === 1) $sc = 1;
+            $isAtt = $sc > 0;
             $ts = '';
             if ($isAtt && !empty($r['attended_at'])) {
                 $ts = date('H:i:s', strtotime($r['attended_at']));
+            }
+            $ket = 'Tidak Hadir';
+            if ($isAtt) {
+                $ket = $maxScans > 1 ? "Hadir ({$sc}/{$maxScans})" : 'Hadir';
             }
             $people[] = [
                 'id' => (int)$r['id'],
@@ -628,7 +678,9 @@ switch ($action) {
                 'berlaku_untuk' => $r['berlaku_untuk'],
                 'username' => $r['username'],
                 'attended' => $isAtt,
-                'keterangan' => $isAtt ? 'Hadir' : 'Tidak Hadir',
+                'scan_count' => $sc,
+                'max_scans' => $maxScans,
+                'keterangan' => $ket,
                 'scanned_by_name' => $r['scanned_by_name'] ?? ''
             ];
         }

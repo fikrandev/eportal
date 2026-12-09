@@ -2,7 +2,7 @@
 /**
  * Guru API for E-Schedule
  */
-require_once __DIR__ . '/../../../api/config.php';
+require_once __DIR__ . '/auth_helper.php';
 
 function sch_guru_trigger_perf_sync(PDO $pdo): void {
     try {
@@ -18,7 +18,7 @@ function sch_guru_trigger_perf_sync(PDO $pdo): void {
     }
 }
 
-$user = auth_check();
+$user = acad_auth();
 $action = isset($_GET['action']) ? $_GET['action'] : 'list';
 
 function generateKodeGuru($nama) {
@@ -52,6 +52,7 @@ switch ($action) {
         break;
 
     case 'create':
+        module_rbac_require_edit($user['rbac'], 'sch_guru');
         $input = get_input();
         try {
             $stmt = db()->prepare("INSERT INTO sch_guru (kode_guru, nama_guru) VALUES (?, ?)");
@@ -65,6 +66,7 @@ switch ($action) {
         break;
 
     case 'update':
+        module_rbac_require_edit($user['rbac'], 'sch_guru');
         $input = get_input();
         try {
             $stmt = db()->prepare("UPDATE sch_guru SET kode_guru=?, nama_guru=? WHERE id=?");
@@ -79,6 +81,7 @@ switch ($action) {
 
 
     case 'delete':
+        module_rbac_require_edit($user['rbac'], 'sch_guru');
         $input = get_input();
         try {
             if (isset($input['ids']) && is_array($input['ids'])) {
@@ -100,6 +103,7 @@ switch ($action) {
         break;
 
     case 'import':
+        module_rbac_require_edit($user['rbac'], 'sch_guru');
         $input = get_input();
         $data = $input['data'] ?? [];
         if (!is_array($data) || empty($data)) json_response(400, false, 'Data kosong');
@@ -127,6 +131,7 @@ switch ($action) {
         }
         break;
     case 'import_portal':
+        module_rbac_require_edit($user['rbac'], 'sch_guru');
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             json_response(405, false, 'Method not allowed.');
         }

@@ -1345,20 +1345,27 @@ const PresenceEvents = {
 
         const st = res.data.scan_status;
         const inv = res.data.invitation;
+        const maxScans = Number(inv.max_scans || 1);
+        const scanCnt = Number(inv.scan_count || 0);
+        const nextNo = Number(inv.next_scan_no || (scanCnt + 1));
+
         if (st === 'already_attended') {
+            const fullHead = maxScans > 1
+                ? `KUOTA PRESENSI QR SUDAH PENUH (${scanCnt}/${maxScans} Orang)`
+                : 'MAAF ANDA TELAH MELAKUKAN PRESENSI KEHADIRAN';
             this.openModal(
                 'Status Presensi',
                 `
                     <div class="pe-confirm-box">
                         <div class="pe-confirm-icon err">✕</div>
-                        <div style="font-weight:900;font-size:1.05rem;color:#dc2626;margin-bottom:12px;">MAAF ANDA TELAH MELAKUKAN PRESENSI KEHADIRAN</div>
+                        <div style="font-weight:900;font-size:1.05rem;color:#dc2626;margin-bottom:12px;">${fullHead}</div>
                         <div style="font-weight:800;font-size:0.95rem;">${this.esc(inv.nama_acara)}</div>
                         <div style="font-size:0.84rem;font-weight:700;color:#334155;">${this.esc(inv.penyelenggara)}</div>
                         <div style="font-size:0.82rem;color:#475569;margin-bottom:14px;">${this.esc(inv.tempat)}, ${this.esc(inv.tanggal)}</div>
                         <div style="font-weight:900;font-size:1.08rem;color:#0f172a;">${this.esc(inv.nama)}</div>
                         <div style="font-size:0.86rem;color:#334155;">${this.esc(inv.jabatan || '')}</div>
                         <div style="font-size:0.86rem;color:#334155;">${this.esc(inv.asal_unit || '')}</div>
-                        ${inv.attended_time ? `<div style="margin-top:8px;font-size:0.8rem;color:#dc2626;font-weight:700;">Tercatat hadir pukul ${this.esc(inv.attended_time)}</div>` : ''}
+                        ${inv.attended_time ? `<div style="margin-top:8px;font-size:0.8rem;color:#dc2626;font-weight:700;">Scan terakhir pukul ${this.esc(inv.attended_time)}</div>` : ''}
                         <div style="margin-top:18px;">
                             <button type="button" class="btn btn-primary" onclick="PresenceEvents._closeScanModal()">[OK]</button>
                         </div>
@@ -1366,6 +1373,9 @@ const PresenceEvents = {
                 `
             );
         } else {
+            const multiBadge = maxScans > 1
+                ? `<div style="display:inline-block;margin-top:8px;padding:4px 12px;border-radius:99px;background:#eef2ff;color:#4338ca;font-size:0.8rem;font-weight:800;border:1px solid #c7d2fe;">Scan ke-${nextNo} dari ${maxScans} Orang${nextNo === maxScans ? ' (Scan Terakhir)' : ''}</div>`
+                : '';
             this.openModal(
                 'Konfirmasi Kehadiran Peserta',
                 `
@@ -1378,6 +1388,7 @@ const PresenceEvents = {
                         <div style="font-size:0.88rem;color:#334155;">${this.esc(inv.jabatan || '')}</div>
                         <div style="font-size:0.88rem;color:#334155;">${this.esc(inv.asal_unit || '')}</div>
                         <div style="font-size:0.9rem;font-weight:800;color:#4F46E5;margin-top:6px;">Berlaku ${this.esc(inv.berlaku_untuk || '1 Undangan')}</div>
+                        ${multiBadge}
                         <div style="margin-top:18px;display:flex;justify-content:center;gap:12px;">
                             <button type="button" id="btnConfirmOkScan" class="btn btn-primary" style="background:#16a34a;border-color:#16a34a;min-width:110px;" onclick="PresenceEvents.confirmAdminScan(${inv.invitation_id})">[OK]</button>
                             <button type="button" class="btn btn-ghost" style="min-width:110px;" onclick="PresenceEvents._closeScanModal()">[BATAL]</button>
@@ -1400,7 +1411,7 @@ const PresenceEvents = {
         $('#btnConfirmOkScan').prop('disabled', true).text('Menyimpan...');
         const res = await this.api('scan.php?action=confirm', { method: 'POST', data: { invitation_id: invId } });
         if (res.success && res.data?.scan_status === 'confirmed') {
-            this.toast('Presensi kehadiran berhasil dicatat!', 'success');
+            this.toast(res.message || 'Presensi kehadiran berhasil dicatat!', 'success');
             this._closeScanModal();
         } else {
             this.toast(res.message || 'Gagal mencatat presensi.', 'error');

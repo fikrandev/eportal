@@ -104,6 +104,12 @@ switch ($action) {
             json_response(400, false, 'QR Code ini terdaftar untuk acara lain: ' . $inv['nama_acara'], ['scan_status' => 'wrong_event']);
         }
 
+        $maxScans = pe_parse_max_scans($inv['berlaku_untuk'] ?? '1 Undangan');
+        $scanCount = max((int)($inv['scan_count'] ?? 0), ((int)$inv['attended'] === 1 ? 1 : 0));
+        $remaining = max(0, $maxScans - $scanCount);
+        $scanHistory = json_decode((string)($inv['scan_logs'] ?? '[]'), true);
+        if (!is_array($scanHistory)) $scanHistory = [];
+
         $payload = [
             'invitation_id' => (int)$inv['id'],
             'event_id' => (int)$inv['event_id'],
@@ -119,19 +125,30 @@ switch ($action) {
             'kode_unit' => $inv['kode_unit'],
             'berlaku_untuk' => $inv['berlaku_untuk'],
             'username' => $inv['username'],
-            'attended' => (int)$inv['attended'] === 1,
+            'attended' => $scanCount > 0,
+            'scan_count' => $scanCount,
+            'max_scans' => $maxScans,
+            'remaining_scans' => $remaining,
+            'next_scan_no' => $scanCount + 1,
+            'scan_history' => $scanHistory,
             'attended_at' => $inv['attended_at'],
             'attended_time' => !empty($inv['attended_at']) ? date('H:i:s', strtotime($inv['attended_at'])) : ''
         ];
 
-        if ((int)$inv['attended'] === 1) {
-            json_response(200, true, 'MAAF ANDA TELAH MELAKUKAN PRESENSI KEHADIRAN', [
+        if ($scanCount >= $maxScans) {
+            $fullMsg = $maxScans > 1
+                ? "MAAF KUOTA PRESENSI QR INI SUDAH TERPENUHI ({$scanCount}/{$maxScans} Orang)"
+                : 'MAAF ANDA TELAH MELAKUKAN PRESENSI KEHADIRAN';
+            json_response(200, true, $fullMsg, [
                 'scan_status' => 'already_attended',
                 'invitation' => $payload
             ]);
         }
 
-        json_response(200, true, 'Data peserta ditemukan. Silakan konfirmasi kehadiran.', [
+        $readyMsg = $maxScans > 1
+            ? "Data peserta ditemukan (Scan ke-" . ($scanCount + 1) . " dari {$maxScans} Orang). Silakan konfirmasi."
+            : 'Data peserta ditemukan. Silakan konfirmasi kehadiran.';
+        json_response(200, true, $readyMsg, [
             'scan_status' => 'ready',
             'invitation' => $payload
         ]);
@@ -148,46 +165,97 @@ switch ($action) {
             json_response(400, false, 'ID undangan tidak valid.');
         }
 
-        // Atomic update prevents double scan even under simultaneous concurrent requests
-        $upd = $pdo->prepare("
-            UPDATE pe_invitations
-            SET attended = 1,
-                attended_at = NOW(),
-                scanned_by_type = ?,
-                scanned_by_id = ?,
-                scanned_by_name = ?
-            WHERE id = ? AND attended = 0
-        ");
-        $upd->execute([$scanner['type'], (int)$scanner['id'], $scanner['nama'], $invId]);
+        $pdo->beginTransaction();
+        try {
+            $stmtLock = $pdo->prepare("
+                SELECT i.*,
+                       e.nama_acara, e.penyelenggara, e.tanggal, e.jam, e.tempat,
+                       p.nama, p.jabatan, p.asal_unit, p.kode_unit, p.berlaku_untuk, p.username
+                FROM pe_invitations i
+                JOIN pe_events e ON e.id = i.event_id
+                JOIN pe_participants p ON p.id = i.participant_id
+                WHERE i.id = ?
+                FOR UPDATE
+            ");
+            $stmtLock->execute([$invId]);
+            $inv = $stmtLock->fetch();
+            if (!$inv) {
+                $pdo->rollBack();
+                json_response(404, false, 'Undangan tidak ditemukan.');
+            }
 
-        $stmt = $pdo->prepare("
-            SELECT i.*,
-                   e.nama_acara, e.penyelenggara, e.tanggal, e.jam, e.tempat,
-                   p.nama, p.jabatan, p.asal_unit, p.kode_unit, p.berlaku_untuk, p.username
-            FROM pe_invitations i
-            JOIN pe_events e ON e.id = i.event_id
-            JOIN pe_participants p ON p.id = i.participant_id
-            WHERE i.id = ?
-            LIMIT 1
-        ");
-        $stmt->execute([$invId]);
-        $inv = $stmt->fetch();
-        if (!$inv) {
-            json_response(404, false, 'Undangan tidak ditemukan.');
-        }
+            $maxScans = pe_parse_max_scans($inv['berlaku_untuk'] ?? '1 Undangan');
+            $curCount = max((int)($inv['scan_count'] ?? 0), ((int)$inv['attended'] === 1 ? 1 : 0));
+            $history = json_decode((string)($inv['scan_logs'] ?? '[]'), true);
+            if (!is_array($history)) $history = [];
 
-        if ($upd->rowCount() === 0) {
-            json_response(200, true, 'MAAF ANDA TELAH MELAKUKAN PRESENSI KEHADIRAN', [
-                'scan_status' => 'already_attended',
-                'invitation' => $inv
+            if ($curCount >= $maxScans) {
+                $pdo->commit();
+                $inv['scan_count'] = $curCount;
+                $inv['max_scans'] = $maxScans;
+                $inv['remaining_scans'] = 0;
+                $inv['scan_history'] = $history;
+                $inv['attended_time'] = !empty($inv['attended_at']) ? date('H:i:s', strtotime($inv['attended_at'])) : '';
+                $fullMsg = $maxScans > 1
+                    ? "MAAF KUOTA PRESENSI QR INI SUDAH TERPENUHI ({$curCount}/{$maxScans} Orang)"
+                    : 'MAAF ANDA TELAH MELAKUKAN PRESENSI KEHADIRAN';
+                json_response(200, true, $fullMsg, [
+                    'scan_status' => 'already_attended',
+                    'invitation' => $inv
+                ]);
+            }
+
+            $newCount = $curCount + 1;
+            $nowStr = date('Y-m-d H:i:s');
+            $history[] = [
+                'scan_no' => $newCount,
+                'at' => $nowStr,
+                'time' => date('H:i:s'),
+                'by' => $scanner['nama']
+            ];
+
+            $upd = $pdo->prepare("
+                UPDATE pe_invitations
+                SET attended = 1,
+                    scan_count = ?,
+                    scan_logs = ?,
+                    attended_at = NOW(),
+                    scanned_by_type = ?,
+                    scanned_by_id = ?,
+                    scanned_by_name = ?
+                WHERE id = ?
+            ");
+            $upd->execute([
+                $newCount,
+                json_encode($history, JSON_UNESCAPED_UNICODE),
+                $scanner['type'],
+                (int)$scanner['id'],
+                $scanner['nama'],
+                $invId
             ]);
-        }
+            $pdo->commit();
 
-        json_response(200, true, 'Presensi kehadiran berhasil dicatat!', [
-            'scan_status' => 'confirmed',
-            'invitation' => $inv,
-            'attended_time' => !empty($inv['attended_at']) ? date('H:i:s', strtotime($inv['attended_at'])) : date('H:i:s')
-        ]);
+            $inv['attended'] = 1;
+            $inv['scan_count'] = $newCount;
+            $inv['max_scans'] = $maxScans;
+            $inv['remaining_scans'] = max(0, $maxScans - $newCount);
+            $inv['scan_history'] = $history;
+            $inv['attended_at'] = $nowStr;
+            $inv['attended_time'] = date('H:i:s');
+
+            $okMsg = $maxScans > 1
+                ? "Presensi ke-{$newCount} dari {$maxScans} Orang berhasil dicatat!"
+                : 'Presensi kehadiran berhasil dicatat!';
+
+            json_response(200, true, $okMsg, [
+                'scan_status' => 'confirmed',
+                'invitation' => $inv,
+                'attended_time' => $inv['attended_time']
+            ]);
+        } catch (Exception $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            json_response(500, false, 'Gagal mencatat presensi: ' . $e->getMessage());
+        }
         break;
 
     case 'live':

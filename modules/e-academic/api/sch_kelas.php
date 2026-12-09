@@ -52,6 +52,7 @@ switch ($action) {
         break;
 
     case 'create':
+        module_rbac_require_edit($user['rbac'], 'sch_kelas');
         $input = get_input();
         try {
             $wali_id = isset($input['wali_id']) && $input['wali_id'] !== '' ? (int)$input['wali_id'] : null;
@@ -64,6 +65,7 @@ switch ($action) {
         break;
 
     case 'update':
+        module_rbac_require_edit($user['rbac'], 'sch_kelas');
         $input = get_input();
         try {
             $wali_id = isset($input['wali_id']) && $input['wali_id'] !== '' ? (int)$input['wali_id'] : null;
@@ -76,6 +78,7 @@ switch ($action) {
         break;
 
     case 'delete':
+        module_rbac_require_edit($user['rbac'], 'sch_kelas');
         $input = get_input();
         try {
             db()->beginTransaction();
@@ -113,6 +116,7 @@ switch ($action) {
         break;
 
     case 'import':
+        module_rbac_require_edit($user['rbac'], 'sch_kelas');
         $input = get_input();
         $data = $input['data'] ?? [];
         if (!is_array($data) || empty($data)) json_response(400, false, 'Data kosong');
@@ -136,6 +140,7 @@ switch ($action) {
         }
         break;
     case 'import_portal':
+        module_rbac_require_edit($user['rbac'], 'sch_kelas');
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             json_response(405, false, 'Method not allowed.');
         }

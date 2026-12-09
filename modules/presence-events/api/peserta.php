@@ -63,7 +63,7 @@ switch ($action) {
     case 'invitations':
         $peserta = pe_auth_peserta();
         $stmt = $pdo->prepare("
-            SELECT i.id, i.event_id, i.qr_token, i.attended, i.attended_at,
+            SELECT i.id, i.event_id, i.qr_token, i.attended, i.scan_count, i.attended_at,
                    e.nama_acara, e.penyelenggara, e.tanggal, e.jam, e.tempat
             FROM pe_invitations i
             JOIN pe_events e ON e.id = i.event_id
@@ -72,11 +72,16 @@ switch ($action) {
         ");
         $stmt->execute([(int)$peserta['id']]);
         $invitations = $stmt->fetchAll();
+        $maxScans = pe_parse_max_scans($peserta['berlaku_untuk'] ?? '1 Undangan');
 
         foreach ($invitations as &$inv) {
+            $sc = max((int)($inv['scan_count'] ?? 0), ((int)$inv['attended'] === 1 ? 1 : 0));
             $inv['id'] = (int)$inv['id'];
             $inv['event_id'] = (int)$inv['event_id'];
-            $inv['attended'] = (int)$inv['attended'] === 1;
+            $inv['attended'] = $sc > 0;
+            $inv['scan_count'] = $sc;
+            $inv['max_scans'] = $maxScans;
+            $inv['remaining_scans'] = max(0, $maxScans - $sc);
             $inv['attended_time'] = !empty($inv['attended_at']) ? date('H:i:s', strtotime($inv['attended_at'])) : '';
         }
         unset($inv);

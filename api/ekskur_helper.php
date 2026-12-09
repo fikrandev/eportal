@@ -60,12 +60,21 @@ function ekskur_ensure_schema($pdo = null)
             tanggal DATE NOT NULL,
             judul_kegiatan VARCHAR(200) NOT NULL,
             catatan TEXT NULL,
+            foto_path VARCHAR(255) NULL,
             created_by INT NULL,
             created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             INDEX idx_journal_ekskur_tgl (ekskur_id, tanggal)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
+
+    // Auto-add foto_path column for existing databases
+    try {
+        $colChk = $pdo->query("SHOW COLUMNS FROM acad_ekskur_journals LIKE 'foto_path'");
+        if ($colChk && !$colChk->fetch()) {
+            $pdo->exec("ALTER TABLE acad_ekskur_journals ADD COLUMN foto_path VARCHAR(255) NULL AFTER catatan");
+        }
+    } catch (Exception $e) {}
 
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS acad_ekskur_attendance (
@@ -112,11 +121,73 @@ function ekskur_active_year_label()
 }
 
 /**
- * Fetch enriched ekskur list with pembina name, approved/pending counts, and journal counts.
+ * Save base64 data URI photo for an ekskur activity journal into uploads/ekskur/.
+ * Returns relative path 'uploads/ekskur/...' or null on empty input.
  */
-function ekskur_list_enriched($pdo, $academicYearId = 0, $pembinaUserId = 0, $onlyActive = false)
+function ekskur_save_journal_photo($base64Data, $ekskurId)
+{
+    $raw = trim((string)$base64Data);
+    if ($raw === '') {
+        return null;
+    }
+    if (!preg_match('/^data:image\/(jpeg|jpg|png|webp);base64,(.+)$/is', $raw, $m)) {
+        json_response(400, false, 'Format foto tidak valid. Gunakan gambar JPG, PNG, atau WEBP.');
+    }
+    $ext = strtolower($m[1]);
+    if ($ext === 'jpeg') $ext = 'jpg';
+    $binary = base64_decode(str_replace(' ', '+', $m[2]), true);
+    if ($binary === false || strlen($binary) === 0) {
+        json_response(400, false, 'Data foto tidak dapat dibaca.');
+    }
+    if (strlen($binary) > 5 * 1024 * 1024) {
+        json_response(400, false, 'Ukuran foto terlalu besar (maksimal 5 MB).');
+    }
+
+    $root = realpath(__DIR__ . '/..') ?: dirname(__DIR__);
+    $dir = $root . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'ekskur';
+    if (!is_dir($dir)) {
+        if (!@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            json_response(500, false, 'Gagal membuat folder penyimpanan foto ekskur.');
+        }
+    }
+
+    $filename = 'ekskur_' . (int)$ekskurId . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+    $fullPath = $dir . DIRECTORY_SEPARATOR . $filename;
+    if (@file_put_contents($fullPath, $binary) === false) {
+        json_response(500, false, 'Gagal menyimpan file foto kegiatan.');
+    }
+    return 'uploads/ekskur/' . $filename;
+}
+
+function ekskur_delete_journal_photo($relPath)
+{
+    $rel = ltrim(str_replace('\\', '/', trim((string)$relPath)), '/');
+    if ($rel === '' || strpos($rel, 'uploads/ekskur/') !== 0) {
+        return;
+    }
+    if (function_exists('safe_unlink_in_dir')) {
+        safe_unlink_in_dir($rel, 'uploads/ekskur');
+        return;
+    }
+    $root = realpath(__DIR__ . '/..') ?: dirname(__DIR__);
+    $full = $root . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel);
+    if (is_file($full)) {
+        @unlink($full);
+    }
+}
+
+/**
+ * Fetch enriched ekskur list with pembina name, approved/pending counts, and journal counts.
+ * When $allowedClasses is non-empty, filters to ekskur followed by students in those classes
+ * and counts approved/pending members within those classes.
+ */
+function ekskur_list_enriched($pdo, $academicYearId = 0, $pembinaUserId = 0, $onlyActive = false, $allowedClasses = [])
 {
     ekskur_ensure_schema($pdo);
+
+    $normClasses = array_values(array_unique(array_filter(array_map(function ($c) {
+        return strtolower(trim((string)$c));
+    }, is_array($allowedClasses) ? $allowedClasses : []))));
 
     $where = [];
     $params = [];
@@ -133,6 +204,20 @@ function ekskur_list_enriched($pdo, $academicYearId = 0, $pembinaUserId = 0, $on
         $where[] = "e.status = 1";
     }
 
+    $selectParams = [];
+    if (!empty($normClasses)) {
+        $clsPh = implode(',', array_fill(0, count($normClasses), '?'));
+        $terpakaiSub = "(SELECT COUNT(*) FROM acad_ekskur_members m JOIN students sx ON sx.id = m.student_id WHERE m.ekskur_id = e.id AND m.status = 'approved' AND LOWER(TRIM(sx.kelas)) IN ($clsPh))";
+        $pendingSub = "(SELECT COUNT(*) FROM acad_ekskur_members m JOIN students sx ON sx.id = m.student_id WHERE m.ekskur_id = e.id AND m.status = 'pending' AND LOWER(TRIM(sx.kelas)) IN ($clsPh))";
+        $selectParams = array_merge($normClasses, $normClasses);
+
+        $where[] = "EXISTS (SELECT 1 FROM acad_ekskur_members mx JOIN students sx ON sx.id = mx.student_id WHERE mx.ekskur_id = e.id AND mx.status IN ('approved','pending') AND LOWER(TRIM(sx.kelas)) IN ($clsPh))";
+        $params = array_merge($params, $normClasses);
+    } else {
+        $terpakaiSub = "(SELECT COUNT(*) FROM acad_ekskur_members m WHERE m.ekskur_id = e.id AND m.status = 'approved')";
+        $pendingSub = "(SELECT COUNT(*) FROM acad_ekskur_members m WHERE m.ekskur_id = e.id AND m.status = 'pending')";
+    }
+
     $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
 
     $sql = "
@@ -141,8 +226,9 @@ function ekskur_list_enriched($pdo, $academicYearId = 0, $pembinaUserId = 0, $on
             u.nama_lengkap AS pembina_nama,
             u.username AS pembina_username,
             COALESCE(r.nama, e.nama_ekskur) AS ref_nama,
-            (SELECT COUNT(*) FROM acad_ekskur_members m WHERE m.ekskur_id = e.id AND m.status = 'approved') AS terpakai,
-            (SELECT COUNT(*) FROM acad_ekskur_members m WHERE m.ekskur_id = e.id AND m.status = 'pending') AS pending_count,
+            {$terpakaiSub} AS terpakai,
+            (SELECT COUNT(*) FROM acad_ekskur_members m WHERE m.ekskur_id = e.id AND m.status = 'approved') AS terpakai_total,
+            {$pendingSub} AS pending_count,
             (SELECT COUNT(*) FROM acad_ekskur_journals j WHERE j.ekskur_id = e.id) AS total_kegiatan
         FROM acad_ekskur e
         LEFT JOIN users u ON u.id = e.pembina_user_id
@@ -151,18 +237,20 @@ function ekskur_list_enriched($pdo, $academicYearId = 0, $pembinaUserId = 0, $on
         ORDER BY e.nama_ekskur ASC, e.id DESC
     ";
     $stmt = $pdo->prepare($sql);
-    $stmt->execute($params);
+    $stmt->execute(array_merge($selectParams, $params));
     $rows = $stmt->fetchAll();
 
     foreach ($rows as &$row) {
         $kuota = max(0, (int)$row['kuota']);
         $terpakai = (int)$row['terpakai'];
+        $terpakaiTotal = (int)($row['terpakai_total'] ?? $terpakai);
         $row['id'] = (int)$row['id'];
         $row['ref_ekskur_id'] = $row['ref_ekskur_id'] ? (int)$row['ref_ekskur_id'] : null;
         $row['pembina_user_id'] = (int)$row['pembina_user_id'];
         $row['kuota'] = $kuota;
         $row['terpakai'] = $terpakai;
-        $row['sisa'] = max(0, $kuota - $terpakai);
+        $row['terpakai_total'] = $terpakaiTotal;
+        $row['sisa'] = max(0, $kuota - $terpakaiTotal);
         $row['pending_count'] = (int)$row['pending_count'];
         $row['total_kegiatan'] = (int)$row['total_kegiatan'];
         $row['status'] = (int)$row['status'];
@@ -173,11 +261,14 @@ function ekskur_list_enriched($pdo, $academicYearId = 0, $pembinaUserId = 0, $on
 }
 
 /**
- * Build comprehensive recap for one ekskur (optionally filtered by date range).
+ * Build comprehensive recap for one ekskur (optionally filtered by date range and/or allowed student classes).
  */
-function ekskur_build_rekap($pdo, $ekskurId, $dateFrom = '', $dateTo = '')
+function ekskur_build_rekap($pdo, $ekskurId, $dateFrom = '', $dateTo = '', $allowedClasses = [])
 {
     ekskur_ensure_schema($pdo);
+
+    $cleanClasses = array_values(array_unique(array_filter(array_map('trim', is_array($allowedClasses) ? $allowedClasses : []))));
+    $normClasses = array_map('strtolower', $cleanClasses);
 
     $stmt = $pdo->prepare("
         SELECT
@@ -228,19 +319,26 @@ function ekskur_build_rekap($pdo, $ekskurId, $dateFrom = '', $dateTo = '')
 
     $journalIds = array_map(fn($j) => (int)$j['id'], $journals);
 
-    // Fetch all attendance rows for these journals
+    // Fetch all attendance rows for these journals (scoped to allowed classes if specified)
     $attByJournal = [];
     $attByStudent = [];
     if (!empty($journalIds)) {
         $in = implode(',', array_fill(0, count($journalIds), '?'));
-        $stmtA = $pdo->prepare("
+        $attSql = "
             SELECT a.*, s.nis, s.nama AS student_nama, s.kelas AS student_kelas
             FROM acad_ekskur_attendance a
             LEFT JOIN students s ON s.id = a.student_id
             WHERE a.journal_id IN ($in)
-            ORDER BY s.kelas ASC, s.nama ASC
-        ");
-        $stmtA->execute($journalIds);
+        ";
+        $attParams = $journalIds;
+        if (!empty($normClasses)) {
+            $clsPh = implode(',', array_fill(0, count($normClasses), '?'));
+            $attSql .= " AND LOWER(TRIM(s.kelas)) IN ($clsPh)";
+            $attParams = array_merge($attParams, $normClasses);
+        }
+        $attSql .= " ORDER BY s.kelas ASC, s.nama ASC";
+        $stmtA = $pdo->prepare($attSql);
+        $stmtA->execute($attParams);
         foreach ($stmtA->fetchAll() as $a) {
             $jid = (int)$a['journal_id'];
             $sid = (int)$a['student_id'];
@@ -272,16 +370,23 @@ function ekskur_build_rekap($pdo, $ekskurId, $dateFrom = '', $dateTo = '')
         }
     }
 
-    // Approved members
-    $stmtM = $pdo->prepare("
+    // Approved members (scoped to allowed classes if specified)
+    $memSql = "
         SELECT m.id, m.student_id, m.status, m.approved_at, m.created_at,
                s.nis, s.nisn, s.nama, s.kelas, s.jenis_kelamin
         FROM acad_ekskur_members m
         JOIN students s ON s.id = m.student_id
         WHERE m.ekskur_id = ? AND m.status = 'approved'
-        ORDER BY s.kelas ASC, s.nama ASC
-    ");
-    $stmtM->execute([$ekskurId]);
+    ";
+    $memParams = [$ekskurId];
+    if (!empty($normClasses)) {
+        $clsPh = implode(',', array_fill(0, count($normClasses), '?'));
+        $memSql .= " AND LOWER(TRIM(s.kelas)) IN ($clsPh)";
+        $memParams = array_merge($memParams, $normClasses);
+    }
+    $memSql .= " ORDER BY s.kelas ASC, s.nama ASC";
+    $stmtM = $pdo->prepare($memSql);
+    $stmtM->execute($memParams);
     $rawMembers = $stmtM->fetchAll();
 
     $totalKegiatan = count($journals);
@@ -328,6 +433,7 @@ function ekskur_build_rekap($pdo, $ekskurId, $dateFrom = '', $dateTo = '')
             'tanggal' => $j['tanggal'],
             'judul_kegiatan' => $j['judul_kegiatan'],
             'catatan' => $j['catatan'] ?? '',
+            'foto_path' => $j['foto_path'] ?? '',
             'pencatat_nama' => $j['pencatat_nama'] ?? ($ekskur['pembina_nama'] ?? ''),
             'hadir' => $info['H'],
             'izin' => $info['I'],
@@ -340,10 +446,15 @@ function ekskur_build_rekap($pdo, $ekskurId, $dateFrom = '', $dateTo = '')
     $totalSlots = count($members) * $totalKegiatan;
     $avgRate = $totalSlots > 0 ? round(($sumH / $totalSlots) * 100, 1) : 0;
 
+    if (!empty($cleanClasses)) {
+        $ekskur['terpakai_kelas'] = count($members);
+    }
+
     return [
         'ekskur' => $ekskur,
         'date_from' => $dateFrom,
         'date_to' => $dateTo,
+        'kelas_filter' => $cleanClasses,
         'summary' => [
             'total_peserta' => count($members),
             'total_kegiatan' => $totalKegiatan,
@@ -395,11 +506,13 @@ function ekskur_output_excel($rekap)
     echo '<h2 style="margin:0 0 4px;">REKAPITULASI KEGIATAN EKSKUR / PENGEMBANGAN DIRI</h2>';
     echo '<div style="margin-bottom:10px;color:#475569;">' . $e($schoolName) . '</div>';
 
+    $kelasFilter = !empty($rekap['kelas_filter']) ? implode(', ', (array)$rekap['kelas_filter']) : '';
     echo '<table class="meta" style="width:auto;">
         <tr><td><strong>Nama Ekskur</strong></td><td>: ' . $e($ekskur['nama_ekskur']) . '</td></tr>
         <tr><td><strong>Guru / Pembina</strong></td><td>: ' . $e($ekskur['pembina_nama'] ?: '-') . '</td></tr>
-        <tr><td><strong>Tahun Ajaran</strong></td><td>: ' . $e($ekskur['tahun_ajaran']) . '</td></tr>
-        <tr><td><strong>Kuota / Peserta Aktif</strong></td><td>: ' . $e($ekskur['terpakai'] . ' / ' . $ekskur['kuota'] . ' siswa') . '</td></tr>
+        <tr><td><strong>Tahun Ajaran</strong></td><td>: ' . $e($ekskur['tahun_ajaran']) . '</td></tr>' .
+        ($kelasFilter !== '' ? '<tr><td><strong>Filter Kelas Wali</strong></td><td>: ' . $e($kelasFilter) . '</td></tr>' : '') . '
+        <tr><td><strong>Kuota / Peserta Aktif</strong></td><td>: ' . $e(($kelasFilter !== '' ? ($summary['total_peserta'] . ' siswa kelas wali (total ekskur ' . $ekskur['terpakai'] . '/' . $ekskur['kuota'] . ')') : ($ekskur['terpakai'] . ' / ' . $ekskur['kuota'] . ' siswa'))) . '</td></tr>
         <tr><td><strong>Periode Rekap</strong></td><td>: ' . $e($periodeTxt) . '</td></tr>
         <tr><td><strong>Total Kegiatan</strong></td><td>: ' . $e($summary['total_kegiatan'] . ' pertemuan (Rata-rata Hadir: ' . $summary['rata_kehadiran'] . '%)') . '</td></tr>
     </table>';

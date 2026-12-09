@@ -66,6 +66,8 @@ function pe_ensure_schema($pdo = null)
             participant_id INT NOT NULL,
             qr_token VARCHAR(64) NOT NULL UNIQUE,
             attended TINYINT(1) NOT NULL DEFAULT 0,
+            scan_count INT NOT NULL DEFAULT 0,
+            scan_logs TEXT NULL,
             attended_at DATETIME NULL,
             scanned_by_type VARCHAR(20) NULL,
             scanned_by_id INT NULL,
@@ -79,7 +81,35 @@ function pe_ensure_schema($pdo = null)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
+    // Auto-upgrade existing pe_invitations tables with multi-scan columns
+    try {
+        $colScanCnt = $pdo->query("SHOW COLUMNS FROM pe_invitations LIKE 'scan_count'");
+        if ($colScanCnt && !$colScanCnt->fetch()) {
+            $pdo->exec("ALTER TABLE pe_invitations ADD COLUMN scan_count INT NOT NULL DEFAULT 0 AFTER attended");
+            $pdo->exec("UPDATE pe_invitations SET scan_count = 1 WHERE attended = 1 AND scan_count = 0");
+        }
+        $colScanLogs = $pdo->query("SHOW COLUMNS FROM pe_invitations LIKE 'scan_logs'");
+        if ($colScanLogs && !$colScanLogs->fetch()) {
+            $pdo->exec("ALTER TABLE pe_invitations ADD COLUMN scan_logs TEXT NULL AFTER scan_count");
+        }
+    } catch (Exception $e) {}
+
     $done = true;
+}
+
+/**
+ * Parse maximum allowed scans from berlaku_untuk text (e.g. "2 Orang" -> 2, "1 Undangan" -> 1)
+ */
+function pe_parse_max_scans($berlakuUntuk)
+{
+    $raw = trim((string)$berlakuUntuk);
+    if ($raw !== '' && preg_match('/(\d+)/', $raw, $m)) {
+        $n = (int)$m[1];
+        if ($n >= 1 && $n <= 50) {
+            return $n;
+        }
+    }
+    return 1;
 }
 
 /**
@@ -332,23 +362,22 @@ function pe_build_event_recap($pdo, $eventId)
         SELECT
             COALESCE(NULLIF(TRIM(p.asal_unit), ''), p.kode_unit, 'UMUM') AS nama_unit,
             p.kode_unit,
-            COUNT(i.id) AS undangan,
-            SUM(i.attended = 1) AS hadir,
-            SUM(i.attended = 0) AS tidak_hadir
+            p.berlaku_untuk,
+            i.attended,
+            i.scan_count
         FROM pe_invitations i
         JOIN pe_participants p ON p.id = i.participant_id
         WHERE i.event_id = ?
-        GROUP BY COALESCE(NULLIF(TRIM(p.asal_unit), ''), p.kode_unit, 'UMUM'), p.kode_unit
         ORDER BY nama_unit ASC
     ");
     $stmtU->execute([$eventId]);
-    $unitsRaw = $stmtU->fetchAll();
+    $invRows = $stmtU->fetchAll();
 
-    // Merge rows that share the same nama_unit (in case kode_unit varied slightly)
+    // Aggregate per unit respecting multi-person QR quotas (e.g. "2 Orang" -> 2 undangan, up to 2 hadir)
     $unitMap = [];
     $totUndangan = 0;
     $totHadir = 0;
-    foreach ($unitsRaw as $r) {
+    foreach ($invRows as $r) {
         $uName = trim((string)$r['nama_unit']);
         if (!isset($unitMap[$uName])) {
             $unitMap[$uName] = [
@@ -359,14 +388,16 @@ function pe_build_event_recap($pdo, $eventId)
                 'tidak_hadir' => 0
             ];
         }
-        $u = (int)$r['undangan'];
-        $h = (int)$r['hadir'];
-        $t = (int)$r['tidak_hadir'];
-        $unitMap[$uName]['undangan'] += $u;
-        $unitMap[$uName]['hadir'] += $h;
-        $unitMap[$uName]['tidak_hadir'] += $t;
-        $totUndangan += $u;
-        $totHadir += $h;
+        $maxScans = pe_parse_max_scans($r['berlaku_untuk'] ?? '1 Undangan');
+        $actualScans = max((int)($r['scan_count'] ?? 0), ((int)$r['attended'] === 1 ? 1 : 0));
+        $cappedHadir = min($maxScans, $actualScans);
+        $belum = max(0, $maxScans - $cappedHadir);
+
+        $unitMap[$uName]['undangan'] += $maxScans;
+        $unitMap[$uName]['hadir'] += $cappedHadir;
+        $unitMap[$uName]['tidak_hadir'] += $belum;
+        $totUndangan += $maxScans;
+        $totHadir += $cappedHadir;
     }
 
     $units = array_values($unitMap);
@@ -374,16 +405,21 @@ function pe_build_event_recap($pdo, $eventId)
     $pct = $totUndangan > 0 ? round(($totHadir / $totUndangan) * 100, 1) : 0;
 
     $stmtRecent = $pdo->prepare("
-        SELECT i.id, i.attended_at, i.scanned_by_name,
+        SELECT i.id, i.attended_at, i.scanned_by_name, i.attended, i.scan_count,
                p.nama, p.jabatan, p.asal_unit, p.kode_unit, p.berlaku_untuk
         FROM pe_invitations i
         JOIN pe_participants p ON p.id = i.participant_id
-        WHERE i.event_id = ? AND i.attended = 1
+        WHERE i.event_id = ? AND (i.attended = 1 OR i.scan_count > 0)
         ORDER BY i.attended_at DESC, i.id DESC
         LIMIT 12
     ");
     $stmtRecent->execute([$eventId]);
     $recent = $stmtRecent->fetchAll();
+    foreach ($recent as &$rc) {
+        $rc['max_scans'] = pe_parse_max_scans($rc['berlaku_untuk'] ?? '1 Undangan');
+        $rc['scan_count'] = max((int)($rc['scan_count'] ?? 0), ((int)$rc['attended'] === 1 ? 1 : 0));
+    }
+    unset($rc);
 
     return [
         'event' => $event,

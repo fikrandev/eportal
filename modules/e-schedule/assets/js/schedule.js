@@ -1093,27 +1093,30 @@ const Schedule = {
     // KESEDIAAN GURU
     // ==============================================
     renderKesediaan($container) {
+        const canEdit = !window.ModuleRBAC || ModuleRBAC.canEdit('kesediaan');
         $container.html(`
             <div class="sch-card">
                 <div class="sch-card-header">
                     <h3>Matriks Ketersediaan Guru</h3>
                     <div class="sch-toolbar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                        ${canEdit ? `
                         <button class="btn btn-sm" id="btnBulkDeleteKesediaan" style="display:none;background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;font-weight:600;" onclick="Schedule.bulkDeleteKesediaan()">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:2px"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg> Hapus Terpilih (<span id="bulkKesediaanCount">0</span>)
                         </button>
                         <button class="btn btn-sm" style="background:#fef2f2;color:#ef4444;border:1px solid #fecaca;font-weight:600;" onclick="Schedule.clearAllKesediaan()">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:2px"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> Hapus Semua
                         </button>
+                        ` : ''}
                         <button class="btn btn-outline" onclick="Schedule.exportData('kesediaan')">Export</button>
-                        <button class="btn btn-outline" onclick="Schedule.importData('kesediaan')">Import</button>
+                        ${canEdit ? `<button class="btn btn-outline" onclick="Schedule.importData('kesediaan')">Import</button>` : ''}
                     </div>
                 </div>
                 <div class="sch-card-body">
-                    <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:16px">Pilih hari dimana guru <strong>siap</strong> untuk mengajar. Hari yang kosong dan tipe non-pembelajaran diabaikan.</p>
+                    <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:16px">${canEdit ? 'Pilih hari dimana guru <strong>siap</strong> untuk mengajar. Hari yang kosong dan tipe non-pembelajaran diabaikan.' : 'Menampilkan jam ketersediaan mengajar yang sudah ditetapkan (mode lihat saja).'}</p>
                     <div class="matrix-container" id="kesediaanTable"><div class="sch-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><h3>Memuat matriks...</h3></div></div>
-                    <div style="margin-top:20px;text-align:right">
+                    ${canEdit ? `<div style="margin-top:20px;text-align:right">
                         <button class="btn btn-primary" id="btnSaveKesediaan" style="display:none">Simpan Ketersediaan</button>
-                    </div>
+                    </div>` : ''}
                 </div>
             </div>
         `);
@@ -1135,17 +1138,25 @@ const Schedule = {
             if (!data.length || !jams.length) { $('#kesediaanTable').html('<div class="sch-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg><h3>Master Jam / Guru belum lengkap</h3><p>Pastikan jam belajar harian dan data guru sudah disiapkan terlebih dahulu.</p></div>'); return; }
 
             let html = '<table class="matrix-table"><thead><tr>';
-            html += '<th style="width:40px;text-align:center"><input type="checkbox" id="selectAllKesediaanGuru" onchange="Schedule.toggleSelectAllKesediaanGuru(this.checked)" title="Pilih Semua Guru"></th>';
-            html += '<th style="min-width:150px;text-align:left">Nama Guru</th><th style="width:110px;text-align:center">Aksi</th>';
+            if (canEdit) {
+                html += '<th style="width:40px;text-align:center"><input type="checkbox" id="selectAllKesediaanGuru" onchange="Schedule.toggleSelectAllKesediaanGuru(this.checked)" title="Pilih Semua Guru"></th>';
+            }
+            html += '<th style="min-width:150px;text-align:left">Nama Guru</th>';
+            if (canEdit) {
+                html += '<th style="width:110px;text-align:center">Aksi</th>';
+            }
             days.forEach(d => html += `<th>${d} <br><small style="font-weight:400">Jam: ${daysMap[d].map(j=>j.jam_ke).join(',')}</small></th>`);
             html += '</tr></thead><tbody>';
 
             data.forEach(g => {
                 const escapedName = this.escapeHtml ? this.escapeHtml(g.nama_guru) : g.nama_guru;
-                html += `<tr data-gid="${g.id}">
-                    <td style="text-align:center"><input type="checkbox" class="ks-guru-cb" value="${g.id}" onchange="Schedule.updateBulkDeleteKesediaanState()"></td>
-                    <td style="text-align:left"><strong>${escapedName}</strong><br><small>${g.kode_guru}</small></td>
-                    <td style="text-align:center">
+                html += `<tr data-gid="${g.id}">`;
+                if (canEdit) {
+                    html += `<td style="text-align:center"><input type="checkbox" class="ks-guru-cb" value="${g.id}" onchange="Schedule.updateBulkDeleteKesediaanState()"></td>`;
+                }
+                html += `<td style="text-align:left"><strong>${escapedName}</strong><br><small>${g.kode_guru}</small></td>`;
+                if (canEdit) {
+                    html += `<td style="text-align:center">
                         <div style="display:flex;gap:4px;justify-content:center;align-items:center">
                             <button class="btn btn-sm btn-outline" onclick="Schedule.checkAllRow(${g.id}, true)" title="Pilih Semua Jam">All</button>
                             <button class="btn btn-sm btn-outline" onclick="Schedule.checkAllRow(${g.id}, false)" title="Kosongkan Jam">0</button>
@@ -1154,15 +1165,16 @@ const Schedule = {
                             </button>
                         </div>
                     </td>`;
+                }
                 
                 days.forEach(d => {
                     html += `<td><div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center">`;
                     daysMap[d].forEach(j => {
                         const isChecked = g.jam_ids.includes(j.id) ? 'checked' : '';
                         html += `
-                        <label title="Jam ${j.jam_ke}">
-                            <input type="checkbox" class="matrix-checkbox jcb-${g.id}" style="display:none" value="${j.id}" ${isChecked}>
-                            <div class="chk-btn">${j.jam_ke}</div>
+                        <label title="Jam ${j.jam_ke}" ${canEdit ? '' : 'style="pointer-events:none;cursor:default;"'}>
+                            <input type="checkbox" ${canEdit ? '' : 'disabled'} class="matrix-checkbox jcb-${g.id}" style="display:none" value="${j.id}" ${isChecked}>
+                            <div class="chk-btn" ${canEdit ? '' : 'style="cursor:default;"'}>${j.jam_ke}</div>
                         </label>`;
                     });
                     html += `</div></td>`;
@@ -1172,17 +1184,24 @@ const Schedule = {
             html += '</tbody></table>';
 
             $('#kesediaanTable').html(html);
-            this.updateBulkDeleteKesediaanState();
-            $('#btnSaveKesediaan').show().on('click', () => this.saveKesediaan(data));
+            if (canEdit) {
+                this.updateBulkDeleteKesediaanState();
+                $('#btnSaveKesediaan').show().on('click', () => this.saveKesediaan(data));
+            }
         });
     },
 
     toggleSelectAllKesediaanGuru(checked) {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('kesediaan')) return;
         $('.ks-guru-cb').prop('checked', checked);
         this.updateBulkDeleteKesediaanState();
     },
 
     updateBulkDeleteKesediaanState() {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('kesediaan')) {
+            $('#btnBulkDeleteKesediaan').hide();
+            return;
+        }
         const selectedCount = $('.ks-guru-cb:checked').length;
         const totalCount = $('.ks-guru-cb').length;
         $('#selectAllKesediaanGuru').prop('checked', totalCount > 0 && selectedCount === totalCount);
@@ -1195,6 +1214,7 @@ const Schedule = {
     },
 
     deleteSingleKesediaan(gid, namaGuru) {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('kesediaan')) return;
         EModal.confirm({
             title: 'Hapus Ketersediaan Guru',
             message: `Yakin ingin menghapus semua jam ketersediaan mengajar untuk <strong>${namaGuru}</strong>?`,
@@ -1214,6 +1234,7 @@ const Schedule = {
     },
 
     bulkDeleteKesediaan() {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('kesediaan')) return;
         const selectedGids = [];
         $('.ks-guru-cb:checked').each(function() {
             selectedGids.push(parseInt($(this).val()));
@@ -1238,6 +1259,7 @@ const Schedule = {
     },
 
     clearAllKesediaan() {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('kesediaan')) return;
         EModal.confirm({
             title: 'Hapus Semua Ketersediaan',
             message: '<strong>PERINGATAN!</strong> Yakin ingin menghapus SELURUH data ketersediaan mengajar semua guru? Tindakan ini tidak dapat dibatalkan.',
@@ -1255,10 +1277,12 @@ const Schedule = {
     },
 
     checkAllRow(gid, state) {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('kesediaan')) return;
         $(`.jcb-${gid}`).prop('checked', state);
     },
 
     saveKesediaan(guruList) {
+        if (window.ModuleRBAC && !ModuleRBAC.canEdit('kesediaan')) return;
         const payload = [];
         let requests = [];
         guruList.forEach(g => {

@@ -306,8 +306,10 @@ const Perf = {
             navHtml += `<div class="pf-nav-group"><div class="pf-nav-label">Pengaturan</div>${settingsHtml}</div>`;
         }
 
+        const isSystemAdmin = (role === 'admin' || role === 'superadmin') && !u.ptk_id;
+
         let assessHtml = '';
-        if (canV('penilaian', perms.includes('penilaian') || (!isAdmin && ['kepsek','guru','tu','it','pustakawan','siswa'].includes(role) && perms.length === 0))) {
+        if (!isSystemAdmin && canV('penilaian', perms.includes('penilaian') || (!isAdmin && ['kepsek','guru','tu','it','pustakawan','siswa'].includes(role) && perms.length === 0))) {
             assessHtml += `
                 <button class="pf-nav-item" data-route="penilaian">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
@@ -321,7 +323,7 @@ const Perf = {
         let ptkHasilHtml = '';
         const userTupoksiLower = (u.tupoksi || '').toLowerCase().trim();
         const isStrictlyKepsek = (userTupoksiLower === 'kepala sekolah' || userTupoksiLower === 'plt. kepala sekolah' || userTupoksiLower === 'plt kepala sekolah' || (!userTupoksiLower && role === 'kepsek'));
-        if (canV('hasil_saya', !isAdmin && !isStrictlyKepsek && ['guru','tu','it','pustakawan'].includes(role) && !perms.includes('hasil'))) {
+        if (!isSystemAdmin && !isStrictlyKepsek && ['guru','tu','it','pustakawan'].includes(role) && canV('hasil_saya', !isAdmin && !perms.includes('hasil'))) {
             ptkHasilHtml += `
                 <button class="pf-nav-item" data-route="hasil_saya">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>

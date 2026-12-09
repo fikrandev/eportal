@@ -53,6 +53,58 @@ if (!defined('ACAD_LIB_ONLY')) {
 }
 
 /**
+ * Enforce homeroom class restriction for Absensi Siswa APIs.
+ * Returns the validated (or auto-picked for rekap/export when kelas_id=0) kelas_id.
+ */
+function absensi_enforce_homeroom_kelas($user, $kelas_id, $allowAutoPick = false) {
+    $rbac = $user['rbac'] ?? module_rbac_resolve('e-academic', $user);
+    if (module_rbac_scope($rbac, 'absensi') !== 'homeroom') {
+        return (int)$kelas_id;
+    }
+
+    $allowedNames = array_values(array_unique(array_filter(array_map(static function ($n) {
+        return strtolower(trim((string)$n));
+    }, $rbac['homeroom_classes'] ?? []))));
+
+    if (empty($allowedNames)) {
+        json_response(403, false, 'Akses dibatasi: Anda tidak tercatat sebagai Wali Kelas.');
+    }
+
+    // Resolve allowed sch_kelas rows matching homeroom class names
+    $ph = implode(',', array_fill(0, count($allowedNames), '?'));
+    $stmtAllowed = db()->prepare("SELECT id, nama_kelas FROM sch_kelas WHERE LOWER(TRIM(nama_kelas)) IN ({$ph}) ORDER BY nama_kelas ASC");
+    $stmtAllowed->execute($allowedNames);
+    $allowedRows = $stmtAllowed->fetchAll(PDO::FETCH_ASSOC);
+
+    $allowedIdMap = [];
+    foreach ($allowedRows as $ar) {
+        $allowedIdMap[(int)$ar['id']] = strtolower(trim((string)$ar['nama_kelas']));
+    }
+
+    $kelas_id = (int)$kelas_id;
+    if ($kelas_id <= 0) {
+        if ($allowAutoPick && !empty($allowedRows)) {
+            return (int)$allowedRows[0]['id'];
+        }
+        json_response(403, false, 'Akses dibatasi: Wali kelas hanya dapat mengakses absensi pada kelas yang diampu.');
+    }
+
+    if (isset($allowedIdMap[$kelas_id])) {
+        return $kelas_id;
+    }
+
+    // Fallback check by nama_kelas from sch_kelas
+    $stmtK = db()->prepare("SELECT nama_kelas FROM sch_kelas WHERE id = ? LIMIT 1");
+    $stmtK->execute([$kelas_id]);
+    $nama = $stmtK->fetchColumn();
+    if ($nama && in_array(strtolower(trim((string)$nama)), $allowedNames, true)) {
+        return $kelas_id;
+    }
+
+    json_response(403, false, 'Akses dibatasi: Wali kelas hanya dapat mengakses absensi pada kelas yang diampu.');
+}
+
+/**
  * List absensi for a class on a given date (merging E-Absen logs and acad_absensi for 3 sessions)
  */
 function listAbsensi($user) {
@@ -136,11 +188,11 @@ function listAbsensi($user) {
         $sesi1SakitIzin = [];
         if ($jam_ke > 1) {
             $stmtSesi1 = db()->prepare("
-                SELECT student_id, status, keterangan 
-                FROM acad_absensi 
-                WHERE tanggal = ? AND kelas_id = ? AND jam_ke IN (0, 1) AND status IN ('S', 'I', 'A')
-                  AND (sumber IS NULL OR sumber <> 'jurnal'){$yearFilterSql}
-                ORDER BY jam_ke DESC
+                SELECT a.student_id, a.status, a.keterangan 
+                FROM acad_absensi a
+                WHERE a.tanggal = ? AND a.kelas_id = ? AND a.jam_ke IN (0, 1) AND a.status IN ('S', 'I', 'A')
+                  AND (a.sumber IS NULL OR a.sumber <> 'jurnal'){$yearFilterSql}
+                ORDER BY a.jam_ke DESC
             ");
             $paramsSesi1 = [$tanggal, $kelas_id];
             if ($year_id > 0) $paramsSesi1[] = $year_id;
@@ -292,6 +344,8 @@ function saveAbsensi($user) {
     if ($kelas_id <= 0 || empty($absensi)) {
         json_response(400, false, 'Data tidak lengkap.');
     }
+
+    $kelas_id = absensi_enforce_homeroom_kelas($user, $kelas_id, false);
 
     try {
         db()->beginTransaction();
@@ -453,6 +507,7 @@ function resetManualAbsensi($user) {
     $kelas_id = isset($input['kelas_id']) ? (int)$input['kelas_id'] : 0;
     $jam_ke = isset($input['jam_ke']) ? (int)$input['jam_ke'] : 1;
     if ($kelas_id <= 0) json_response(400, false, 'Kelas wajib dipilih.');
+    $kelas_id = absensi_enforce_homeroom_kelas($user, $kelas_id, false);
     if ($jam_ke <= 0) $jam_ke = 1;
 
     try {
@@ -484,6 +539,7 @@ function resetManualAbsensi($user) {
 function getStudentsByKelas($user) {
     $kelas_id = isset($_GET['kelas_id']) ? (int)$_GET['kelas_id'] : 0;
     if ($kelas_id <= 0) json_response(400, false, 'Kelas wajib dipilih.');
+    $kelas_id = absensi_enforce_homeroom_kelas($user, $kelas_id, false);
 
     try {
         $stmtK = db()->prepare("SELECT nama_kelas FROM sch_kelas WHERE id = ?");
@@ -880,6 +936,7 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
 function rekapAbsensi($user) {
     try {
         $kelas_id = isset($_GET['kelas_id']) ? (int)$_GET['kelas_id'] : 0;
+        $kelas_id = absensi_enforce_homeroom_kelas($user, $kelas_id, true);
         $tanggal_awal = isset($_GET['tanggal_awal']) ? $_GET['tanggal_awal'] : date('Y-m-01');
         $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : date('Y-m-d');
 
@@ -897,6 +954,7 @@ function rekapAbsensi($user) {
 function exportExcelAbsensi($user) {
     try {
         $kelas_id = isset($_GET['kelas_id']) ? (int)$_GET['kelas_id'] : 0;
+        $kelas_id = absensi_enforce_homeroom_kelas($user, $kelas_id, true);
         $tanggal_awal = isset($_GET['tanggal_awal']) ? $_GET['tanggal_awal'] : date('Y-m-01');
         $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : date('Y-m-d');
         $mode = isset($_GET['mode']) ? $_GET['mode'] : 'all'; // 'detail', 'ringkasan', or 'all'

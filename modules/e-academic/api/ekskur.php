@@ -30,9 +30,34 @@ function ekskur_acad_require_edit($rbac)
     }
 }
 
+function ekskur_acad_scope($rbac)
+{
+    return $rbac ? module_rbac_scope($rbac, 'ekskur') : 'all';
+}
+
 function ekskur_acad_is_self_scope($rbac)
 {
-    return $rbac && module_rbac_scope($rbac, 'ekskur') === 'self';
+    return ekskur_acad_scope($rbac) === 'self';
+}
+
+function ekskur_acad_is_homeroom_scope($rbac)
+{
+    return ekskur_acad_scope($rbac) === 'homeroom';
+}
+
+function ekskur_acad_homeroom_classes($rbac)
+{
+    if (!ekskur_acad_is_homeroom_scope($rbac)) {
+        return [];
+    }
+    return array_values(array_unique(array_filter(array_map('trim', $rbac['homeroom_classes'] ?? []))));
+}
+
+function ekskur_acad_block_homeroom_write($rbac)
+{
+    if (ekskur_acad_is_homeroom_scope($rbac)) {
+        json_response(403, false, 'Mode Khusus Wali Kelas hanya dapat melihat daftar ekskur dan rekap peserta sesuai kelas walinya.');
+    }
 }
 
 switch ($action) {
@@ -66,6 +91,7 @@ switch ($action) {
 
     case 'add_ref':
         ekskur_acad_require_edit($rbac);
+        ekskur_acad_block_homeroom_write($rbac);
         $in = get_input();
         $nama = trim((string)($in['nama'] ?? ''));
         $ket = trim((string)($in['keterangan'] ?? ''));
@@ -89,18 +115,26 @@ switch ($action) {
 
     case 'list':
         ekskur_acad_require_view($rbac);
-        $pembinaFilter = ekskur_acad_is_self_scope($rbac) ? (int)$user['user_id'] : 0;
-        $rows = ekskur_list_enriched($pdo, $ayId, $pembinaFilter, false);
+        $scope = ekskur_acad_scope($rbac);
+        $pembinaFilter = ($scope === 'self') ? (int)$user['user_id'] : 0;
+        $homeroomClasses = ekskur_acad_homeroom_classes($rbac);
+        if ($scope === 'homeroom' && empty($homeroomClasses)) {
+            $rows = [];
+        } else {
+            $rows = ekskur_list_enriched($pdo, $ayId, $pembinaFilter, false, $homeroomClasses);
+        }
         json_response(200, true, 'OK', [
             'items' => $rows,
-            'can_edit' => !$rbac || module_rbac_can_edit($rbac, 'ekskur'),
-            'scope' => $rbac ? module_rbac_scope($rbac, 'ekskur') : 'all',
+            'can_edit' => (!$rbac || module_rbac_can_edit($rbac, 'ekskur')) && $scope !== 'homeroom',
+            'scope' => $scope,
+            'homeroom_classes' => $homeroomClasses,
             'academic_year_label' => ekskur_active_year_label()
         ]);
         break;
 
     case 'create':
         ekskur_acad_require_edit($rbac);
+        ekskur_acad_block_homeroom_write($rbac);
         $in = get_input();
         $refId = !empty($in['ref_ekskur_id']) ? (int)$in['ref_ekskur_id'] : null;
         $namaEkskur = trim((string)($in['nama_ekskur'] ?? ''));
@@ -155,6 +189,7 @@ switch ($action) {
 
     case 'update':
         ekskur_acad_require_edit($rbac);
+        ekskur_acad_block_homeroom_write($rbac);
         $in = get_input();
         $id = (int)($in['id'] ?? 0);
         if ($id <= 0) json_response(400, false, 'ID ekskur tidak valid.');
@@ -215,6 +250,7 @@ switch ($action) {
 
     case 'delete':
         ekskur_acad_require_edit($rbac);
+        ekskur_acad_block_homeroom_write($rbac);
         $in = get_input();
         $id = (int)($in['id'] ?? $_GET['id'] ?? 0);
         if ($id <= 0) json_response(400, false, 'ID ekskur tidak valid.');
@@ -252,7 +288,12 @@ switch ($action) {
             json_response(400, false, 'Pilih ekskur terlebih dahulu.');
         }
 
-        $rekap = ekskur_build_rekap($pdo, $ekskurId, $dateFrom, $dateTo);
+        $homeroomClasses = ekskur_acad_homeroom_classes($rbac);
+        if (ekskur_acad_is_homeroom_scope($rbac) && empty($homeroomClasses)) {
+            json_response(403, false, 'Akses ditolak. Anda tidak tercatat sebagai Wali Kelas.');
+        }
+
+        $rekap = ekskur_build_rekap($pdo, $ekskurId, $dateFrom, $dateTo, $homeroomClasses);
         if (!$rekap) {
             json_response(404, false, 'Data ekskur tidak ditemukan.');
         }
@@ -272,7 +313,12 @@ switch ($action) {
             json_response(400, false, 'Pilih ekskur terlebih dahulu.');
         }
 
-        $rekap = ekskur_build_rekap($pdo, $ekskurId, $dateFrom, $dateTo);
+        $homeroomClasses = ekskur_acad_homeroom_classes($rbac);
+        if (ekskur_acad_is_homeroom_scope($rbac) && empty($homeroomClasses)) {
+            json_response(403, false, 'Akses ditolak. Anda tidak tercatat sebagai Wali Kelas.');
+        }
+
+        $rekap = ekskur_build_rekap($pdo, $ekskurId, $dateFrom, $dateTo, $homeroomClasses);
         if (!$rekap) {
             json_response(404, false, 'Data ekskur tidak ditemukan.');
         }

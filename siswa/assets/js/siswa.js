@@ -285,7 +285,14 @@ const App = {
             case 'jadwal':
                 this.apiGet('api/jadwal.php').then(res => {
                     if (res.success) {
-                        contentDiv.innerHTML = this.views.jadwal(res.data || {});
+                        this._jadwalData = res.data || {};
+                        const todayIdx = new Date().getDay(); // 0=Min,1=Sen..6=Sab
+                        const dayNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+                        const todayName = dayNames[todayIdx] || 'Senin';
+                        const hasSabtu = Array.isArray(this._jadwalData['Sabtu']) && this._jadwalData['Sabtu'].length > 0;
+                        const validDays = hasSabtu ? ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] : ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+                        this._jadwalSelectedDay = validDays.includes(todayName) ? todayName : 'Senin';
+                        contentDiv.innerHTML = this.views.jadwal(this._jadwalData, this._jadwalSelectedDay);
                     } else {
                         contentDiv.innerHTML = this.views.error('Gagal memuat jadwal pelajaran', () => this.loadView('jadwal'));
                     }
@@ -336,47 +343,65 @@ const App = {
             `;
         },
 
-        jadwal(data) {
+        jadwal(data, selectedDay = 'Senin') {
+            const hasSabtu = Array.isArray(data['Sabtu']) && data['Sabtu'].length > 0;
+            const days = hasSabtu ? ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] : ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+            const activeDay = days.includes(selectedDay) ? selectedDay : 'Senin';
+            const todayName = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][new Date().getDay()] || '';
+
+            const tabsHtml = days.map(d => {
+                const isActive = d === activeDay;
+                const isToday = d === todayName;
+                return `
+                    <button type="button" onclick="App.selectJadwalDay('${d}')" style="border:1.5px solid ${isActive ? 'var(--primary)' : '#e2e8f0'}; background:${isActive ? 'var(--primary)' : '#fff'}; color:${isActive ? '#fff' : '#334155'}; border-radius:12px; padding:8px 4px; font-size:0.78rem; font-weight:${isActive ? '800' : '600'}; cursor:pointer; text-align:center; transition:all 0.15s; position:relative; box-shadow:${isActive ? '0 3px 10px rgba(29,78,216,0.22)' : 'none'};">
+                        <div>${d}</div>
+                        ${isToday ? `<span style="display:block; width:5px; height:5px; border-radius:50%; background:${isActive ? '#fde047' : 'var(--primary)'}; margin:3px auto 0;"></span>` : ''}
+                    </button>
+                `;
+            }).join('');
+
+            const dayItems = Array.isArray(data[activeDay]) ? data[activeDay] : [];
+            let listHtml = '';
+            if (Object.keys(data).length === 0) {
+                listHtml = '<div class="card" style="text-align: center; padding: 40px 20px; color: var(--text-muted);">Belum ada jadwal pelajaran</div>';
+            } else if (dayItems.length === 0) {
+                listHtml = `<div class="card" style="text-align: center; padding: 36px 20px; color: var(--text-muted);">Tidak ada jadwal pelajaran pada hari <strong>${activeDay}</strong></div>`;
+            } else {
+                listHtml = '<div style="display:flex; flex-direction:column; gap:8px;">';
+                dayItems.forEach(j => {
+                    if (j.tipe && j.tipe !== 'Pembelajaran') {
+                        const isIst = j.tipe === 'Istirahat';
+                        listHtml += `
+                            <div class="card" style="padding: 9px 14px; background: ${isIst ? '#fffbeb' : '#f1f5f9'}; border: 1px dashed ${isIst ? '#fcd34d' : '#cbd5e1'}; display: flex; align-items: center; justify-content: center; gap: 8px;">
+                                <span style="font-size: 0.85rem;">${isIst ? '☕' : '🏫'}</span>
+                                <span style="font-size: 0.78rem; font-weight: 700; letter-spacing: 0.5px; color: ${isIst ? '#b45309' : '#475569'}; text-transform: uppercase;">${j.nama_jam || j.nama_mapel}</span>
+                            </div>
+                        `;
+                        return;
+                    }
+                    listHtml += `
+                        <div class="card" style="padding: 12px 14px; border-left: 4px solid var(--primary);">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 8px;">
+                                <div style="font-weight: 700; font-size: 0.95rem;">${j.nama_mapel}</div>
+                                <div style="font-size: 0.78rem; background: #e0f2fe; color: #0284c7; padding: 2px 9px; border-radius: 12px; font-weight: 700; white-space: nowrap;">${j.nama_jam}${j.jp ? ' (' + j.jp + ' JP)' : ''}</div>
+                            </div>
+                            <div style="font-size: 0.85rem; color: var(--text-secondary); display: flex; align-items: center; gap: 6px;">
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                                ${j.nama_guru || 'Guru Belum Ditentukan'}
+                            </div>
+                        </div>
+                    `;
+                });
+                listHtml += '</div>';
+            }
+
             let html = '<div class="page-enter">';
-            html += '<div style="margin-bottom: 18px;">';
+            html += '<div style="margin-bottom: 14px;">';
             html += '<h2 style="margin: 0 0 2px; font-size: 1.35rem;">Jadwal Pelajaran</h2>';
             html += '<p style="margin: 0; font-size: 0.8rem; color: var(--text-muted);">Jadwal kelas ' + (App.state.student.kelas || '') + '</p>';
             html += '</div>';
-
-            if (Object.keys(data).length === 0) {
-                html += '<div class="card" style="text-align: center; padding: 40px 20px; color: var(--text-muted);">Belum ada jadwal</div>';
-            } else {
-                for (let hari in data) {
-                    html += '<div style="margin-bottom: 16px;">';
-                    html += '<h3 style="font-size: 1rem; color: var(--primary); margin-bottom: 8px;">' + hari + '</h3>';
-                    html += '<div style="display:flex; flex-direction:column; gap:8px;">';
-                    data[hari].forEach(j => {
-                        if (j.tipe && j.tipe !== 'Pembelajaran') {
-                            const isIst = j.tipe === 'Istirahat';
-                            html += `
-                                <div class="card" style="padding: 9px 14px; background: ${isIst ? '#fffbeb' : '#f1f5f9'}; border: 1px dashed ${isIst ? '#fcd34d' : '#cbd5e1'}; display: flex; align-items: center; justify-content: center; gap: 8px;">
-                                    <span style="font-size: 0.85rem;">${isIst ? '☕' : '🏫'}</span>
-                                    <span style="font-size: 0.78rem; font-weight: 700; letter-spacing: 0.5px; color: ${isIst ? '#b45309' : '#475569'}; text-transform: uppercase;">${j.nama_jam || j.nama_mapel}</span>
-                                </div>
-                            `;
-                            return;
-                        }
-                        html += `
-                            <div class="card" style="padding: 12px 14px; border-left: 4px solid var(--primary);">
-                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 8px;">
-                                    <div style="font-weight: 700; font-size: 0.95rem;">${j.nama_mapel}</div>
-                                    <div style="font-size: 0.78rem; background: #e0f2fe; color: #0284c7; padding: 2px 9px; border-radius: 12px; font-weight: 700; white-space: nowrap;">${j.nama_jam}${j.jp ? ' (' + j.jp + ' JP)' : ''}</div>
-                                </div>
-                                <div style="font-size: 0.85rem; color: var(--text-secondary); display: flex; align-items: center; gap: 6px;">
-                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                                    ${j.nama_guru || 'Guru Belum Ditentukan'}
-                                </div>
-                            </div>
-                        `;
-                    });
-                    html += '</div></div>';
-                }
-            }
+            html += `<div style="display:grid; grid-template-columns:repeat(${days.length}, 1fr); gap:6px; margin-bottom:14px;">${tabsHtml}</div>`;
+            html += `<div id="jadwalDayList">${listHtml}</div>`;
             html += '</div>';
             return html;
         },
@@ -519,8 +544,8 @@ const App = {
             return `
                 <div class="page-enter">
                     <div style="margin-bottom: 16px;">
-                        <h2 style="margin: 0 0 2px; font-size: 1.35rem;">Ekskur / Pengembangan Diri</h2>
-                        <p style="margin: 0; font-size: 0.8rem; color: var(--text-muted);">Pilih ekskur, pantau status approval, kehadiran &amp; catatan pembina</p>
+                        <h2 style="margin: 0 0 2px; font-size: 1.35rem;">Ekskur</h2>
+                        <p style="margin: 0; font-size: 0.8rem; color: var(--text-muted);">Pengembangan Diri dan Kemampuan</p>
                     </div>
 
                     <div style="margin-bottom: 18px;">
@@ -725,8 +750,8 @@ const App = {
                                     <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
                                 </div>
                                 <div>
-                                    <div style="font-weight: 800; font-size: 0.96rem; color: #0f172a;">Ekskur / Pengembangan Diri</div>
-                                    <div style="font-size: 0.76rem; color: #64748b;">Daftar join, cek kuota, kehadiran &amp; catatan pembina</div>
+                                    <div style="font-weight: 800; font-size: 0.96rem; color: #0f172a;">Ekskur</div>
+                                    <div style="font-size: 0.76rem; color: #64748b;">Pengembangan Diri dan Kemampuan</div>
                                 </div>
                             </div>
                             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#94a3b8" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
@@ -1707,10 +1732,16 @@ const App = {
         this.refreshPushStatusUI();
     },
 
+    selectJadwalDay(hari) {
+        this._jadwalSelectedDay = hari;
+        const contentDiv = document.getElementById('appContent');
+        if (contentDiv && this._jadwalData) {
+            contentDiv.innerHTML = this.views.jadwal(this._jadwalData, hari);
+        }
+    },
+
     async disablePushNotification() {
-        if (!window.EPortalPush) return;
-        const res = await window.EPortalPush.disable();
-        this.showToast(res.message, res.ok ? 'info' : 'error');
+        this.showToast('Notifikasi wajib aktif. Pengaturan izin notifikasi hanya melalui Setting HP.', 'info');
         this.refreshPushStatusUI();
     },
 
@@ -1751,11 +1782,10 @@ const App = {
                 <div class="card" style="padding:12px 16px; border-radius:16px; background:#f0fdf4; border:1px solid #bbf7d0; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
                     <div style="min-width:0; flex:1;">
                         <div style="font-size:0.83rem; font-weight:700; color:#166534;">🔔 Pengingat Absen Background Aktif</div>
-                        <div style="font-size:0.72rem; color:#15803d;">Muncul walau app ditutup • Suara default perangkat</div>
+                        <div style="font-size:0.72rem; color:#15803d;">Muncul walau app ditutup • Suara default perangkat • Wajib aktif</div>
                     </div>
                     <div style="display:flex; gap:6px;">
                         <button type="button" onclick="App.testPushNotification()" class="btn btn-sm" style="background:#15803d; color:#fff; border:none; border-radius:10px; padding:6px 11px; font-size:0.75rem; font-weight:700; cursor:pointer;">Tes</button>
-                        <button type="button" onclick="App.disablePushNotification()" class="btn btn-sm" style="background:#fff; color:#475569; border:1px solid #cbd5e1; border-radius:10px; padding:6px 10px; font-size:0.75rem; cursor:pointer;">Matikan</button>
                     </div>
                 </div>`;
         } else {
@@ -2032,6 +2062,13 @@ const App = {
                         <div style="font-size:0.8rem; color:#334155; background:#f8fafc; padding:8px 10px; border-radius:10px; margin-top:6px; white-space:pre-wrap;">
                             <div style="font-size:0.7rem; font-weight:700; color:#64748b; margin-bottom:2px;">Catatan Kegiatan:</div>
                             ${esc(a.catatan_kegiatan)}
+                        </div>
+                    ` : ''}
+                    ${a.foto_path ? `
+                        <div style="margin-top:8px;">
+                            <a href="../${esc(String(a.foto_path).replace(/^\/+/, ''))}" target="_blank" rel="noopener">
+                                <img src="../${esc(String(a.foto_path).replace(/^\/+/, ''))}" alt="Foto Kegiatan" style="width:100%; max-height:200px; object-fit:cover; border-radius:10px; border:1px solid #e2e8f0; display:block;">
+                            </a>
                         </div>
                     ` : ''}
                     ${a.catatan_pembina ? `

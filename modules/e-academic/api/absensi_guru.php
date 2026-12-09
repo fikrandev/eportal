@@ -11,7 +11,14 @@ require_once __DIR__ . '/../../../api/webpush_helper.php';
 
 if (!defined('ACAD_LIB_ONLY')) {
     $user = acad_auth();
+    $rbac = $user['rbac'] ?? module_rbac_resolve('e-academic', $user);
     $action = isset($_GET['action']) ? $_GET['action'] : '';
+
+    if (in_array($action, ['list', 'rekap', 'export_excel', 'get_settings'], true)) {
+        module_rbac_require_view($rbac, 'absensi_guru');
+    } elseif (in_array($action, ['save', 'save_settings', 'send_wa_group'], true)) {
+        module_rbac_require_edit($rbac, 'absensi_guru');
+    }
 
     // Opportunistic auto-broadcast check (e.g. afternoon cutoff at 17:00) & Web Push reminders
     try {
@@ -155,8 +162,15 @@ function listAbsensiGuru($user) {
         $waktu_pulang = $guruCfg['waktu_pulang'];
         $jam_mulai_pulang = $guruCfg['waktu_pulang_mulai'];
 
-        // Get all active teachers
-        $stmtG = db()->query("SELECT id, kode_guru, nama_lengkap as nama, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi FROM users WHERE role = 'guru' AND status = 1 ORDER BY nama_lengkap");
+        // Get active teachers (scoped to self if RBAC scope = 'self')
+        $rbac = $user['rbac'] ?? module_rbac_resolve('e-academic', $user);
+        $isSelfScope = (module_rbac_scope($rbac, 'absensi_guru') === 'self');
+        if ($isSelfScope) {
+            $stmtG = db()->prepare("SELECT id, kode_guru, nama_lengkap as nama, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi FROM users WHERE id = ? AND status = 1 ORDER BY nama_lengkap");
+            $stmtG->execute([(int)($user['user_id'] ?? $user['id'] ?? 0)]);
+        } else {
+            $stmtG = db()->query("SELECT id, kode_guru, nama_lengkap as nama, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi FROM users WHERE role = 'guru' AND status = 1 ORDER BY nama_lengkap");
+        }
         $teachers = $stmtG->fetchAll();
 
         $scheduledDaysMap = getGuruScheduledDaysMap();
@@ -468,7 +482,7 @@ function saveAbsensiGuru($user) {
 /**
  * Helper untuk mengambil seluruh data rekapitulasi absensi guru
  */
-function getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir) {
+function getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir, $onlyUserId = 0) {
     $guruCfg = eabsen_get_guru_time_settings();
     $waktu_terlambat = $guruCfg['waktu_terlambat'];
     $waktu_istirahat_mulai = $guruCfg['waktu_istirahat_mulai'];
@@ -525,8 +539,13 @@ function getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir) {
 
     $hari_efektif = count($effectiveDates);
 
-    // 1. Get all relevant teachers
-    $stmtG = db()->query("SELECT id, kode_guru, nama_lengkap as nama, nik, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi FROM users WHERE role = 'guru' AND status = 1 ORDER BY nama_lengkap");
+    // 1. Get all relevant teachers (or only current user when scope = 'self')
+    if ((int)$onlyUserId > 0) {
+        $stmtG = db()->prepare("SELECT id, kode_guru, nama_lengkap as nama, nik, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi FROM users WHERE id = ? AND status = 1 ORDER BY nama_lengkap");
+        $stmtG->execute([(int)$onlyUserId]);
+    } else {
+        $stmtG = db()->query("SELECT id, kode_guru, nama_lengkap as nama, nik, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi FROM users WHERE role = 'guru' AND status = 1 ORDER BY nama_lengkap");
+    }
     $teachers = $stmtG->fetchAll(PDO::FETCH_ASSOC);
 
     if (empty($teachers)) {
@@ -786,8 +805,10 @@ function rekapAbsensiGuru($user) {
     try {
         $tanggal_awal = isset($_GET['tanggal_awal']) ? $_GET['tanggal_awal'] : date('Y-m-01');
         $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : date('Y-m-d');
+        $rbac = $user['rbac'] ?? module_rbac_resolve('e-academic', $user);
+        $onlyUserId = (module_rbac_scope($rbac, 'absensi_guru') === 'self') ? (int)($user['user_id'] ?? $user['id'] ?? 0) : 0;
 
-        $data = getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir);
+        $data = getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir, $onlyUserId);
         json_response(200, true, 'Rekap absensi guru dimuat.', $data);
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
@@ -802,8 +823,10 @@ function exportExcelAbsensiGuru($user) {
         $tanggal_awal = isset($_GET['tanggal_awal']) ? $_GET['tanggal_awal'] : date('Y-m-01');
         $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : date('Y-m-d');
         $mode = isset($_GET['mode']) ? $_GET['mode'] : 'all';
+        $rbac = $user['rbac'] ?? module_rbac_resolve('e-academic', $user);
+        $onlyUserId = (module_rbac_scope($rbac, 'absensi_guru') === 'self') ? (int)($user['user_id'] ?? $user['id'] ?? 0) : 0;
 
-        $data = getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir);
+        $data = getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir, $onlyUserId);
         $rekap = $data['rekap'] ?? [];
         $effectiveDates = $data['effective_dates'] ?? [];
         $numDates = count($effectiveDates);
