@@ -343,6 +343,9 @@
                 case 'ekskur':
                     Pages.renderEkskur();
                     break;
+                case 'ibadah':
+                    Pages.renderIbadah();
+                    break;
                 default:
                     Pages.renderHome();
             }
@@ -529,6 +532,13 @@
                                 </div>
                                 <span style="font-size:0.75rem; font-weight:700; color:var(--text-primary);">Ekskur</span>
                             </div>
+                            <div class="shortcut-card" onclick="location.hash='#/ibadah'" style="background:linear-gradient(135deg,#ecfdf5 0%,#ffffff 100%); border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #a7f3d0; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease; position:relative;">
+                                <span id="homeIbadahBadge" style="display:none; position:absolute; top:8px; right:8px; background:#059669; color:#fff; font-size:0.64rem; font-weight:800; padding:2px 6px; border-radius:99px;">0/8</span>
+                                <div style="width:40px; height:40px; border-radius:12px; background:rgba(16,185,129,0.16); color:#059669; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="M9 12l2 2 4-4"/></svg>
+                                </div>
+                                <span style="font-size:0.75rem; font-weight:700; color:#065f46;">Checklist Ibadah</span>
+                            </div>
                     </div>
 
                     <!-- Ringkasan Absensi Kelas (Untuk Wali Kelas) -->
@@ -603,6 +613,19 @@
                         if (badge && ekRes && ekRes.success && ekRes.data && ekRes.data.total_pending > 0) {
                             badge.textContent = ekRes.data.total_pending;
                             badge.style.display = 'inline-block';
+                        }
+                    }).catch(() => {});
+
+                    // Load today's Checklist Ibadah badge silently
+                    API.get('api/ibadah.php?action=get&tanggal=' + encodeURIComponent(getTanggalIni())).then(ibRes => {
+                        const ibBadge = $('#homeIbadahBadge');
+                        if (ibBadge && ibRes && ibRes.success && ibRes.data && ibRes.data.entry) {
+                            const sc = Number(ibRes.data.entry.total_score || 0);
+                            if (sc > 0) {
+                                ibBadge.textContent = sc >= 8 ? '✓ 8/8' : `${sc}/8`;
+                                ibBadge.style.background = sc >= 8 ? '#059669' : '#0284c7';
+                                ibBadge.style.display = 'inline-block';
+                            }
                         }
                     }).catch(() => {});
 
@@ -5027,6 +5050,342 @@
                 <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
             </body></html>`);
             w.document.close();
+        },
+
+        // --- CHECKLIST IBADAH HARIAN PTK ---
+        _ibadahData: null,
+        _ibadahForm: null,
+
+        async renderIbadah(selectedDate) {
+            const targetDate = selectedDate || (this._ibadahData && this._ibadahData.tanggal) || getTanggalIni();
+            const main = $('#mainContent');
+            main.innerHTML = `
+                <div class="page-fade">
+                    <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
+                        <button onclick="location.hash='#/home'" style="background:white; border:1px solid #e2e8f0; border-radius:10px; width:36px; height:36px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:#334155;">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                        </button>
+                        <div>
+                            <h2 style="font-size:1.12rem; font-weight:800; color:var(--text-primary); margin:0;">Checklist Ibadah</h2>
+                            <div style="font-size:0.74rem; color:var(--text-secondary);">Sholat 5 Waktu, Tilawah, Dzikir &amp; Tadabbur</div>
+                        </div>
+                    </div>
+                    <div id="guruIbadahContainer">
+                        <div class="skeleton skeleton-card" style="height:120px; margin-bottom:12px;"></div>
+                        <div class="skeleton skeleton-card" style="height:260px;"></div>
+                    </div>
+                </div>
+            `;
+
+            try {
+                const res = await API.get(`api/ibadah.php?action=get&tanggal=${encodeURIComponent(targetDate)}`);
+                if (!res || !res.success || !res.data) {
+                    $('#guruIbadahContainer').innerHTML = `<div class="empty-state"><p>${escapeHtml(res?.message || 'Gagal memuat checklist ibadah.')}</p></div>`;
+                    return;
+                }
+                this._ibadahData = res.data;
+                const e = res.data.entry;
+                const defLoc = res.data.default_location || 'masjid';
+                this._ibadahForm = {
+                    tanggal: res.data.tanggal,
+                    subuh: Number(e.subuh || 0),
+                    subuh_loc: e.subuh_loc || defLoc,
+                    dzuhur: Number(e.dzuhur || 0),
+                    dzuhur_loc: e.dzuhur_loc || defLoc,
+                    ashar: Number(e.ashar || 0),
+                    ashar_loc: e.ashar_loc || defLoc,
+                    maghrib: Number(e.maghrib || 0),
+                    maghrib_loc: e.maghrib_loc || defLoc,
+                    isya: Number(e.isya || 0),
+                    isya_loc: e.isya_loc || defLoc,
+                    tilawah: Number(e.tilawah || 0),
+                    dzikir: Number(e.dzikir || 0),
+                    tadabbur: Number(e.tadabbur || 0),
+                    catatan: e.catatan || ''
+                };
+                this._paintIbadahUI();
+            } catch (err) {
+                $('#guruIbadahContainer').innerHTML = `<div class="empty-state"><p>Terjadi kesalahan saat memuat data ibadah.</p></div>`;
+            }
+        },
+
+        _paintIbadahUI() {
+            const wrap = $('#guruIbadahContainer');
+            if (!wrap || !this._ibadahData || !this._ibadahForm) return;
+
+            const d = this._ibadahData;
+            const f = this._ibadahForm;
+            const isFemale = d.jenis_kelamin === 'P';
+            const defLoc = d.default_location || (isFemale ? 'rumah' : 'masjid');
+            const today = d.today || getTanggalIni();
+
+            const prayers = [
+                { key: 'subuh',   label: 'Sholat Subuh',   icon: '🌅', hint: 'Fajar' },
+                { key: 'dzuhur',  label: 'Sholat Dzuhur',  icon: '☀️', hint: 'Siang' },
+                { key: 'ashar',   label: 'Sholat Ashar',   icon: '🌤️', hint: 'Sore' },
+                { key: 'maghrib', label: 'Sholat Maghrib', icon: '🌇', hint: 'Petang' },
+                { key: 'isya',    label: 'Sholat Isya',    icon: '🌙', hint: 'Malam' }
+            ];
+            const amalans = [
+                { key: 'tilawah',  label: 'Tilawah Al-Qur\'an', desc: 'Membaca Al-Qur\'an hari ini', icon: '📖', color: '#059669', bg: '#ecfdf5', bd: '#a7f3d0' },
+                { key: 'dzikir',   label: 'Dzikir',             desc: 'Dzikir pagi / petang / ba\'da sholat', icon: '📿', color: '#0284c7', bg: '#f0f9ff', bd: '#bae6fd' },
+                { key: 'tadabbur', label: 'Tadabbur',           desc: 'Merenungi makna ayat / kajian', icon: '🌿', color: '#7c3aed', bg: '#f5f3ff', bd: '#ddd6fe' }
+            ];
+
+            let sholatDone = 0;
+            let masjidDone = 0;
+            let rumahDone = 0;
+            prayers.forEach(p => {
+                if (f[p.key]) {
+                    sholatDone++;
+                    if ((f[p.key + '_loc'] || defLoc) === 'masjid') masjidDone++;
+                    else rumahDone++;
+                }
+            });
+            const amalanDone = (f.tilawah ? 1 : 0) + (f.dzikir ? 1 : 0) + (f.tadabbur ? 1 : 0);
+            const totalDone = sholatDone + amalanDone;
+            const pct = Math.round((totalDone / 8) * 100);
+            const sm = d.summary || {};
+            const history = d.history || [];
+
+            wrap.innerHTML = `
+                <!-- Date & Gender Default Banner -->
+                <div style="background:linear-gradient(135deg,#065f46 0%,#059669 60%,#10b981 100%); color:#fff; border-radius:18px; padding:16px; margin-bottom:14px; box-shadow:0 8px 22px rgba(5,150,105,0.22);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+                        <div style="display:flex; align-items:center; gap:6px;">
+                            <button type="button" onclick="Pages.shiftIbadahDate(-1)" style="width:32px; height:32px; border-radius:10px; border:1px solid rgba(255,255,255,0.28); background:rgba(255,255,255,0.14); color:#fff; font-weight:800; cursor:pointer;">‹</button>
+                            <input type="date" id="guruIbadahDate" value="${escapeHtml(f.tanggal)}" max="${escapeHtml(today)}" onchange="Pages.renderIbadah(this.value)" style="background:rgba(255,255,255,0.16); color:#fff; border:1px solid rgba(255,255,255,0.3); border-radius:10px; padding:6px 10px; font-weight:700; font-size:0.82rem; outline:none;">
+                            <button type="button" onclick="Pages.shiftIbadahDate(1)" ${f.tanggal >= today ? 'disabled style="opacity:0.4; width:32px; height:32px; border-radius:10px; border:1px solid rgba(255,255,255,0.2); background:rgba(255,255,255,0.08); color:#fff; font-weight:800;"' : 'style="width:32px; height:32px; border-radius:10px; border:1px solid rgba(255,255,255,0.28); background:rgba(255,255,255,0.14); color:#fff; font-weight:800; cursor:pointer;"'}>›</button>
+                        </div>
+                        <span style="font-size:0.7rem; font-weight:700; padding:4px 10px; border-radius:99px; background:rgba(255,255,255,0.18); border:1px solid rgba(255,255,255,0.25);">
+                            ${isFemale ? '👩 Perempuan • Otomatis Rumah' : '👨 Laki-laki • Otomatis Masjid'}
+                        </span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:6px;">
+                        <div>
+                            <div style="font-size:0.74rem; opacity:0.88;">Capaian Ibadah • ${escapeHtml(formatTanggal(f.tanggal))}</div>
+                            <div style="font-size:1.35rem; font-weight:900; line-height:1.15; margin-top:2px;">${totalDone}/8 Ibadah <span style="font-size:0.85rem; font-weight:700; opacity:0.9;">(${pct}%)</span></div>
+                        </div>
+                        <div style="font-size:0.72rem; text-align:right; opacity:0.92;">
+                            <div>🕌 Masjid: <strong>${masjidDone}</strong> • 🏠 Rumah: <strong>${rumahDone}</strong></div>
+                        </div>
+                    </div>
+                    <div style="height:8px; border-radius:99px; background:rgba(255,255,255,0.22); overflow:hidden;">
+                        <div style="height:100%; width:${pct}%; background:#fde68a; border-radius:99px; transition:width 0.3s ease;"></div>
+                    </div>
+                </div>
+
+                <!-- Sholat 5 Waktu -->
+                <div style="background:#fff; border:1px solid #e2e8f0; border-radius:18px; padding:16px; margin-bottom:14px; box-shadow:var(--shadow-sm);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
+                        <div>
+                            <div style="font-weight:800; font-size:0.95rem; color:#0f172a;">🕌 Sholat Lima Waktu</div>
+                            <div style="font-size:0.72rem; color:#64748b;">Centang sholat &amp; sesuaikan lokasi (Masjid / Rumah)</div>
+                        </div>
+                        <button type="button" onclick="Pages.checkAllIbadahSholat()" style="padding:6px 10px; border-radius:9px; border:1px solid #a7f3d0; background:#ecfdf5; color:#047857; font-size:0.72rem; font-weight:700; cursor:pointer;">✓ Semua</button>
+                    </div>
+                    <div style="display:flex; flex-direction:column; gap:10px;">
+                        ${prayers.map(p => {
+                            const checked = !!f[p.key];
+                            const loc = f[p.key + '_loc'] || defLoc;
+                            return `
+                                <div style="border:1.5px solid ${checked ? '#10b981' : '#e2e8f0'}; background:${checked ? '#f0fdf4' : '#f8fafc'}; border-radius:14px; padding:11px 12px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; transition:all 0.15s ease;">
+                                    <div onclick="Pages.toggleIbadahSholat('${p.key}')" style="display:flex; align-items:center; gap:10px; cursor:pointer; flex:1; min-width:140px;">
+                                        <div style="width:24px; height:24px; border-radius:8px; border:2px solid ${checked ? '#059669' : '#cbd5e1'}; background:${checked ? '#059669' : '#fff'}; color:#fff; display:flex; align-items:center; justify-content:center; font-size:0.82rem; font-weight:900; flex-shrink:0;">
+                                            ${checked ? '✓' : ''}
+                                        </div>
+                                        <div>
+                                            <div style="font-weight:800; font-size:0.88rem; color:#0f172a;">${p.icon} ${p.label}</div>
+                                            <div style="font-size:0.7rem; color:${checked ? '#047857' : '#94a3b8'}; font-weight:600;">
+                                                ${checked ? (loc === 'masjid' ? 'Dilaksanakan di Masjid' : 'Dilaksanakan di Rumah') : 'Belum dicentang'}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div style="display:inline-flex; background:#e2e8f0; border-radius:10px; padding:3px; gap:3px; ${checked ? '' : 'opacity:0.45; pointer-events:none;'}">
+                                        <button type="button" onclick="Pages.setIbadahLoc('${p.key}','masjid')" style="border:none; border-radius:8px; padding:5px 10px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'masjid' ? '#059669' : 'transparent'}; color:${checked && loc === 'masjid' ? '#fff' : '#475569'};">🕌 Masjid</button>
+                                        <button type="button" onclick="Pages.setIbadahLoc('${p.key}','rumah')" style="border:none; border-radius:8px; padding:5px 10px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'rumah' ? '#0284c7' : 'transparent'}; color:${checked && loc === 'rumah' ? '#fff' : '#475569'};">🏠 Rumah</button>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+
+                <!-- Amalan Harian -->
+                <div style="background:#fff; border:1px solid #e2e8f0; border-radius:18px; padding:16px; margin-bottom:14px; box-shadow:var(--shadow-sm);">
+                    <div style="font-weight:800; font-size:0.95rem; color:#0f172a; margin-bottom:4px;">✨ Amalan Harian</div>
+                    <div style="font-size:0.72rem; color:#64748b; margin-bottom:12px;">Centang amalan harian yang telah dilaksanakan</div>
+                    <div style="display:flex; flex-direction:column; gap:10px;">
+                        ${amalans.map(a => {
+                            const checked = !!f[a.key];
+                            return `
+                                <div onclick="Pages.toggleIbadahAmalan('${a.key}')" style="cursor:pointer; border:1.5px solid ${checked ? a.color : '#e2e8f0'}; background:${checked ? a.bg : '#f8fafc'}; border-radius:14px; padding:12px 14px; display:flex; align-items:center; justify-content:space-between; gap:12px; transition:all 0.15s ease;">
+                                    <div style="display:flex; align-items:center; gap:12px;">
+                                        <div style="width:38px; height:38px; border-radius:12px; background:${checked ? '#fff' : '#f1f5f9'}; border:1px solid ${checked ? a.bd : '#e2e8f0'}; display:flex; align-items:center; justify-content:center; font-size:1.15rem; flex-shrink:0;">${a.icon}</div>
+                                        <div>
+                                            <div style="font-weight:800; font-size:0.9rem; color:#0f172a;">${a.label}</div>
+                                            <div style="font-size:0.72rem; color:#64748b;">${a.desc}</div>
+                                        </div>
+                                    </div>
+                                    <div style="width:26px; height:26px; border-radius:8px; border:2px solid ${checked ? a.color : '#cbd5e1'}; background:${checked ? a.color : '#fff'}; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:0.85rem; flex-shrink:0;">
+                                        ${checked ? '✓' : ''}
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+
+                    <div style="margin-top:14px;">
+                        <label style="display:block; font-size:0.76rem; font-weight:700; color:#475569; margin-bottom:6px;">Catatan Singkat (Opsional)</label>
+                        <input type="text" id="guruIbadahCatatan" value="${escapeHtml(f.catatan || '')}" oninput="Pages._ibadahForm.catatan = this.value" placeholder="Contoh: Tilawah QS. Al-Kahfi ayat 1-20" maxlength="255" style="width:100%; padding:10px 12px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:0.84rem; outline:none;">
+                    </div>
+
+                    <button type="button" id="btnSaveGuruIbadah" onclick="Pages.saveIbadah()" style="margin-top:14px; width:100%; padding:13px 16px; border:none; border-radius:14px; background:linear-gradient(135deg,#059669,#10b981); color:#fff; font-weight:800; font-size:0.92rem; cursor:pointer; box-shadow:0 6px 16px rgba(5,150,105,0.28);">
+                        💾 Simpan Checklist Ibadah
+                    </button>
+                </div>
+
+                <!-- Ringkasan Bulan Ini -->
+                <div style="background:#fff; border:1px solid #e2e8f0; border-radius:18px; padding:16px; margin-bottom:14px; box-shadow:var(--shadow-sm);">
+                    <div style="font-weight:800; font-size:0.9rem; color:#0f172a; margin-bottom:10px;">📊 Ringkasan Bulan Ini (${escapeHtml(sm.bulan || '')})</div>
+                    <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; text-align:center;">
+                        <div style="background:#f8fafc; border-radius:12px; padding:10px 6px; border:1px solid #e2e8f0;">
+                            <div style="font-size:1.15rem; font-weight:900; color:#059669;">${sm.hari_mengisi || 0}</div>
+                            <div style="font-size:0.68rem; color:#64748b; font-weight:600;">Hari Mengisi</div>
+                        </div>
+                        <div style="background:#f0fdf4; border-radius:12px; padding:10px 6px; border:1px solid #bbf7d0;">
+                            <div style="font-size:1.15rem; font-weight:900; color:#15803d;">${sm.total_masjid || 0}</div>
+                            <div style="font-size:0.68rem; color:#166534; font-weight:600;">Sholat Masjid</div>
+                        </div>
+                        <div style="background:#f0f9ff; border-radius:12px; padding:10px 6px; border:1px solid #bae6fd;">
+                            <div style="font-size:1.15rem; font-weight:900; color:#0369a1;">${sm.total_rumah || 0}</div>
+                            <div style="font-size:0.68rem; color:#075985; font-weight:600;">Sholat Rumah</div>
+                        </div>
+                        <div style="background:#ecfdf5; border-radius:12px; padding:10px 6px; border:1px solid #a7f3d0;">
+                            <div style="font-size:1.15rem; font-weight:900; color:#047857;">${sm.total_tilawah || 0}</div>
+                            <div style="font-size:0.68rem; color:#065f46; font-weight:600;">Tilawah</div>
+                        </div>
+                        <div style="background:#eff6ff; border-radius:12px; padding:10px 6px; border:1px solid #bfdbfe;">
+                            <div style="font-size:1.15rem; font-weight:900; color:#1d4ed8;">${sm.total_dzikir || 0}</div>
+                            <div style="font-size:0.68rem; color:#1e40af; font-weight:600;">Dzikir</div>
+                        </div>
+                        <div style="background:#f5f3ff; border-radius:12px; padding:10px 6px; border:1px solid #ddd6fe;">
+                            <div style="font-size:1.15rem; font-weight:900; color:#6d28d9;">${sm.total_tadabbur || 0}</div>
+                            <div style="font-size:0.68rem; color:#5b21b6; font-weight:600;">Tadabbur</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Riwayat Terakhir -->
+                <div style="background:#fff; border:1px solid #e2e8f0; border-radius:18px; padding:16px; margin-bottom:24px; box-shadow:var(--shadow-sm);">
+                    <div style="font-weight:800; font-size:0.9rem; color:#0f172a; margin-bottom:10px;">🗓️ Riwayat Ibadah Terakhir</div>
+                    ${history.length === 0 ? `
+                        <div style="text-align:center; padding:18px; color:#94a3b8; font-size:0.82rem;">Belum ada riwayat checklist ibadah tersimpan.</div>
+                    ` : history.map(h => `
+                        <div onclick="Pages.renderIbadah('${escapeHtml(h.tanggal)}')" style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border-radius:12px; border:1px solid ${h.tanggal === f.tanggal ? '#10b981' : '#f1f5f9'}; background:${h.tanggal === f.tanggal ? '#f0fdf4' : '#f8fafc'}; margin-bottom:8px;">
+                            <div>
+                                <div style="font-weight:700; font-size:0.83rem; color:#0f172a;">${escapeHtml(formatTanggal(h.tanggal))}</div>
+                                <div style="font-size:0.71rem; color:#64748b; margin-top:2px;">
+                                    Sholat ${h.sholat_count}/5 (🕌${h.masjid_count} 🏠${h.rumah_count})
+                                    ${h.tilawah ? ' • 📖 Tilawah' : ''}${h.dzikir ? ' • 📿 Dzikir' : ''}${h.tadabbur ? ' • 🌿 Tadabbur' : ''}
+                                </div>
+                            </div>
+                            <span style="padding:4px 9px; border-radius:99px; font-size:0.72rem; font-weight:800; background:${h.total_score >= 8 ? '#dcfce7' : (h.total_score >= 5 ? '#fef3c7' : '#fee2e2')}; color:${h.total_score >= 8 ? '#15803d' : (h.total_score >= 5 ? '#b45309' : '#dc2626')};">${h.total_score}/8</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        },
+
+        shiftIbadahDate(deltaDays) {
+            if (!this._ibadahForm) return;
+            const d = new Date(this._ibadahForm.tanggal + 'T00:00:00');
+            d.setDate(d.getDate() + deltaDays);
+            const nextStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            const today = (this._ibadahData && this._ibadahData.today) || getTanggalIni();
+            if (nextStr > today) return;
+            this.renderIbadah(nextStr);
+        },
+
+        toggleIbadahSholat(key) {
+            if (!this._ibadahForm || !this._ibadahData) return;
+            const next = this._ibadahForm[key] ? 0 : 1;
+            this._ibadahForm[key] = next;
+            if (next === 1 && !this._ibadahForm[key + '_loc']) {
+                this._ibadahForm[key + '_loc'] = this._ibadahData.default_location || 'masjid';
+            }
+            this._paintIbadahUI();
+        },
+
+        setIbadahLoc(key, loc) {
+            if (!this._ibadahForm) return;
+            this._ibadahForm[key] = 1;
+            this._ibadahForm[key + '_loc'] = loc === 'rumah' ? 'rumah' : 'masjid';
+            this._paintIbadahUI();
+        },
+
+        checkAllIbadahSholat() {
+            if (!this._ibadahForm || !this._ibadahData) return;
+            const defLoc = this._ibadahData.default_location || 'masjid';
+            ['subuh', 'dzuhur', 'ashar', 'maghrib', 'isya'].forEach(k => {
+                if (!this._ibadahForm[k]) {
+                    this._ibadahForm[k] = 1;
+                    this._ibadahForm[k + '_loc'] = defLoc;
+                }
+            });
+            this._paintIbadahUI();
+        },
+
+        toggleIbadahAmalan(key) {
+            if (!this._ibadahForm) return;
+            this._ibadahForm[key] = this._ibadahForm[key] ? 0 : 1;
+            this._paintIbadahUI();
+        },
+
+        async saveIbadah() {
+            if (!this._ibadahForm) return;
+            const btn = $('#btnSaveGuruIbadah');
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Menyimpan...';
+            }
+            try {
+                const res = await API.post('api/ibadah.php?action=save', this._ibadahForm);
+                if (res && res.success && res.data) {
+                    this._ibadahData = res.data;
+                    const e = res.data.entry;
+                    const defLoc = res.data.default_location || 'masjid';
+                    this._ibadahForm = {
+                        tanggal: res.data.tanggal,
+                        subuh: Number(e.subuh || 0),
+                        subuh_loc: e.subuh_loc || defLoc,
+                        dzuhur: Number(e.dzuhur || 0),
+                        dzuhur_loc: e.dzuhur_loc || defLoc,
+                        ashar: Number(e.ashar || 0),
+                        ashar_loc: e.ashar_loc || defLoc,
+                        maghrib: Number(e.maghrib || 0),
+                        maghrib_loc: e.maghrib_loc || defLoc,
+                        isya: Number(e.isya || 0),
+                        isya_loc: e.isya_loc || defLoc,
+                        tilawah: Number(e.tilawah || 0),
+                        dzikir: Number(e.dzikir || 0),
+                        tadabbur: Number(e.tadabbur || 0),
+                        catatan: e.catatan || ''
+                    };
+                    this._paintIbadahUI();
+                    Toast.show('Checklist ibadah berhasil disimpan!', 'success');
+                } else {
+                    Toast.show(res?.message || 'Gagal menyimpan checklist ibadah.', 'error');
+                }
+            } catch (err) {
+                Toast.show('Gagal terhubung ke server.', 'error');
+            } finally {
+                const b2 = $('#btnSaveGuruIbadah');
+                if (b2) {
+                    b2.disabled = false;
+                    b2.textContent = '💾 Simpan Checklist Ibadah';
+                }
+            }
         }
     };
 

@@ -558,6 +558,7 @@ const Curriculum = {
                 dokumen: 'dokumen',
                 laporan_jurnal: 'laporan_jurnal',
                 laporan_kehadiran: 'laporan_kehadiran',
+                laporan_ibadah: 'laporan_ibadah',
                 users: 'users',
                 mengajar: 'sch_jadwal'
             };
@@ -598,6 +599,7 @@ const Curriculum = {
                 return this.can('buku_penghubung_manage') || this.can('jurnal_manage') || (!hasCustomPerms && isTeacher);
             case 'laporan_jurnal':
             case 'laporan_kehadiran':
+            case 'laporan_ibadah':
                 return this.can('laporan_view');
             case 'dokumen':
                 return this.can('dokumen_manage') || (!hasCustomPerms && isTeacher);
@@ -614,7 +616,7 @@ const Curriculum = {
         const u = this.state.user || {};
         if (u.role === 'superadmin') return 'dashboard';
         if (window.ModuleRBAC && ModuleRBAC.data) {
-            const order = ['dashboard', 'sch_jam', 'sch_distribusi', 'sch_kesediaan', 'sch_jadwal', 'jurnal', 'absensi', 'absensi_guru', 'ketidakhadiran', 'piket', 'buku_penghubung', 'ekskur', 'dokumen', 'laporan_jurnal', 'laporan_kehadiran', 'users'];
+            const order = ['dashboard', 'sch_jam', 'sch_distribusi', 'sch_kesediaan', 'sch_jadwal', 'jurnal', 'absensi', 'absensi_guru', 'ketidakhadiran', 'piket', 'buku_penghubung', 'ekskur', 'dokumen', 'laporan_jurnal', 'laporan_kehadiran', 'laporan_ibadah', 'users'];
             for (const r of order) {
                 if (this.canAccessRoute(r)) return r;
             }
@@ -762,10 +764,11 @@ const Curriculum = {
             navHtml += `</div>`;
         }
 
-        // 3. LAPORAN (Laporan Jurnal & Kehadiran)
+        // 3. LAPORAN (Laporan Jurnal, Kehadiran & Ibadah)
         const showLapJurnal = canV('laporan_jurnal');
         const showLapKehadiran = canV('laporan_kehadiran');
-        if (showLapJurnal || showLapKehadiran) {
+        const showLapIbadah = canV('laporan_ibadah');
+        if (showLapJurnal || showLapKehadiran || showLapIbadah) {
             navHtml += `<div class="acad-nav-group"><div class="acad-nav-label">Laporan</div>`;
             if (showLapJurnal) {
                 navHtml += `
@@ -780,6 +783,14 @@ const Curriculum = {
                     <button class="acad-nav-item" data-route="laporan_kehadiran">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
                         Laporan Kehadiran
+                    </button>
+                `;
+            }
+            if (showLapIbadah) {
+                navHtml += `
+                    <button class="acad-nav-item" data-route="laporan_ibadah">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="M9 12l2 2 4-4"/></svg>
+                        Laporan Ibadah
                     </button>
                 `;
             }
@@ -991,6 +1002,11 @@ const Curriculum = {
                 $title.text('Laporan Kehadiran');
                 this.setBreadcrumbs([{ label: 'Laporan Kehadiran' }]);
                 this.renderLaporanKehadiran($content);
+                break;
+            case 'laporan_ibadah':
+                $title.text('Laporan Ibadah');
+                this.setBreadcrumbs([{ label: 'Laporan' }, { label: 'Laporan Ibadah' }]);
+                this.renderLaporanIbadah($content);
                 break;
             default:
                 this.navigate(this.getDefaultRoute());
@@ -8421,28 +8437,6 @@ exportJadwalExcel() {
         return this.deleteSchMaster(map[type] || type, id);
     },
 
-    deleteSchMaster(type, id) {
-        EModal.confirm({
-            title: 'Hapus Data',
-            message: 'Yakin menghapus data ini?',
-            type: 'danger',
-            onConfirm: () => {
-                this.api(type + '.php?action=delete', { method: 'POST', data: {id} }).done(res => {
-                    if(type == 'sch_jam') this.renderSchJam($('#mainContent'));
-                    if(type == 'sch_kelas') this.loadSchKelas();
-                    if(type == 'sch_mapel') this.loadSchMapel();
-                    if(type == 'sch_guru') this.loadSchGuru();
-                    EModal.toast({ type: 'success', message: 'Dihapus' });
-                });
-            }
-        });
-    },
-
-
-    renderSchJam($container) {
-        $container.html(`
-            <div class="sch-card">
-                <div class="sch-card-header">
                     <h3>Daftar Jam Belajar</h3>
                     <div class="sch-toolbar">
                         <button class="btn btn-outline" onclick="Curriculum.exportData('jam')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Export</button>
@@ -13302,6 +13296,572 @@ title: 'Gagal Mengunci',
                 <tbody>${attRows}</tbody>
             </table>
             <div class="sign"><div class="sign-box">Pembina Ekskur,<br><br><br><br><strong>${this.escapeHtml(ek.pembina_nama || '')}</strong></div></div>
+            <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
+        </body></html>`);
+        w.document.close();
+    },
+
+    // =========================================================================
+    // LAPORAN IBADAH (DATA IBADAH, REKAP, MATRIX + EXPORT PDF)
+    // =========================================================================
+    _ibadahReport: null,
+    _ibadahActiveTab: 'data',
+
+    renderLaporanIbadah($content) {
+        const now = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+        const firstDayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
+        const scope = (window.ModuleRBAC && ModuleRBAC.data) ? ModuleRBAC.scope('laporan_ibadah') : 'all';
+
+        const scopeBanner = scope === 'homeroom'
+            ? `<div style="margin-bottom:12px; padding:10px 14px; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; font-size:0.82rem; font-weight:600;">📌 Mode Wali Kelas: Menampilkan laporan ibadah murid pada kelas wali Anda.</div>`
+            : (scope === 'self'
+                ? `<div style="margin-bottom:12px; padding:10px 14px; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; font-size:0.82rem; font-weight:600;">📌 Mode Diri Sendiri: Menampilkan laporan ibadah akun Anda.</div>`
+                : '');
+
+        $content.html(`
+            <div class="acad-card" style="margin-bottom:16px;">
+                <div class="acad-card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                    <div>
+                        <h3 class="acad-card-title" style="margin:0;">🕌 Laporan Ibadah Harian (PTK &amp; Murid)</h3>
+                        <div style="font-size:0.8rem; color:#64748b; margin-top:2px;">Monitoring Sholat 5 Waktu (Masjid / Rumah), Tilawah, Dzikir, dan Tadabbur</div>
+                    </div>
+                    <button type="button" class="btn-acad" onclick="Curriculum.exportIbadahPDF()" style="background:#ef4444; color:#fff; border:none; padding:9px 16px; border-radius:9px; font-weight:700; display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                        🖨️ Export PDF
+                    </button>
+                </div>
+                <div class="acad-card-body">
+                    ${scopeBanner}
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; align-items:end;">
+                        <div>
+                            <label style="display:block; font-size:0.75rem; font-weight:700; color:#475569; margin-bottom:4px;">Dari Tanggal</label>
+                            <input type="date" id="ibTglAwal" class="form-control" value="${firstDayStr}" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.85rem;">
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:0.75rem; font-weight:700; color:#475569; margin-bottom:4px;">Sampai Tanggal</label>
+                            <input type="date" id="ibTglAkhir" class="form-control" value="${todayStr}" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.85rem;">
+                        </div>
+                        <div style="${scope === 'all' ? '' : 'display:none;'}">
+                            <label style="display:block; font-size:0.75rem; font-weight:700; color:#475569; margin-bottom:4px;">Kategori</label>
+                            <select id="ibTipe" class="form-control" onchange="Curriculum.onIbadahTipeChange()" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.85rem;">
+                                <option value="all">Semua (Murid &amp; PTK)</option>
+                                <option value="student">Murid</option>
+                                <option value="ptk">PTK / Guru</option>
+                            </select>
+                        </div>
+                        <div id="ibKelasWrap" style="${scope === 'self' ? 'display:none;' : ''}">
+                            <label style="display:block; font-size:0.75rem; font-weight:700; color:#475569; margin-bottom:4px;">Kelas (Murid)</label>
+                            <select id="ibKelas" class="form-control" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.85rem;">
+                                <option value="">Semua Kelas</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:0.75rem; font-weight:700; color:#475569; margin-bottom:4px;">Cari Nama / NIS</label>
+                            <input type="text" id="ibSearchNama" class="form-control" placeholder="Ketik nama..." onkeydown="if(event.key==='Enter'){Curriculum.loadLaporanIbadah();}" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.85rem;">
+                        </div>
+                        <div>
+                            <button type="button" class="btn-acad btn-acad-primary" onclick="Curriculum.loadLaporanIbadah()" style="width:100%; padding:9px 14px; border-radius:8px; font-weight:700; cursor:pointer;">
+                                🔍 Tampilkan
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KPI Strip -->
+            <div id="ibKpiStrip" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:12px; margin-bottom:16px;"></div>
+
+            <!-- Tabs Card -->
+            <div class="acad-card">
+                <div style="display:flex; gap:6px; padding:12px 16px 0; border-bottom:1px solid #e2e8f0; flex-wrap:wrap;">
+                    <button type="button" class="ib-tab-btn" data-tab="data" onclick="Curriculum.switchIbadahTab('data')" style="padding:10px 16px; border:none; border-bottom:3px solid transparent; background:none; font-weight:700; font-size:0.86rem; cursor:pointer; color:#64748b;">📋 Data Ibadah</button>
+                    <button type="button" class="ib-tab-btn" data-tab="rekap" onclick="Curriculum.switchIbadahTab('rekap')" style="padding:10px 16px; border:none; border-bottom:3px solid transparent; background:none; font-weight:700; font-size:0.86rem; cursor:pointer; color:#64748b;">📊 Rekap Ibadah</button>
+                    <button type="button" class="ib-tab-btn" data-tab="matrix" onclick="Curriculum.switchIbadahTab('matrix')" style="padding:10px 16px; border:none; border-bottom:3px solid transparent; background:none; font-weight:700; font-size:0.86rem; cursor:pointer; color:#64748b;">🗓️ Matrix Ibadah</button>
+                </div>
+                <div class="acad-card-body" id="ibTabBody">
+                    <div style="text-align:center; padding:40px; color:#64748b;">Memuat laporan ibadah...</div>
+                </div>
+            </div>
+        `);
+
+        this._ibadahActiveTab = 'data';
+        this.loadLaporanIbadah();
+    },
+
+    onIbadahTipeChange() {
+        const tipe = $('#ibTipe').val();
+        if (tipe === 'ptk') {
+            $('#ibKelas').val('');
+            $('#ibKelasWrap').hide();
+        } else {
+            $('#ibKelasWrap').show();
+        }
+    },
+
+    switchIbadahTab(tab) {
+        this._ibadahActiveTab = tab || 'data';
+        $('.ib-tab-btn').each((_, el) => {
+            const active = $(el).data('tab') === this._ibadahActiveTab;
+            $(el).css({
+                'border-bottom-color': active ? '#059669' : 'transparent',
+                'color': active ? '#059669' : '#64748b'
+            });
+        });
+        this._renderIbadahTabContent();
+    },
+
+    loadLaporanIbadah() {
+        const tglAwal = $('#ibTglAwal').val() || '';
+        const tglAkhir = $('#ibTglAkhir').val() || '';
+        const tipe = $('#ibTipe').val() || 'all';
+        const kelas = $('#ibKelas').val() || '';
+        const q = ($('#ibSearchNama').val() || '').trim();
+
+        $('#ibTabBody').html('<div style="text-align:center; padding:40px; color:#64748b;">Memuat data laporan ibadah...</div>');
+
+        const qs = new URLSearchParams({
+            action: 'report',
+            tanggal_awal: tglAwal,
+            tanggal_akhir: tglAkhir,
+            tipe: tipe,
+            kelas: kelas,
+            q: q
+        }).toString();
+
+        this.api('ibadah.php?' + qs).done(res => {
+            if (!res || !res.success || !res.data) {
+                $('#ibTabBody').html(`<div style="text-align:center; padding:36px; color:#ef4444;">${this.escapeHtml(res?.message || 'Gagal memuat laporan ibadah.')}</div>`);
+                return;
+            }
+            this._ibadahReport = res.data;
+
+            // Populate class dropdown once/preserve selection
+            const $kelas = $('#ibKelas');
+            const curKelas = $kelas.val();
+            const classes = Array.isArray(res.data.classes) ? res.data.classes : [];
+            const opts = ['<option value="">Semua Kelas</option>'].concat(
+                classes.map(c => `<option value="${this.escapeHtml(c)}" ${c === curKelas ? 'selected' : ''}>${this.escapeHtml(c)}</option>`)
+            );
+            $kelas.html(opts.join(''));
+
+            // Render KPI Strip
+            const s = res.data.summary || {};
+            $('#ibKpiStrip').html(`
+                <div style="background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:14px 16px;">
+                    <div style="font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase;">Pengisi Aktif</div>
+                    <div style="font-size:1.45rem; font-weight:900; color:#0f172a; margin-top:2px;">${s.pengisi_aktif || 0} <span style="font-size:0.82rem; font-weight:600; color:#64748b;">/ ${s.total_peserta || 0}</span></div>
+                    <div style="font-size:0.72rem; color:#64748b;">${s.total_entri || 0} entri harian</div>
+                </div>
+                <div style="background:#fff; border:1px solid #bbf7d0; border-radius:14px; padding:14px 16px;">
+                    <div style="font-size:0.72rem; font-weight:700; color:#15803d; text-transform:uppercase;">Sholat 5 Waktu</div>
+                    <div style="font-size:1.45rem; font-weight:900; color:#059669; margin-top:2px;">${s.total_sholat || 0}</div>
+                    <div style="font-size:0.72rem; color:#047857;">🕌 Masjid: <strong>${s.total_masjid || 0}</strong> • 🏠 Rumah: <strong>${s.total_rumah || 0}</strong></div>
+                </div>
+                <div style="background:#fff; border:1px solid #a7f3d0; border-radius:14px; padding:14px 16px;">
+                    <div style="font-size:0.72rem; font-weight:700; color:#047857; text-transform:uppercase;">Tilawah Al-Qur'an</div>
+                    <div style="font-size:1.45rem; font-weight:900; color:#047857; margin-top:2px;">${s.total_tilawah || 0}</div>
+                    <div style="font-size:0.72rem; color:#64748b;">Total hari tilawah</div>
+                </div>
+                <div style="background:#fff; border:1px solid #bfdbfe; border-radius:14px; padding:14px 16px;">
+                    <div style="font-size:0.72rem; font-weight:700; color:#1d4ed8; text-transform:uppercase;">Dzikir &amp; Tadabbur</div>
+                    <div style="font-size:1.45rem; font-weight:900; color:#2563eb; margin-top:2px;">${s.total_dzikir || 0} <span style="font-size:0.9rem; color:#7c3aed;">/ ${s.total_tadabbur || 0}</span></div>
+                    <div style="font-size:0.72rem; color:#64748b;">📿 Dzikir • 🌿 Tadabbur</div>
+                </div>
+                <div style="background:#fff; border:1px solid #fde68a; border-radius:14px; padding:14px 16px;">
+                    <div style="font-size:0.72rem; font-weight:700; color:#b45309; text-transform:uppercase;">Rata-rata Capaian</div>
+                    <div style="font-size:1.45rem; font-weight:900; color:#d97706; margin-top:2px;">${s.rata_capaian_pct || 0}%</div>
+                    <div style="font-size:0.72rem; color:#64748b;">Periode ${res.data.filters?.total_hari || 1} hari</div>
+                </div>
+            `);
+
+            this.switchIbadahTab(this._ibadahActiveTab);
+        }).fail(() => {
+            $('#ibTabBody').html('<div style="text-align:center; padding:36px; color:#ef4444;">Gagal menghubungi server untuk memuat laporan ibadah.</div>');
+        });
+    },
+
+    _ibadahSholatBadge(checked, loc) {
+        if (!checked) return '<span style="color:#cbd5e1; font-weight:700;">—</span>';
+        if (loc === 'rumah') {
+            return '<span style="display:inline-block; padding:2px 7px; border-radius:99px; background:#e0f2fe; color:#0369a1; font-size:0.71rem; font-weight:700; white-space:nowrap;">🏠 Rumah</span>';
+        }
+        return '<span style="display:inline-block; padding:2px 7px; border-radius:99px; background:#dcfce7; color:#15803d; font-size:0.71rem; font-weight:700; white-space:nowrap;">🕌 Masjid</span>';
+    },
+
+    _renderIbadahTabContent() {
+        const d = this._ibadahReport;
+        const $body = $('#ibTabBody');
+        if (!d) return;
+
+        const tab = this._ibadahActiveTab;
+        if (tab === 'data') {
+            const rows = d.data || [];
+            if (!rows.length) {
+                $body.html('<div style="text-align:center; padding:42px; color:#94a3b8;">Belum ada data checklist ibadah pada rentang tanggal dan filter yang dipilih.</div>');
+                return;
+            }
+            const tbody = rows.map((r, idx) => `
+                <tr>
+                    <td style="text-align:center;">${idx + 1}</td>
+                    <td style="white-space:nowrap; font-weight:600;">${this.escapeHtml(r.tanggal)}</td>
+                    <td>
+                        <div style="font-weight:700; color:#0f172a;">${this.escapeHtml(r.nama)}</div>
+                        <div style="font-size:0.72rem; color:#64748b;">${this.escapeHtml(r.identifier || '')}</div>
+                    </td>
+                    <td style="text-align:center;"><span style="padding:2px 8px; border-radius:99px; font-size:0.7rem; font-weight:700; background:${r.actor_type === 'ptk' ? '#ede9fe' : '#e0f2fe'}; color:${r.actor_type === 'ptk' ? '#6d28d9' : '#0369a1'};">${this.escapeHtml(r.actor_label)}</span></td>
+                    <td style="text-align:center;">${this.escapeHtml(r.group_label || '-')}</td>
+                    <td style="text-align:center; font-weight:700;">${this.escapeHtml(r.jenis_kelamin)}</td>
+                    <td style="text-align:center;">${this._ibadahSholatBadge(r.subuh, r.subuh_loc)}</td>
+                    <td style="text-align:center;">${this._ibadahSholatBadge(r.dzuhur, r.dzuhur_loc)}</td>
+                    <td style="text-align:center;">${this._ibadahSholatBadge(r.ashar, r.ashar_loc)}</td>
+                    <td style="text-align:center;">${this._ibadahSholatBadge(r.maghrib, r.maghrib_loc)}</td>
+                    <td style="text-align:center;">${this._ibadahSholatBadge(r.isya, r.isya_loc)}</td>
+                    <td style="text-align:center; font-weight:800; color:${r.tilawah ? '#059669' : '#cbd5e1'};">${r.tilawah ? '✓' : '—'}</td>
+                    <td style="text-align:center; font-weight:800; color:${r.dzikir ? '#0284c7' : '#cbd5e1'};">${r.dzikir ? '✓' : '—'}</td>
+                    <td style="text-align:center; font-weight:800; color:${r.tadabbur ? '#7c3aed' : '#cbd5e1'};">${r.tadabbur ? '✓' : '—'}</td>
+                    <td style="text-align:center;"><span style="padding:3px 8px; border-radius:99px; font-size:0.74rem; font-weight:800; background:${r.total_score >= 8 ? '#dcfce7' : (r.total_score >= 5 ? '#fef3c7' : '#fee2e2')}; color:${r.total_score >= 8 ? '#15803d' : (r.total_score >= 5 ? '#b45309' : '#dc2626')};">${r.total_score}/8</span></td>
+                </tr>
+            `).join('');
+
+            $body.html(`
+                <div class="data-table-wrapper" style="overflow-x:auto;">
+                    <table class="data-table" style="min-width:1080px;">
+                        <thead>
+                            <tr>
+                                <th style="width:42px; text-align:center;">No</th>
+                                <th>Tanggal</th>
+                                <th>Nama</th>
+                                <th style="text-align:center;">Tipe</th>
+                                <th style="text-align:center;">Kelas / Jabatan</th>
+                                <th style="text-align:center;">JK</th>
+                                <th style="text-align:center;">Subuh</th>
+                                <th style="text-align:center;">Dzuhur</th>
+                                <th style="text-align:center;">Ashar</th>
+                                <th style="text-align:center;">Maghrib</th>
+                                <th style="text-align:center;">Isya</th>
+                                <th style="text-align:center;">Tilawah</th>
+                                <th style="text-align:center;">Dzikir</th>
+                                <th style="text-align:center;">Tadabbur</th>
+                                <th style="text-align:center;">Skor</th>
+                            </tr>
+                        </thead>
+                        <tbody>${tbody}</tbody>
+                    </table>
+                </div>
+            `);
+            return;
+        }
+
+        if (tab === 'rekap') {
+            const rows = d.rekap || [];
+            if (!rows.length) {
+                $body.html('<div style="text-align:center; padding:42px; color:#94a3b8;">Tidak ada peserta yang sesuai dengan filter.</div>');
+                return;
+            }
+            const totalHari = d.filters?.total_hari || 1;
+            const tbody = rows.map((r, idx) => `
+                <tr>
+                    <td style="text-align:center;">${idx + 1}</td>
+                    <td>
+                        <div style="font-weight:700; color:#0f172a;">${this.escapeHtml(r.nama)}</div>
+                        <div style="font-size:0.72rem; color:#64748b;">${this.escapeHtml(r.identifier || '')}</div>
+                    </td>
+                    <td style="text-align:center;"><span style="padding:2px 8px; border-radius:99px; font-size:0.7rem; font-weight:700; background:${r.actor_type === 'ptk' ? '#ede9fe' : '#e0f2fe'}; color:${r.actor_type === 'ptk' ? '#6d28d9' : '#0369a1'};">${this.escapeHtml(r.actor_label)}</span></td>
+                    <td style="text-align:center;">${this.escapeHtml(r.group_label || '-')}</td>
+                    <td style="text-align:center; font-weight:700;">${this.escapeHtml(r.jenis_kelamin)}</td>
+                    <td style="text-align:center; font-weight:700;">${r.hari_mengisi}/${totalHari}</td>
+                    <td style="text-align:center;">${r.sholat_subuh}</td>
+                    <td style="text-align:center;">${r.sholat_dzuhur}</td>
+                    <td style="text-align:center;">${r.sholat_ashar}</td>
+                    <td style="text-align:center;">${r.sholat_maghrib}</td>
+                    <td style="text-align:center;">${r.sholat_isya}</td>
+                    <td style="text-align:center; font-weight:700; color:#15803d;">${r.total_masjid}</td>
+                    <td style="text-align:center; font-weight:700; color:#0369a1;">${r.total_rumah}</td>
+                    <td style="text-align:center; font-weight:700; color:#047857;">${r.total_tilawah}</td>
+                    <td style="text-align:center; font-weight:700; color:#1d4ed8;">${r.total_dzikir}</td>
+                    <td style="text-align:center; font-weight:700; color:#6d28d9;">${r.total_tadabbur}</td>
+                    <td style="text-align:center;">
+                        <span style="padding:3px 9px; border-radius:99px; font-size:0.74rem; font-weight:800; background:${r.persentase >= 80 ? '#dcfce7' : (r.persentase >= 50 ? '#fef3c7' : '#fee2e2')}; color:${r.persentase >= 80 ? '#15803d' : (r.persentase >= 50 ? '#b45309' : '#dc2626')};">${r.persentase}%</span>
+                    </td>
+                </tr>
+            `).join('');
+
+            $body.html(`
+                <div class="data-table-wrapper" style="overflow-x:auto;">
+                    <table class="data-table" style="min-width:1120px;">
+                        <thead>
+                            <tr>
+                                <th style="width:42px; text-align:center;">No</th>
+                                <th>Nama</th>
+                                <th style="text-align:center;">Tipe</th>
+                                <th style="text-align:center;">Kelas / Jabatan</th>
+                                <th style="text-align:center;">JK</th>
+                                <th style="text-align:center;">Hari Isi</th>
+                                <th style="text-align:center;">Subuh</th>
+                                <th style="text-align:center;">Dzuhur</th>
+                                <th style="text-align:center;">Ashar</th>
+                                <th style="text-align:center;">Maghrib</th>
+                                <th style="text-align:center;">Isya</th>
+                                <th style="text-align:center;">🕌 Masjid</th>
+                                <th style="text-align:center;">🏠 Rumah</th>
+                                <th style="text-align:center;">Tilawah</th>
+                                <th style="text-align:center;">Dzikir</th>
+                                <th style="text-align:center;">Tadabbur</th>
+                                <th style="text-align:center;">Capaian</th>
+                            </tr>
+                        </thead>
+                        <tbody>${tbody}</tbody>
+                    </table>
+                </div>
+            `);
+            return;
+        }
+
+        // TAB: MATRIX IBADAH
+        const dates = d.dates || [];
+        const rows = d.matrix || [];
+        if (!rows.length) {
+            $body.html('<div style="text-align:center; padding:42px; color:#94a3b8;">Tidak ada peserta yang sesuai dengan filter.</div>');
+            return;
+        }
+
+        const dateHeaders = dates.map(dt => {
+            const dayNum = dt.substring(8, 10);
+            const monNum = dt.substring(5, 7);
+            return `<th style="text-align:center; min-width:44px; padding:6px 3px; font-size:0.7rem;" title="${this.escapeHtml(dt)}">${dayNum}/${monNum}</th>`;
+        }).join('');
+
+        const tbody = rows.map((r, idx) => {
+            const cellsHtml = dates.map(dt => {
+                const c = (r.cells && r.cells[dt]) ? r.cells[dt] : null;
+                if (!c) {
+                    return `<td style="text-align:center; background:#f8fafc; color:#cbd5e1; font-size:0.7rem; padding:5px 2px;">·</td>`;
+                }
+                const bg = c.sc >= 8 ? '#bbf7d0' : (c.sc >= 5 ? '#dcfce7' : '#fef3c7');
+                const fg = c.sc >= 5 ? '#166534' : '#92400e';
+                const flags = `${c.t ? 'T' : ''}${c.d ? 'D' : ''}${c.b ? 'B' : ''}`;
+                const tip = `${dt} | Sholat: ${c.s}/5 (Masjid ${c.m}, Rumah ${c.r}) | Tilawah: ${c.t ? 'Ya' : 'Tidak'} | Dzikir: ${c.d ? 'Ya' : 'Tidak'} | Tadabbur: ${c.b ? 'Ya' : 'Tidak'}`;
+                return `
+                    <td title="${this.escapeHtml(tip)}" style="text-align:center; background:${bg}; color:${fg}; padding:4px 2px; line-height:1.15; border-left:1px solid #e2e8f0;">
+                        <div style="font-size:0.72rem; font-weight:800;">${c.s}/5</div>
+                        <div style="font-size:0.58rem; font-weight:700; opacity:0.85;">${flags || '—'}</div>
+                    </td>
+                `;
+            }).join('');
+
+            return `
+                <tr>
+                    <td style="text-align:center; position:sticky; left:0; background:#fff; z-index:2;">${idx + 1}</td>
+                    <td style="position:sticky; left:36px; background:#fff; z-index:2; min-width:170px; box-shadow:2px 0 4px rgba(0,0,0,0.04);">
+                        <div style="font-weight:700; font-size:0.8rem; color:#0f172a; white-space:nowrap;">${this.escapeHtml(r.nama)}</div>
+                        <div style="font-size:0.68rem; color:#64748b;">${this.escapeHtml(r.group_label || '-')} • ${this.escapeHtml(r.actor_label)} (${this.escapeHtml(r.jenis_kelamin)})</div>
+                    </td>
+                    ${cellsHtml}
+                    <td style="text-align:center; font-weight:700; background:#f0fdf4; color:#15803d; white-space:nowrap; font-size:0.74rem;">${r.total_masjid}/${r.total_rumah}</td>
+                    <td style="text-align:center; font-weight:800; background:#eff6ff; color:#1d4ed8; font-size:0.76rem;">${r.persentase}%</td>
+                </tr>
+            `;
+        }).join('');
+
+        $body.html(`
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:10px; font-size:0.74rem; color:#475569;">
+                <span style="font-weight:700;">Keterangan Matrix:</span>
+                <span><span style="display:inline-block; width:12px; height:12px; border-radius:3px; background:#bbf7d0; border:1px solid #86efac; vertical-align:middle;"></span> 8/8 Lengkap</span>
+                <span><span style="display:inline-block; width:12px; height:12px; border-radius:3px; background:#dcfce7; border:1px solid #bbf7d0; vertical-align:middle;"></span> 5–7/8 Baik</span>
+                <span><span style="display:inline-block; width:12px; height:12px; border-radius:3px; background:#fef3c7; border:1px solid #fde68a; vertical-align:middle;"></span> 1–4/8 Sebagian</span>
+                <span><span style="display:inline-block; width:12px; height:12px; border-radius:3px; background:#f8fafc; border:1px solid #e2e8f0; vertical-align:middle;"></span> Belum Isi</span>
+                <span style="margin-left:auto; color:#64748b;">Kode: <strong>5/5</strong> = Sholat, <strong>T</strong> = Tilawah, <strong>D</strong> = Dzikir, <strong>B</strong> = Tadabbur, <strong>M/R</strong> = Masjid/Rumah</span>
+            </div>
+            <div class="data-table-wrapper" style="overflow-x:auto;">
+                <table class="data-table" style="border-collapse:separate; border-spacing:0;">
+                    <thead>
+                        <tr>
+                            <th style="width:36px; text-align:center; position:sticky; left:0; background:#f8fafc; z-index:3;">No</th>
+                            <th style="min-width:170px; position:sticky; left:36px; background:#f8fafc; z-index:3; box-shadow:2px 0 4px rgba(0,0,0,0.04);">Nama / Kelas</th>
+                            ${dateHeaders}
+                            <th style="text-align:center; min-width:56px; background:#dcfce7; color:#15803d;">M/R</th>
+                            <th style="text-align:center; min-width:54px; background:#dbeafe; color:#1e40af;">%</th>
+                        </tr>
+                    </thead>
+                    <tbody>${tbody}</tbody>
+                </table>
+            </div>
+        `);
+    },
+
+    exportIbadahPDF() {
+        const d = this._ibadahReport;
+        if (!d) {
+            this.toast('Peringatan', 'Data laporan belum dimuat.', 'warning');
+            return;
+        }
+        const schoolName = (window.CURRICULUM_CONFIG && window.CURRICULUM_CONFIG.school && window.CURRICULUM_CONFIG.school.nama) || 'E-Portal Sekolah';
+        const f = d.filters || {};
+        const s = d.summary || {};
+        const tab = this._ibadahActiveTab || 'data';
+        const tabLabel = tab === 'rekap' ? 'REKAPITULASI IBADAH' : (tab === 'matrix' ? 'MATRIX IBADAH HARIAN' : 'DATA CHECKLIST IBADAH');
+        const tipeLabel = f.tipe === 'student' ? 'Murid' : (f.tipe === 'ptk' ? 'PTK / Guru' : 'Semua (Murid & PTK)');
+
+        let tableHtml = '';
+        if (tab === 'data') {
+            const rows = d.data || [];
+            const fmtS = (chk, loc) => !chk ? '-' : (loc === 'rumah' ? '<span class="b-r">Rumah</span>' : '<span class="b-m">Masjid</span>');
+            tableHtml = `
+                <table>
+                    <thead>
+                        <tr>
+                            <th>No</th><th>Tanggal</th><th style="text-align:left;">Nama</th><th>Tipe</th><th>Kelas/Jabatan</th><th>JK</th>
+                            <th>Subuh</th><th>Dzuhur</th><th>Ashar</th><th>Maghrib</th><th>Isya</th>
+                            <th>Tilawah</th><th>Dzikir</th><th>Tadabbur</th><th>Skor</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.length ? rows.map((r, i) => `
+                            <tr>
+                                <td>${i + 1}</td>
+                                <td style="white-space:nowrap;">${this.escapeHtml(r.tanggal)}</td>
+                                <td style="text-align:left; font-weight:700;">${this.escapeHtml(r.nama)}</td>
+                                <td>${this.escapeHtml(r.actor_label)}</td>
+                                <td>${this.escapeHtml(r.group_label || '-')}</td>
+                                <td>${this.escapeHtml(r.jenis_kelamin)}</td>
+                                <td>${fmtS(r.subuh, r.subuh_loc)}</td>
+                                <td>${fmtS(r.dzuhur, r.dzuhur_loc)}</td>
+                                <td>${fmtS(r.ashar, r.ashar_loc)}</td>
+                                <td>${fmtS(r.maghrib, r.maghrib_loc)}</td>
+                                <td>${fmtS(r.isya, r.isya_loc)}</td>
+                                <td>${r.tilawah ? '✓' : '-'}</td>
+                                <td>${r.dzikir ? '✓' : '-'}</td>
+                                <td>${r.tadabbur ? '✓' : '-'}</td>
+                                <td><strong>${r.total_score}/8</strong></td>
+                            </tr>
+                        `).join('') : '<tr><td colspan="15" style="padding:18px; color:#64748b;">Tidak ada data ibadah pada periode ini.</td></tr>'}
+                    </tbody>
+                </table>
+            `;
+        } else if (tab === 'rekap') {
+            const rows = d.rekap || [];
+            const totalHari = f.total_hari || 1;
+            tableHtml = `
+                <table>
+                    <thead>
+                        <tr>
+                            <th>No</th><th style="text-align:left;">Nama</th><th>Tipe</th><th>Kelas/Jabatan</th><th>JK</th>
+                            <th>Hari Isi</th><th>Subuh</th><th>Dzuhur</th><th>Ashar</th><th>Maghrib</th><th>Isya</th>
+                            <th>Masjid</th><th>Rumah</th><th>Tilawah</th><th>Dzikir</th><th>Tadabbur</th><th>Capaian</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.length ? rows.map((r, i) => `
+                            <tr>
+                                <td>${i + 1}</td>
+                                <td style="text-align:left; font-weight:700;">${this.escapeHtml(r.nama)}</td>
+                                <td>${this.escapeHtml(r.actor_label)}</td>
+                                <td>${this.escapeHtml(r.group_label || '-')}</td>
+                                <td>${this.escapeHtml(r.jenis_kelamin)}</td>
+                                <td>${r.hari_mengisi}/${totalHari}</td>
+                                <td>${r.sholat_subuh}</td>
+                                <td>${r.sholat_dzuhur}</td>
+                                <td>${r.sholat_ashar}</td>
+                                <td>${r.sholat_maghrib}</td>
+                                <td>${r.sholat_isya}</td>
+                                <td class="b-m">${r.total_masjid}</td>
+                                <td class="b-r">${r.total_rumah}</td>
+                                <td>${r.total_tilawah}</td>
+                                <td>${r.total_dzikir}</td>
+                                <td>${r.total_tadabbur}</td>
+                                <td><strong>${r.persentase}%</strong></td>
+                            </tr>
+                        `).join('') : '<tr><td colspan="17" style="padding:18px; color:#64748b;">Tidak ada data rekap.</td></tr>'}
+                    </tbody>
+                </table>
+            `;
+        } else {
+            const dates = d.dates || [];
+            const rows = d.matrix || [];
+            tableHtml = `
+                <div style="font-size:9px; color:#475569; margin-bottom:6px;">Kode Sel: <strong>5/5</strong> = Jumlah Sholat, <strong>T</strong> = Tilawah, <strong>D</strong> = Dzikir, <strong>B</strong> = Tadabbur, <strong>M/R</strong> = Masjid/Rumah</div>
+                <table class="matrix-tbl">
+                    <thead>
+                        <tr>
+                            <th>No</th>
+                            <th style="text-align:left; min-width:120px;">Nama</th>
+                            <th>Kls/Jab</th>
+                            ${dates.map(dt => `<th>${dt.substring(8, 10)}</th>`).join('')}
+                            <th>M/R</th>
+                            <th>%</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.length ? rows.map((r, i) => `
+                            <tr>
+                                <td>${i + 1}</td>
+                                <td style="text-align:left; font-weight:700;">${this.escapeHtml(r.nama)}</td>
+                                <td>${this.escapeHtml(r.group_label || '-')}</td>
+                                ${dates.map(dt => {
+                                    const c = (r.cells && r.cells[dt]) ? r.cells[dt] : null;
+                                    if (!c) return '<td style="color:#cbd5e1;">·</td>';
+                                    const cls = c.sc >= 8 ? 'c-full' : (c.sc >= 5 ? 'c-good' : 'c-part');
+                                    const fl = `${c.t ? 'T' : ''}${c.d ? 'D' : ''}${c.b ? 'B' : ''}`;
+                                    return `<td class="${cls}"><div>${c.s}/5</div><div style="font-size:7px;">${fl || '-'}</div></td>`;
+                                }).join('')}
+                                <td>${r.total_masjid}/${r.total_rumah}</td>
+                                <td><strong>${r.persentase}%</strong></td>
+                            </tr>
+                        `).join('') : `<tr><td colspan="${dates.length + 5}" style="padding:18px; color:#64748b;">Tidak ada data matrix.</td></tr>`}
+                    </tbody>
+                </table>
+            `;
+        }
+
+        const w = window.open('', '_blank', 'width=1180,height=780');
+        w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>${tabLabel} — ${this.escapeHtml(schoolName)}</title><style>
+            @page { size: A4 landscape; margin: 10mm; }
+            body { font-family: Arial, sans-serif; color: #0f172a; font-size: 11px; margin: 0; padding: 14px; }
+            .kop { border-bottom: 2.5px solid #0f172a; padding-bottom: 8px; margin-bottom: 12px; display:flex; justify-content:space-between; align-items:flex-end; }
+            .kop h2 { margin: 0; font-size: 16px; text-transform: uppercase; letter-spacing: 0.02em; }
+            .kop .sub { font-size: 12px; font-weight: 700; color: #059669; margin-top: 2px; }
+            .meta { font-size: 10.5px; color: #334155; margin-bottom: 10px; display:flex; flex-wrap:wrap; gap:14px; }
+            .kpi { display:flex; gap:10px; margin-bottom:12px; }
+            .kpi-item { flex:1; border:1px solid #cbd5e1; border-radius:6px; padding:6px 10px; background:#f8fafc; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+            .kpi-item .lbl { font-size:9px; text-transform:uppercase; color:#64748b; font-weight:700; }
+            .kpi-item .val { font-size:13px; font-weight:800; color:#0f172a; margin-top:2px; }
+            table { width: 100%; border-collapse: collapse; font-size: 10px; }
+            th, td { border: 1px solid #cbd5e1; padding: 5px 5px; text-align: center; }
+            th { background: #f1f5f9 !important; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .matrix-tbl th, .matrix-tbl td { padding: 3px 2px; font-size: 8.5px; }
+            .b-m { background: #dcfce7 !important; color: #15803d; font-weight: 700; border-radius: 4px; padding: 1px 5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .b-r { background: #e0f2fe !important; color: #0369a1; font-weight: 700; border-radius: 4px; padding: 1px 5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .c-full { background: #bbf7d0 !important; color: #166534; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .c-good { background: #dcfce7 !important; color: #166534; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .c-part { background: #fef3c7 !important; color: #92400e; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .footer-sign { margin-top: 22px; display:flex; justify-content:flex-end; font-size: 10.5px; }
+        </style></head><body>
+            <div class="kop">
+                <div>
+                    <h2>${this.escapeHtml(schoolName)}</h2>
+                    <div class="sub">${tabLabel} — E-ACADEMIC</div>
+                </div>
+                <div style="text-align:right; font-size:10px; color:#475569;">
+                    Dicetak: ${new Date().toLocaleString('id-ID')}
+                </div>
+            </div>
+            <div class="meta">
+                <span><strong>Periode:</strong> ${this.escapeHtml(f.tanggal_awal || '-')} s.d. ${this.escapeHtml(f.tanggal_akhir || '-')} (${f.total_hari || 1} hari)</span>
+                <span><strong>Kategori:</strong> ${this.escapeHtml(tipeLabel)}</span>
+                ${f.kelas ? `<span><strong>Kelas:</strong> ${this.escapeHtml(f.kelas)}</span>` : ''}
+                ${f.q ? `<span><strong>Pencarian Nama:</strong> "${this.escapeHtml(f.q)}"</span>` : ''}
+            </div>
+            <div class="kpi">
+                <div class="kpi-item"><div class="lbl">Pengisi Aktif</div><div class="val">${s.pengisi_aktif || 0} / ${s.total_peserta || 0} (${s.total_entri || 0} entri)</div></div>
+                <div class="kpi-item"><div class="lbl">Sholat 5 Waktu</div><div class="val">${s.total_sholat || 0} (Masjid ${s.total_masjid || 0} • Rumah ${s.total_rumah || 0})</div></div>
+                <div class="kpi-item"><div class="lbl">Tilawah / Dzikir / Tadabbur</div><div class="val">${s.total_tilawah || 0} / ${s.total_dzikir || 0} / ${s.total_tadabbur || 0}</div></div>
+                <div class="kpi-item"><div class="lbl">Rata-rata Capaian</div><div class="val">${s.rata_capaian_pct || 0}%</div></div>
+            </div>
+            ${tableHtml}
+            <div class="footer-sign">
+                <div style="text-align:center; min-width:200px;">Mengetahui,<br>Penanggung Jawab / Kurikulum<br><br><br><br><strong>_______________________</strong></div>
+            </div>
             <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
         </body></html>`);
         w.document.close();

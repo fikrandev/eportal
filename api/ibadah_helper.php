@@ -1,0 +1,703 @@
+<?php
+/**
+ * Shared Checklist Ibadah Helper
+ * Digunakan bersama oleh Portal PTK (guru/), Portal Murid (siswa/), dan E-Academic (Laporan Ibadah)
+ */
+
+require_once __DIR__ . '/config.php';
+
+define('IBADAH_PRAYERS', ['subuh', 'dzuhur', 'ashar', 'maghrib', 'isya']);
+define('IBADAH_AMALAN', ['tilawah', 'dzikir', 'tadabbur']);
+
+/**
+ * Ensure acad_ibadah_logs table (and users.jenis_kelamin column) exists.
+ */
+function ibadah_ensure_schema(PDO $pdo): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS acad_ibadah_logs (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            academic_year_id INT NULL DEFAULT NULL,
+            actor_type ENUM('ptk', 'student') NOT NULL,
+            actor_id INT NOT NULL,
+            tanggal DATE NOT NULL,
+            subuh TINYINT(1) NOT NULL DEFAULT 0,
+            subuh_loc ENUM('masjid', 'rumah') NULL DEFAULT NULL,
+            dzuhur TINYINT(1) NOT NULL DEFAULT 0,
+            dzuhur_loc ENUM('masjid', 'rumah') NULL DEFAULT NULL,
+            ashar TINYINT(1) NOT NULL DEFAULT 0,
+            ashar_loc ENUM('masjid', 'rumah') NULL DEFAULT NULL,
+            maghrib TINYINT(1) NOT NULL DEFAULT 0,
+            maghrib_loc ENUM('masjid', 'rumah') NULL DEFAULT NULL,
+            isya TINYINT(1) NOT NULL DEFAULT 0,
+            isya_loc ENUM('masjid', 'rumah') NULL DEFAULT NULL,
+            tilawah TINYINT(1) NOT NULL DEFAULT 0,
+            dzikir TINYINT(1) NOT NULL DEFAULT 0,
+            tadabbur TINYINT(1) NOT NULL DEFAULT 0,
+            catatan VARCHAR(255) NULL DEFAULT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_ibadah_actor_date (actor_type, actor_id, tanggal),
+            KEY idx_ibadah_tanggal (tanggal),
+            KEY idx_ibadah_actor (actor_type, actor_id),
+            KEY idx_ibadah_ay (academic_year_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    // Defensive check for users.jenis_kelamin
+    try {
+        $col = $pdo->query("SHOW COLUMNS FROM users LIKE 'jenis_kelamin'")->fetch();
+        if (!$col) {
+            $pdo->exec("ALTER TABLE users ADD COLUMN jenis_kelamin ENUM('L','P') NULL DEFAULT NULL AFTER nama_lengkap");
+        }
+    } catch (Exception $e) {
+        // Ignore if insufficient privileges or already exists
+    }
+}
+
+/**
+ * Normalize gender string to 'L' or 'P'. Defaults to 'L' if unknown.
+ */
+function ibadah_normalize_gender($raw): string
+{
+    $v = strtoupper(trim((string)$raw));
+    if ($v === 'P' || strpos($v, 'PEREMPUAN') !== false || strpos($v, 'WANITA') !== false || $v === 'F' || $v === 'FEMALE') {
+        return 'P';
+    }
+    return 'L';
+}
+
+/**
+ * Default prayer location based on gender:
+ * Perempuan -> 'rumah', Laki-laki -> 'masjid'
+ */
+function ibadah_default_location(string $gender): string
+{
+    return $gender === 'P' ? 'rumah' : 'masjid';
+}
+
+/**
+ * Validate YYYY-MM-DD date string; fallback to today.
+ */
+function ibadah_normalize_date($raw, ?string $fallback = null): string
+{
+    $val = trim((string)$raw);
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $val)) {
+        $ts = strtotime($val);
+        if ($ts !== false && date('Y-m-d', $ts) === $val) {
+            return $val;
+        }
+    }
+    return $fallback ?? date('Y-m-d');
+}
+
+/**
+ * Active academic year ID helper.
+ */
+function ibadah_active_year_id(): ?int
+{
+    $ay = get_active_academic_year();
+    return !empty($ay['id']) ? (int)$ay['id'] : null;
+}
+
+/**
+ * Safely read PTK gender from users table.
+ */
+function ibadah_get_ptk_gender(PDO $pdo, int $userId): string
+{
+    try {
+        $st = $pdo->prepare("SELECT jenis_kelamin FROM users WHERE id = ? LIMIT 1");
+        $st->execute([$userId]);
+        $jk = $st->fetchColumn();
+        return ibadah_normalize_gender($jk);
+    } catch (Exception $e) {
+        return 'L';
+    }
+}
+
+/**
+ * Format a raw log row (or empty day) into a clean checklist payload.
+ */
+function ibadah_format_entry(?array $row, string $tanggal, string $gender): array
+{
+    $defaultLoc = ibadah_default_location($gender);
+    $sholatCount = 0;
+    $masjidCount = 0;
+    $rumahCount = 0;
+    $out = [
+        'id' => $row ? (int)$row['id'] : null,
+        'tanggal' => $tanggal,
+        'filled' => $row !== null,
+        'jenis_kelamin' => $gender,
+        'default_location' => $defaultLoc,
+    ];
+
+    foreach (IBADAH_PRAYERS as $p) {
+        $checked = $row ? ((int)$row[$p] === 1) : false;
+        $rawLoc = $row ? strtolower(trim((string)($row[$p . '_loc'] ?? ''))) : '';
+        $loc = $checked
+            ? (in_array($rawLoc, ['masjid', 'rumah'], true) ? $rawLoc : $defaultLoc)
+            : $defaultLoc;
+        $out[$p] = $checked ? 1 : 0;
+        $out[$p . '_loc'] = $checked ? $loc : null;
+        $out[$p . '_display_loc'] = $loc;
+
+        if ($checked) {
+            $sholatCount++;
+            if ($loc === 'masjid') {
+                $masjidCount++;
+            } else {
+                $rumahCount++;
+            }
+        }
+    }
+
+    $amalanCount = 0;
+    foreach (IBADAH_AMALAN as $a) {
+        $val = $row ? ((int)$row[$a] === 1 ? 1 : 0) : 0;
+        $out[$a] = $val;
+        $amalanCount += $val;
+    }
+
+    $totalScore = $sholatCount + $amalanCount;
+    $out['catatan'] = $row ? (string)($row['catatan'] ?? '') : '';
+    $out['sholat_count'] = $sholatCount;
+    $out['masjid_count'] = $masjidCount;
+    $out['rumah_count'] = $rumahCount;
+    $out['amalan_count'] = $amalanCount;
+    $out['total_score'] = $totalScore;
+    $out['max_score'] = 8;
+    $out['progress_pct'] = (int)round(($totalScore / 8) * 100);
+    $out['updated_at'] = $row ? ($row['updated_at'] ?? null) : null;
+
+    return $out;
+}
+
+/**
+ * Fetch single actor's daily checklist + current-month summary + recent history.
+ */
+function ibadah_get_actor_dashboard(PDO $pdo, string $actorType, int $actorId, string $tanggal, string $gender): array
+{
+    ibadah_ensure_schema($pdo);
+    $tanggal = ibadah_normalize_date($tanggal);
+
+    // Selected date entry
+    $st = $pdo->prepare("
+        SELECT * FROM acad_ibadah_logs
+        WHERE actor_type = ? AND actor_id = ? AND tanggal = ?
+        LIMIT 1
+    ");
+    $st->execute([$actorType, $actorId, $tanggal]);
+    $row = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    $entry = ibadah_format_entry($row, $tanggal, $gender);
+
+    // Month summary for month of selected date
+    $monthStart = substr($tanggal, 0, 7) . '-01';
+    $monthEnd = date('Y-m-t', strtotime($monthStart));
+    $stM = $pdo->prepare("
+        SELECT * FROM acad_ibadah_logs
+        WHERE actor_type = ? AND actor_id = ? AND tanggal BETWEEN ? AND ?
+        ORDER BY tanggal DESC
+    ");
+    $stM->execute([$actorType, $actorId, $monthStart, $monthEnd]);
+    $monthRows = $stM->fetchAll(PDO::FETCH_ASSOC);
+
+    $summary = [
+        'bulan' => substr($tanggal, 0, 7),
+        'hari_mengisi' => 0,
+        'total_sholat' => 0,
+        'total_masjid' => 0,
+        'total_rumah' => 0,
+        'total_tilawah' => 0,
+        'total_dzikir' => 0,
+        'total_tadabbur' => 0,
+        'rata_skor_pct' => 0,
+    ];
+    $totalPctSum = 0;
+    foreach ($monthRows as $mr) {
+        $f = ibadah_format_entry($mr, $mr['tanggal'], $gender);
+        $summary['hari_mengisi']++;
+        $summary['total_sholat'] += $f['sholat_count'];
+        $summary['total_masjid'] += $f['masjid_count'];
+        $summary['total_rumah'] += $f['rumah_count'];
+        $summary['total_tilawah'] += $f['tilawah'];
+        $summary['total_dzikir'] += $f['dzikir'];
+        $summary['total_tadabbur'] += $f['tadabbur'];
+        $totalPctSum += $f['progress_pct'];
+    }
+    if ($summary['hari_mengisi'] > 0) {
+        $summary['rata_skor_pct'] = (int)round($totalPctSum / $summary['hari_mengisi']);
+    }
+
+    // Last 14 records history
+    $stH = $pdo->prepare("
+        SELECT * FROM acad_ibadah_logs
+        WHERE actor_type = ? AND actor_id = ?
+        ORDER BY tanggal DESC
+        LIMIT 14
+    ");
+    $stH->execute([$actorType, $actorId]);
+    $history = [];
+    foreach ($stH->fetchAll(PDO::FETCH_ASSOC) as $hr) {
+        $history[] = ibadah_format_entry($hr, $hr['tanggal'], $gender);
+    }
+
+    return [
+        'today' => date('Y-m-d'),
+        'tanggal' => $tanggal,
+        'jenis_kelamin' => $gender,
+        'default_location' => ibadah_default_location($gender),
+        'entry' => $entry,
+        'summary' => $summary,
+        'history' => $history,
+    ];
+}
+
+/**
+ * Save or update an actor's daily ibadah checklist.
+ */
+function ibadah_save_entry(PDO $pdo, string $actorType, int $actorId, string $gender, array $input): array
+{
+    ibadah_ensure_schema($pdo);
+    $tanggal = ibadah_normalize_date($input['tanggal'] ?? date('Y-m-d'));
+    if ($tanggal > date('Y-m-d')) {
+        json_response(400, false, 'Tidak dapat mengisi checklist ibadah untuk tanggal yang akan datang.');
+    }
+
+    $defaultLoc = ibadah_default_location($gender);
+    $vals = [];
+    foreach (IBADAH_PRAYERS as $p) {
+        $checked = !empty($input[$p]) ? 1 : 0;
+        $rawLoc = strtolower(trim((string)($input[$p . '_loc'] ?? '')));
+        if ($checked === 1) {
+            $loc = in_array($rawLoc, ['masjid', 'rumah'], true) ? $rawLoc : $defaultLoc;
+        } else {
+            $loc = null;
+        }
+        $vals[$p] = $checked;
+        $vals[$p . '_loc'] = $loc;
+    }
+
+    foreach (IBADAH_AMALAN as $a) {
+        $vals[$a] = !empty($input[$a]) ? 1 : 0;
+    }
+
+    $catatan = mb_substr(trim((string)($input['catatan'] ?? '')), 0, 255);
+    $ayId = ibadah_active_year_id();
+
+    $stmt = $pdo->prepare("
+        INSERT INTO acad_ibadah_logs (
+            academic_year_id, actor_type, actor_id, tanggal,
+            subuh, subuh_loc, dzuhur, dzuhur_loc, ashar, ashar_loc, maghrib, maghrib_loc, isya, isya_loc,
+            tilawah, dzikir, tadabbur, catatan
+        ) VALUES (
+            ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?
+        )
+        ON DUPLICATE KEY UPDATE
+            academic_year_id = COALESCE(VALUES(academic_year_id), academic_year_id),
+            subuh = VALUES(subuh),
+            subuh_loc = VALUES(subuh_loc),
+            dzuhur = VALUES(dzuhur),
+            dzuhur_loc = VALUES(dzuhur_loc),
+            ashar = VALUES(ashar),
+            ashar_loc = VALUES(ashar_loc),
+            maghrib = VALUES(maghrib),
+            maghrib_loc = VALUES(maghrib_loc),
+            isya = VALUES(isya),
+            isya_loc = VALUES(isya_loc),
+            tilawah = VALUES(tilawah),
+            dzikir = VALUES(dzikir),
+            tadabbur = VALUES(tadabbur),
+            catatan = VALUES(catatan)
+    ");
+    $stmt->execute([
+        $ayId,
+        $actorType,
+        $actorId,
+        $tanggal,
+        $vals['subuh'],
+        $vals['subuh_loc'],
+        $vals['dzuhur'],
+        $vals['dzuhur_loc'],
+        $vals['ashar'],
+        $vals['ashar_loc'],
+        $vals['maghrib'],
+        $vals['maghrib_loc'],
+        $vals['isya'],
+        $vals['isya_loc'],
+        $vals['tilawah'],
+        $vals['dzikir'],
+        $vals['tadabbur'],
+        $catatan !== '' ? $catatan : null
+    ]);
+
+    return ibadah_get_actor_dashboard($pdo, $actorType, $actorId, $tanggal, $gender);
+}
+
+/**
+ * Build full E-Academic Laporan Ibadah dataset (Data Ibadah, Rekap, Matrix, Summary).
+ */
+function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
+{
+    ibadah_ensure_schema($pdo);
+
+    $today = date('Y-m-d');
+    $tanggalAwal = ibadah_normalize_date($opts['tanggal_awal'] ?? date('Y-m-01'), date('Y-m-01'));
+    $tanggalAkhir = ibadah_normalize_date($opts['tanggal_akhir'] ?? $today, $today);
+    if ($tanggalAwal > $tanggalAkhir) {
+        $tmp = $tanggalAwal;
+        $tanggalAwal = $tanggalAkhir;
+        $tanggalAkhir = $tmp;
+    }
+
+    $tipe = strtolower(trim((string)($opts['tipe'] ?? 'all'))); // all | student | ptk
+    if (!in_array($tipe, ['all', 'student', 'ptk'], true)) {
+        $tipe = 'all';
+    }
+    $kelas = trim((string)($opts['kelas'] ?? ''));
+    $q = trim((string)($opts['q'] ?? ''));
+    $scope = strtolower(trim((string)($opts['scope'] ?? 'all'))); // all | homeroom | self
+    $allowedClasses = is_array($opts['allowed_classes'] ?? null) ? array_values(array_unique(array_filter(array_map('trim', $opts['allowed_classes'])))) : [];
+    $selfUserId = (int)($opts['self_user_id'] ?? 0);
+
+    // Enforce RBAC scope
+    if ($scope === 'homeroom') {
+        $tipe = 'student';
+        if ($kelas !== '' && !in_array($kelas, $allowedClasses, true)) {
+            $kelas = $allowedClasses[0] ?? '__NONE__';
+        }
+    } elseif ($scope === 'self') {
+        $tipe = 'ptk';
+        $kelas = '';
+    }
+
+    // Build list of dates in range (max 62 days for matrix sanity)
+    $dates = [];
+    $curTs = strtotime($tanggalAwal);
+    $endTs = strtotime($tanggalAkhir);
+    $daysCount = 0;
+    while ($curTs <= $endTs && $daysCount < 62) {
+        $dates[] = date('Y-m-d', $curTs);
+        $curTs = strtotime('+1 day', $curTs);
+        $daysCount++;
+    }
+    $totalHariRentang = max(1, count($dates));
+
+    $ayId = ibadah_active_year_id();
+
+    // Available classes for dropdown
+    $classes = [];
+    if ($scope === 'homeroom') {
+        $classes = $allowedClasses;
+    } elseif ($scope !== 'self') {
+        $sqlC = "SELECT DISTINCT kelas FROM students WHERE status = 1 AND kelas IS NOT NULL AND kelas != ''";
+        $paramsC = [];
+        if ($ayId) {
+            $sqlC .= " AND academic_year_id = ?";
+            $paramsC[] = $ayId;
+        }
+        $sqlC .= " ORDER BY kelas ASC";
+        $stC = $pdo->prepare($sqlC);
+        $stC->execute($paramsC);
+        $classes = $stC->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    // Load matching actors (students + ptk) so Rekap & Matrix show everyone matching the filter
+    $actors = []; // key: "student:123" or "ptk:45"
+
+    if ($tipe === 'all' || $tipe === 'student') {
+        if ($scope === 'homeroom' && empty($allowedClasses)) {
+            // No homeroom class assigned -> no students
+        } else {
+            $wS = ["status = 1", "(status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')"];
+            $pS = [];
+            if ($ayId) {
+                $wS[] = "academic_year_id = ?";
+                $pS[] = $ayId;
+            }
+            if ($scope === 'homeroom') {
+                $ph = implode(',', array_fill(0, count($allowedClasses), '?'));
+                $wS[] = "kelas IN ($ph)";
+                foreach ($allowedClasses as $ac) {
+                    $pS[] = $ac;
+                }
+            }
+            if ($kelas !== '' && $kelas !== '__NONE__') {
+                $wS[] = "kelas = ?";
+                $pS[] = $kelas;
+            } elseif ($kelas === '__NONE__') {
+                $wS[] = "1 = 0";
+            }
+            if ($q !== '') {
+                $like = '%' . $q . '%';
+                $wS[] = "(nama LIKE ? OR nis LIKE ? OR kelas LIKE ?)";
+                array_push($pS, $like, $like, $like);
+            }
+            $stS = $pdo->prepare("
+                SELECT id, nis, nama, kelas, jenis_kelamin
+                FROM students
+                WHERE " . implode(' AND ', $wS) . "
+                ORDER BY kelas ASC, nama ASC
+            ");
+            $stS->execute($pS);
+            foreach ($stS->fetchAll(PDO::FETCH_ASSOC) as $s) {
+                $key = 'student:' . (int)$s['id'];
+                $actors[$key] = [
+                    'actor_key' => $key,
+                    'actor_type' => 'student',
+                    'actor_label' => 'Murid',
+                    'actor_id' => (int)$s['id'],
+                    'identifier' => (string)($s['nis'] ?? ''),
+                    'nama' => (string)$s['nama'],
+                    'group_label' => (string)($s['kelas'] ?? '-'),
+                    'jenis_kelamin' => ibadah_normalize_gender($s['jenis_kelamin'] ?? 'L'),
+                ];
+            }
+        }
+    }
+
+    if ($tipe === 'all' || $tipe === 'ptk') {
+        $wP = ["status = 1", "role = 'guru'"];
+        $pP = [];
+        if ($scope === 'self') {
+            $wP[] = "id = ?";
+            $pP[] = $selfUserId;
+        }
+        if ($q !== '') {
+            $like = '%' . $q . '%';
+            $wP[] = "(nama_lengkap LIKE ? OR username LIKE ? OR jabatan LIKE ?)";
+            array_push($pP, $like, $like, $like);
+        }
+        $stP = $pdo->prepare("
+            SELECT id, username, nama_lengkap, jenis_kelamin, jabatan, tupoksi
+            FROM users
+            WHERE " . implode(' AND ', $wP) . "
+            ORDER BY nama_lengkap ASC
+        ");
+        $stP->execute($pP);
+        foreach ($stP->fetchAll(PDO::FETCH_ASSOC) as $u) {
+            $key = 'ptk:' . (int)$u['id'];
+            $actors[$key] = [
+                'actor_key' => $key,
+                'actor_type' => 'ptk',
+                'actor_label' => 'PTK',
+                'actor_id' => (int)$u['id'],
+                'identifier' => (string)($u['username'] ?? ''),
+                'nama' => (string)$u['nama_lengkap'],
+                'group_label' => trim((string)($u['jabatan'] ?: $u['tupoksi'] ?: 'PTK')),
+                'jenis_kelamin' => ibadah_normalize_gender($u['jenis_kelamin'] ?? 'L'),
+            ];
+        }
+    }
+
+    // Fetch all logs within date range
+    $logWhere = ["tanggal BETWEEN ? AND ?"];
+    $logParams = [$tanggalAwal, $tanggalAkhir];
+    if ($tipe !== 'all') {
+        $logWhere[] = "actor_type = ?";
+        $logParams[] = $tipe;
+    }
+    $stL = $pdo->prepare("
+        SELECT * FROM acad_ibadah_logs
+        WHERE " . implode(' AND ', $logWhere) . "
+        ORDER BY tanggal DESC, id DESC
+    ");
+    $stL->execute($logParams);
+    $allLogs = $stL->fetchAll(PDO::FETCH_ASSOC);
+
+    // Prepare containers
+    $dataRows = [];
+    $rekapMap = [];
+    $matrixCells = []; // actor_key => [ tanggal => cell ]
+
+    foreach ($actors as $key => $a) {
+        $rekapMap[$key] = [
+            'actor_key' => $key,
+            'actor_type' => $a['actor_type'],
+            'actor_label' => $a['actor_label'],
+            'actor_id' => $a['actor_id'],
+            'identifier' => $a['identifier'],
+            'nama' => $a['nama'],
+            'group_label' => $a['group_label'],
+            'jenis_kelamin' => $a['jenis_kelamin'],
+            'hari_mengisi' => 0,
+            'total_sholat' => 0,
+            'sholat_subuh' => 0,
+            'sholat_dzuhur' => 0,
+            'sholat_ashar' => 0,
+            'sholat_maghrib' => 0,
+            'sholat_isya' => 0,
+            'total_masjid' => 0,
+            'total_rumah' => 0,
+            'total_tilawah' => 0,
+            'total_dzikir' => 0,
+            'total_tadabbur' => 0,
+            'total_skor' => 0,
+            'persentase' => 0,
+        ];
+        $matrixCells[$key] = [];
+    }
+
+    $summary = [
+        'total_peserta' => count($actors),
+        'pengisi_aktif' => 0,
+        'total_entri' => 0,
+        'total_sholat' => 0,
+        'total_masjid' => 0,
+        'total_rumah' => 0,
+        'total_tilawah' => 0,
+        'total_dzikir' => 0,
+        'total_tadabbur' => 0,
+        'rata_capaian_pct' => 0,
+    ];
+
+    foreach ($allLogs as $log) {
+        $key = $log['actor_type'] . ':' . (int)$log['actor_id'];
+        if (!isset($actors[$key])) {
+            continue;
+        }
+        $a = $actors[$key];
+        $f = ibadah_format_entry($log, $log['tanggal'], $a['jenis_kelamin']);
+
+        $dataRows[] = [
+            'id' => $f['id'],
+            'tanggal' => $log['tanggal'],
+            'actor_type' => $a['actor_type'],
+            'actor_label' => $a['actor_label'],
+            'actor_id' => $a['actor_id'],
+            'identifier' => $a['identifier'],
+            'nama' => $a['nama'],
+            'group_label' => $a['group_label'],
+            'jenis_kelamin' => $a['jenis_kelamin'],
+            'subuh' => $f['subuh'],
+            'subuh_loc' => $f['subuh_loc'],
+            'dzuhur' => $f['dzuhur'],
+            'dzuhur_loc' => $f['dzuhur_loc'],
+            'ashar' => $f['ashar'],
+            'ashar_loc' => $f['ashar_loc'],
+            'maghrib' => $f['maghrib'],
+            'maghrib_loc' => $f['maghrib_loc'],
+            'isya' => $f['isya'],
+            'isya_loc' => $f['isya_loc'],
+            'tilawah' => $f['tilawah'],
+            'dzikir' => $f['dzikir'],
+            'tadabbur' => $f['tadabbur'],
+            'catatan' => $f['catatan'],
+            'sholat_count' => $f['sholat_count'],
+            'masjid_count' => $f['masjid_count'],
+            'rumah_count' => $f['rumah_count'],
+            'total_score' => $f['total_score'],
+            'progress_pct' => $f['progress_pct'],
+        ];
+
+        $r = &$rekapMap[$key];
+        $r['hari_mengisi']++;
+        $r['total_sholat'] += $f['sholat_count'];
+        $r['sholat_subuh'] += $f['subuh'];
+        $r['sholat_dzuhur'] += $f['dzuhur'];
+        $r['sholat_ashar'] += $f['ashar'];
+        $r['sholat_maghrib'] += $f['maghrib'];
+        $r['sholat_isya'] += $f['isya'];
+        $r['total_masjid'] += $f['masjid_count'];
+        $r['total_rumah'] += $f['rumah_count'];
+        $r['total_tilawah'] += $f['tilawah'];
+        $r['total_dzikir'] += $f['dzikir'];
+        $r['total_tadabbur'] += $f['tadabbur'];
+        $r['total_skor'] += $f['total_score'];
+        unset($r);
+
+        $matrixCells[$key][$log['tanggal']] = [
+            's' => $f['sholat_count'],
+            'm' => $f['masjid_count'],
+            'r' => $f['rumah_count'],
+            't' => $f['tilawah'],
+            'd' => $f['dzikir'],
+            'b' => $f['tadabbur'],
+            'sc' => $f['total_score'],
+            'pct' => $f['progress_pct'],
+        ];
+
+        $summary['total_entri']++;
+        $summary['total_sholat'] += $f['sholat_count'];
+        $summary['total_masjid'] += $f['masjid_count'];
+        $summary['total_rumah'] += $f['rumah_count'];
+        $summary['total_tilawah'] += $f['tilawah'];
+        $summary['total_dzikir'] += $f['dzikir'];
+        $summary['total_tadabbur'] += $f['tadabbur'];
+    }
+
+    // Sort dataRows by tanggal DESC, group_label ASC, nama ASC
+    usort($dataRows, static function ($x, $y) {
+        $c = strcmp($y['tanggal'], $x['tanggal']);
+        if ($c !== 0) return $c;
+        $c = strcasecmp($x['group_label'], $y['group_label']);
+        if ($c !== 0) return $c;
+        return strcasecmp($x['nama'], $y['nama']);
+    });
+
+    // Finalize Rekap percentages & Matrix rows
+    $rekapList = [];
+    $matrixRows = [];
+    $pctSum = 0;
+    $maxPossibleScore = $totalHariRentang * 8;
+
+    foreach ($rekapMap as $key => $r) {
+        if ($r['hari_mengisi'] > 0) {
+            $summary['pengisi_aktif']++;
+        }
+        $r['persentase'] = $maxPossibleScore > 0
+            ? (int)round(($r['total_skor'] / $maxPossibleScore) * 100)
+            : 0;
+        $pctSum += $r['persentase'];
+        $rekapList[] = $r;
+
+        $matrixRows[] = [
+            'actor_key' => $key,
+            'actor_type' => $r['actor_type'],
+            'actor_label' => $r['actor_label'],
+            'identifier' => $r['identifier'],
+            'nama' => $r['nama'],
+            'group_label' => $r['group_label'],
+            'jenis_kelamin' => $r['jenis_kelamin'],
+            'hari_mengisi' => $r['hari_mengisi'],
+            'total_sholat' => $r['total_sholat'],
+            'total_masjid' => $r['total_masjid'],
+            'total_rumah' => $r['total_rumah'],
+            'total_tilawah' => $r['total_tilawah'],
+            'total_dzikir' => $r['total_dzikir'],
+            'total_tadabbur' => $r['total_tadabbur'],
+            'persentase' => $r['persentase'],
+            'cells' => $matrixCells[$key] ?? [],
+        ];
+    }
+
+    if ($summary['total_peserta'] > 0) {
+        $summary['rata_capaian_pct'] = (int)round($pctSum / $summary['total_peserta']);
+    }
+
+    return [
+        'filters' => [
+            'tanggal_awal' => $tanggalAwal,
+            'tanggal_akhir' => $tanggalAkhir,
+            'tipe' => $tipe,
+            'kelas' => $kelas,
+            'q' => $q,
+            'scope' => $scope,
+            'total_hari' => $totalHariRentang,
+        ],
+        'classes' => $classes,
+        'dates' => $dates,
+        'summary' => $summary,
+        'data' => $dataRows,
+        'rekap' => $rekapList,
+        'matrix' => $matrixRows,
+    ];
+}
