@@ -23,7 +23,9 @@ switch ($action) {
     case 'report':
         module_rbac_require_view($rbac, 'laporan_ibadah');
         $scope = module_rbac_scope($rbac, 'laporan_ibadah');
-        $allowedClasses = ($scope === 'homeroom') ? module_rbac_homeroom_classes($rbac) : [];
+        $allowedClasses = ($scope === 'homeroom')
+            ? array_values(array_unique(array_filter(array_map('trim', $rbac['homeroom_classes'] ?? []))))
+            : [];
 
         $report = ibadah_build_academic_report($pdo, [
             'tanggal_awal' => $_GET['tanggal_awal'] ?? date('Y-m-01'),

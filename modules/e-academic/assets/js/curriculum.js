@@ -13334,7 +13334,7 @@ title: 'Gagal Mengunci',
         const pad = n => String(n).padStart(2, '0');
         const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
         const firstDayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
-        const scope = (window.ModuleRBAC && ModuleRBAC.data) ? ModuleRBAC.scope('laporan_ibadah') : 'all';
+        const scope = (window.ModuleRBAC && ModuleRBAC.data) ? ModuleRBAC.getScope('laporan_ibadah') : 'all';
 
         const scopeBanner = scope === 'homeroom'
             ? `<div style="margin-bottom:12px; padding:10px 14px; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; font-size:0.82rem; font-weight:600;">📌 Mode Wali Kelas: Menampilkan laporan ibadah murid pada kelas wali Anda.</div>`
