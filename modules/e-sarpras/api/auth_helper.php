@@ -3,6 +3,7 @@
  * E-Sarpras Authentication Helper
  * Centralized logic for role-based access control and scoping.
  */
+require_once __DIR__ . '/../../../api/module_rbac.php';
 
 function sp_permission_aliases() {
     return [
@@ -80,6 +81,68 @@ function sp_extract_token() {
     return get_bearer_token(true);
 }
 
+function sp_permissions_from_rbac($rbac, $isWriteRequest = false) {
+    if (!empty($rbac['is_superadmin'])) {
+        return sp_all_permissions();
+    }
+
+    $menus = is_array($rbac['menus'] ?? null) ? $rbac['menus'] : [];
+    $allow = function ($menuKey, $requireEditOnWrite = true) use ($menus, $isWriteRequest) {
+        $m = $menus[$menuKey] ?? null;
+        if (!$m) return false;
+        if ($isWriteRequest && $requireEditOnWrite) {
+            return !empty($m['edit']);
+        }
+        return !empty($m['view']) || !empty($m['edit']);
+    };
+
+    $perms = [];
+    if ($allow('dashboard', false)) $perms[] = 'dashboard_view';
+    if ($allow('tanah')) $perms[] = 'tanah_manage';
+    if ($allow('bangunan')) $perms[] = 'bangunan_manage';
+    if ($allow('ruang')) $perms[] = 'ruang_manage';
+    if (
+        $allow('master-sarpras') ||
+        $allow('ahp-bhp') ||
+        $allow('angkutan') ||
+        $allow('buku') ||
+        $allow('barcode')
+    ) {
+        $perms[] = 'sarpras_manage';
+    }
+    if ($allow('peminjaman')) $perms[] = 'peminjaman_manage';
+    if ($allow('perbaikan')) $perms[] = 'perbaikan_manage';
+    if ($allow('penghapusan')) $perms[] = 'penghapusan_manage';
+    if ($allow('penyusutan', false) || $allow('laporan', false)) $perms[] = 'report_view';
+    if ($allow('referensi')) $perms[] = 'referensi_manage';
+    if ($allow('settings-surat')) $perms[] = 'settings_manage';
+    if (!empty($rbac['can_manage_rbac']) || (!empty($menus['roles']['edit']))) $perms[] = 'roles_manage';
+
+    return sp_normalize_permissions($perms, !empty($perms));
+}
+
+function sp_apply_pj_room_scope(&$user, $forceScopedEvenIfEmpty = false) {
+    try {
+        $pjStmt = db()->prepare("SELECT id FROM sarpras_pj WHERE user_id = ? OR nip = ? LIMIT 1");
+        $pjStmt->execute([$user['user_id'], $user['username']]);
+        $pjId = $pjStmt->fetchColumn();
+
+        if ($pjId) {
+            $ruangStmt = db()->prepare("SELECT id FROM ruang WHERE pj_id = ?");
+            $ruangStmt->execute([$pjId]);
+            $user['scoped_ruang_ids'] = array_map('intval', $ruangStmt->fetchAll(PDO::FETCH_COLUMN));
+            $user['is_room_scoped'] = true;
+        } elseif ($forceScopedEvenIfEmpty) {
+            $user['is_room_scoped'] = true;
+            $user['scoped_ruang_ids'] = [];
+        }
+    } catch (Exception $e) {
+        if ($forceScopedEvenIfEmpty) {
+            $user['is_room_scoped'] = true;
+        }
+    }
+}
+
 function sp_resolve_user_by_token($token, $jsonOnFail = true) {
     $token = trim((string) $token);
     if ($token === '') {
@@ -87,7 +150,15 @@ function sp_resolve_user_by_token($token, $jsonOnFail = true) {
         return null;
     }
 
-    $stmt = db()->prepare("SELECT u.id as user_id, u.username, u.nama_lengkap, u.role, u.avatar FROM sessions s JOIN users u ON s.user_id=u.id WHERE s.token=? AND s.expired_at>NOW() AND u.status=1");
+    $stmt = db()->prepare("
+        SELECT u.id as user_id, u.username, u.nama_lengkap, u.role, u.avatar,
+               pur.role_id as portal_role_id
+        FROM sessions s
+        JOIN users u ON s.user_id = u.id
+        LEFT JOIN portal_user_roles pur ON pur.user_id = u.id
+        WHERE s.token = ? AND s.expired_at > NOW() AND u.status = 1
+        LIMIT 1
+    ");
     $stmt->execute([$token]);
     $user = $stmt->fetch();
 
@@ -107,48 +178,101 @@ function sp_resolve_user_by_token($token, $jsonOnFail = true) {
         $user['sarpras_role'] = 'admin_sarpras';
         $user['custom_role_name'] = 'Superadmin';
         $user['permissions'] = sp_all_permissions();
+        $user['rbac'] = module_rbac_resolve('e-sarpras', $user);
         return $user;
     }
 
-    $stmtRole = db()->prepare("
-        SELECT sr.role, sr.custom_role_id, rd.nama as role_name
-        FROM sarpras_roles sr
-        LEFT JOIN sarpras_roles_def rd ON sr.custom_role_id = rd.id
-        WHERE sr.user_id = ?
-        LIMIT 1
-    ");
-    $stmtRole->execute([$user['user_id']]);
-    $roleData = $stmtRole->fetch();
-
-    if (!$roleData) {
-        if ($jsonOnFail) json_response(403, false, 'Akses ditolak. Anda belum terdaftar dalam Akses Modul E-Sarpras.');
-        return null;
+    // 1. Check legacy sarpras_roles assignment
+    $roleData = null;
+    try {
+        $stmtRole = db()->prepare("
+            SELECT sr.role, sr.custom_role_id, rd.nama as role_name
+            FROM sarpras_roles sr
+            LEFT JOIN sarpras_roles_def rd ON sr.custom_role_id = rd.id
+            WHERE sr.user_id = ?
+            LIMIT 1
+        ");
+        $stmtRole->execute([$user['user_id']]);
+        $roleData = $stmtRole->fetch() ?: null;
+    } catch (Exception $e) {
+        $roleData = null;
     }
 
-    $user['sarpras_role'] = $roleData['role'] ?: 'viewer_sarpras';
-    $user['custom_role_id'] = $roleData['custom_role_id'] ? (int) $roleData['custom_role_id'] : null;
-    $user['custom_role_name'] = trim((string) ($roleData['role_name'] ?? ''));
+    // 2. Check unified Module RBAC assignment (Penetapan Role Akun)
+    $hasExplicitRbac = false;
+    try {
+        module_rbac_ensure_schema();
+        $stMr = db()->prepare("SELECT 1 FROM module_rbac_user_roles WHERE module_key = 'e-sarpras' AND user_id = ? LIMIT 1");
+        $stMr->execute([$user['user_id']]);
+        $hasExplicitRbac = (bool) $stMr->fetchColumn();
+    } catch (Exception $e) {
+        $hasExplicitRbac = false;
+    }
 
-    if ($user['custom_role_id']) {
-        $stmtPerm = db()->prepare("SELECT permission_key FROM sarpras_role_permissions WHERE role_id = ?");
-        $stmtPerm->execute([$user['custom_role_id']]);
-        $user['permissions'] = sp_normalize_permissions($stmtPerm->fetchAll(PDO::FETCH_COLUMN));
+    // 3. Check Portal module permission (matches api/modules.php dashboard visibility)
+    $portalRoleId = (int) ($user['portal_role_id'] ?? 0);
+    $hasPortalAccess = portal_has_permission($user, 'module_e-sarpras')
+        || portal_has_permission($user, '*')
+        || ($portalRoleId === 0);
 
-        if ($user['custom_role_name'] === 'Penanggung Jawab Ruangan') {
-            $user['is_room_scoped'] = true;
-            // Find PJ by user_id OR nip (matching username)
-            $pjStmt = db()->prepare("SELECT id FROM sarpras_pj WHERE user_id = ? OR nip = ? LIMIT 1");
-            $pjStmt->execute([$user['user_id'], $user['username']]);
-            $pjId = $pjStmt->fetchColumn();
+    if (!$roleData && !$hasExplicitRbac && !$hasPortalAccess) {
+        if ($jsonOnFail) json_response(403, false, 'Akses ditolak. Anda belum memiliki akses ke modul E-Sarpras.');
+        return [
+            'access_denied' => true,
+            'message' => 'Anda belum memiliki izin akses untuk modul E-Sarpras. Hubungi administrator.',
+        ];
+    }
 
-            if ($pjId) {
-                $ruangStmt = db()->prepare("SELECT id FROM ruang WHERE pj_id = ?");
-                $ruangStmt->execute([$pjId]);
-                $user['scoped_ruang_ids'] = array_map('intval', $ruangStmt->fetchAll(PDO::FETCH_COLUMN));
-            }
+    // Pre-populate legacy sarpras_role so module_rbac_resolve fallback can recognize legacy admin_sarpras
+    if ($roleData) {
+        $user['sarpras_role'] = $roleData['role'] ?: 'viewer_sarpras';
+        $user['custom_role_id'] = $roleData['custom_role_id'] ? (int) $roleData['custom_role_id'] : null;
+        $user['custom_role_name'] = trim((string) ($roleData['role_name'] ?? ''));
+    }
+
+    // Resolve unified Module RBAC
+    $rbac = module_rbac_resolve('e-sarpras', $user);
+    $user['rbac'] = $rbac;
+
+    $reqMethod = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+    $isWriteRequest = in_array($reqMethod, ['POST', 'PUT', 'PATCH', 'DELETE'], true);
+
+    if ($hasExplicitRbac || !$roleData) {
+        // Unified RBAC (Penetapan Role Akun) or Portal-authorized fallback
+        if (!empty($rbac['is_admin'])) {
+            $user['sarpras_role'] = 'admin_sarpras';
+        } elseif (
+            !empty($rbac['menus']['tanah']['edit']) ||
+            !empty($rbac['menus']['bangunan']['edit']) ||
+            !empty($rbac['menus']['ruang']['edit']) ||
+            !empty($rbac['menus']['master-sarpras']['edit']) ||
+            !empty($rbac['menus']['peminjaman']['edit']) ||
+            !empty($rbac['menus']['perbaikan']['edit'])
+        ) {
+            $user['sarpras_role'] = 'operator_sarpras';
+        } else {
+            $user['sarpras_role'] = 'viewer_sarpras';
+        }
+        $user['custom_role_name'] = trim((string) ($rbac['role_name'] ?? $user['custom_role_name']));
+        $user['permissions'] = sp_permissions_from_rbac($rbac, $isWriteRequest);
+
+        $ruangScope = module_rbac_scope($rbac, 'ruang');
+        if ($ruangScope === 'self' && empty($rbac['is_admin'])) {
+            sp_apply_pj_room_scope($user, false);
         }
     } else {
-        $user['permissions'] = sp_default_permissions_for_role($user['sarpras_role']);
+        // Legacy sarpras_roles takes effect when no explicit unified RBAC row overrides it
+        if ($user['custom_role_id']) {
+            $stmtPerm = db()->prepare("SELECT permission_key FROM sarpras_role_permissions WHERE role_id = ?");
+            $stmtPerm->execute([$user['custom_role_id']]);
+            $user['permissions'] = sp_normalize_permissions($stmtPerm->fetchAll(PDO::FETCH_COLUMN));
+
+            if ($user['custom_role_name'] === 'Penanggung Jawab Ruangan') {
+                sp_apply_pj_room_scope($user, true);
+            }
+        } else {
+            $user['permissions'] = sp_default_permissions_for_role($user['sarpras_role']);
+        }
     }
 
     return $user;

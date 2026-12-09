@@ -21,10 +21,16 @@ if (!$user) {
     exit;
 }
 
+if (!empty($user['access_denied'])) {
+    $msg = htmlspecialchars((string) ($user['message'] ?? 'Anda tidak memiliki akses ke modul E-Sarpras.'), ENT_QUOTES, 'UTF-8');
+    echo '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Akses Ditolak</title></head><body style="display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:Inter,sans-serif;background:#F5F7FA;"><div style="text-align:center;padding:40px;"><h2 style="color:#EF4444;">Akses Ditolak</h2><p style="color:#6B7280;margin:16px 0;">' . $msg . '</p><a href="' . BASE_URL . '#/dashboard" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#1565C0,#0D47A1);color:white;border-radius:12px;text-decoration:none;font-weight:600;">Kembali ke Portal</a></div></body></html>';
+    exit;
+}
+
 $school_name = get_setting('nama_sekolah', 'E-Portal');
 $school_icon = get_setting('icon_sekolah', '');
 $active_academic_year = get_active_academic_year();
-$rbac = module_rbac_resolve('e-sarpras', $user);
+$rbac = $user['rbac'] ?? module_rbac_resolve('e-sarpras', $user);
 ?>
 <!DOCTYPE html>
 <html lang="id">

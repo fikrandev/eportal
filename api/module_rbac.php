@@ -461,7 +461,7 @@ function module_rbac_resolve($moduleKey, $user)
             $fallbackSlug = 'admin';
         } elseif ($moduleKey === 'e-graduation' && !empty($user['can_manage_graduation'])) {
             $fallbackSlug = 'admin';
-        } elseif ($moduleKey === 'e-sarpras' && (($user['sarpras_role'] ?? '') === 'admin')) {
+        } elseif ($moduleKey === 'e-sarpras' && in_array(strtolower((string) ($user['sarpras_role'] ?? '')), ['admin', 'admin_sarpras'], true)) {
             $fallbackSlug = 'admin';
         } elseif ($moduleKey === 'e-xam-card' && !empty($user['is_admin'])) {
             $fallbackSlug = 'admin';
