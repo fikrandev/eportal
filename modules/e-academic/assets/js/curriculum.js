@@ -8437,6 +8437,28 @@ exportJadwalExcel() {
         return this.deleteSchMaster(map[type] || type, id);
     },
 
+    deleteSchMaster(type, id) {
+        EModal.confirm({
+            title: 'Hapus Data',
+            message: 'Yakin menghapus data ini?',
+            type: 'danger',
+            onConfirm: () => {
+                this.api(type + '.php?action=delete', { method: 'POST', data: {id} }).done(res => {
+                    if(type == 'sch_jam') this.renderSchJam($('#mainContent'));
+                    if(type == 'sch_kelas') this.loadSchKelas();
+                    if(type == 'sch_mapel') this.loadSchMapel();
+                    if(type == 'sch_guru') this.loadSchGuru();
+                    EModal.toast({ type: 'success', message: 'Dihapus' });
+                });
+            }
+        });
+    },
+
+
+    renderSchJam($container) {
+        $container.html(`
+            <div class="sch-card">
+                <div class="sch-card-header">
                     <h3>Daftar Jam Belajar</h3>
                     <div class="sch-toolbar">
                         <button class="btn btn-outline" onclick="Curriculum.exportData('jam')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Export</button>
