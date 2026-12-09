@@ -144,6 +144,14 @@ const PresenceEvents = {
             clearInterval(this.state.liveTimer);
             this.state.liveTimer = null;
         }
+        if (this.state.scanAttTimer) {
+            clearInterval(this.state.scanAttTimer);
+            this.state.scanAttTimer = null;
+        }
+        if (this.state.popupAutoCloseTimer) {
+            clearTimeout(this.state.popupAutoCloseTimer);
+            this.state.popupAutoCloseTimer = null;
+        }
         if (this.state.html5Qr) {
             try { this.state.html5Qr.stop().catch(() => {}); } catch (e) {}
             this.state.html5Qr = null;
@@ -1252,46 +1260,166 @@ const PresenceEvents = {
     },
 
     // ==================== 5. PEMINDAIAN QR (ADMIN & SCANNER USB / KAMERA) ====================
+    _getScanSoundEnabled() {
+        const v = localStorage.getItem('pe_scan_sound');
+        return v === null ? true : v === '1';
+    },
+
+    _getAutoConfirmEnabled() {
+        const v = localStorage.getItem('pe_scan_autoconfirm');
+        return v === null ? true : v === '1';
+    },
+
+    _unlockAudio() {
+        try {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            if (!this._audioCtx) this._audioCtx = new Ctx();
+            if (this._audioCtx.state === 'suspended') {
+                this._audioCtx.resume().catch(() => {});
+            }
+            return this._audioCtx;
+        } catch (e) {
+            return null;
+        }
+    },
+
+    playScanSound(type = 'success') {
+        if (!this._getScanSoundEnabled()) return;
+        const ctx = this._unlockAudio();
+        if (!ctx) return;
+        try {
+            const now = ctx.currentTime;
+            if (type === 'success') {
+                // Crisp ascending check-in chime (C6 -> E6 -> G6)
+                const notes = [
+                    { freq: 1046.5, start: 0.00, dur: 0.14, gain: 0.22 },
+                    { freq: 1318.5, start: 0.09, dur: 0.16, gain: 0.24 },
+                    { freq: 1568.0, start: 0.18, dur: 0.30, gain: 0.26 }
+                ];
+                notes.forEach(n => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(n.freq, now + n.start);
+                    g.gain.setValueAtTime(0.0001, now + n.start);
+                    g.gain.exponentialRampToValueAtTime(n.gain, now + n.start + 0.015);
+                    g.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+                    osc.connect(g);
+                    g.connect(ctx.destination);
+                    osc.start(now + n.start);
+                    osc.stop(now + n.start + n.dur + 0.02);
+                });
+            } else {
+                // Soft double alert tone for error / already attended
+                const notes = [
+                    { freq: 340, start: 0.00, dur: 0.13, gain: 0.20 },
+                    { freq: 240, start: 0.15, dur: 0.22, gain: 0.22 }
+                ];
+                notes.forEach(n => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(n.freq, now + n.start);
+                    g.gain.setValueAtTime(0.0001, now + n.start);
+                    g.gain.exponentialRampToValueAtTime(n.gain, now + n.start + 0.01);
+                    g.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+                    osc.connect(g);
+                    g.connect(ctx.destination);
+                    osc.start(now + n.start);
+                    osc.stop(now + n.start + n.dur + 0.02);
+                });
+            }
+        } catch (e) {}
+    },
+
+    toggleScanSound() {
+        const next = !this._getScanSoundEnabled();
+        localStorage.setItem('pe_scan_sound', next ? '1' : '0');
+        $('#btnAdminScanSound').text(next ? '🔊 Suara ON' : '🔇 Mute');
+        if (next) this.playScanSound('success');
+    },
+
+    toggleAutoConfirm(checked) {
+        localStorage.setItem('pe_scan_autoconfirm', checked ? '1' : '0');
+    },
+
     async renderScanner($main) {
         const evRes = await this.api('admin.php?action=event_list');
         const events = evRes.success ? (evRes.data || []) : [];
         const evOpts = ['<option value="0">Semua Acara (Auto Deteksi QR)</option>'].concat(
             events.map(e => `<option value="${e.id}" ${Number(e.id) === Number(this.state.selectedEventId) ? 'selected' : ''}>${this.esc(e.nama_acara)} (${this.esc(e.tanggal)})</option>`)
         ).join('');
+        const soundOn = this._getScanSoundEnabled();
+        const autoOn = this._getAutoConfirmEnabled();
 
         $main.html(`
-            <div class="pe-card">
+            <div id="adminScannerShell" class="pe-card pe-scan-shell">
                 <div class="pe-card-header">
                     <h3>Pemindaian QR Kehadiran</h3>
                     <div class="pe-toolbar-group">
-                        <select id="adminScanEvent" class="pe-select">${evOpts}</select>
-                        <a href="panitia.php" target="_blank" class="btn btn-sm btn-ghost" style="text-decoration:none;">📱 Buka Mode HP Panitia</a>
+                        <select id="adminScanEvent" class="pe-select" onchange="PresenceEvents.state.selectedEventId=Number(this.value);PresenceEvents.refreshScannerAttendees();">${evOpts}</select>
+                        <button type="button" id="btnAdminScanSound" class="btn btn-sm btn-ghost" onclick="PresenceEvents.toggleScanSound()" title="Aktifkan/Matikan Efek Suara">${soundOn ? '🔊 Suara ON' : '🔇 Mute'}</button>
+                        <button type="button" id="btnAdminCamFs" class="btn btn-sm" style="background:#0f172a;color:#fff;" onclick="PresenceEvents.toggleAdminCameraFullscreen()" title="Mode Layar Penuh + Daftar Hadir">⛶ Fullscreen</button>
+                        <a href="panitia.php" target="_blank" class="btn btn-sm btn-ghost pe-open-panitia-link" style="text-decoration:none;">📱 Buka Mode HP Panitia</a>
                     </div>
                 </div>
                 <div class="pe-card-body">
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;">
+                    <div class="pe-scan-grid">
                         <div id="adminCamCard" class="pe-cam-card">
                             <div class="pe-cam-head">
                                 <div style="font-weight:800;">📷 Kamera QR Scanner</div>
-                                <button type="button" id="btnAdminCamFsTop" class="btn btn-sm btn-ghost" onclick="PresenceEvents.toggleAdminCameraFullscreen()" title="Mode Layar Penuh">⛶ Fullscreen</button>
+                                <span style="font-size:0.74rem;color:#16a34a;font-weight:700;">Full-Frame Responsif</span>
                             </div>
                             <div id="adminQrReader" class="pe-cam-reader"></div>
                             <div class="pe-cam-actions">
                                 <button type="button" class="btn btn-sm btn-primary" onclick="PresenceEvents.startAdminCamera()">▶ Mulai Kamera</button>
                                 <button type="button" class="btn btn-sm btn-ghost" onclick="PresenceEvents.stopAdminCamera()">⏹ Stop Kamera</button>
-                                <button type="button" id="btnAdminCamFs" class="btn btn-sm btn-ghost" onclick="PresenceEvents.toggleAdminCameraFullscreen()">⛶ Fullscreen</button>
+                                <label class="pe-auto-toggle" title="Langsung catat kehadiran tanpa klik OK">
+                                    <input type="checkbox" id="chkAdminAutoConfirm" ${autoOn ? 'checked' : ''} onchange="PresenceEvents.toggleAutoConfirm(this.checked)">
+                                    ⚡ Auto-Absen
+                                </label>
                             </div>
                         </div>
-                        <div style="border:1px solid #e2e8f0;border-radius:14px;padding:16px;">
+
+                        <div id="adminUsbCard" class="pe-usb-card" style="border:1px solid #e2e8f0;border-radius:14px;padding:16px;background:#fff;">
                             <div style="font-weight:800;margin-bottom:8px;">🔌 Alat Barcode/QR Scanner USB &amp; Input Manual</div>
-                            <p style="font-size:0.8rem;color:#64748b;margin:0 0 12px;">Arahkan kursor pada kolom di bawah, scan dengan alat scanner USB (otomatis Enter), atau ketik Kode QR / Username peserta (misal <code>YYS-01</code>).</p>
-                            <form onsubmit="event.preventDefault();PresenceEvents.lookupAdminQr($('#adminUsbScanInput').val())" style="display:flex;gap:8px;">
+                            <p class="pe-usb-desc" style="font-size:0.8rem;color:#64748b;margin:0 0 12px;">Arahkan kursor pada kolom di bawah, scan dengan alat scanner USB (otomatis Enter), atau ketik Kode QR / Username peserta (misal <code>YYS-01</code>).</p>
+                            <form onsubmit="event.preventDefault();PresenceEvents._unlockAudio();PresenceEvents.lookupAdminQr($('#adminUsbScanInput').val())" style="display:flex;gap:8px;">
                                 <input id="adminUsbScanInput" class="pe-input" style="flex:1;font-weight:700;" placeholder="Scan QR atau ketik token / YYS-01..." autofocus>
                                 <button type="submit" class="btn btn-sm btn-primary">Cek QR</button>
                             </form>
                             <div id="adminScanHint" style="margin-top:14px;font-size:0.8rem;color:#475569;background:#f8fafc;padding:12px;border-radius:10px;">
-                                ✅ Setelah QR terbaca, akan muncul jendela <strong>Konfirmasi Data Peserta ([OK] / [BATAL])</strong>.<br>
-                                ❌ QR yang sudah pernah ter-scan otomatis ditolak (tidak bisa scan ke-2x).
+                                ✅ Aktifkan <strong>⚡ Auto-Absen</strong> untuk absen langsung otomatis dengan popup + efek suara, atau matikan untuk konfirmasi manual <strong>[OK] / [BATAL]</strong>.<br>
+                                ⛶ Klik <strong>Fullscreen</strong> untuk menampilkan kamera sekaligus <strong>Daftar Peserta yang Hadir</strong> secara real-time.
+                            </div>
+                        </div>
+
+                        <!-- LIVE ATTENDEE LIST PANEL (VISIBLE IN FULLSCREEN) -->
+                        <div id="adminAttendeePanel" class="pe-scan-attendee-panel">
+                            <div class="pe-scan-att-head">
+                                <div>
+                                    <div style="font-weight:800;font-size:0.98rem;color:#0f172a;">📋 Daftar Peserta yang Hadir</div>
+                                    <div id="adminAttEventLabel" style="font-size:0.76rem;color:#64748b;">Real-Time Update</div>
+                                </div>
+                                <input type="text" id="adminAttSearch" class="pe-input" style="max-width:190px;padding:6px 10px;font-size:0.8rem;" placeholder="Cari nama / unit..." oninput="PresenceEvents._renderScannerAttendeeRows()">
+                            </div>
+                            <div class="pe-scan-att-stats">
+                                <div class="pe-scan-att-stat">
+                                    <div class="num" id="adminAttTotHadir" style="color:#16a34a;">0</div>
+                                    <div class="lbl">Hadir</div>
+                                </div>
+                                <div class="pe-scan-att-stat">
+                                    <div class="num" id="adminAttTotUndangan" style="color:#0f172a;">0</div>
+                                    <div class="lbl">Undangan</div>
+                                </div>
+                                <div class="pe-scan-att-stat">
+                                    <div class="num" id="adminAttTotPct" style="color:#4F46E5;">0%</div>
+                                    <div class="lbl">Capaian</div>
+                                </div>
+                            </div>
+                            <div id="adminAttListBody" class="pe-scan-att-list">
+                                <div style="text-align:center;padding:36px 16px;color:#94a3b8;font-size:0.84rem;">Memuat daftar kehadiran...</div>
                             </div>
                         </div>
                     </div>
@@ -1299,9 +1427,64 @@ const PresenceEvents = {
             </div>
         `);
         setTimeout(() => $('#adminUsbScanInput').focus(), 100);
+        this.refreshScannerAttendees();
+        if (this.state.scanAttTimer) clearInterval(this.state.scanAttTimer);
+        this.state.scanAttTimer = setInterval(() => {
+            if (this.state.camFullscreen) this.refreshScannerAttendees();
+        }, 2500);
+    },
+
+    async refreshScannerAttendees() {
+        const eid = Number($('#adminScanEvent').val() || this.state.selectedEventId || 0);
+        try {
+            const res = await this.api('scan.php?action=live&limit=100&event_id=' + eid);
+            if (!res || !res.success || !res.data) return;
+            this.state.scannerLiveData = res.data;
+            const tot = res.data.totals || {};
+            const ev = res.data.event || null;
+            $('#adminAttTotHadir').text(tot.hadir || 0);
+            $('#adminAttTotUndangan').text(tot.undangan || 0);
+            $('#adminAttTotPct').text((tot.persentase || 0) + '%');
+            $('#adminAttEventLabel').text(ev ? `${ev.nama_acara} • Update ${res.data.server_time || ''}` : 'Belum ada acara aktif');
+            this._renderScannerAttendeeRows();
+        } catch (e) {}
+    },
+
+    _renderScannerAttendeeRows() {
+        const listEl = document.getElementById('adminAttListBody');
+        if (!listEl) return;
+        const rows = (this.state.scannerLiveData && Array.isArray(this.state.scannerLiveData.recent)) ? this.state.scannerLiveData.recent : [];
+        const q = ($('#adminAttSearch').val() || '').trim().toLowerCase();
+        const filtered = q
+            ? rows.filter(r => `${r.nama || ''} ${r.jabatan || ''} ${r.asal_unit || ''} ${r.kode_unit || ''}`.toLowerCase().includes(q))
+            : rows;
+
+        if (!filtered.length) {
+            listEl.innerHTML = `<div style="text-align:center;padding:40px 16px;color:#94a3b8;font-size:0.84rem;">${q ? 'Peserta tidak ditemukan.' : 'Belum ada peserta yang hadir. Arahkan QR Code ke kamera.'}</div>`;
+            return;
+        }
+
+        listEl.innerHTML = filtered.map((r) => {
+            const initials = String(r.nama || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || '?';
+            const jam = String(r.attended_at || '').substring(11, 19) || '-';
+            const maxSc = Number(r.max_scans || 1);
+            const cntSc = Number(r.scan_count || 1);
+            const multiTag = maxSc > 1 ? ` <span style="font-size:0.68rem;font-weight:800;background:#eef2ff;color:#4338ca;padding:1px 6px;border-radius:99px;">${cntSc}/${maxSc} Org</span>` : '';
+            return `
+                <div class="pe-scan-att-item">
+                    <div class="pe-scan-att-avatar">${this.esc(initials)}</div>
+                    <div style="flex:1;min-width:0;">
+                        <div style="font-weight:800;font-size:0.88rem;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(r.nama)}${multiTag}</div>
+                        <div style="font-size:0.75rem;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(r.asal_unit || r.kode_unit || '-')}${r.jabatan ? ' • ' + this.esc(r.jabatan) : ''}</div>
+                    </div>
+                    <div class="pe-scan-att-time">✓ ${this.esc(jam)}</div>
+                </div>
+            `;
+        }).join('');
     },
 
     async startAdminCamera() {
+        this._unlockAudio();
         if (typeof Html5Qrcode === 'undefined') {
             this.toast('Library kamera scanner tidak tersedia. Gunakan scanner USB/input manual.', 'warning');
             return;
@@ -1357,21 +1540,23 @@ const PresenceEvents = {
 
     _syncAdminFsButtons(isFs) {
         const label = isFs ? '✕ Keluar Fullscreen' : '⛶ Fullscreen';
-        $('#btnAdminCamFs, #btnAdminCamFsTop').text(label);
+        $('#btnAdminCamFs').text(label);
     },
 
     toggleAdminCameraFullscreen() {
+        this._unlockAudio();
         this._bindAdminFsListeners();
         if (this.state.camFullscreen) {
             this.exitAdminCameraFullscreen();
             return;
         }
-        const card = document.getElementById('adminCamCard');
-        if (!card) return;
+        const shell = document.getElementById('adminScannerShell');
+        if (!shell) return;
         this.state.camFullscreen = true;
-        card.classList.add('is-fullscreen');
+        shell.classList.add('is-fullscreen');
         document.body.style.overflow = 'hidden';
         this._syncAdminFsButtons(true);
+        this.refreshScannerAttendees();
 
         const docEl = document.documentElement;
         if (!document.fullscreenElement) {
@@ -1387,8 +1572,8 @@ const PresenceEvents = {
     },
 
     exitAdminCameraFullscreen(fromNativeExit = false) {
-        const card = document.getElementById('adminCamCard');
-        if (card) card.classList.remove('is-fullscreen');
+        const shell = document.getElementById('adminScannerShell');
+        if (shell) shell.classList.remove('is-fullscreen');
         this.state.camFullscreen = false;
         document.body.style.overflow = '';
         this._syncAdminFsButtons(false);
@@ -1413,6 +1598,7 @@ const PresenceEvents = {
         });
 
         if (!res.success) {
+            this.playScanSound('error');
             this.toast(res.message || 'QR tidak valid.', 'error');
             setTimeout(() => { this.state.lastScanLock = false; $('#adminUsbScanInput').focus(); }, 1000);
             return;
@@ -1425,28 +1611,11 @@ const PresenceEvents = {
         const nextNo = Number(inv.next_scan_no || (scanCnt + 1));
 
         if (st === 'already_attended') {
-            const fullHead = maxScans > 1
-                ? `KUOTA PRESENSI QR SUDAH PENUH (${scanCnt}/${maxScans} Orang)`
-                : 'MAAF ANDA TELAH MELAKUKAN PRESENSI KEHADIRAN';
-            this.openModal(
-                'Status Presensi',
-                `
-                    <div class="pe-confirm-box">
-                        <div class="pe-confirm-icon err">✕</div>
-                        <div style="font-weight:900;font-size:1.05rem;color:#dc2626;margin-bottom:12px;">${fullHead}</div>
-                        <div style="font-weight:800;font-size:0.95rem;">${this.esc(inv.nama_acara)}</div>
-                        <div style="font-size:0.84rem;font-weight:700;color:#334155;">${this.esc(inv.penyelenggara)}</div>
-                        <div style="font-size:0.82rem;color:#475569;margin-bottom:14px;">${this.esc(inv.tempat)}, ${this.esc(inv.tanggal)}</div>
-                        <div style="font-weight:900;font-size:1.08rem;color:#0f172a;">${this.esc(inv.nama)}</div>
-                        <div style="font-size:0.86rem;color:#334155;">${this.esc(inv.jabatan || '')}</div>
-                        <div style="font-size:0.86rem;color:#334155;">${this.esc(inv.asal_unit || '')}</div>
-                        ${inv.attended_time ? `<div style="margin-top:8px;font-size:0.8rem;color:#dc2626;font-weight:700;">Scan terakhir pukul ${this.esc(inv.attended_time)}</div>` : ''}
-                        <div style="margin-top:18px;">
-                            <button type="button" class="btn btn-primary" onclick="PresenceEvents._closeScanModal()">[OK]</button>
-                        </div>
-                    </div>
-                `
-            );
+            this.playScanSound('error');
+            this._showAdminAlreadyAttendedPopup(inv);
+        } else if (this._getAutoConfirmEnabled()) {
+            // Instant Auto-Checkin -> confirm directly, play chime, show auto-close success popup
+            await this.confirmAdminScan(inv.invitation_id);
         } else {
             const multiBadge = maxScans > 1
                 ? `<div style="display:inline-block;margin-top:8px;padding:4px 12px;border-radius:99px;background:#eef2ff;color:#4338ca;font-size:0.8rem;font-weight:800;border:1px solid #c7d2fe;">Scan ke-${nextNo} dari ${maxScans} Orang${nextNo === maxScans ? ' (Scan Terakhir)' : ''}</div>`
@@ -1474,21 +1643,89 @@ const PresenceEvents = {
         }
     },
 
+    _showAdminAlreadyAttendedPopup(inv) {
+        if (this.state.popupAutoCloseTimer) clearTimeout(this.state.popupAutoCloseTimer);
+        const maxScans = Number(inv.max_scans || 1);
+        const scanCnt = Number(inv.scan_count || 1);
+        const fullHead = maxScans > 1
+            ? `KUOTA PRESENSI QR SUDAH PENUH (${scanCnt}/${maxScans} Orang)`
+            : 'MAAF ANDA TELAH MELAKUKAN PRESENSI KEHADIRAN';
+        this.openModal(
+            'Status Presensi',
+            `
+                <div class="pe-confirm-box" style="border-color:#dc2626;">
+                    <div class="pe-confirm-icon err pop">✕</div>
+                    <div style="font-weight:900;font-size:1.05rem;color:#dc2626;margin-bottom:12px;">${fullHead}</div>
+                    <div style="font-weight:800;font-size:0.95rem;">${this.esc(inv.nama_acara)}</div>
+                    <div style="font-size:0.84rem;font-weight:700;color:#334155;">${this.esc(inv.penyelenggara)}</div>
+                    <div style="font-size:0.82rem;color:#475569;margin-bottom:14px;">${this.esc(inv.tempat)}, ${this.esc(inv.tanggal)}</div>
+                    <div style="font-weight:900;font-size:1.08rem;color:#0f172a;">${this.esc(inv.nama)}</div>
+                    <div style="font-size:0.86rem;color:#334155;">${this.esc(inv.jabatan || '')}</div>
+                    <div style="font-size:0.86rem;color:#334155;">${this.esc(inv.asal_unit || '')}</div>
+                    ${inv.attended_time ? `<div style="margin-top:8px;font-size:0.8rem;color:#dc2626;font-weight:700;">Scan terakhir pukul ${this.esc(inv.attended_time)}</div>` : ''}
+                    <div class="pe-popup-progress-wrap"><div class="pe-popup-progress-bar err" style="--pe-countdown:3s;"></div></div>
+                    <div style="margin-top:14px;">
+                        <button type="button" class="btn btn-primary" onclick="PresenceEvents._closeScanModal()">[OK]</button>
+                    </div>
+                </div>
+            `
+        );
+        this.state.popupAutoCloseTimer = setTimeout(() => this._closeScanModal(), 3000);
+    },
+
+    _showAdminSuccessPopup(inv, message = '') {
+        if (this.state.popupAutoCloseTimer) clearTimeout(this.state.popupAutoCloseTimer);
+        const maxScans = Number(inv.max_scans || 1);
+        const scanCnt = Number(inv.scan_count || 1);
+        const multiBadge = maxScans > 1
+            ? `<div style="display:inline-block;margin-top:8px;padding:4px 12px;border-radius:99px;background:#dcfce7;color:#15803d;font-size:0.8rem;font-weight:800;border:1px solid #86efac;">Scan ke-${scanCnt} dari ${maxScans} Orang</div>`
+            : '';
+        this.openModal(
+            'Presensi Berhasil',
+            `
+                <div class="pe-confirm-box" style="border-color:#16a34a;">
+                    <div class="pe-confirm-icon ok pop">✓</div>
+                    <div style="font-weight:900;font-size:1.12rem;color:#15803d;margin-bottom:6px;">PRESENSI BERHASIL DICATAT!</div>
+                    <div style="font-size:0.84rem;color:#475569;margin-bottom:14px;">${this.esc(inv.nama_acara || '')}${inv.attended_time ? ' • Pukul ' + this.esc(inv.attended_time) : ''}</div>
+                    <div style="font-weight:900;font-size:1.25rem;color:#0f172a;">${this.esc(inv.nama || '')}</div>
+                    ${inv.jabatan ? `<div style="font-size:0.88rem;color:#334155;margin-top:2px;">${this.esc(inv.jabatan)}</div>` : ''}
+                    ${inv.asal_unit ? `<div style="font-size:0.88rem;font-weight:700;color:#4F46E5;margin-top:2px;">${this.esc(inv.asal_unit)}</div>` : ''}
+                    ${multiBadge}
+                    <div class="pe-popup-progress-wrap"><div class="pe-popup-progress-bar" style="--pe-countdown:2.5s;"></div></div>
+                    <div style="font-size:0.74rem;color:#64748b;margin-top:6px;">Menutup otomatis...</div>
+                    <div style="margin-top:12px;">
+                        <button type="button" class="btn btn-sm btn-ghost" onclick="PresenceEvents._closeScanModal()">Tutup Sekarang</button>
+                    </div>
+                </div>
+            `
+        );
+        this.state.popupAutoCloseTimer = setTimeout(() => this._closeScanModal(), 2500);
+    },
+
     _closeScanModal() {
+        if (this.state.popupAutoCloseTimer) {
+            clearTimeout(this.state.popupAutoCloseTimer);
+            this.state.popupAutoCloseTimer = null;
+        }
         this.closeModal();
         setTimeout(() => {
             this.state.lastScanLock = false;
             $('#adminUsbScanInput').focus();
-        }, 450);
+        }, 400);
     },
 
     async confirmAdminScan(invId) {
         $('#btnConfirmOkScan').prop('disabled', true).text('Menyimpan...');
         const res = await this.api('scan.php?action=confirm', { method: 'POST', data: { invitation_id: invId } });
         if (res.success && res.data?.scan_status === 'confirmed') {
-            this.toast(res.message || 'Presensi kehadiran berhasil dicatat!', 'success');
-            this._closeScanModal();
+            this.playScanSound('success');
+            this.refreshScannerAttendees();
+            this._showAdminSuccessPopup(res.data.invitation || {}, res.message || '');
+        } else if (res.success && res.data?.scan_status === 'already_attended') {
+            this.playScanSound('error');
+            this._showAdminAlreadyAttendedPopup(res.data.invitation || {});
         } else {
+            this.playScanSound('error');
             this.toast(res.message || 'Gagal mencatat presensi.', 'error');
             this._closeScanModal();
         }

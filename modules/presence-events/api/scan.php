@@ -261,8 +261,9 @@ switch ($action) {
     case 'live':
         // Live display screen can be polled by Panitia, Admin, OR direct fullscreen display URL
         $eventId = (int)($_GET['event_id'] ?? 0);
+        $recentLimit = isset($_GET['limit']) ? max(1, min(200, (int)$_GET['limit'])) : 12;
         $events = $pdo->query("SELECT id, nama_acara, penyelenggara, tanggal, jam, tempat FROM pe_events ORDER BY id DESC")->fetchAll();
-        $recap = pe_build_event_recap($pdo, $eventId);
+        $recap = pe_build_event_recap($pdo, $eventId, $recentLimit);
         $recap['events'] = $events;
         json_response(200, true, 'OK', $recap);
         break;

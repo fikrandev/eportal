@@ -331,7 +331,7 @@ function pe_auth_peserta()
 /**
  * Build live & unit recap data for an event
  */
-function pe_build_event_recap($pdo, $eventId)
+function pe_build_event_recap($pdo, $eventId, $recentLimit = 12)
 {
     pe_ensure_schema($pdo);
 
@@ -404,6 +404,7 @@ function pe_build_event_recap($pdo, $eventId)
     $totTidak = max(0, $totUndangan - $totHadir);
     $pct = $totUndangan > 0 ? round(($totHadir / $totUndangan) * 100, 1) : 0;
 
+    $recentLimit = max(1, min(200, (int)$recentLimit));
     $stmtRecent = $pdo->prepare("
         SELECT i.id, i.attended_at, i.scanned_by_name, i.attended, i.scan_count,
                p.nama, p.jabatan, p.asal_unit, p.kode_unit, p.berlaku_untuk
@@ -411,7 +412,7 @@ function pe_build_event_recap($pdo, $eventId)
         JOIN pe_participants p ON p.id = i.participant_id
         WHERE i.event_id = ? AND (i.attended = 1 OR i.scan_count > 0)
         ORDER BY i.attended_at DESC, i.id DESC
-        LIMIT 12
+        LIMIT {$recentLimit}
     ");
     $stmtRecent->execute([$eventId]);
     $recent = $stmtRecent->fetchAll();
