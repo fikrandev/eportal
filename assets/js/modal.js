@@ -181,6 +181,9 @@ const EModal = {
      * Close a modal
      */
     close(btnOrOverlay) {
+        if (btnOrOverlay && btnOrOverlay.jquery) {
+            btnOrOverlay = btnOrOverlay[0];
+        }
         const overlay = btnOrOverlay && btnOrOverlay.closest ? btnOrOverlay.closest('.emodal-overlay') : btnOrOverlay;
         if (!overlay || overlay._isClosing) return;
         overlay._isClosing = true;
@@ -349,6 +352,79 @@ const EModal = {
     },
 
     /**
+     * Show Generic Modal with Custom Content & Buttons
+     */
+    show(options = {}) {
+        const defaults = {
+            title: '',
+            content: '',
+            size: 'md', // sm, md, lg, xl
+            className: '',
+            buttons: null,
+            onOpen: null,
+            onClose: null,
+            backdropClose: true
+        };
+        const opt = { ...defaults, ...options };
+        const bodyHtml = opt.content || opt.body || opt.html || '';
+        const modalId = `emodal-show-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const hasButtons = Array.isArray(opt.buttons) && opt.buttons.length > 0;
+
+        const html = `
+        <div class="emodal-overlay emodal-show-overlay" id="${modalId}">
+            <div class="emodal-card emodal-full emodal-${opt.size} ${opt.className}">
+                <div class="emodal-header">
+                    <h3 class="emodal-title" style="margin:0;">${opt.title}</h3>
+                    <button type="button" class="emodal-close-x" onclick="EModal.close(this)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+                <div class="emodal-body">${bodyHtml}</div>
+                ${hasButtons ? '<div class="emodal-footer"></div>' : ''}
+            </div>
+        </div>`;
+
+        const container = document.getElementById('modalContainer') || document.body;
+        container.insertAdjacentHTML('beforeend', html);
+
+        const overlay = container.lastElementChild;
+        overlay._onClose = opt.onClose;
+
+        if (hasButtons) {
+            const footer = overlay.querySelector('.emodal-footer');
+            opt.buttons.forEach((btnDef) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                const cls = btnDef.class || 'btn-ghost';
+                btn.className = cls.includes('btn ') || cls.startsWith('btn-') ? (cls.startsWith('btn ') ? cls : `btn ${cls}`) : `btn ${cls}`;
+                btn.textContent = btnDef.text || 'OK';
+                btn.addEventListener('click', (e) => {
+                    if (typeof btnDef.onClick === 'function') {
+                        const res = btnDef.onClick(overlay, e);
+                        if (btnDef.close && res !== false) {
+                            this.close(overlay);
+                        }
+                    } else if (btnDef.close) {
+                        this.close(overlay);
+                    }
+                });
+                footer.appendChild(btn);
+            });
+        }
+
+        if (opt.backdropClose) {
+            overlay.addEventListener('click', (e) => {
+                if (e.target === overlay) this.close(overlay);
+            });
+        }
+
+        requestAnimationFrame(() => overlay.classList.add('show'));
+        if (typeof opt.onOpen === 'function') opt.onOpen(overlay);
+
+        return overlay;
+    },
+
+    /**
      * Close all open modals
      */
     closeAll() {
@@ -417,6 +493,7 @@ const EModal = {
         overflow: hidden;
     }
 
+    .emodal-card.emodal-sm { max-width: 440px; }
     .emodal-card.emodal-lg { max-width: 900px; }
     .emodal-card.emodal-xl { max-width: 1140px; }
 
