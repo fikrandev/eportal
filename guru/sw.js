@@ -1,7 +1,7 @@
 /**
  * Service Worker for Guru App PWA
  */
-const CACHE_NAME = 'guru-app-v15';
+const CACHE_NAME = 'guru-app-v16';
 const SHELL_ASSETS = [
     './',
     './assets/css/guru.css',

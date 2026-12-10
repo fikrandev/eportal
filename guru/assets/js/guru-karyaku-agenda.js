@@ -131,7 +131,7 @@
                         <button type="button" id="gKarTabBimb" onclick="GuruKaryakuAgenda.switchKarTab('bimbingan')" style="flex:1;padding:10px;border-radius:12px;border:1px solid #e2e8f0;font-weight:800;font-size:0.82rem;cursor:pointer;background:#fff;color:#475569;">✅ Approval Bimbingan <span id="gKarBimbBadge" style="display:none;background:#ef4444;color:#fff;padding:1px 7px;border-radius:99px;font-size:0.7rem;margin-left:4px;">0</span></button>
                     </div>
 
-                    <div id="gKarBody" style="text-align:center;padding:36px;color:#64748b;">Memuat portofolio karya...</div>
+                    <div id="gKarBody"><div style="text-align:center;padding:36px 16px;color:#64748b;">Memuat portofolio karya...</div></div>
                 </div>
             `;
 
@@ -514,7 +514,10 @@
                                 <div style="font-size:0.76rem;color:#64748b;">Jadwal Kegiatan Per Bulan &amp; Update Pelaksanaan</div>
                             </div>
                         </div>
-                        <button type="button" onclick="GuruKaryakuAgenda.printAgenda()" style="border:none;background:#ef4444;color:#fff;padding:8px 12px;border-radius:10px;font-size:0.78rem;font-weight:700;cursor:pointer;">🖨️ Cetak Laporan</button>
+                        <div style="display:flex;align-items:center;gap:6px;">
+                            <div id="gAgYearWrap"></div>
+                            <button type="button" onclick="GuruKaryakuAgenda.printAgenda()" style="border:none;background:#ef4444;color:#fff;padding:8px 12px;border-radius:10px;font-size:0.78rem;font-weight:700;cursor:pointer;">🖨️ Cetak</button>
+                        </div>
                     </div>
 
                     <div style="display:flex;gap:8px;margin-bottom:12px;">
@@ -522,7 +525,7 @@
                         <button type="button" id="gAgTabRekap" onclick="GuruKaryakuAgenda.switchAgTab('rekap')" style="flex:1;padding:9px;border-radius:11px;border:1px solid #e2e8f0;font-weight:800;font-size:0.8rem;cursor:pointer;background:#fff;color:#475569;">📊 Rekapitulasi</button>
                     </div>
 
-                    <div id="gAgBody" style="text-align:center;padding:36px;color:#64748b;">Memuat Agenda Sekolah...</div>
+                    <div id="gAgBody"><div style="text-align:center;padding:36px 16px;color:#64748b;">Memuat Agenda Sekolah...</div></div>
                 </div>
             `;
             await this._loadAgendaData();
@@ -556,6 +559,11 @@
             this._renderAgendaBody();
         },
 
+        selectAgYear(y) {
+            this._agState.tahun = Number(y) || new Date().getFullYear();
+            this._loadAgendaData();
+        },
+
         selectAgMonth(m) {
             this._agState.bulan = Number(m);
             this._loadAgendaData();
@@ -566,6 +574,15 @@
             if (!body) return;
             const d = this._agState.data || { items: [], monthly_recap: [], summary: {}, years: [this._agState.tahun], jenis: [] };
             const s = d.summary || {};
+            const years = Array.isArray(d.years) && d.years.length ? d.years : [this._agState.tahun];
+            const yWrap = document.getElementById('gAgYearWrap');
+            if (yWrap) {
+                yWrap.innerHTML = `
+                    <select onchange="GuruKaryakuAgenda.selectAgYear(this.value)" style="padding:7px 9px;border-radius:10px;border:1.5px solid #cbd5e1;background:#fff;font-size:0.78rem;font-weight:800;color:#0f172a;outline:none;">
+                        ${years.map(y => `<option value="${y}" ${Number(this._agState.tahun) === Number(y) ? 'selected' : ''}>${y}</option>`).join('')}
+                    </select>
+                `;
+            }
 
             let monthPills = `<button type="button" onclick="GuruKaryakuAgenda.selectAgMonth(0)" style="padding:5px 10px;border-radius:99px;border:none;font-size:0.74rem;font-weight:700;cursor:pointer;background:${this._agState.bulan === 0 ? '#2563eb' : '#e2e8f0'};color:${this._agState.bulan === 0 ? '#fff' : '#334155'};">Semua</button>`;
             for (let m = 1; m <= 12; m++) {

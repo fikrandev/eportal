@@ -730,7 +730,10 @@
                 <div class="acad-card" style="margin-bottom:14px;padding:14px 16px;">
                     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">${monthPills}</div>
                     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                        <select id="agFilterTahun" class="form-select" style="width:auto;padding:7px 10px;font-size:0.82rem;" onchange="Curriculum._applyAgendaFilter()">${yearOpts}</select>
+                        <div style="display:inline-flex;align-items:center;gap:4px;">
+                            <select id="agFilterTahun" class="form-select" style="width:auto;padding:7px 10px;font-size:0.82rem;" onchange="Curriculum._applyAgendaFilter()">${yearOpts}</select>
+                            ${canEdit ? `<button type="button" class="btn btn-sm btn-ghost" onclick="Curriculum.openAgendaAddYearModal()" title="Tambah Tahun Agenda Baru" style="padding:6px 10px;font-size:0.78rem;white-space:nowrap;">+ Tahun</button>` : ''}
+                        </div>
                         <select id="agFilterJenis" class="form-select" style="width:auto;min-width:155px;padding:7px 10px;font-size:0.82rem;" onchange="Curriculum._applyAgendaFilter()">${jenisOpts}</select>
                         <select id="agFilterStatus" class="form-select" style="width:auto;min-width:145px;padding:7px 10px;font-size:0.82rem;" onchange="Curriculum._applyAgendaFilter()">
                             <option value="" ${!f.status ? 'selected' : ''}>Semua Status</option>
@@ -758,6 +761,46 @@
             this._agendaState.filters.status = $('#agFilterStatus').val() || '';
             this._agendaState.filters.q = ($('#agFilterQ').val() || '').trim();
             this._reloadAgendaListOnly();
+        },
+
+        openAgendaAddYearModal() {
+            const years = (this._agendaState.data && Array.isArray(this._agendaState.data.years)) ? this._agendaState.data.years : [new Date().getFullYear()];
+            const suggested = Math.max(...years.map(Number)) + 1;
+            EModal.show({
+                title: '📅 Tambah Tahun Agenda Sekolah',
+                size: 'sm',
+                body: `
+                    <div class="form-group">
+                        <label class="form-label">Masukkan Tahun (2000 – 2100) *</label>
+                        <input type="number" id="agNewYearInput" class="form-input" min="2000" max="2100" value="${suggested}" placeholder="Contoh: ${suggested}" style="font-size:1rem;font-weight:700;">
+                        <div style="font-size:0.76rem;color:#64748b;margin-top:6px;">Tahun yang ditambahkan akan otomatis muncul di daftar pilihan tahun E-Academic, WebApp Guru, dan WebApp Murid.</div>
+                    </div>
+                `,
+                confirmText: 'Simpan Tahun',
+                onConfirm: () => {
+                    const tahun = parseInt($('#agNewYearInput').val() || '0', 10);
+                    if (!tahun || tahun < 2000 || tahun > 2100) {
+                        EModal.toast({ type: 'warning', title: 'Perhatian', message: 'Masukkan tahun yang valid (2000 - 2100).' });
+                        return false;
+                    }
+                    this.api('agenda.php?action=tahun_add', {
+                        method: 'POST',
+                        data: { tahun }
+                    }).done(res => {
+                        if (res && res.success) {
+                            EModal.closeAll();
+                            EModal.toast({ type: 'success', title: 'Berhasil', message: res.message || `Tahun ${tahun} ditambahkan.` });
+                            this._agendaState.filters.tahun = tahun;
+                            this._reloadAgendaListOnly();
+                        } else {
+                            EModal.toast({ type: 'error', title: 'Gagal', message: res?.message || 'Gagal menambah tahun.' });
+                        }
+                    }).fail(xhr => {
+                        EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal menambah tahun.' });
+                    });
+                    return false;
+                }
+            });
         },
 
         openAgendaFormModal(id = null) {

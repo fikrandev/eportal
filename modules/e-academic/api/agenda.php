@@ -25,6 +25,7 @@ switch ($action) {
         json_response(200, true, 'OK', [
             'jenis' => agenda_list_jenis($pdo),
             'teachers' => agenda_list_teachers($pdo),
+            'years' => agenda_list_years($pdo),
             'can_edit' => $canEdit,
             'is_admin' => $isAdminRole,
             'scope' => $scope,
@@ -177,6 +178,15 @@ switch ($action) {
         $pdo->prepare("UPDATE acad_agenda_jenis SET nama = ?, warna = ?, deskripsi = ? WHERE id = ?")->execute([$nama, $warna, $desk !== '' ? $desk : null, $id]);
         $pdo->prepare("UPDATE acad_agenda SET jenis_nama = ? WHERE jenis_id = ?")->execute([$nama, $id]);
         json_response(200, true, 'Jenis kegiatan berhasil diperbarui.');
+        break;
+
+    case 'tahun_add':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        if (!$canEdit) json_response(403, false, 'Akses ditolak.');
+        $in = get_input();
+        $tahun = (int)($in['tahun'] ?? 0);
+        $res = agenda_add_year($pdo, $tahun);
+        json_response($res['code'], $res['success'], $res['message'], $res['success'] ? ['tahun' => $res['tahun'], 'years' => $res['years']] : null);
         break;
 
     case 'jenis_delete':

@@ -15,6 +15,13 @@ function agenda_ensure_schema(PDO $pdo): void
     $done = true;
 
     $pdo->exec("
+        CREATE TABLE IF NOT EXISTS acad_agenda_years (
+            tahun INT NOT NULL PRIMARY KEY,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    $pdo->exec("
         CREATE TABLE IF NOT EXISTS acad_agenda_jenis (
             id INT AUTO_INCREMENT PRIMARY KEY,
             nama VARCHAR(120) NOT NULL,
@@ -86,6 +93,46 @@ function agenda_list_jenis(PDO $pdo): array
 {
     agenda_ensure_schema($pdo);
     return $pdo->query("SELECT id, nama, warna, deskripsi, urutan FROM acad_agenda_jenis ORDER BY urutan ASC, nama ASC")->fetchAll(PDO::FETCH_ASSOC);
+}
+
+function agenda_list_years(PDO $pdo): array
+{
+    agenda_ensure_schema($pdo);
+    $years = [];
+    try {
+        $fromCustom = $pdo->query("SELECT tahun FROM acad_agenda_years")->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($fromCustom ?: [] as $y) $years[(int)$y] = (int)$y;
+    } catch (Exception $e) {}
+    try {
+        $fromAgenda = $pdo->query("SELECT DISTINCT YEAR(tanggal) FROM acad_agenda")->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($fromAgenda ?: [] as $y) {
+            if ((int)$y >= 2000) $years[(int)$y] = (int)$y;
+        }
+    } catch (Exception $e) {}
+    $curY = (int)date('Y');
+    foreach ([$curY - 1, $curY, $curY + 1] as $y) {
+        $years[$y] = $y;
+    }
+    $list = array_values($years);
+    rsort($list, SORT_NUMERIC);
+    return $list;
+}
+
+function agenda_add_year(PDO $pdo, int $tahun): array
+{
+    agenda_ensure_schema($pdo);
+    if ($tahun < 2000 || $tahun > 2100) {
+        return ['success' => false, 'code' => 400, 'message' => 'Tahun harus antara 2000 sampai 2100.'];
+    }
+    $st = $pdo->prepare("INSERT IGNORE INTO acad_agenda_years (tahun) VALUES (?)");
+    $st->execute([$tahun]);
+    return [
+        'success' => true,
+        'code' => 200,
+        'message' => "Tahun {$tahun} berhasil ditambahkan.",
+        'tahun' => $tahun,
+        'years' => agenda_list_years($pdo),
+    ];
 }
 
 function agenda_list_teachers(PDO $pdo): array
@@ -286,16 +333,7 @@ function agenda_list_and_recap(PDO $pdo, array $opts = []): array
     }
     unset($jr);
 
-    // Distinct years present in DB + current/next year
-    $years = $pdo->query("SELECT DISTINCT YEAR(tanggal) AS y FROM acad_agenda ORDER BY y DESC")->fetchAll(PDO::FETCH_COLUMN);
-    $years = array_map('intval', $years ?: []);
-    $curY = (int)date('Y');
-    foreach ([$curY - 1, $curY, $curY + 1] as $y) {
-        if (!in_array($y, $years, true)) {
-            $years[] = $y;
-        }
-    }
-    rsort($years);
+    $years = agenda_list_years($pdo);
 
     return [
         'filters' => [

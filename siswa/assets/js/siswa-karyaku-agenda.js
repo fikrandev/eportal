@@ -119,7 +119,7 @@
                             <button type="button" onclick="SiswaKaryakuAgenda.openAddModal()" style="border:none;background:#4F46E5;color:#fff;padding:8px 13px;border-radius:10px;font-size:0.78rem;font-weight:700;cursor:pointer;">+ Tambah Karya</button>
                         </div>
                     </div>
-                    <div id="sKarBody" style="text-align:center;padding:36px;color:#64748b;">Memuat portofolio Karyaku...</div>
+                    <div id="sKarBody"><div style="text-align:center;padding:36px 16px;color:#64748b;">Memuat portofolio Karyaku...</div></div>
                 </div>
             `;
             await this._loadKaryaku();
@@ -417,11 +417,19 @@
             if (!container) return;
             container.innerHTML = `
                 <div class="page-enter" style="padding-bottom:24px;">
-                    <div style="margin-bottom:14px;">
-                        <h2 style="margin:0 0 2px;font-size:1.3rem;">Agenda Sekolah</h2>
-                        <p style="margin:0;font-size:0.78rem;color:var(--text-muted);">Jadwal kegiatan sekolah per bulan (semua bulan)</p>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;">
+                        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                            <button type="button" onclick="location.hash='#/dashboard'" style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;width:38px;height:38px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#334155;flex-shrink:0;">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                            </button>
+                            <div style="min-width:0;">
+                                <h2 style="margin:0;font-size:1.15rem;font-weight:800;color:var(--text-primary,#0f172a);">Agenda Sekolah</h2>
+                                <p style="margin:2px 0 0;font-size:0.74rem;color:var(--text-muted,#64748b);">Jadwal kegiatan sekolah per bulan</p>
+                            </div>
+                        </div>
+                        <div id="sAgYearWrap"></div>
                     </div>
-                    <div id="sAgBody" style="text-align:center;padding:36px;color:#64748b;">Memuat Agenda Sekolah...</div>
+                    <div id="sAgBody"><div style="text-align:center;padding:36px 16px;color:#64748b;">Memuat Agenda Sekolah...</div></div>
                 </div>
             `;
             await this._loadAgenda();
@@ -436,8 +444,13 @@
                 this._renderAgendaList();
             } catch (e) {
                 const b = document.getElementById('sAgBody');
-                if (b) b.innerHTML = '<div class="card" style="padding:24px;color:#dc2626;">Gagal memuat Agenda Sekolah.</div>';
+                if (b) b.innerHTML = '<div class="card" style="padding:24px;text-align:center;color:#dc2626;">Gagal memuat Agenda Sekolah.</div>';
             }
+        },
+
+        selectYear(y) {
+            this._agState.tahun = Number(y) || new Date().getFullYear();
+            this._loadAgenda();
         },
 
         selectMonth(m) {
@@ -448,12 +461,23 @@
         _renderAgendaList() {
             const body = document.getElementById('sAgBody');
             if (!body) return;
-            const d = this._agState.data || { items: [], summary: {} };
+            const d = this._agState.data || { items: [], summary: {}, years: [this._agState.tahun] };
             const items = d.items || [];
+            const s = d.summary || {};
+            const years = Array.isArray(d.years) && d.years.length ? d.years : [this._agState.tahun];
 
-            let pills = `<button type="button" onclick="SiswaKaryakuAgenda.selectMonth(0)" style="padding:5px 10px;border-radius:99px;border:none;font-size:0.74rem;font-weight:700;cursor:pointer;background:${this._agState.bulan === 0 ? 'var(--primary,#2563eb)' : '#e2e8f0'};color:${this._agState.bulan === 0 ? '#fff' : '#334155'};">Semua Bulan</button>`;
+            const yWrap = document.getElementById('sAgYearWrap');
+            if (yWrap) {
+                yWrap.innerHTML = `
+                    <select onchange="SiswaKaryakuAgenda.selectYear(this.value)" style="padding:7px 10px;border-radius:10px;border:1.5px solid #cbd5e1;background:#fff;font-size:0.8rem;font-weight:800;color:#0f172a;outline:none;">
+                        ${years.map(y => `<option value="${y}" ${Number(this._agState.tahun) === Number(y) ? 'selected' : ''}>${y}</option>`).join('')}
+                    </select>
+                `;
+            }
+
+            let pills = `<button type="button" onclick="SiswaKaryakuAgenda.selectMonth(0)" style="padding:7px 12px;border-radius:99px;border:none;font-size:0.75rem;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;background:${this._agState.bulan === 0 ? 'var(--primary,#2563eb)' : '#f1f5f9'};color:${this._agState.bulan === 0 ? '#fff' : '#334155'};">Semua Bulan</button>`;
             for (let m = 1; m <= 12; m++) {
-                pills += `<button type="button" onclick="SiswaKaryakuAgenda.selectMonth(${m})" style="padding:5px 9px;border-radius:99px;border:none;font-size:0.74rem;font-weight:700;cursor:pointer;background:${this._agState.bulan === m ? 'var(--primary,#2563eb)' : '#e2e8f0'};color:${this._agState.bulan === m ? '#fff' : '#334155'};">${BULAN_SHORT[m]}</button>`;
+                pills += `<button type="button" onclick="SiswaKaryakuAgenda.selectMonth(${m})" style="padding:7px 11px;border-radius:99px;border:none;font-size:0.75rem;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;background:${this._agState.bulan === m ? 'var(--primary,#2563eb)' : '#f1f5f9'};color:${this._agState.bulan === m ? '#fff' : '#334155'};">${BULAN_SHORT[m]}</button>`;
             }
 
             const grouped = {};
@@ -464,32 +488,48 @@
             const months = Object.keys(grouped).map(Number).sort((a, b) => a - b);
 
             const cardsHtml = months.length ? months.map(m => `
-                <div style="font-weight:800;font-size:0.88rem;color:#334155;margin:14px 0 8px;text-align:left;">📆 ${BULAN_NAMA[m]} ${this._agState.tahun} (${grouped[m].length})</div>
+                <div style="display:flex;align-items:center;justify-content:space-between;margin:14px 0 8px;">
+                    <div style="font-weight:800;font-size:0.88rem;color:#1e293b;">📆 ${BULAN_NAMA[m]} ${this._agState.tahun}</div>
+                    <span style="font-size:0.72rem;font-weight:700;color:#64748b;background:#f1f5f9;padding:2px 8px;border-radius:99px;">${grouped[m].length} kegiatan</span>
+                </div>
                 ${grouped[m].map(it => {
                     const stBg = it.status_pelaksanaan === 'dilaksanakan' ? '#dcfce7' : (it.status_pelaksanaan === 'tidak_dilaksanakan' ? '#fee2e2' : '#e0f2fe');
                     const stFg = it.status_pelaksanaan === 'dilaksanakan' ? '#15803d' : (it.status_pelaksanaan === 'tidak_dilaksanakan' ? '#b91c1c' : '#0369a1');
                     const stTxt = it.status_pelaksanaan === 'dilaksanakan' ? '✓ Dilaksanakan' : (it.status_pelaksanaan === 'tidak_dilaksanakan' ? '✕ Tidak Dilaksanakan' : '📅 Direncanakan');
                     const docUrl = fileUrl(it.dokumentasi_path);
                     return `
-                        <div class="card" style="padding:13px 14px;margin-bottom:10px;text-align:left;border-left:4px solid ${esc(it.jenis_warna || '#2563EB')};">
+                        <div class="card" style="padding:14px 15px;margin-bottom:10px;text-align:left;border-radius:16px;border:1px solid #e2e8f0;border-left:4px solid ${esc(it.jenis_warna || '#2563EB')};background:#fff;">
                             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                                 <span style="font-size:0.75rem;font-weight:800;color:${esc(it.jenis_warna || '#2563EB')};">${esc(it.tanggal)}${it.tanggal_selesai && it.tanggal_selesai !== it.tanggal ? ' s.d. ' + esc(it.tanggal_selesai) : ''}${it.waktu ? ' • ' + esc(it.waktu) : ''}</span>
-                                <span style="padding:2px 8px;border-radius:99px;font-size:0.69rem;font-weight:800;background:${stBg};color:${stFg};">${stTxt}</span>
+                                <span style="padding:3px 9px;border-radius:99px;font-size:0.69rem;font-weight:800;background:${stBg};color:${stFg};">${stTxt}</span>
                             </div>
-                            <div style="font-weight:800;font-size:0.96rem;color:#0f172a;margin-top:5px;">${esc(it.judul)}</div>
-                            <div style="font-size:0.74rem;color:#64748b;margin-top:2px;">🏷️ ${esc(it.jenis_nama)} • 👤 PJ: <strong>${esc(it.pj_nama || '-')}</strong></div>
-                            ${it.deskripsi ? `<div style="font-size:0.82rem;color:#475569;margin-top:6px;white-space:pre-wrap;">${esc(it.deskripsi)}</div>` : ''}
-                            ${it.catatan_pelaksanaan ? `<div style="margin-top:6px;padding:7px 9px;border-radius:9px;font-size:0.76rem;background:${it.status_pelaksanaan === 'tidak_dilaksanakan' ? '#fef2f2' : '#f0fdf4'};color:${it.status_pelaksanaan === 'tidak_dilaksanakan' ? '#991b1b' : '#166534'};"><strong>${it.status_pelaksanaan === 'tidak_dilaksanakan' ? 'Alasan:' : 'Catatan:'}</strong> ${esc(it.catatan_pelaksanaan)}</div>` : ''}
+                            <div style="font-weight:800;font-size:0.96rem;color:#0f172a;margin-top:6px;">${esc(it.judul)}</div>
+                            <div style="font-size:0.75rem;color:#64748b;margin-top:3px;">🏷️ ${esc(it.jenis_nama)} • 👤 PJ: <strong>${esc(it.pj_nama || '-')}</strong></div>
+                            ${it.deskripsi ? `<div style="font-size:0.82rem;color:#475569;margin-top:7px;line-height:1.45;white-space:pre-wrap;">${esc(it.deskripsi)}</div>` : ''}
+                            ${it.catatan_pelaksanaan ? `<div style="margin-top:8px;padding:8px 10px;border-radius:10px;font-size:0.76rem;background:${it.status_pelaksanaan === 'tidak_dilaksanakan' ? '#fef2f2' : '#f0fdf4'};color:${it.status_pelaksanaan === 'tidak_dilaksanakan' ? '#991b1b' : '#166534'};"><strong>${it.status_pelaksanaan === 'tidak_dilaksanakan' ? 'Alasan:' : 'Catatan:'}</strong> ${esc(it.catatan_pelaksanaan)}</div>` : ''}
                             ${docUrl ? (it.dokumentasi_type === 'pdf'
-                                ? `<div style="margin-top:7px;"><a href="${esc(docUrl)}" target="_blank" style="font-size:0.76rem;font-weight:700;color:#dc2626;text-decoration:none;">📄 Buka Dokumentasi PDF</a></div>`
-                                : `<div style="margin-top:8px;"><img src="${esc(docUrl)}" onclick="if(typeof App!=='undefined'&&App.showImageLightbox){App.showImageLightbox(this.src);}else{window.open(this.src,'_blank');}" style="max-height:140px;max-width:100%;border-radius:9px;border:1px solid #e2e8f0;object-fit:cover;cursor:pointer;" alt="Dokumentasi"></div>`) : ''}
+                                ? `<div style="margin-top:8px;"><a href="${esc(docUrl)}" target="_blank" style="font-size:0.76rem;font-weight:700;color:#dc2626;text-decoration:none;">📄 Buka Dokumentasi PDF</a></div>`
+                                : `<div style="margin-top:8px;"><img src="${esc(docUrl)}" onclick="if(typeof App!=='undefined'&&App.showImageLightbox){App.showImageLightbox(this.src);}else{window.open(this.src,'_blank');}" style="max-height:160px;width:100%;border-radius:10px;border:1px solid #e2e8f0;object-fit:cover;cursor:pointer;" alt="Dokumentasi"></div>`) : ''}
                         </div>
                     `;
                 }).join('')}
-            `).join('') : '<div class="card" style="padding:32px;color:#64748b;">Belum ada agenda sekolah pada periode yang dipilih.</div>';
+            `).join('') : `
+                <div class="card" style="padding:32px 18px;text-align:center;color:#64748b;border-radius:16px;border:1.5px dashed #cbd5e1;background:#fff;">
+                    <div style="font-size:1.8rem;margin-bottom:6px;">📅</div>
+                    <div style="font-weight:700;color:#334155;font-size:0.88rem;">Belum ada agenda sekolah</div>
+                    <div style="font-size:0.76rem;margin-top:3px;">Belum ada kegiatan tercatat untuk ${this._agState.bulan ? BULAN_NAMA[this._agState.bulan] + ' ' : 'Tahun '}${this._agState.tahun}.</div>
+                </div>
+            `;
 
             body.innerHTML = `
-                <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px;justify-content:flex-start;">${pills}</div>
+                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;text-align:center;">
+                    <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:10px 6px;"><div style="font-size:1.2rem;font-weight:900;color:#0f172a;">${s.total || 0}</div><div style="font-size:0.68rem;color:#64748b;font-weight:700;">TOTAL</div></div>
+                    <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;padding:10px 6px;"><div style="font-size:1.2rem;font-weight:900;color:#15803d;">${s.dilaksanakan || 0}</div><div style="font-size:0.68rem;color:#166534;font-weight:700;">TERLAKSANA</div></div>
+                    <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:14px;padding:10px 6px;"><div style="font-size:1.2rem;font-weight:900;color:#1d4ed8;">${s.direncanakan || 0}</div><div style="font-size:0.68rem;color:#1e40af;font-weight:700;">RENCANA</div></div>
+                </div>
+                <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:10px;margin-bottom:12px;">
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;">${pills}</div>
+                </div>
                 ${cardsHtml}
             `;
         }
