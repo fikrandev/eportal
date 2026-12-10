@@ -271,6 +271,7 @@
         },
 
         resolve() {
+            if (typeof Pages !== 'undefined' && Pages.closeHomeSholatSheet) Pages.closeHomeSholatSheet();
             const hash = decodeURIComponent(window.location.hash).replace('#/', '') || '';
             const [page, ...params] = hash.split('/');
 
@@ -5456,11 +5457,9 @@
                 { key: 'maghrib', label: 'Maghrib', icon: '🌇' },
                 { key: 'isya', label: 'Isya', icon: '🌙' }
             ];
-            const defLoc = d.default_location || 'masjid';
             const sholatDone = prayers.reduce((acc, p) => acc + (f[p.key] ? 1 : 0), 0);
             const totalDone = sholatDone + (f.tilawah ? 1 : 0) + (f.dzikir ? 1 : 0) + (f.tadabbur ? 1 : 0);
             const pct = Math.round((totalDone / 8) * 100);
-            const open = !!this._homeIbadahOpen;
 
             const sholatBg = sholatDone === 5 ? '#ecfdf5' : (sholatDone > 0 ? '#fffbeb' : '#f8fafc');
             const sholatBd = sholatDone === 5 ? '#10b981' : (sholatDone > 0 ? '#f59e0b' : '#e2e8f0');
@@ -5476,33 +5475,6 @@
                     </button>
                 `;
             };
-
-            const sholatDrawerHtml = open ? `
-                <div style="margin-top:10px; padding-top:10px; border-top:1px dashed #d1fae5;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                        <span style="font-size:0.73rem; font-weight:800; color:#065f46;">Centang Sholat 5 Waktu (${sholatDone}/5)</span>
-                        <button type="button" onclick="Pages.checkAllHomeSholat()" style="border:1px solid #a7f3d0; background:#ecfdf5; color:#047857; border-radius:8px; padding:3px 9px; font-size:0.68rem; font-weight:800; cursor:pointer;">✓ Semua</button>
-                    </div>
-                    <div style="display:flex; flex-direction:column; gap:6px;">
-                        ${prayers.map(p => {
-                            const on = !!f[p.key];
-                            const loc = f[p.key + '_loc'] || defLoc;
-                            return `
-                                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 9px; border-radius:11px; border:1px solid ${on ? '#a7f3d0' : '#e2e8f0'}; background:${on ? '#f0fdf4' : '#f8fafc'};">
-                                    <div onclick="Pages.toggleHomeSholat('${p.key}')" style="display:flex; align-items:center; gap:8px; flex:1; cursor:pointer;">
-                                        <span style="width:20px; height:20px; border-radius:6px; border:2px solid ${on ? '#059669' : '#cbd5e1'}; background:${on ? '#059669' : '#fff'}; color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:0.72rem; font-weight:900; flex-shrink:0;">${on ? '✓' : ''}</span>
-                                        <span style="font-size:0.8rem; font-weight:700; color:#0f172a;">${p.icon} ${p.label}</span>
-                                    </div>
-                                    <div style="display:inline-flex; background:#e2e8f0; border-radius:8px; padding:2px; gap:2px; ${on ? '' : 'opacity:0.55;'}">
-                                        <button type="button" onclick="Pages.setHomeSholatLoc('${p.key}','masjid')" style="border:none; border-radius:6px; padding:3px 7px; font-size:0.66rem; font-weight:800; cursor:pointer; background:${on && loc === 'masjid' ? '#059669' : 'transparent'}; color:${on && loc === 'masjid' ? '#fff' : '#475569'};">🕌 Masjid</button>
-                                        <button type="button" onclick="Pages.setHomeSholatLoc('${p.key}','rumah')" style="border:none; border-radius:6px; padding:3px 7px; font-size:0.66rem; font-weight:800; cursor:pointer; background:${on && loc === 'rumah' ? '#0284c7' : 'transparent'}; color:${on && loc === 'rumah' ? '#fff' : '#475569'};">🏠 Rumah</button>
-                                    </div>
-                                </div>
-                            `;
-                        }).join('')}
-                    </div>
-                </div>
-            ` : '';
 
             const statusTxt = this._homeIbadahStatus === 'saving'
                 ? '<span style="color:#2563eb;">⏳ Menyimpan...</span>'
@@ -5524,23 +5496,123 @@
                         <div style="height:100%; width:${pct}%; background:linear-gradient(90deg,#10b981,#059669); border-radius:99px; transition:width 0.25s ease;"></div>
                     </div>
                     <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:7px;">
-                        <button type="button" onclick="Pages.toggleHomeSholatDrawer()" style="border:1.5px solid ${open ? '#059669' : sholatBd}; background:${sholatBg}; border-radius:14px; padding:10px 4px; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:4px; transition:all 0.15s ease;">
+                        <button type="button" onclick="Pages.openHomeSholatSheet()" style="border:1.5px solid ${sholatBd}; background:${sholatBg}; border-radius:14px; padding:10px 4px; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:4px; transition:all 0.15s ease;">
                             <span style="font-size:1.15rem; line-height:1;">🕌</span>
-                            <span style="font-size:0.68rem; font-weight:800; color:${sholatFg};">Sholat ${open ? '▴' : '▾'}</span>
+                            <span style="font-size:0.68rem; font-weight:800; color:${sholatFg};">Sholat</span>
                             <span style="font-size:0.64rem; font-weight:900; padding:1px 8px; border-radius:99px; background:${sholatDone === 5 ? '#059669' : (sholatDone > 0 ? '#f59e0b' : '#e2e8f0')}; color:${sholatDone > 0 ? '#fff' : '#64748b'};">${sholatDone}/5</span>
                         </button>
                         ${amalanTile('tilawah', '📖', 'Tilawah', '#ecfdf5', '#10b981', '#047857')}
                         ${amalanTile('dzikir', '📿', 'Dzikir', '#f0f9ff', '#0284c7', '#0369a1')}
                         ${amalanTile('tadabbur', '🌿', 'Tadabbur', '#f5f3ff', '#7c3aed', '#6d28d9')}
                     </div>
-                    ${sholatDrawerHtml}
                 </div>
+            `;
+
+            if (this._homeIbadahOpen) {
+                this._paintHomeSholatSheet();
+            }
+        },
+
+        openHomeSholatSheet() {
+            if (!this._homeIbadahData || !this._homeIbadahForm) return;
+            this._homeIbadahOpen = true;
+            if (!document.getElementById('guruSholatSheetStyle')) {
+                const st = document.createElement('style');
+                st.id = 'guruSholatSheetStyle';
+                st.textContent = '@keyframes guruSholatFade{from{opacity:0}to{opacity:1}}@keyframes guruSholatSlide{from{transform:translateY(100%)}to{transform:translateY(0)}}';
+                document.head.appendChild(st);
+            }
+            let ov = document.getElementById('guruHomeSholatOverlay');
+            if (!ov) {
+                ov = document.createElement('div');
+                ov.id = 'guruHomeSholatOverlay';
+                ov.style.cssText = 'position:fixed;inset:0;z-index:9995;background:rgba(15,23,42,0.5);backdrop-filter:blur(2px);display:flex;align-items:flex-end;justify-content:center;animation:guruSholatFade 0.18s ease;';
+                ov.addEventListener('click', (ev) => {
+                    if (ev.target === ov) Pages.closeHomeSholatSheet();
+                });
+                ov.innerHTML = '<div id="guruHomeSholatCard" style="width:100%;max-width:480px;background:#fff;border-radius:24px 24px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom, 0px));box-shadow:0 -12px 36px rgba(15,23,42,0.22);animation:guruSholatSlide 0.24s cubic-bezier(0.22,1,0.36,1);max-height:85vh;overflow-y:auto;"></div>';
+                document.body.appendChild(ov);
+            }
+            document.body.style.overflow = 'hidden';
+            this._paintHomeSholatSheet();
+        },
+
+        closeHomeSholatSheet() {
+            this._homeIbadahOpen = false;
+            const ov = document.getElementById('guruHomeSholatOverlay');
+            if (ov) ov.remove();
+            document.body.style.overflow = '';
+        },
+
+        _paintHomeSholatSheet() {
+            const card = document.getElementById('guruHomeSholatCard');
+            const d = this._homeIbadahData;
+            const f = this._homeIbadahForm;
+            if (!card || !d || !f) return;
+
+            const prayers = [
+                { key: 'subuh',   label: 'Sholat Subuh',   icon: '🌅', hint: 'Fajar' },
+                { key: 'dzuhur',  label: 'Sholat Dzuhur',  icon: '☀️', hint: 'Siang' },
+                { key: 'ashar',   label: 'Sholat Ashar',   icon: '🌤️', hint: 'Sore' },
+                { key: 'maghrib', label: 'Sholat Maghrib', icon: '🌇', hint: 'Petang' },
+                { key: 'isya',    label: 'Sholat Isya',    icon: '🌙', hint: 'Malam' }
+            ];
+            const isFemale = d.jenis_kelamin === 'P';
+            const defLoc = d.default_location || (isFemale ? 'rumah' : 'masjid');
+            const sholatDone = prayers.reduce((acc, p) => acc + (f[p.key] ? 1 : 0), 0);
+
+            const statusPill = this._homeIbadahStatus === 'saving'
+                ? '<span style="color:#2563eb;font-weight:700;">⏳ Menyimpan otomatis...</span>'
+                : (this._homeIbadahStatus === 'error'
+                    ? '<span onclick="Pages._saveHomeIbadahAuto()" style="color:#dc2626;font-weight:700;cursor:pointer;">⚠️ Gagal simpan — ketuk coba lagi</span>'
+                    : '<span style="color:#059669;font-weight:700;">✓ Tersimpan otomatis saat dicentang</span>');
+
+            card.innerHTML = `
+                <div style="width:42px;height:4px;border-radius:99px;background:#cbd5e1;margin:0 auto 12px;"></div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">
+                    <div>
+                        <div style="display:flex;align-items:center;gap:8px;">
+                            <span style="font-size:1.02rem;font-weight:900;color:#0f172a;">🕌 Sholat 5 Waktu</span>
+                            <span style="font-size:0.74rem;font-weight:900;padding:2px 9px;border-radius:99px;background:${sholatDone === 5 ? '#059669' : (sholatDone > 0 ? '#f59e0b' : '#e2e8f0')};color:${sholatDone > 0 ? '#fff' : '#475569'};">${sholatDone}/5</span>
+                        </div>
+                        <div style="font-size:0.72rem;color:#64748b;margin-top:2px;">${isFemale ? '👩 Default Rumah • Bisa diubah kapan saja' : '👨 Default Masjid • Bisa diubah kapan saja'}</div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                        <button type="button" onclick="Pages.checkAllHomeSholat()" style="border:1px solid #a7f3d0;background:#ecfdf5;color:#047857;border-radius:10px;padding:6px 10px;font-size:0.72rem;font-weight:800;cursor:pointer;">✓ Semua</button>
+                        <button type="button" onclick="Pages.closeHomeSholatSheet()" style="border:none;background:#f1f5f9;color:#475569;width:32px;height:32px;border-radius:50%;font-size:0.9rem;font-weight:800;cursor:pointer;">✕</button>
+                    </div>
+                </div>
+
+                <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+                    ${prayers.map(p => {
+                        const on = !!f[p.key];
+                        const loc = f[p.key + '_loc'] || defLoc;
+                        return `
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 12px;border-radius:14px;border:1.5px solid ${on ? '#10b981' : '#e2e8f0'};background:${on ? '#f0fdf4' : '#f8fafc'};transition:all 0.15s ease;">
+                                <div onclick="Pages.toggleHomeSholat('${p.key}')" style="display:flex;align-items:center;gap:10px;flex:1;cursor:pointer;">
+                                    <span style="width:24px;height:24px;border-radius:8px;border:2px solid ${on ? '#059669' : '#cbd5e1'};background:${on ? '#059669' : '#fff'};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:0.8rem;font-weight:900;flex-shrink:0;">${on ? '✓' : ''}</span>
+                                    <div>
+                                        <div style="font-size:0.88rem;font-weight:800;color:#0f172a;">${p.icon} ${p.label}</div>
+                                        <div style="font-size:0.69rem;color:${on ? '#047857' : '#94a3b8'};font-weight:600;">${on ? (loc === 'masjid' ? 'Di Masjid' : 'Di Rumah') : 'Belum dicentang'}</div>
+                                    </div>
+                                </div>
+                                <div style="display:inline-flex;background:#e2e8f0;border-radius:10px;padding:3px;gap:2px;${on ? '' : 'opacity:0.55;'}">
+                                    <button type="button" onclick="Pages.setHomeSholatLoc('${p.key}','masjid')" style="border:none;border-radius:8px;padding:5px 9px;font-size:0.71rem;font-weight:800;cursor:pointer;background:${on && loc === 'masjid' ? '#059669' : 'transparent'};color:${on && loc === 'masjid' ? '#fff' : '#475569'};">🕌 Masjid</button>
+                                    <button type="button" onclick="Pages.setHomeSholatLoc('${p.key}','rumah')" style="border:none;border-radius:8px;padding:5px 9px;font-size:0.71rem;font-weight:800;cursor:pointer;background:${on && loc === 'rumah' ? '#0284c7' : 'transparent'};color:${on && loc === 'rumah' ? '#fff' : '#475569'};">🏠 Rumah</button>
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+
+                <div style="text-align:center;font-size:0.73rem;margin-bottom:10px;">${statusPill}</div>
+                <button type="button" onclick="Pages.closeHomeSholatSheet()" style="width:100%;padding:12px;border:none;border-radius:14px;background:#0f172a;color:#fff;font-weight:800;font-size:0.88rem;cursor:pointer;">Selesai</button>
             `;
         },
 
         toggleHomeSholatDrawer() {
-            this._homeIbadahOpen = !this._homeIbadahOpen;
-            this._paintHomeIbadahWidget();
+            if (this._homeIbadahOpen) this.closeHomeSholatSheet();
+            else this.openHomeSholatSheet();
         },
 
         toggleHomeSholat(key) {

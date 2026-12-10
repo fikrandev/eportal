@@ -11,28 +11,33 @@ require_once __DIR__ . '/../../api/ibadah_helper.php';
 
 $student = siswa_auth();
 $pdo = db();
-ibadah_ensure_schema($pdo);
 
-$studentId = (int)$student['id'];
-$gender = ibadah_normalize_gender($student['jenis_kelamin'] ?? 'L');
-$action = $_GET['action'] ?? ($_SERVER['REQUEST_METHOD'] === 'POST' ? 'save' : 'get');
+try {
+    ibadah_ensure_schema($pdo);
 
-switch ($action) {
-    case 'get':
-        $tanggal = ibadah_normalize_date($_GET['tanggal'] ?? date('Y-m-d'));
-        $data = ibadah_get_actor_dashboard($pdo, 'student', $studentId, $tanggal, $gender);
-        json_response(200, true, 'OK', $data);
-        break;
+    $studentId = (int)$student['id'];
+    $gender = ibadah_normalize_gender($student['jenis_kelamin'] ?? 'L');
+    $action = $_GET['action'] ?? ($_SERVER['REQUEST_METHOD'] === 'POST' ? 'save' : 'get');
 
-    case 'save':
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            json_response(405, false, 'Method tidak diizinkan.');
-        }
-        $input = get_input();
-        $data = ibadah_save_entry($pdo, 'student', $studentId, $gender, is_array($input) ? $input : []);
-        json_response(200, true, 'Checklist ibadah berhasil disimpan.', $data);
-        break;
+    switch ($action) {
+        case 'get':
+            $tanggal = ibadah_normalize_date($_GET['tanggal'] ?? date('Y-m-d'));
+            $data = ibadah_get_actor_dashboard($pdo, 'student', $studentId, $tanggal, $gender);
+            json_response(200, true, 'OK', $data);
+            break;
 
-    default:
-        json_response(400, false, 'Action tidak dikenal.');
+        case 'save':
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                json_response(405, false, 'Method tidak diizinkan.');
+            }
+            $input = get_input();
+            $data = ibadah_save_entry($pdo, 'student', $studentId, $gender, is_array($input) ? $input : []);
+            json_response(200, true, 'Checklist ibadah berhasil disimpan.', $data);
+            break;
+
+        default:
+            json_response(400, false, 'Action tidak dikenal.');
+    }
+} catch (Throwable $e) {
+    json_response(500, false, 'Gagal memproses checklist ibadah: ' . $e->getMessage());
 }

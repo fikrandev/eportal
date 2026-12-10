@@ -59,6 +59,36 @@ function ibadah_ensure_schema(PDO $pdo): void
     } catch (Exception $e) {
         // Ignore if insufficient privileges or already exists
     }
+
+    // Defensive check for any missing columns on existing acad_ibadah_logs tables
+    try {
+        $cols = $pdo->query("SHOW COLUMNS FROM acad_ibadah_logs")->fetchAll(PDO::FETCH_COLUMN);
+        $colSet = array_flip($cols ?: []);
+        $alterDefs = [
+            'academic_year_id' => "INT NULL DEFAULT NULL",
+            'subuh_loc'        => "ENUM('masjid','rumah') NULL DEFAULT NULL",
+            'dzuhur_loc'       => "ENUM('masjid','rumah') NULL DEFAULT NULL",
+            'ashar_loc'        => "ENUM('masjid','rumah') NULL DEFAULT NULL",
+            'maghrib_loc'      => "ENUM('masjid','rumah') NULL DEFAULT NULL",
+            'isya_loc'         => "ENUM('masjid','rumah') NULL DEFAULT NULL",
+            'tilawah'          => "TINYINT(1) NOT NULL DEFAULT 0",
+            'dzikir'           => "TINYINT(1) NOT NULL DEFAULT 0",
+            'tadabbur'         => "TINYINT(1) NOT NULL DEFAULT 0",
+            'catatan'          => "VARCHAR(255) NULL DEFAULT NULL",
+        ];
+        foreach ($alterDefs as $cname => $cdef) {
+            if (!isset($colSet[$cname])) {
+                $pdo->exec("ALTER TABLE acad_ibadah_logs ADD COLUMN `{$cname}` {$cdef}");
+            }
+        }
+    } catch (Exception $e) {
+        // Ignore if insufficient privileges
+    }
+}
+
+function ibadah_safe_substr(string $str, int $len): string
+{
+    return function_exists('mb_substr') ? mb_substr($str, 0, $len) : substr($str, 0, $len);
 }
 
 /**
@@ -288,7 +318,7 @@ function ibadah_save_entry(PDO $pdo, string $actorType, int $actorId, string $ge
         $vals[$a] = !empty($input[$a]) ? 1 : 0;
     }
 
-    $catatan = mb_substr(trim((string)($input['catatan'] ?? '')), 0, 255);
+    $catatan = ibadah_safe_substr(trim((string)($input['catatan'] ?? '')), 255);
     $ayId = ibadah_active_year_id();
 
     $stmt = $pdo->prepare("

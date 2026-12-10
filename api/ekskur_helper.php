@@ -626,6 +626,11 @@ function ekskur_output_excel($rekap)
 
 /* ==================== NILAI SEMESTER EKSKUR HELPERS ==================== */
 
+function ekskur_safe_substr(string $str, int $len): string
+{
+    return function_exists('mb_substr') ? mb_substr($str, 0, $len) : substr($str, 0, $len);
+}
+
 function ekskur_normalize_semester($sem = null): string
 {
     $raw = strtolower(trim((string)$sem));
@@ -689,8 +694,8 @@ function ekskur_save_scales(PDO $pdo, int $ekskurId, array $scales): array
         if (isset($seen[$key])) continue;
         $seen[$key] = true;
         $clean[] = [
-            'skor' => mb_substr($skor, 0, 20),
-            'deskripsi' => mb_substr($desk, 0, 255),
+            'skor' => ekskur_safe_substr($skor, 20),
+            'deskripsi' => ekskur_safe_substr($desk, 255),
             'urutan' => $order++,
         ];
     }
@@ -774,7 +779,7 @@ function ekskur_get_grades_payload(PDO $pdo, int $ekskurId, string $semester = '
         $jkRaw = strtoupper(trim((string)($r['jenis_kelamin'] ?? '')));
         if ($jkRaw === 'LAKI-LAKI' || $jkRaw === 'L') $jk = 'L';
         elseif ($jkRaw === 'PEREMPUAN' || $jkRaw === 'P') $jk = 'P';
-        else $jk = $jkRaw !== '' ? mb_substr($jkRaw, 0, 1) : '-';
+        else $jk = $jkRaw !== '' ? ekskur_safe_substr($jkRaw, 1) : '-';
         $r['jenis_kelamin'] = $jk;
 
         $skor = trim((string)($r['skor'] ?? ''));
@@ -875,7 +880,7 @@ function ekskur_save_grades_bulk(PDO $pdo, int $ekskurId, string $semester, arra
             if ($desk === '' && isset($scaleMap[strtolower($skor)])) {
                 $desk = $scaleMap[strtolower($skor)];
             }
-            $stUpsert->execute([$ayId, $ekskurId, $sid, $semester, mb_substr($skor, 0, 20), mb_substr($desk, 0, 500), $gradedBy ?: null]);
+            $stUpsert->execute([$ayId, $ekskurId, $sid, $semester, ekskur_safe_substr($skor, 20), ekskur_safe_substr($desk, 500), $gradedBy ?: null]);
             $saved++;
         }
 
