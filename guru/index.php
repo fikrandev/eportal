@@ -189,5 +189,6 @@ $app_icon = get_setting('app_icon_guru', $school_icon);
     <script src="<?php echo BASE_URL; ?>assets/js/core-utils.js?v=<?php echo asset_ver('assets/js/core-utils.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/push-client.js?v=<?php echo asset_ver('assets/js/push-client.js'); ?>"></script>
     <script src="assets/js/guru.js?v=<?php echo asset_ver('guru/assets/js/guru.js'); ?>"></script>
+    <script src="assets/js/guru-karyaku-agenda.js?v=<?php echo asset_ver('guru/assets/js/guru-karyaku-agenda.js'); ?>"></script>
 </body>
 </html>

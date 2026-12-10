@@ -215,6 +215,7 @@ $app_icon = get_setting('app_icon_siswa', $school_icon);
     <script src="<?php echo BASE_URL; ?>assets/js/core-utils.js?v=<?php echo asset_ver('assets/js/core-utils.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/push-client.js?v=<?php echo asset_ver('assets/js/push-client.js'); ?>"></script>
     <script src="assets/js/siswa.js?v=<?php echo asset_ver('siswa/assets/js/siswa.js'); ?>"></script>
+    <script src="assets/js/siswa-karyaku-agenda.js?v=<?php echo asset_ver('siswa/assets/js/siswa-karyaku-agenda.js'); ?>"></script>
 
     <!-- Register PWA Service Worker -->
     <script>

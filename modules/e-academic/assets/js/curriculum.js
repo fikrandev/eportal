@@ -555,6 +555,8 @@ const Curriculum = {
                 piket: 'piket',
                 buku_penghubung: 'buku_penghubung',
                 ekskur: 'ekskur',
+                karyaku: 'karyaku',
+                agenda_sekolah: 'agenda_sekolah',
                 dokumen: 'dokumen',
                 laporan_jurnal: 'laporan_jurnal',
                 laporan_kehadiran: 'laporan_kehadiran',
@@ -596,6 +598,8 @@ const Curriculum = {
             case 'buku_penghubung':
                 return this.can('buku_penghubung_manage') || (!hasCustomPerms && isTeacher);
             case 'ekskur':
+            case 'karyaku':
+            case 'agenda_sekolah':
                 return this.can('buku_penghubung_manage') || this.can('jurnal_manage') || (!hasCustomPerms && isTeacher);
             case 'laporan_jurnal':
             case 'laporan_kehadiran':
@@ -616,7 +620,7 @@ const Curriculum = {
         const u = this.state.user || {};
         if (u.role === 'superadmin') return 'dashboard';
         if (window.ModuleRBAC && ModuleRBAC.data) {
-            const order = ['dashboard', 'sch_jam', 'sch_distribusi', 'sch_kesediaan', 'sch_jadwal', 'jurnal', 'absensi', 'absensi_guru', 'ketidakhadiran', 'piket', 'buku_penghubung', 'ekskur', 'dokumen', 'laporan_jurnal', 'laporan_kehadiran', 'laporan_ibadah', 'users'];
+            const order = ['dashboard', 'sch_jam', 'sch_distribusi', 'sch_kesediaan', 'sch_jadwal', 'jurnal', 'absensi', 'absensi_guru', 'ketidakhadiran', 'piket', 'buku_penghubung', 'ekskur', 'karyaku', 'agenda_sekolah', 'dokumen', 'laporan_jurnal', 'laporan_kehadiran', 'laporan_ibadah', 'users'];
             for (const r of order) {
                 if (this.canAccessRoute(r)) return r;
             }
@@ -693,9 +697,11 @@ const Curriculum = {
         const showPiket = canV('piket');
         const showBukuPenghubung = canV('buku_penghubung');
         const showEkskur = canV('ekskur');
+        const showKaryaku = canV('karyaku');
+        const showAgendaSekolah = canV('agenda_sekolah');
         const showDokumen = canV('dokumen');
 
-        if (showJurnal || showAbsenSiswa || showAbsenGuru || showKetidakhadiran || showPiket || showBukuPenghubung || showEkskur || showDokumen) {
+        if (showJurnal || showAbsenSiswa || showAbsenGuru || showKetidakhadiran || showPiket || showBukuPenghubung || showEkskur || showKaryaku || showAgendaSekolah || showDokumen) {
             navHtml += `<div class="acad-nav-group"><div class="acad-nav-label">Akademik &amp; Layanan</div>`;
             if (showJurnal) {
                 navHtml += `
@@ -750,6 +756,22 @@ const Curriculum = {
                     <button class="acad-nav-item" data-route="ekskur">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
                         Ekskur
+                    </button>
+                `;
+            }
+            if (showKaryaku) {
+                navHtml += `
+                    <button class="acad-nav-item" data-route="karyaku">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                        Karyaku (Portofolio)
+                    </button>
+                `;
+            }
+            if (showAgendaSekolah) {
+                navHtml += `
+                    <button class="acad-nav-item" data-route="agenda_sekolah">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/></svg>
+                        Agenda Sekolah
                     </button>
                 `;
             }
@@ -992,6 +1014,16 @@ const Curriculum = {
                 $title.text('Ekskur');
                 this.setBreadcrumbs([{ label: 'Ekskur' }, { label: 'Pengembangan Diri dan Kemampuan' }]);
                 this.renderEkskur($content);
+                break;
+            case 'karyaku':
+                $title.text('Karyaku (Portofolio)');
+                this.setBreadcrumbs([{ label: 'Akademik' }, { label: 'Karyaku' }]);
+                this.renderKaryaku($content);
+                break;
+            case 'agenda_sekolah':
+                $title.text('Agenda Sekolah');
+                this.setBreadcrumbs([{ label: 'Akademik' }, { label: 'Agenda Sekolah' }]);
+                this.renderAgendaSekolah($content);
                 break;
             case 'laporan_jurnal':
                 $title.text('Laporan Jurnal');

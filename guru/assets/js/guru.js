@@ -346,6 +346,12 @@
                 case 'ibadah':
                     Pages.renderIbadah();
                     break;
+                case 'karyaku':
+                    if (window.GuruKaryakuAgenda) window.GuruKaryakuAgenda.renderKaryaku();
+                    break;
+                case 'agenda':
+                    if (window.GuruKaryakuAgenda) window.GuruKaryakuAgenda.renderAgenda();
+                    break;
                 default:
                     Pages.renderHome();
             }
@@ -539,6 +545,19 @@
                                 </div>
                                 <span style="font-size:0.75rem; font-weight:700; color:#065f46;">Checklist Ibadah</span>
                             </div>
+                            <div class="shortcut-card" onclick="location.hash='#/karyaku'" style="background:linear-gradient(135deg,#eef2ff 0%,#ffffff 100%); border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #c7d2fe; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease; position:relative;">
+                                <span id="homeKaryakuPendingBadge" style="display:none; position:absolute; top:8px; right:8px; background:#ef4444; color:#fff; font-size:0.64rem; font-weight:800; padding:2px 6px; border-radius:99px;">0</span>
+                                <div style="width:40px; height:40px; border-radius:12px; background:rgba(79,70,229,0.14); color:#4f46e5; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                                </div>
+                                <span style="font-size:0.75rem; font-weight:700; color:#312e81;">Karyaku</span>
+                            </div>
+                            <div class="shortcut-card" onclick="location.hash='#/agenda'" style="background:linear-gradient(135deg,#eff6ff 0%,#ffffff 100%); border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #bfdbfe; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease; position:relative;">
+                                <div style="width:40px; height:40px; border-radius:12px; background:rgba(37,99,235,0.14); color:#2563eb; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                                </div>
+                                <span style="font-size:0.75rem; font-weight:700; color:#1e3a8a;">Agenda Sekolah</span>
+                            </div>
                     </div>
 
                     <!-- Ringkasan Absensi Kelas (Untuk Wali Kelas) -->
@@ -626,6 +645,16 @@
                                 ibBadge.style.background = sc >= 8 ? '#059669' : '#0284c7';
                                 ibBadge.style.display = 'inline-block';
                             }
+                        }
+                    }).catch(() => {});
+
+                    // Load Karyaku pending bimbingan badge silently
+                    API.get('api/karyaku.php?action=list').then(krRes => {
+                        const krBadge = $('#homeKaryakuPendingBadge');
+                        const pendingCnt = Number(krRes?.data?.summary?.pending_bimbingan || 0);
+                        if (krBadge && krRes && krRes.success && pendingCnt > 0) {
+                            krBadge.textContent = pendingCnt;
+                            krBadge.style.display = 'inline-block';
                         }
                     }).catch(() => {});
 

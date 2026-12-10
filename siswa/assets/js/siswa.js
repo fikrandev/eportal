@@ -320,6 +320,12 @@ const App = {
             case 'ibadah':
                 this.loadIbadahDate();
                 break;
+            case 'karyaku':
+                if (window.SiswaKaryakuAgenda) window.SiswaKaryakuAgenda.renderKaryaku();
+                break;
+            case 'agenda':
+                if (window.SiswaKaryakuAgenda) window.SiswaKaryakuAgenda.renderAgenda();
+                break;
             default:
                 contentDiv.innerHTML = `
                     <div style="text-align:center; padding:50px 20px;">
@@ -773,6 +779,27 @@ const App = {
                                 </div>
                             </div>
                             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#059669" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+                        </button>
+                    </div>
+
+                    <div style="margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                        <button class="card" onclick="location.hash='#/karyaku'" style="text-align: left; padding: 14px; border-radius: 18px; cursor: pointer; border: 1px solid #c7d2fe; background: linear-gradient(135deg, #eef2ff 0%, #ffffff 100%); display: flex; flex-direction: column; gap: 8px; width: 100%;">
+                            <div style="width: 40px; height: 40px; border-radius: 12px; background: #e0e7ff; color: #4f46e5; display: flex; align-items: center; justify-content: center;">
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                            </div>
+                            <div>
+                                <div style="font-weight: 800; font-size: 0.92rem; color: #312e81;">Karyaku</div>
+                                <div style="font-size: 0.72rem; color: #4338ca;">My Portofolio &amp; Tim</div>
+                            </div>
+                        </button>
+                        <button class="card" onclick="location.hash='#/agenda'" style="text-align: left; padding: 14px; border-radius: 18px; cursor: pointer; border: 1px solid #bfdbfe; background: linear-gradient(135deg, #eff6ff 0%, #ffffff 100%); display: flex; flex-direction: column; gap: 8px; width: 100%;">
+                            <div style="width: 40px; height: 40px; border-radius: 12px; background: #dbeafe; color: #2563eb; display: flex; align-items: center; justify-content: center;">
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                            </div>
+                            <div>
+                                <div style="font-weight: 800; font-size: 0.92rem; color: #1e3a8a;">Agenda Sekolah</div>
+                                <div style="font-size: 0.72rem; color: #1d4ed8;">Jadwal Per Bulan</div>
+                            </div>
                         </button>
                     </div>
 
