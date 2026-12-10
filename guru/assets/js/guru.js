@@ -888,25 +888,21 @@
 
             content.innerHTML = `
                 <div class="page-enter">
-                    <div class="section-title" style="margin-bottom:14px;">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                        Jadwal Mingguan
-                    </div>
-
-                    <!-- Summary Hero Banner -->
-                    <div class="jadwal-summary-banner" id="jadwalSummaryBanner">
-                        <div style="display:flex; justify-content:space-between; align-items:center; position:relative; z-index:2;">
-                            <div>
-                                <div style="font-size:0.75rem; font-weight:700; opacity:0.9; text-transform:uppercase; letter-spacing:0.5px;">Beban Mengajar Mingguan</div>
-                                <div style="font-family:var(--font-heading); font-size:1.5rem; font-weight:800; margin-top:2px;">
-                                    <span id="jadwalTotalJpText">...</span> <span style="font-size:0.95rem; font-weight:600; opacity:0.95;">JP / Minggu</span>
-                                </div>
-                                <div style="font-size:0.75rem; opacity:0.88; margin-top:2px;" id="jadwalTotalHariText">
-                                    Memuat ringkasan jadwal...
+                    <div class="subpage-hero">
+                        <div class="subpage-hero-row">
+                            <div class="subpage-hero-left">
+                                <button type="button" class="subpage-back-btn" onclick="location.hash='#/home'" aria-label="Kembali">
+                                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                                </button>
+                                <div style="min-width:0;">
+                                    <h2 class="subpage-hero-title">Jadwal Mingguan</h2>
+                                    <div class="subpage-hero-sub" id="jadwalTotalHariText">Memuat ringkasan jadwal...</div>
                                 </div>
                             </div>
-                            <div style="width:52px; height:52px; border-radius:16px; background:rgba(255,255,255,0.18); backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; font-size:1.75rem;">
-                                📅
+                            <div class="subpage-hero-actions">
+                                <span style="background:rgba(255,255,255,0.18);border:1px solid rgba(255,255,255,0.28);padding:5px 11px;border-radius:11px;font-size:0.76rem;font-weight:800;white-space:nowrap;">
+                                    <span id="jadwalTotalJpText">...</span> JP
+                                </span>
                             </div>
                         </div>
                     </div>
@@ -921,9 +917,9 @@
                     </div>
 
                     <div id="weeklyScheduleContent" style="margin-top:6px;">
-                        <div class="skeleton skeleton-card" style="height:76px; margin-bottom:10px;"></div>
-                        <div class="skeleton skeleton-card" style="height:76px; margin-bottom:10px;"></div>
-                        <div class="skeleton skeleton-card" style="height:76px; margin-bottom:10px;"></div>
+                        <div class="skeleton skeleton-card" style="height:76px; margin-bottom:10px; border-radius:18px;"></div>
+                        <div class="skeleton skeleton-card" style="height:76px; margin-bottom:10px; border-radius:18px;"></div>
+                        <div class="skeleton skeleton-card" style="height:76px; margin-bottom:10px; border-radius:18px;"></div>
                     </div>
                 </div>
             `;
@@ -2246,24 +2242,35 @@
 
             content.innerHTML = `
                 <div class="page-enter">
-                    <div class="section-title">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                        Riwayat Jurnal
+                    <div class="subpage-hero">
+                        <div class="subpage-hero-row">
+                            <div class="subpage-hero-left">
+                                <button type="button" class="subpage-back-btn" onclick="location.hash='#/home'" aria-label="Kembali">
+                                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                                </button>
+                                <div style="min-width:0;">
+                                    <h2 class="subpage-hero-title">Riwayat Jurnal</h2>
+                                    <div class="subpage-hero-sub">Catatan mengajar &amp; kegiatan harian</div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
-                    <div class="date-picker-row">
-                        <input type="date" id="riwayatDateFrom" value="${firstDay}">
-                        <span class="text-muted text-sm">s/d</span>
-                        <input type="date" id="riwayatDateTo" value="${tanggalIni}">
-                        <button class="btn btn-sm btn-primary" onclick="GuruApp.loadRiwayat()">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                        </button>
+                    <div class="smooth-card" style="padding:10px 12px; margin-bottom:14px;">
+                        <div class="date-picker-row" style="margin-bottom:0;">
+                            <input type="date" id="riwayatDateFrom" value="${firstDay}">
+                            <span class="text-muted text-sm">s/d</span>
+                            <input type="date" id="riwayatDateTo" value="${tanggalIni}">
+                            <button class="btn btn-sm btn-primary" onclick="GuruApp.loadRiwayat()" style="border-radius:10px;">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            </button>
+                        </div>
                     </div>
 
                     <div id="riwayatList">
-                        <div class="skeleton skeleton-card"></div>
-                        <div class="skeleton skeleton-card"></div>
-                        <div class="skeleton skeleton-card"></div>
+                        <div class="skeleton skeleton-card" style="border-radius:18px;"></div>
+                        <div class="skeleton skeleton-card" style="border-radius:18px;"></div>
+                        <div class="skeleton skeleton-card" style="border-radius:18px;"></div>
                     </div>
                 </div>
             `;
@@ -3510,19 +3517,28 @@
             
             content.innerHTML = `
                 <div class="page-enter">
-                    <div class="section-title" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-                        <span style="display:flex; align-items:center; gap:8px;">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/><line x1="12" y1="12" x2="12" y2="18"/></svg>
-                            Pengajuan Izin Guru
-                        </span>
-                        <button class="btn btn-sm btn-primary" onclick="GuruApp.openIzinModal()" style="border-radius:10px; padding:6px 12px; font-size:0.75rem; font-weight:700;">
-                            + Buat Izin
-                        </button>
+                    <div class="subpage-hero">
+                        <div class="subpage-hero-row">
+                            <div class="subpage-hero-left">
+                                <button type="button" class="subpage-back-btn" onclick="location.hash='#/home'" aria-label="Kembali">
+                                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                                </button>
+                                <div style="min-width:0;">
+                                    <h2 class="subpage-hero-title">Izin Guru</h2>
+                                    <div class="subpage-hero-sub">Pengajuan sakit, cuti &amp; tugas dinas</div>
+                                </div>
+                            </div>
+                            <div class="subpage-hero-actions">
+                                <button type="button" class="subpage-glass-btn solid" onclick="GuruApp.openIzinModal()">+ Buat Izin</button>
+                            </div>
+                        </div>
                     </div>
 
-                    <div id="izinList" style="margin-top: 16px;">
-                        <div class="skeleton skeleton-card"></div>
-                        <div class="skeleton skeleton-card"></div>
+                    <div id="izinSummaryWrap"></div>
+
+                    <div id="izinList">
+                        <div class="skeleton skeleton-card" style="height:92px;border-radius:18px;margin-bottom:10px;"></div>
+                        <div class="skeleton skeleton-card" style="height:92px;border-radius:18px;"></div>
                     </div>
                 </div>
             `;
@@ -3532,22 +3548,44 @@
 
         async loadIzinList() {
             const container = $('#izinList');
+            const summaryWrap = $('#izinSummaryWrap');
             if (!container) return;
             
             try {
                 const res = await API.get('api/jurnal.php?action=list_izin');
                 if (!res.success) {
-                    container.innerHTML = `<div class="empty-state"><div class="empty-state-title">Gagal Memuat</div></div>`;
+                    container.innerHTML = `<div class="smooth-empty"><div style="font-weight:800;color:#dc2626;">Gagal memuat data izin</div></div>`;
                     return;
                 }
                 
                 const data = res.data || [];
+                if (summaryWrap) {
+                    const cntApproved = data.filter(x => x.status === 'Approved').length;
+                    const cntPending = data.filter(x => x.status !== 'Approved' && x.status !== 'Rejected').length;
+                    summaryWrap.innerHTML = `
+                        <div class="smooth-stat-grid">
+                            <div class="smooth-stat-box">
+                                <div class="smooth-stat-num">${data.length}</div>
+                                <div class="smooth-stat-lbl">Total Izin</div>
+                            </div>
+                            <div class="smooth-stat-box" style="background:#f0fdf4;border-color:#bbf7d0;">
+                                <div class="smooth-stat-num" style="color:#15803d;">${cntApproved}</div>
+                                <div class="smooth-stat-lbl" style="color:#15803d;">Disetujui</div>
+                            </div>
+                            <div class="smooth-stat-box" style="background:#fffbeb;border-color:#fde68a;">
+                                <div class="smooth-stat-num" style="color:#d97706;">${cntPending}</div>
+                                <div class="smooth-stat-lbl" style="color:#b45309;">Menunggu</div>
+                            </div>
+                        </div>
+                    `;
+                }
+
                 if (data.length === 0) {
                     container.innerHTML = `
-                        <div class="empty-state" style="background:white; border-radius:16px; padding:32px 16px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #f1f5f9;">
-                            <div style="font-size:2rem; margin-bottom:8px;">📝</div>
-                            <div class="empty-state-title" style="font-weight:700; color:var(--text-primary); font-size:0.95rem;">Belum Ada Pengajuan</div>
-                            <div class="empty-state-desc" style="font-size:0.75rem; color:var(--text-secondary); margin-top:4px;">Klik "+ Buat Izin" di atas untuk mengajukan izin.</div>
+                        <div class="smooth-empty">
+                            <div style="font-size:2rem; margin-bottom:6px;">📝</div>
+                            <div style="font-weight:800; color:#1e293b; font-size:0.92rem;">Belum Ada Pengajuan Izin</div>
+                            <div style="font-size:0.76rem; color:#64748b; margin-top:4px;">Ketuk tombol <strong>+ Buat Izin</strong> di atas untuk mengajukan izin baru.</div>
                         </div>
                     `;
                     return;
@@ -3555,28 +3593,34 @@
                 
                 let html = '';
                 data.forEach(item => {
-                    let badgeColor = '#f59e0b'; // pending
-                    let badgeBg = 'rgba(245,158,11,0.1)';
+                    let badgeColor = '#b45309';
+                    let badgeBg = '#fffbeb';
+                    let badgeLabel = '⏳ Menunggu';
+                    let accent = '#f59e0b';
                     if (item.status === 'Approved') {
-                        badgeColor = '#10b981';
-                        badgeBg = 'rgba(16,185,129,0.1)';
+                        badgeColor = '#047857';
+                        badgeBg = '#ecfdf5';
+                        badgeLabel = '✓ Disetujui';
+                        accent = '#10b981';
                     } else if (item.status === 'Rejected') {
-                        badgeColor = '#ef4444';
-                        badgeBg = 'rgba(239,68,68,0.1)';
+                        badgeColor = '#dc2626';
+                        badgeBg = '#fef2f2';
+                        badgeLabel = '✕ Ditolak';
+                        accent = '#ef4444';
                     }
                     
                     html += `
-                        <div class="riwayat-card" style="background:white; border-radius:16px; padding:16px; margin-bottom:12px; box-shadow:var(--shadow-sm); border:1.5px solid #f1f5f9; display:flex; flex-direction:column; gap:8px;">
-                            <div style="display:flex; justify-content:space-between; align-items:center;">
-                                <span style="font-weight:800; font-family:var(--font-heading); color:var(--text-primary); font-size:0.95rem;">${escapeHtml(item.jenis)}</span>
-                                <span style="font-size:0.7rem; font-weight:700; color:${badgeColor}; background:${badgeBg}; padding:4px 8px; border-radius:8px;">${item.status}</span>
+                        <div class="smooth-card" style="border-left:4px solid ${accent}; display:flex; flex-direction:column; gap:7px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                                <span style="font-weight:800; font-family:var(--font-heading); color:#0f172a; font-size:0.95rem;">${escapeHtml(item.jenis)}</span>
+                                <span style="font-size:0.69rem; font-weight:800; color:${badgeColor}; background:${badgeBg}; padding:3px 9px; border-radius:99px;">${badgeLabel}</span>
                             </div>
-                            <div style="font-size:0.75rem; color:var(--text-secondary); display:flex; align-items:center; gap:6px;">
+                            <div style="font-size:0.75rem; color:#64748b; display:flex; align-items:center; gap:6px;">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                                Tanggal Izin: <strong>${formatTanggal(item.tanggal)}</strong>
+                                Tanggal: <strong style="color:#334155;">${formatTanggal(item.tanggal)}</strong>
                             </div>
                             ${item.catatan ? `
-                                <div style="font-size:0.75rem; background:#f8fafc; border-radius:8px; padding:8px 10px; color:var(--text-primary); border-left:3px solid var(--primary);">
+                                <div style="font-size:0.77rem; background:#f8fafc; border-radius:10px; padding:8px 10px; color:#334155; border:1px solid #f1f5f9; line-height:1.45;">
                                     ${escapeHtml(item.catatan)}
                                 </div>
                             ` : ''}
@@ -3586,49 +3630,51 @@
                 
                 container.innerHTML = html;
             } catch(e) {
-                container.innerHTML = `<div class="empty-state"><div class="empty-state-title">Gagal Memuat</div></div>`;
+                container.innerHTML = `<div class="smooth-empty" style="color:#dc2626;">Gagal memuat data izin.</div>`;
             }
         },
 
         openIzinModal() {
             const today = getTanggalIni();
+            const existing = document.getElementById('izinModal');
+            if (existing) existing.remove();
             
             const overlay = document.createElement('div');
-            overlay.className = 'guru-modal-overlay';
+            overlay.className = 'smooth-sheet-overlay';
             overlay.id = 'izinModal';
+            overlay.addEventListener('click', (e) => { if (e.target === overlay) GuruApp.closeModal('izinModal'); });
             overlay.innerHTML = `
-                <div class="guru-modal" style="animation:slideUp 0.3s ease-out;">
-                    <div class="guru-modal-header">
-                        <h4>Pengajuan Izin Baru</h4>
-                        <button class="guru-modal-close" onclick="GuruApp.closeModal('izinModal')">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="20" height="20"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                        </button>
+                <div class="smooth-sheet-card">
+                    <div class="smooth-sheet-handle"></div>
+                    <div class="smooth-sheet-head">
+                        <div class="smooth-sheet-title">Pengajuan Izin Baru</div>
+                        <button type="button" class="smooth-sheet-close" onclick="GuruApp.closeModal('izinModal')">✕</button>
                     </div>
-                    <div class="guru-modal-body" style="padding: 20px;">
-                        <form id="fIzinForm" onsubmit="return false;">
-                            <div class="jurnal-form-group">
-                                <label class="jurnal-form-label">Tanggal Izin</label>
-                                <input type="date" class="jurnal-form-input" id="fIzinTanggal" value="${today}" required>
+                    <div class="smooth-sheet-body">
+                        <form id="fIzinForm" onsubmit="return false;" style="display:grid; gap:12px;">
+                            <div>
+                                <label class="smooth-field-lbl">Tanggal Izin *</label>
+                                <input type="date" class="smooth-input" id="fIzinTanggal" value="${today}" required>
                             </div>
                             
-                            <div class="jurnal-form-group" style="margin-top:12px;">
-                                <label class="jurnal-form-label">Jenis Izin</label>
-                                <select class="jurnal-form-input" id="fIzinJenis" style="width:100%; border:1px solid #cbd5e1; border-radius:8px; padding:10px; background:white; font-size:0.875rem;" required>
-                                    <option value="">Pilih Jenis Izin...</option>
-                                    <option value="Sakit">Sakit</option>
-                                    <option value="Cuti">Cuti</option>
-                                    <option value="Tugas">Tugas</option>
-                                    <option value="Izin">Izin (Lainnya)</option>
-                                    <option value="Lainnya">Lainnya</option>
+                            <div>
+                                <label class="smooth-field-lbl">Jenis Izin *</label>
+                                <select class="smooth-input" id="fIzinJenis" required>
+                                    <option value="">-- Pilih Jenis Izin --</option>
+                                    <option value="Sakit">🤒 Sakit</option>
+                                    <option value="Cuti">🏖️ Cuti</option>
+                                    <option value="Tugas">💼 Tugas / Dinas</option>
+                                    <option value="Izin">📄 Izin (Lainnya)</option>
+                                    <option value="Lainnya">📌 Lainnya</option>
                                 </select>
                             </div>
                             
-                            <div class="jurnal-form-group" style="margin-top:12px;">
-                                <label class="jurnal-form-label">Keterangan / Catatan</label>
-                                <textarea class="jurnal-form-input" id="fIzinCatatan" rows="3" placeholder="Masukkan alasan pengajuan izin secara detail..." required></textarea>
+                            <div>
+                                <label class="smooth-field-lbl">Keterangan / Alasan *</label>
+                                <textarea class="smooth-input" id="fIzinCatatan" rows="3" placeholder="Masukkan alasan pengajuan izin secara jelas..." required></textarea>
                             </div>
                             
-                            <button type="button" class="btn btn-primary btn-block" id="btnSaveIzin" onclick="GuruApp.saveIzin()" style="margin-top: 20px; border-radius:10px; padding:12px; font-weight:700;">
+                            <button type="button" class="smooth-btn-primary" id="btnSaveIzin" onclick="GuruApp.saveIzin()" style="margin-top:4px;">
                                 <span class="btn-label">Kirim Pengajuan</span>
                             </button>
                         </form>
@@ -3669,34 +3715,54 @@
             }
         },
 
+        shiftAbsenMonth(bulan, delta) {
+            const parts = String(bulan || '').split('-');
+            if (parts.length !== 2) return;
+            const d = new Date(Number(parts[0]), Number(parts[1]) - 1 + delta, 1);
+            const next = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+            this.renderAbsen(next);
+        },
+
         async renderAbsen(bulan = null) {
             const content = $('#appContent');
             if (!bulan) {
                 const now = new Date();
                 bulan = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
             }
+            const nowYm = new Date().getFullYear() + '-' + String(new Date().getMonth() + 1).padStart(2, '0');
 
             content.innerHTML = `
                 <div class="page-enter">
-                    <div class="page-header" style="margin-bottom:20px; display:flex; align-items:center; gap:12px;">
-                        <button class="btn btn-icon" onclick="history.back()" style="background:white; border:1.5px solid #e2e8f0;">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="20"><polyline points="15 18 9 12 15 6"/></svg>
-                        </button>
-                        <div>
-                            <div class="page-title">Rekap Absen</div>
-                            <div class="page-subtitle">Riwayat kehadiran mesin fingerprint</div>
+                    <div class="subpage-hero">
+                        <div class="subpage-hero-row">
+                            <div class="subpage-hero-left">
+                                <button type="button" class="subpage-back-btn" onclick="location.hash='#/home'" aria-label="Kembali">
+                                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                                </button>
+                                <div style="min-width:0;">
+                                    <h2 class="subpage-hero-title">Rekap Absen</h2>
+                                    <div class="subpage-hero-sub">Riwayat kehadiran fingerprint &amp; harian</div>
+                                </div>
+                            </div>
                         </div>
-                    </div>
-
-                    <div class="form-group" style="margin-bottom: 20px;">
-                        <label class="form-label">Pilih Bulan</label>
-                        <input type="month" id="absenBulan" class="form-control" value="${bulan}" onchange="Pages.renderAbsen(this.value)">
+                        <div class="subpage-hero-bar">
+                            <div class="hero-month-picker">
+                                <button type="button" class="hero-month-nav" onclick="Pages.shiftAbsenMonth('${bulan}', -1)" aria-label="Bulan sebelumnya">‹</button>
+                                <input type="month" id="absenBulan" class="hero-month-input" value="${bulan}" max="${nowYm}" onchange="Pages.renderAbsen(this.value)">
+                                <button type="button" class="hero-month-nav" onclick="Pages.shiftAbsenMonth('${bulan}', 1)" ${bulan >= nowYm ? 'disabled style="opacity:0.4;cursor:not-allowed;"' : ''} aria-label="Bulan berikutnya">›</button>
+                            </div>
+                        </div>
                     </div>
 
                     <div id="absenContainer" style="min-height:200px;">
-                        <div style="display:flex; justify-content:center; align-items:center; height:200px;">
-                            <div class="loader"></div>
+                        <div class="smooth-stat-grid">
+                            <div class="skeleton" style="height:62px;border-radius:15px;"></div>
+                            <div class="skeleton" style="height:62px;border-radius:15px;"></div>
+                            <div class="skeleton" style="height:62px;border-radius:15px;"></div>
                         </div>
+                        <div class="skeleton skeleton-card" style="height:74px;border-radius:18px;margin-bottom:10px;"></div>
+                        <div class="skeleton skeleton-card" style="height:74px;border-radius:18px;margin-bottom:10px;"></div>
+                        <div class="skeleton skeleton-card" style="height:74px;border-radius:18px;"></div>
                     </div>
                 </div>
             `;
@@ -3704,69 +3770,109 @@
             try {
                 const res = await API.get(`api/absen.php?action=rekap_bulanan&bulan=${bulan}`);
                 const container = $('#absenContainer');
+                if (!container) return;
                 
                 if (!res.success) {
-                    container.innerHTML = `<div class="empty-state-desc">${escapeHtml(res.message)}</div>`;
+                    container.innerHTML = `<div class="smooth-empty" style="color:#dc2626;">${escapeHtml(res.message || 'Gagal memuat absensi.')}</div>`;
                     return;
                 }
 
                 if (!res.data.mapped) {
                     container.innerHTML = `
-                        <div class="empty-state" style="padding:40px 20px; text-align:center;">
-                            <div class="empty-state-icon" style="background:#fee2e2; color:#ef4444; width:64px; height:64px; border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 16px;">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="32"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                        <div class="smooth-empty">
+                            <div style="width:52px; height:52px; border-radius:16px; background:#fef2f2; color:#ef4444; display:flex; align-items:center; justify-content:center; margin:0 auto 12px;">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="26"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
                             </div>
-                            <div style="font-weight:700; color:#1e293b; margin-bottom:8px;">Belum Terhubung dengan Mesin</div>
-                            <div class="empty-state-desc" style="font-size:0.85rem;">Hubungi admin untuk menghubungkan akun ini dengan ID Mesin Fingerprint Anda.</div>
+                            <div style="font-weight:800; color:#1e293b; font-size:0.94rem; margin-bottom:4px;">Belum Terhubung dengan Mesin</div>
+                            <div style="font-size:0.78rem; color:#64748b; line-height:1.45;">Hubungi admin untuk menghubungkan akun ini dengan ID Mesin Fingerprint Anda.</div>
                         </div>
                     `;
                     return;
                 }
 
-                if (res.data.logs.length === 0) {
+                const logs = res.data.logs || [];
+                if (logs.length === 0) {
                     container.innerHTML = `
-                        <div class="empty-state" style="padding:40px 20px; text-align:center;">
-                            <div style="font-weight:700; color:#1e293b; margin-bottom:8px;">Belum ada Data</div>
-                            <div class="empty-state-desc" style="font-size:0.85rem;">Tidak ada riwayat kehadiran di bulan ini.</div>
+                        <div class="smooth-empty">
+                            <div style="font-size:1.9rem; margin-bottom:6px;">🗓️</div>
+                            <div style="font-weight:800; color:#1e293b; font-size:0.92rem;">Belum Ada Data Kehadiran</div>
+                            <div style="font-size:0.76rem; color:#64748b; margin-top:4px;">Tidak ada riwayat absensi tercatat pada bulan ini.</div>
                         </div>
                     `;
                     return;
                 }
+
+                const cntHadir = Number(res.data.stats?.hadir ?? logs.filter(l => ['H', 'T', 'DNS', 'D'].includes(l.status)).length);
+                const cntTerlambat = logs.filter(l => l.status === 'T').length;
+                const cntLain = logs.filter(l => ['S', 'I', 'A', 'TA'].includes(l.status)).length;
+                const cntTepat = Math.max(0, cntHadir - cntTerlambat);
+
+                const statusMap = {
+                    H:   { label: 'Tepat Waktu', bg: '#ecfdf5', fg: '#047857', accent: '#10b981' },
+                    T:   { label: 'Terlambat',   bg: '#fffbeb', fg: '#b45309', accent: '#f59e0b' },
+                    DNS: { label: 'Dinas Luar',  bg: '#eff6ff', fg: '#1d4ed8', accent: '#3b82f6' },
+                    D:   { label: 'Dinas Luar',  bg: '#eff6ff', fg: '#1d4ed8', accent: '#3b82f6' },
+                    I:   { label: 'Izin',        bg: '#f0f9ff', fg: '#0369a1', accent: '#0284c7' },
+                    S:   { label: 'Sakit',       bg: '#f5f3ff', fg: '#6d28d9', accent: '#7c3aed' },
+                    A:   { label: 'Alpha',       bg: '#fef2f2', fg: '#dc2626', accent: '#ef4444' },
+                    TA:  { label: 'Tanpa Absen', bg: '#fef2f2', fg: '#dc2626', accent: '#ef4444' }
+                };
+                const hariSingkat = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
                 let html = `
-                    <div style="background:white; border-radius:16px; padding:16px; box-shadow:var(--shadow-sm); border:1px solid #f1f5f9; margin-bottom:16px;">
-                        <div style="font-size:0.75rem; font-weight:600; color:var(--text-muted); margin-bottom:4px;">Total Kehadiran</div>
-                        <div style="font-size:1.5rem; font-weight:800; color:var(--primary);">${res.data.stats.hadir} <span style="font-size:1rem; font-weight:600; color:var(--text-primary);">Hari</span></div>
+                    <div class="smooth-stat-grid">
+                        <div class="smooth-stat-box" style="background:#f0fdf4;border-color:#bbf7d0;">
+                            <div class="smooth-stat-num" style="color:#15803d;">${cntHadir}</div>
+                            <div class="smooth-stat-lbl" style="color:#15803d;">Total Hadir</div>
+                        </div>
+                        <div class="smooth-stat-box" style="background:${cntTerlambat > 0 ? '#fffbeb' : '#fff'};border-color:${cntTerlambat > 0 ? '#fde68a' : '#e2e8f0'};">
+                            <div class="smooth-stat-num" style="color:${cntTerlambat > 0 ? '#d97706' : '#0f172a'};">${cntTerlambat}</div>
+                            <div class="smooth-stat-lbl" style="color:${cntTerlambat > 0 ? '#b45309' : '#475569'};">Terlambat</div>
+                        </div>
+                        <div class="smooth-stat-box" style="background:${cntLain > 0 ? '#fef2f2' : '#eff6ff'};border-color:${cntLain > 0 ? '#fecaca' : '#bfdbfe'};">
+                            <div class="smooth-stat-num" style="color:${cntLain > 0 ? '#dc2626' : '#1d4ed8'};">${cntLain > 0 ? cntLain : cntTepat}</div>
+                            <div class="smooth-stat-lbl" style="color:${cntLain > 0 ? '#dc2626' : '#1e40af'};">${cntLain > 0 ? 'Izin/S/A' : 'Tepat Waktu'}</div>
+                        </div>
                     </div>
-                    
-                    <div style="display:flex; flex-direction:column; gap:12px;">
                 `;
 
-                res.data.logs.forEach(log => {
+                logs.forEach(log => {
+                    const st = statusMap[log.status] || statusMap.H;
+                    const dtObj = new Date(log.tanggal + 'T00:00:00');
+                    const dayNum = isNaN(dtObj.getTime()) ? '--' : String(dtObj.getDate()).padStart(2, '0');
+                    const dayName = isNaN(dtObj.getTime()) ? '' : hariSingkat[dtObj.getDay()];
+                    const hasIst = log.jam_istirahat && log.jam_istirahat !== '-';
+
                     html += `
-                        <div style="background:white; border-radius:12px; padding:16px; display:flex; align-items:center; justify-content:space-between; box-shadow:0 2px 8px rgba(0,0,0,0.03); border:1px solid #f1f5f9;">
-                            <div>
-                                <div style="font-size:0.8rem; font-weight:700; color:var(--text-primary); margin-bottom:4px;">${formatTanggal(log.tanggal)}</div>
-                                <div style="display:flex; gap:12px; font-size:0.75rem; font-weight:600; color:var(--text-muted);">
-                                    <div style="display:flex; align-items:center; gap:4px; color:#10b981;">
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-                                        Masuk: ${log.jam_masuk}
-                                    </div>
-                                    <div style="display:flex; align-items:center; gap:4px; color:#f59e0b;">
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-                                        Pulang: ${log.jam_pulang}
-                                    </div>
+                        <div class="smooth-card" style="padding:12px 13px; display:flex; align-items:center; gap:12px;">
+                            <div style="width:46px; height:48px; border-radius:13px; background:${st.bg}; border:1px solid ${st.accent}33; display:flex; flex-direction:column; align-items:center; justify-content:center; flex-shrink:0;">
+                                <span style="font-size:0.64rem; font-weight:800; color:${st.fg}; text-transform:uppercase; line-height:1;">${dayName}</span>
+                                <span style="font-family:var(--font-heading); font-size:1.05rem; font-weight:900; color:${st.fg}; line-height:1.2;">${dayNum}</span>
+                            </div>
+                            <div style="flex:1; min-width:0;">
+                                <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px;">
+                                    <div style="font-size:0.82rem; font-weight:800; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${formatTanggal(log.tanggal)}</div>
+                                    <span style="font-size:0.66rem; font-weight:800; padding:2px 8px; border-radius:99px; background:${st.bg}; color:${st.fg}; white-space:nowrap; flex-shrink:0;">${st.label}</span>
+                                </div>
+                                <div style="display:flex; flex-wrap:wrap; gap:6px; font-size:0.72rem; font-weight:700;">
+                                    <span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:8px; background:#ecfdf5; color:#047857;">
+                                        🟢 Masuk: <strong>${escapeHtml(log.jam_masuk || '-')}</strong>
+                                    </span>
+                                    ${hasIst ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:8px; background:#f0f9ff; color:#0369a1;">☕ ${escapeHtml(log.jam_istirahat)}</span>` : ''}
+                                    <span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:8px; background:#fffbeb; color:#b45309;">
+                                        🟠 Pulang: <strong>${escapeHtml(log.jam_pulang || '-')}</strong>
+                                    </span>
                                 </div>
                             </div>
                         </div>
                     `;
                 });
 
-                html += `</div>`;
                 container.innerHTML = html;
 
             } catch(e) {
-                $('#absenContainer').innerHTML = `<div class="empty-state-desc">Gagal memuat riwayat kehadiran.</div>`;
+                const container = $('#absenContainer');
+                if (container) container.innerHTML = `<div class="smooth-empty" style="color:#dc2626;">Gagal memuat riwayat kehadiran.</div>`;
             }
         },
 
@@ -3785,19 +3891,21 @@
 
             content.innerHTML = `
                 <div class="page-enter">
-                    <!-- Page Header -->
-                    <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:16px;">
-                        <div>
-                            <div class="section-title" style="margin-bottom:2px;">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                                Dokumen Perangkat
+                    <div class="subpage-hero">
+                        <div class="subpage-hero-row">
+                            <div class="subpage-hero-left">
+                                <button type="button" class="subpage-back-btn" onclick="location.hash='#/home'" aria-label="Kembali">
+                                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                                </button>
+                                <div style="min-width:0;">
+                                    <h2 class="subpage-hero-title">Perangkat Ajar</h2>
+                                    <div class="subpage-hero-sub">Upload RPP, Modul Ajar, Silabus &amp; Administrasi</div>
+                                </div>
                             </div>
-                            <p style="font-size:0.75rem; color:var(--text-secondary); margin:0;">Upload RPP, Modul Ajar, Silabus & Administrasi</p>
+                            <div class="subpage-hero-actions">
+                                <button type="button" class="subpage-glass-btn solid" onclick="GuruApp.openUploadDokumenModal()">+ Upload</button>
+                            </div>
                         </div>
-                        <button class="btn btn-sm btn-primary" onclick="GuruApp.openUploadDokumenModal()" style="border-radius:12px; padding:8px 14px; font-weight:700; font-size:0.75rem; display:flex; align-items:center; gap:6px; box-shadow:var(--shadow-primary); flex-shrink:0;">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="15" height="15"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                            <span>+ Upload</span>
-                        </button>
                     </div>
 
                     <!-- Counter Stats -->
@@ -4355,18 +4463,22 @@
             if (!content) return;
             content.innerHTML = `
                 <div class="page-enter">
-                    <div style="display:flex; align-items:center; gap:10px; margin-bottom:16px;">
-                        <button onclick="location.hash='#/home'" style="width:36px; height:36px; border-radius:12px; border:1px solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">
-                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
-                        </button>
-                        <div>
-                            <h2 style="margin:0; font-size:1.15rem; font-weight:800; color:var(--text-primary);">Ekskur</h2>
-                            <div style="font-size:0.75rem; color:var(--text-secondary);">Pengembangan Diri dan Kemampuan</div>
+                    <div class="subpage-hero">
+                        <div class="subpage-hero-row">
+                            <div class="subpage-hero-left">
+                                <button type="button" class="subpage-back-btn" onclick="location.hash='#/home'" aria-label="Kembali">
+                                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                                </button>
+                                <div style="min-width:0;">
+                                    <h2 class="subpage-hero-title">Ekskur</h2>
+                                    <div class="subpage-hero-sub">Pengembangan Diri, Jurnal &amp; Nilai Semester</div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                     <div id="guruEkskurContainer">
-                        <div class="skeleton skeleton-card" style="height:120px; margin-bottom:12px;"></div>
-                        <div class="skeleton skeleton-card" style="height:160px;"></div>
+                        <div class="skeleton skeleton-card" style="height:110px; margin-bottom:12px; border-radius:18px;"></div>
+                        <div class="skeleton skeleton-card" style="height:160px; border-radius:18px;"></div>
                     </div>
                 </div>
             `;
@@ -5694,19 +5806,23 @@
             const main = $('#appContent');
             if (!main) return;
             main.innerHTML = `
-                <div class="page-fade">
-                    <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
-                        <button onclick="location.hash='#/home'" style="background:white; border:1px solid #e2e8f0; border-radius:10px; width:36px; height:36px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:#334155;">
-                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
-                        </button>
-                        <div>
-                            <h2 style="font-size:1.12rem; font-weight:800; color:var(--text-primary); margin:0;">Checklist Ibadah</h2>
-                            <div style="font-size:0.74rem; color:var(--text-secondary);">Sholat 5 Waktu, Tilawah, Dzikir &amp; Tadabbur</div>
+                <div class="page-enter">
+                    <div class="subpage-hero">
+                        <div class="subpage-hero-row">
+                            <div class="subpage-hero-left">
+                                <button type="button" class="subpage-back-btn" onclick="location.hash='#/home'" aria-label="Kembali">
+                                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                                </button>
+                                <div style="min-width:0;">
+                                    <h2 class="subpage-hero-title">Checklist Ibadah</h2>
+                                    <div class="subpage-hero-sub">Sholat 5 Waktu, Tilawah, Dzikir &amp; Tadabbur</div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                     <div id="guruIbadahContainer">
-                        <div class="skeleton skeleton-card" style="height:120px; margin-bottom:12px;"></div>
-                        <div class="skeleton skeleton-card" style="height:260px;"></div>
+                        <div class="skeleton skeleton-card" style="height:120px; margin-bottom:12px; border-radius:18px;"></div>
+                        <div class="skeleton skeleton-card" style="height:260px; border-radius:18px;"></div>
                     </div>
                 </div>
             `;
