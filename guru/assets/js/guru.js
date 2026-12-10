@@ -434,35 +434,55 @@
                 roleSubtitle = 'Tenaga Pendidik (Non-KBM)';
             }
 
+            const menuItems = [
+                hasMapel
+                    ? { hash: '#/jadwal', label: 'Jadwal', bg: '#eff6ff', fg: '#2563eb', svg: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>' }
+                    : { hash: '#/jurnal', label: 'Isi Jurnal', bg: '#eff6ff', fg: '#2563eb', svg: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>' },
+                { hash: '#/riwayat', label: 'Riwayat', bg: '#ecfdf5', fg: '#059669', svg: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>' },
+                { hash: '#/dokumen', label: 'Perangkat', bg: '#f5f3ff', fg: '#7c3aed', svg: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>' },
+                { hash: '#/izin', label: 'Izin Guru', bg: '#fef2f2', fg: '#ef4444', svg: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/><line x1="12" y1="12" x2="12" y2="18"/>' },
+                { hash: '#/absen', label: 'Rekap Absen', bg: '#ecfeff', fg: '#0891b2', svg: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>' },
+                { hash: '#/ekskur', label: 'Ekskur', bg: '#fffbeb', fg: '#d97706', badgeId: 'homeEkskurPendingBadge', svg: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>' },
+                { hash: '#/karyaku', label: 'Karyaku', bg: '#eef2ff', fg: '#4f46e5', badgeId: 'homeKaryakuPendingBadge', svg: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>' },
+                { hash: '#/agenda', label: 'Agenda', bg: '#f0f9ff', fg: '#0284c7', svg: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M9 16l2 2 4-4"/>' },
+            ];
+
+            const compactMenuHtml = menuItems.map(m => `
+                <button type="button" onclick="location.hash='${m.hash}'" style="background:transparent; border:none; padding:6px 2px; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; position:relative;">
+                    ${m.badgeId ? `<span id="${m.badgeId}" style="display:none; position:absolute; top:2px; right:8px; background:#ef4444; color:#fff; font-size:0.6rem; font-weight:800; padding:1px 5px; border-radius:99px; border:1.5px solid #fff; line-height:1.2;">0</span>` : ''}
+                    <div style="width:44px; height:44px; border-radius:14px; background:${m.bg}; color:${m.fg}; display:flex; align-items:center; justify-content:center;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">${m.svg}</svg>
+                    </div>
+                    <span style="font-size:0.69rem; font-weight:700; color:#334155; line-height:1.15; text-align:center;">${m.label}</span>
+                </button>
+            `).join('');
+
             content.innerHTML = `
                 <div class="page-enter">
-                    <!-- Curved Gradient Header Block -->
-                    <div class="welcome-header-block" style="background: var(--primary-gradient); color: white; padding: 28px 20px 30px; border-radius: 0 0 28px 28px; margin: -20px -16px 20px; box-shadow: 0 10px 25px -5px rgba(21, 101, 192, 0.25); position: relative; overflow: hidden;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
-                            <div style="display:flex; align-items:center; gap:12px;">
-                                <div class="welcome-avatar" style="width:48px; height:48px; border-radius:50%; border:2px solid white; background:#fff; color:var(--primary); display:flex; align-items:center; justify-content:center; font-family:var(--font-heading); font-size:1.15rem; font-weight:800; overflow:hidden; flex-shrink:0;">
-                                    ${Auth.user?.avatar 
-                                        ? `<img src="${BASE_URL}${String(Auth.user.avatar).replace(/^[\\\/]+/, '').replace(/\\/g, '/')}" alt="Avatar" style="width:100%; height:100%; object-fit:cover;" onerror="this.parentElement.textContent='${getInitials(Auth.user?.nama_lengkap)}';">` 
+                    <!-- Sleek Compact Header -->
+                    <div class="welcome-header-block" style="background: var(--primary-gradient); color: white; padding: 20px 18px 22px; border-radius: 0 0 24px 24px; margin: -20px -16px 14px; box-shadow: 0 8px 20px -6px rgba(21, 101, 192, 0.25); position: relative; overflow: hidden;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                            <div style="display:flex; align-items:center; gap:11px; min-width:0;">
+                                <div class="welcome-avatar" style="width:44px; height:44px; border-radius:50%; border:2px solid rgba(255,255,255,0.85); background:#fff; color:var(--primary); display:flex; align-items:center; justify-content:center; font-family:var(--font-heading); font-size:1.05rem; font-weight:800; overflow:hidden; flex-shrink:0;">
+                                    ${Auth.user?.avatar
+                                        ? `<img src="${BASE_URL}${String(Auth.user.avatar).replace(/^[\\\/]+/, '').replace(/\\/g, '/')}" alt="Avatar" style="width:100%; height:100%; object-fit:cover;" onerror="this.parentElement.textContent='${getInitials(Auth.user?.nama_lengkap)}';">`
                                         : getInitials(Auth.user?.nama_lengkap)
                                     }
                                 </div>
-                                <div>
-                                    <div style="font-family:var(--font-heading); font-size:1.05rem; font-weight:800; line-height:1.2;">${escapeHtml(Auth.user?.nama_lengkap || 'Guru')}</div>
-                                    <div style="font-size:0.7rem; opacity:0.75; font-weight:600; margin-top:2px;">
-                                        ${roleSubtitle}
-                                    </div>
+                                <div style="min-width:0;">
+                                    <div style="font-size:0.68rem; opacity:0.85; font-weight:600;">Assalamualaikum • ${formatTanggal(tanggalIni)}</div>
+                                    <div style="font-family:var(--font-heading); font-size:1.02rem; font-weight:800; line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(Auth.user?.nama_lengkap || 'Guru')}</div>
+                                    <div style="font-size:0.68rem; opacity:0.8; font-weight:600; margin-top:1px;">${roleSubtitle}</div>
                                 </div>
                             </div>
-                            <div style="display:flex; gap:10px;">
-                                <div class="welcome-icon-btn" id="notifBellBtn" onclick="GuruApp.toggleNotifPanel()" style="width:36px; height:36px; border-radius:50%; background:rgba(255,255,255,0.15); display:flex; align-items:center; justify-content:center; position:relative; cursor:pointer;">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-                                    <span id="notifBadge" style="position:absolute; top:4px; right:4px; min-width:16px; height:16px; background:#ef4444; border-radius:10px; border:1.5px solid white; font-size:0.6rem; font-weight:800; display:none; align-items:center; justify-content:center; color:white; padding:0 3px;"></span>
-                                </div>
+                            <div class="welcome-icon-btn" id="notifBellBtn" onclick="GuruApp.toggleNotifPanel()" style="width:36px; height:36px; border-radius:50%; background:rgba(255,255,255,0.16); display:flex; align-items:center; justify-content:center; position:relative; cursor:pointer; flex-shrink:0;">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                                <span id="notifBadge" style="position:absolute; top:4px; right:4px; min-width:16px; height:16px; background:#ef4444; border-radius:10px; border:1.5px solid white; font-size:0.6rem; font-weight:800; display:none; align-items:center; justify-content:center; color:white; padding:0 3px;"></span>
                             </div>
                         </div>
 
                         <!-- Notification Panel -->
-                        <div id="notifPanel" style="display:none; background:white; border-radius:14px; margin-top:14px; padding:0; box-shadow:0 10px 30px rgba(0,0,0,0.15); max-height:340px; overflow-y:auto;">
+                        <div id="notifPanel" style="display:none; background:white; border-radius:14px; margin-top:12px; padding:0; box-shadow:0 10px 30px rgba(0,0,0,0.15); max-height:340px; overflow-y:auto;">
                             <div style="padding:12px 16px; border-bottom:1px solid #f1f5f9; display:flex; justify-content:space-between; align-items:center;">
                                 <div style="font-size:0.85rem; font-weight:800; color:#1e293b;">🔔 Notifikasi</div>
                                 <div style="font-size:0.7rem; color:#94a3b8; cursor:pointer;" onclick="GuruApp.clearNotifs()">Tandai Dibaca</div>
@@ -470,122 +490,52 @@
                             <div id="guruNotifPushBar" style="padding:10px 16px; border-bottom:1px solid #f1f5f9; background:#f8fafc;"></div>
                             <div id="notifList" style="padding:4px 0;"></div>
                         </div>
-
-                        <!-- Banner Hero -->
-                        <div class="welcome-banner-hero" style="background:rgba(255,255,255,0.08); border-radius:16px; margin-top:20px; padding:16px; display:flex; justify-content:space-between; align-items:center; border:1px solid rgba(255,255,255,0.12);">
-                            <div>
-                                <div style="font-size:0.75rem; font-weight:700; opacity:0.95; color:#fff;">${formatTanggal(tanggalIni)}</div>
-                                <div style="font-family:var(--font-heading); font-size:1.25rem; font-weight:800; margin-top:2px;">Assalamualaikum!</div>
-                                <div style="font-size:0.75rem; opacity:0.85; margin-top:2px;">Semangat beraktivitas & menginspirasi ☀️</div>
-                            </div>
-                            <div style="font-size:2.2rem; opacity:0.95; padding-right:4px;">📚</div>
-                        </div>
-                        <div class="welcome-hero-decoration" style="position: absolute; right: -20px; bottom: -30px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255, 255, 255, 0.04); pointer-events: none;"></div>
+                        <div class="welcome-hero-decoration" style="position: absolute; right: -24px; bottom: -34px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255, 255, 255, 0.05); pointer-events: none;"></div>
                     </div>
 
-                    <!-- Banner Jatah Piket Hari Ini (Tampil Paling Atas di Mobile) -->
+                    <!-- Banner Jatah Piket Hari Ini (jika ada piket) -->
                     <div id="homePiketBanner"></div>
 
-                    <!-- Pengingat Belum Isi E-Performance -->
+                    <!-- Pengingat Belum Isi E-Performance (jika ada) -->
                     <div id="homeEperfReminder"></div>
 
-                    <!-- Menu Cepat (Quick Shortcuts) -->
-                    <div class="section-title">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-                        Menu Cepat
+                    <!-- Inline Checklist Ibadah Harian Langsung di Dashboard -->
+                    <div id="homeIbadahWidget" style="margin-bottom:14px;">
+                        <div class="skeleton skeleton-card" style="height:102px; border-radius:18px;"></div>
                     </div>
-                    <div class="quick-shortcuts-grid" style="display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-bottom:20px;">
-                        ${hasMapel ? `
-                            <div class="shortcut-card" onclick="location.hash='#/jadwal'" style="background:white; border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #f1f5f9; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease;">
-                                <div style="width:40px; height:40px; border-radius:12px; background:rgba(59,130,246,0.1); color:#3b82f6; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                                </div>
-                                <span style="font-size:0.75rem; font-weight:700; color:var(--text-primary);">Jadwal</span>
-                            </div>
-                        ` : `
-                            <div class="shortcut-card" onclick="location.hash='#/jurnal'" style="background:white; border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #f1f5f9; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease;">
-                                <div style="width:40px; height:40px; border-radius:12px; background:rgba(59,130,246,0.1); color:#3b82f6; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                                </div>
-                                <span style="font-size:0.75rem; font-weight:700; color:var(--text-primary);">Isi Jurnal</span>
-                            </div>
-                        `}
-                        <div class="shortcut-card" onclick="location.hash='#/riwayat'" style="background:white; border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #f1f5f9; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease;">
-                            <div style="width:40px; height:40px; border-radius:12px; background:rgba(16,185,129,0.1); color:#10b981; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                            </div>
-                            <span style="font-size:0.75rem; font-weight:700; color:var(--text-primary);">Riwayat Jurnal</span>
+
+                    <!-- Menu Cepat Ringkas (1 Card, 4 Kolom Ikon) -->
+                    <div style="background:#fff; border:1px solid #e2e8f0; border-radius:18px; padding:12px 8px 10px; margin-bottom:16px; box-shadow:0 2px 10px rgba(15,23,42,0.04);">
+                        <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:6px 2px;">
+                            ${compactMenuHtml}
                         </div>
-                        <div class="shortcut-card" onclick="location.hash='#/dokumen'" style="background:white; border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #f1f5f9; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease;">
-                            <div style="width:40px; height:40px; border-radius:12px; background:rgba(124,58,237,0.1); color:#7c3aed; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                            </div>
-                            <span style="font-size:0.75rem; font-weight:700; color:var(--text-primary);">Dokumen Perangkat</span>
-                        </div>
-                            <div class="shortcut-card" onclick="location.hash='#/izin'" style="background:white; border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #f1f5f9; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease;">
-                                <div style="width:40px; height:40px; border-radius:12px; background:rgba(239,68,68,0.1); color:#ef4444; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/><line x1="12" y1="12" x2="12" y2="18"/></svg>
-                                </div>
-                                <span style="font-size:0.75rem; font-weight:700; color:var(--text-primary);">Izin Guru</span>
-                            </div>
-                            <div class="shortcut-card" onclick="location.hash='#/absen'" style="background:white; border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #f1f5f9; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease;">
-                                <div style="width:40px; height:40px; border-radius:12px; background:rgba(6,182,212,0.1); color:#06b6d4; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg>
-                                </div>
-                                <span style="font-size:0.75rem; font-weight:700; color:var(--text-primary);">Rekap Absen</span>
-                            </div>
-                            <div class="shortcut-card" onclick="location.hash='#/ekskur'" style="background:white; border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #f1f5f9; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease; position:relative;">
-                                <span id="homeEkskurPendingBadge" style="display:none; position:absolute; top:8px; right:8px; background:#ef4444; color:#fff; font-size:0.65rem; font-weight:800; padding:2px 6px; border-radius:99px;">0</span>
-                                <div style="width:40px; height:40px; border-radius:12px; background:rgba(245,158,11,0.12); color:#d97706; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                                </div>
-                                <span style="font-size:0.75rem; font-weight:700; color:var(--text-primary);">Ekskur</span>
-                            </div>
-                            <div class="shortcut-card" onclick="location.hash='#/ibadah'" style="background:linear-gradient(135deg,#ecfdf5 0%,#ffffff 100%); border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #a7f3d0; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease; position:relative;">
-                                <span id="homeIbadahBadge" style="display:none; position:absolute; top:8px; right:8px; background:#059669; color:#fff; font-size:0.64rem; font-weight:800; padding:2px 6px; border-radius:99px;">0/8</span>
-                                <div style="width:40px; height:40px; border-radius:12px; background:rgba(16,185,129,0.16); color:#059669; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="M9 12l2 2 4-4"/></svg>
-                                </div>
-                                <span style="font-size:0.75rem; font-weight:700; color:#065f46;">Checklist Ibadah</span>
-                            </div>
-                            <div class="shortcut-card" onclick="location.hash='#/karyaku'" style="background:linear-gradient(135deg,#eef2ff 0%,#ffffff 100%); border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #c7d2fe; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease; position:relative;">
-                                <span id="homeKaryakuPendingBadge" style="display:none; position:absolute; top:8px; right:8px; background:#ef4444; color:#fff; font-size:0.64rem; font-weight:800; padding:2px 6px; border-radius:99px;">0</span>
-                                <div style="width:40px; height:40px; border-radius:12px; background:rgba(79,70,229,0.14); color:#4f46e5; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                                </div>
-                                <span style="font-size:0.75rem; font-weight:700; color:#312e81;">Karyaku</span>
-                            </div>
-                            <div class="shortcut-card" onclick="location.hash='#/agenda'" style="background:linear-gradient(135deg,#eff6ff 0%,#ffffff 100%); border-radius:16px; padding:14px 10px; text-align:center; box-shadow:var(--shadow-sm); border:1.5px solid #bfdbfe; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform 0.2s ease; position:relative;">
-                                <div style="width:40px; height:40px; border-radius:12px; background:rgba(37,99,235,0.14); color:#2563eb; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                                </div>
-                                <span style="font-size:0.75rem; font-weight:700; color:#1e3a8a;">Agenda Sekolah</span>
-                            </div>
                     </div>
 
                     <!-- Ringkasan Absensi Kelas (Untuk Wali Kelas) -->
                     <div id="homeWaliAbsenSummary"></div>
 
                     <!-- Jadwal Mengajar / Jurnal Kegiatan Hari Ini -->
-                    <div class="section-title">
+                    <div class="section-title" style="margin-bottom:10px;">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                         ${hasMapel ? 'Jadwal Hari Ini' : 'Jurnal Kegiatan Hari Ini'}
                     </div>
-                    <div id="homeTodaySchedule" style="margin-bottom:20px;">
-                        <div class="skeleton skeleton-card" style="height:60px; margin-bottom:8px;"></div>
-                        <div class="skeleton skeleton-card" style="height:60px; margin-bottom:8px;"></div>
+                    <div id="homeTodaySchedule" style="margin-bottom:16px;">
+                        <div class="skeleton skeleton-card" style="height:56px; margin-bottom:8px;"></div>
                     </div>
 
                     <!-- Jurnal Terbaru -->
-                    <div class="section-title">
+                    <div class="section-title" style="margin-bottom:10px;">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                         Jurnal Terbaru
                     </div>
                     <div id="homeRecentJournals">
-                        <div class="skeleton skeleton-card" style="height:70px; margin-bottom:8px;"></div>
+                        <div class="skeleton skeleton-card" style="height:64px; margin-bottom:8px;"></div>
                     </div>
                 </div>
             `;
+
+            // Immediately load inline Checklist Ibadah Hari Ini widget on Dashboard
+            this.loadHomeIbadahWidget();
 
             try {
                 const res = await API.get(`api/jurnal.php?action=dashboard_stats`);
@@ -683,19 +633,6 @@
                         if (badge && ekRes && ekRes.success && ekRes.data && ekRes.data.total_pending > 0) {
                             badge.textContent = ekRes.data.total_pending;
                             badge.style.display = 'inline-block';
-                        }
-                    }).catch(() => {});
-
-                    // Load today's Checklist Ibadah badge silently
-                    API.get('api/ibadah.php?action=get&tanggal=' + encodeURIComponent(getTanggalIni())).then(ibRes => {
-                        const ibBadge = $('#homeIbadahBadge');
-                        if (ibBadge && ibRes && ibRes.success && ibRes.data && ibRes.data.entry) {
-                            const sc = Number(ibRes.data.entry.total_score || 0);
-                            if (sc > 0) {
-                                ibBadge.textContent = sc >= 8 ? '✓ 8/8' : `${sc}/8`;
-                                ibBadge.style.background = sc >= 8 ? '#059669' : '#0284c7';
-                                ibBadge.style.display = 'inline-block';
-                            }
                         }
                     }).catch(() => {});
 
@@ -5461,6 +5398,216 @@
                 <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
             </body></html>`);
             w.document.close();
+        },
+
+        // --- INLINE CHECKLIST IBADAH WIDGET ON DASHBOARD ---
+        _homeIbadahOpen: false,
+        _homeIbadahData: null,
+        _homeIbadahForm: null,
+        _homeIbadahSeq: 0,
+        _homeIbadahStatus: 'idle',
+
+        async loadHomeIbadahWidget() {
+            const box = $('#homeIbadahWidget');
+            if (!box) return;
+            try {
+                const res = await API.get('api/ibadah.php?action=get&tanggal=' + encodeURIComponent(getTanggalIni()));
+                if (!res || !res.success || !res.data) {
+                    box.innerHTML = '';
+                    return;
+                }
+                this._homeIbadahData = res.data;
+                const e = res.data.entry || {};
+                const defLoc = res.data.default_location || 'masjid';
+                this._homeIbadahForm = {
+                    tanggal: res.data.tanggal,
+                    subuh: Number(e.subuh || 0),
+                    subuh_loc: e.subuh_loc || defLoc,
+                    dzuhur: Number(e.dzuhur || 0),
+                    dzuhur_loc: e.dzuhur_loc || defLoc,
+                    ashar: Number(e.ashar || 0),
+                    ashar_loc: e.ashar_loc || defLoc,
+                    maghrib: Number(e.maghrib || 0),
+                    maghrib_loc: e.maghrib_loc || defLoc,
+                    isya: Number(e.isya || 0),
+                    isya_loc: e.isya_loc || defLoc,
+                    tilawah: Number(e.tilawah || 0),
+                    dzikir: Number(e.dzikir || 0),
+                    tadabbur: Number(e.tadabbur || 0),
+                    catatan: e.catatan || ''
+                };
+                this._homeIbadahStatus = 'idle';
+                this._paintHomeIbadahWidget();
+            } catch (e) {
+                box.innerHTML = '';
+            }
+        },
+
+        _paintHomeIbadahWidget() {
+            const box = $('#homeIbadahWidget');
+            const d = this._homeIbadahData;
+            const f = this._homeIbadahForm;
+            if (!box || !d || !f) return;
+
+            const prayers = [
+                { key: 'subuh', label: 'Subuh', icon: '🌅' },
+                { key: 'dzuhur', label: 'Dzuhur', icon: '☀️' },
+                { key: 'ashar', label: 'Ashar', icon: '🌤️' },
+                { key: 'maghrib', label: 'Maghrib', icon: '🌇' },
+                { key: 'isya', label: 'Isya', icon: '🌙' }
+            ];
+            const defLoc = d.default_location || 'masjid';
+            const sholatDone = prayers.reduce((acc, p) => acc + (f[p.key] ? 1 : 0), 0);
+            const totalDone = sholatDone + (f.tilawah ? 1 : 0) + (f.dzikir ? 1 : 0) + (f.tadabbur ? 1 : 0);
+            const pct = Math.round((totalDone / 8) * 100);
+            const open = !!this._homeIbadahOpen;
+
+            const sholatBg = sholatDone === 5 ? '#ecfdf5' : (sholatDone > 0 ? '#fffbeb' : '#f8fafc');
+            const sholatBd = sholatDone === 5 ? '#10b981' : (sholatDone > 0 ? '#f59e0b' : '#e2e8f0');
+            const sholatFg = sholatDone === 5 ? '#047857' : (sholatDone > 0 ? '#b45309' : '#475569');
+
+            const amalanTile = (key, icon, label, activeBg, activeBd, activeFg) => {
+                const on = !!f[key];
+                return `
+                    <button type="button" onclick="Pages.toggleHomeIbadahAmalan('${key}')" style="border:1.5px solid ${on ? activeBd : '#e2e8f0'}; background:${on ? activeBg : '#f8fafc'}; border-radius:14px; padding:10px 4px; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:4px; position:relative; transition:all 0.15s ease;">
+                        <span style="font-size:1.15rem; line-height:1;">${icon}</span>
+                        <span style="font-size:0.68rem; font-weight:800; color:${on ? activeFg : '#475569'};">${label}</span>
+                        <span style="font-size:0.62rem; font-weight:800; padding:1px 7px; border-radius:99px; background:${on ? activeFg : '#e2e8f0'}; color:${on ? '#fff' : '#64748b'};">${on ? '✓ Sudah' : 'Belum'}</span>
+                    </button>
+                `;
+            };
+
+            const sholatDrawerHtml = open ? `
+                <div style="margin-top:10px; padding-top:10px; border-top:1px dashed #d1fae5;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                        <span style="font-size:0.73rem; font-weight:800; color:#065f46;">Centang Sholat 5 Waktu (${sholatDone}/5)</span>
+                        <button type="button" onclick="Pages.checkAllHomeSholat()" style="border:1px solid #a7f3d0; background:#ecfdf5; color:#047857; border-radius:8px; padding:3px 9px; font-size:0.68rem; font-weight:800; cursor:pointer;">✓ Semua</button>
+                    </div>
+                    <div style="display:flex; flex-direction:column; gap:6px;">
+                        ${prayers.map(p => {
+                            const on = !!f[p.key];
+                            const loc = f[p.key + '_loc'] || defLoc;
+                            return `
+                                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 9px; border-radius:11px; border:1px solid ${on ? '#a7f3d0' : '#e2e8f0'}; background:${on ? '#f0fdf4' : '#f8fafc'};">
+                                    <div onclick="Pages.toggleHomeSholat('${p.key}')" style="display:flex; align-items:center; gap:8px; flex:1; cursor:pointer;">
+                                        <span style="width:20px; height:20px; border-radius:6px; border:2px solid ${on ? '#059669' : '#cbd5e1'}; background:${on ? '#059669' : '#fff'}; color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:0.72rem; font-weight:900; flex-shrink:0;">${on ? '✓' : ''}</span>
+                                        <span style="font-size:0.8rem; font-weight:700; color:#0f172a;">${p.icon} ${p.label}</span>
+                                    </div>
+                                    <div style="display:inline-flex; background:#e2e8f0; border-radius:8px; padding:2px; gap:2px; ${on ? '' : 'opacity:0.55;'}">
+                                        <button type="button" onclick="Pages.setHomeSholatLoc('${p.key}','masjid')" style="border:none; border-radius:6px; padding:3px 7px; font-size:0.66rem; font-weight:800; cursor:pointer; background:${on && loc === 'masjid' ? '#059669' : 'transparent'}; color:${on && loc === 'masjid' ? '#fff' : '#475569'};">🕌 Masjid</button>
+                                        <button type="button" onclick="Pages.setHomeSholatLoc('${p.key}','rumah')" style="border:none; border-radius:6px; padding:3px 7px; font-size:0.66rem; font-weight:800; cursor:pointer; background:${on && loc === 'rumah' ? '#0284c7' : 'transparent'}; color:${on && loc === 'rumah' ? '#fff' : '#475569'};">🏠 Rumah</button>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            ` : '';
+
+            const statusTxt = this._homeIbadahStatus === 'saving'
+                ? '<span style="color:#2563eb;">⏳ Menyimpan...</span>'
+                : (this._homeIbadahStatus === 'saved'
+                    ? '<span style="color:#059669;">✓ Tersimpan</span>'
+                    : (this._homeIbadahStatus === 'error' ? '<span style="color:#dc2626;">⚠️ Gagal</span>' : ''));
+
+            box.innerHTML = `
+                <div style="background:#fff; border:1px solid #d1fae5; border-radius:18px; padding:13px 13px 12px; box-shadow:0 3px 12px rgba(5,150,105,0.08);">
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
+                        <div style="display:flex; align-items:center; gap:7px;">
+                            <span style="font-size:0.84rem; font-weight:800; color:#064e3b;">🕌 Ibadah Hari Ini</span>
+                            <span style="font-size:0.68rem; font-weight:800; padding:2px 8px; border-radius:99px; background:${totalDone >= 8 ? '#059669' : '#ecfdf5'}; color:${totalDone >= 8 ? '#fff' : '#047857'};">${totalDone}/8</span>
+                            <span style="font-size:0.66rem; font-weight:700;">${statusTxt}</span>
+                        </div>
+                        <a href="#/ibadah" style="font-size:0.71rem; font-weight:700; color:#059669; text-decoration:none; white-space:nowrap;">Riwayat &rsaquo;</a>
+                    </div>
+                    <div style="height:5px; background:#ecfdf5; border-radius:99px; overflow:hidden; margin-bottom:10px;">
+                        <div style="height:100%; width:${pct}%; background:linear-gradient(90deg,#10b981,#059669); border-radius:99px; transition:width 0.25s ease;"></div>
+                    </div>
+                    <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:7px;">
+                        <button type="button" onclick="Pages.toggleHomeSholatDrawer()" style="border:1.5px solid ${open ? '#059669' : sholatBd}; background:${sholatBg}; border-radius:14px; padding:10px 4px; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:4px; transition:all 0.15s ease;">
+                            <span style="font-size:1.15rem; line-height:1;">🕌</span>
+                            <span style="font-size:0.68rem; font-weight:800; color:${sholatFg};">Sholat ${open ? '▴' : '▾'}</span>
+                            <span style="font-size:0.64rem; font-weight:900; padding:1px 8px; border-radius:99px; background:${sholatDone === 5 ? '#059669' : (sholatDone > 0 ? '#f59e0b' : '#e2e8f0')}; color:${sholatDone > 0 ? '#fff' : '#64748b'};">${sholatDone}/5</span>
+                        </button>
+                        ${amalanTile('tilawah', '📖', 'Tilawah', '#ecfdf5', '#10b981', '#047857')}
+                        ${amalanTile('dzikir', '📿', 'Dzikir', '#f0f9ff', '#0284c7', '#0369a1')}
+                        ${amalanTile('tadabbur', '🌿', 'Tadabbur', '#f5f3ff', '#7c3aed', '#6d28d9')}
+                    </div>
+                    ${sholatDrawerHtml}
+                </div>
+            `;
+        },
+
+        toggleHomeSholatDrawer() {
+            this._homeIbadahOpen = !this._homeIbadahOpen;
+            this._paintHomeIbadahWidget();
+        },
+
+        toggleHomeSholat(key) {
+            if (!this._homeIbadahForm || !this._homeIbadahData) return;
+            const next = this._homeIbadahForm[key] ? 0 : 1;
+            this._homeIbadahForm[key] = next;
+            if (next === 1 && !this._homeIbadahForm[key + '_loc']) {
+                this._homeIbadahForm[key + '_loc'] = this._homeIbadahData.default_location || 'masjid';
+            }
+            this._homeIbadahStatus = 'saving';
+            this._paintHomeIbadahWidget();
+            this._saveHomeIbadahAuto();
+        },
+
+        setHomeSholatLoc(key, loc) {
+            if (!this._homeIbadahForm) return;
+            this._homeIbadahForm[key] = 1;
+            this._homeIbadahForm[key + '_loc'] = loc === 'rumah' ? 'rumah' : 'masjid';
+            this._homeIbadahStatus = 'saving';
+            this._paintHomeIbadahWidget();
+            this._saveHomeIbadahAuto();
+        },
+
+        checkAllHomeSholat() {
+            if (!this._homeIbadahForm || !this._homeIbadahData) return;
+            const defLoc = this._homeIbadahData.default_location || 'masjid';
+            ['subuh', 'dzuhur', 'ashar', 'maghrib', 'isya'].forEach(k => {
+                if (!this._homeIbadahForm[k]) {
+                    this._homeIbadahForm[k] = 1;
+                    this._homeIbadahForm[k + '_loc'] = defLoc;
+                }
+            });
+            this._homeIbadahStatus = 'saving';
+            this._paintHomeIbadahWidget();
+            this._saveHomeIbadahAuto();
+        },
+
+        toggleHomeIbadahAmalan(key) {
+            if (!this._homeIbadahForm) return;
+            this._homeIbadahForm[key] = this._homeIbadahForm[key] ? 0 : 1;
+            this._homeIbadahStatus = 'saving';
+            this._paintHomeIbadahWidget();
+            this._saveHomeIbadahAuto();
+        },
+
+        async _saveHomeIbadahAuto() {
+            if (!this._homeIbadahForm) return;
+            const seq = ++this._homeIbadahSeq;
+            const payload = Object.assign({}, this._homeIbadahForm);
+            try {
+                const res = await API.post('api/ibadah.php?action=save', payload);
+                if (seq !== this._homeIbadahSeq) return;
+                if (res && res.success && res.data) {
+                    this._homeIbadahData = res.data;
+                    this._homeIbadahStatus = 'saved';
+                    this._paintHomeIbadahWidget();
+                } else {
+                    this._homeIbadahStatus = 'error';
+                    this._paintHomeIbadahWidget();
+                    Toast.show(res?.message || 'Gagal menyimpan checklist ibadah.', 'error');
+                }
+            } catch (e) {
+                if (seq !== this._homeIbadahSeq) return;
+                this._homeIbadahStatus = 'error';
+                this._paintHomeIbadahWidget();
+                Toast.show('Gagal terhubung ke server.', 'error');
+            }
         },
 
         // --- CHECKLIST IBADAH HARIAN PTK ---
