@@ -189,6 +189,7 @@ const App = {
         localStorage.removeItem('siswa_data');
         this.state.token = null;
         this.state.student = null;
+        this.clearViewCache();
         this.showToast('Anda telah keluar.', 'info');
         this.checkAuth();
     },
@@ -215,22 +216,175 @@ const App = {
         });
     },
 
+    // =========================================================================
+    // SMOOTH NAVIGATION (instant cached view + skeleton + silent refresh)
+    // =========================================================================
+    _viewCache: {},
+    _cacheableRoutes: ['dashboard', 'izin', 'kehadiran', 'bk', 'jadwal', 'konsultasi', 'ekskur'],
+    _prefetchRoutes: ['kehadiran', 'izin', 'jadwal', 'ekskur', 'bk'],
+    _prefetchStarted: false,
+
     navigate(route) {
         if (!this.state.student) return;
-        
+
+        const prevRoute = this.state.currentRoute;
         this.state.currentRoute = route;
-        
+
         // Update Bottom Nav Active Indicator
         document.querySelectorAll('.bottom-nav-item').forEach(el => {
-            el.classList.remove('active');
-            if (el.dataset.page === route) el.classList.add('active');
+            el.classList.toggle('active', el.dataset.page === route);
         });
 
         const contentDiv = document.getElementById('appContent');
         if (!contentDiv) return;
 
-        contentDiv.innerHTML = '<div class="loader-spinner"></div>';
+        // Jump to top instantly (no long smooth-scroll animation between pages)
+        if (prevRoute !== route) this.scrollTopInstant();
+
+        const cached = this._cacheableRoutes.includes(route) ? this._viewCache[route] : null;
+        contentDiv.classList.remove('no-enter-anim', 'is-soft-loading');
+        contentDiv.dataset.route = route;
+        contentDiv.dataset.view = '';
+        if (cached) {
+            // Show last known view immediately, then refresh silently in background
+            contentDiv.innerHTML = cached;
+            contentDiv.dataset.fromCache = '1';
+        } else {
+            contentDiv.innerHTML = this.skeletonFor(route);
+            contentDiv.dataset.fromCache = '';
+        }
+
         this.loadView(route);
+    },
+
+    scrollTopInstant() {
+        const root = document.documentElement;
+        const prev = root.style.scrollBehavior;
+        root.style.scrollBehavior = 'auto';
+        window.scrollTo(0, 0);
+        root.style.scrollBehavior = prev;
+    },
+
+    /**
+     * Render a route view without flicker:
+     * - Ignore responses for routes the user already left (store them in cache only)
+     * - When a cached view is visible, swap silently (no re-animation) and skip if unchanged
+     * - On refresh error while cached view is visible, keep cached data and show a soft toast
+     */
+    renderView(route, html) {
+        const isError = typeof html === 'string' && html.indexOf('data-view-error') !== -1;
+        const cacheable = this._cacheableRoutes.includes(route);
+        const contentDiv = document.getElementById('appContent');
+
+        if (!contentDiv || this.state.currentRoute !== route) {
+            if (cacheable && !isError) this._viewCache[route] = html;
+            return;
+        }
+
+        const showingCached = contentDiv.dataset.fromCache === '1' && contentDiv.dataset.route === route;
+
+        if (isError && showingCached) {
+            this.showToast('Gagal memperbarui data, menampilkan data terakhir.', 'warning');
+            return;
+        }
+
+        if (showingCached) {
+            if (this._viewCache[route] === html) return; // identical data, nothing to repaint
+            contentDiv.classList.add('no-enter-anim');
+        } else {
+            contentDiv.classList.remove('no-enter-anim');
+        }
+
+        contentDiv.innerHTML = html;
+        contentDiv.dataset.fromCache = '';
+        if (cacheable && !isError) this._viewCache[route] = html;
+
+        if (route === 'dashboard' && !this._prefetchStarted) {
+            this._prefetchStarted = true;
+            this.prefetchViews();
+        }
+    },
+
+    /**
+     * Warm the view cache for main tabs in the background so they open instantly.
+     */
+    prefetchViews() {
+        const run = () => {
+            const queue = this._prefetchRoutes.filter(r => !this._viewCache[r]);
+            const next = () => {
+                if (!this.state.student || queue.length === 0) return;
+                const r = queue.shift();
+                if (this.state.currentRoute === r || this._viewCache[r]) { next(); return; }
+                try { this.loadView(r); } catch (e) {}
+                setTimeout(next, 450);
+            };
+            next();
+        };
+        if ('requestIdleCallback' in window) {
+            window.requestIdleCallback(run, { timeout: 2500 });
+        } else {
+            setTimeout(run, 1200);
+        }
+    },
+
+    clearViewCache() {
+        this._viewCache = {};
+        this._prefetchStarted = false;
+    },
+
+    skeletonFor(route) {
+        const bar = (w, h, mb = 8, r = 8) => `<div class="sk" style="width:${w};height:${h}px;margin-bottom:${mb}px;border-radius:${r}px;"></div>`;
+        const card = (h = 76) => `<div class="sk sk-card" style="height:${h}px;"></div>`;
+        const header = `<div style="margin-bottom:16px;">${bar('46%', 22, 8, 8)}${bar('30%', 12, 0, 6)}</div>`;
+
+        if (route === 'dashboard') {
+            return `
+                <div class="sk-wrap">
+                    <div class="sk sk-card" style="height:150px;border-radius:22px;"></div>
+                    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px;">
+                        ${card(70)}${card(70)}${card(70)}${card(70)}
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+                        ${card(72)}${card(72)}
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                        ${card(72)}${card(72)}
+                    </div>
+                </div>`;
+        }
+        if (route === 'jadwal') {
+            return `
+                <div class="sk-wrap">
+                    ${header}
+                    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:14px;">
+                        ${bar('100%', 40, 0, 12).repeat(5)}
+                    </div>
+                    ${card(68)}${card(68)}${card(68)}${card(68)}
+                </div>`;
+        }
+        if (route === 'kehadiran') {
+            return `
+                <div class="sk-wrap">
+                    ${header}
+                    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px;">
+                        ${card(64)}${card(64)}${card(64)}${card(64)}
+                    </div>
+                    ${card(84)}${card(84)}${card(84)}
+                </div>`;
+        }
+        if (route === 'ibadah') {
+            return `
+                <div class="sk-wrap">
+                    ${header}
+                    <div class="sk sk-card" style="height:120px;border-radius:20px;"></div>
+                    ${card(58)}${card(58)}${card(58)}${card(58)}${card(58)}
+                </div>`;
+        }
+        return `
+            <div class="sk-wrap">
+                ${header}
+                ${card(84)}${card(84)}${card(84)}${card(84)}
+            </div>`;
     },
 
     loadView(route) {
@@ -248,37 +402,37 @@ const App = {
                         }
                         App.state.calendarData = res.data.calendar_data || {};
                         App.state.eperfReminder = res.data.eperformance_reminder || null;
-                        contentDiv.innerHTML = this.views.dashboard(res.data || {});
+                        this.renderView(route, this.views.dashboard(res.data || {}));
                         App.renderNotifPanel();
                     } else {
-                        contentDiv.innerHTML = this.views.error('Gagal memuat ringkasan dashboard', () => this.loadView('dashboard'));
+                        this.renderView(route, this.views.error('Gagal memuat ringkasan dashboard', () => this.loadView('dashboard')));
                     }
                 });
                 break;
             case 'izin':
                 this.apiGet('api/kehadiran.php?action=list_izin').then(res => {
                     if (res.success) {
-                        contentDiv.innerHTML = this.views.izin(res.data || []);
+                        this.renderView(route, this.views.izin(res.data || []));
                     } else {
-                        contentDiv.innerHTML = this.views.error('Gagal memuat daftar riwayat izin', () => this.loadView('izin'));
+                        this.renderView(route, this.views.error('Gagal memuat daftar riwayat izin', () => this.loadView('izin')));
                     }
                 });
                 break;
             case 'kehadiran':
                 this.apiGet('api/kehadiran.php?action=rekap').then(res => {
                     if (res.success) {
-                        contentDiv.innerHTML = this.views.kehadiran(res.data || { logs: [], kelas: [] });
+                        this.renderView(route, this.views.kehadiran(res.data || { logs: [], kelas: [] }));
                     } else {
-                        contentDiv.innerHTML = this.views.error('Gagal memuat rekap kehadiran harian', () => this.loadView('kehadiran'));
+                        this.renderView(route, this.views.error('Gagal memuat rekap kehadiran harian', () => this.loadView('kehadiran')));
                     }
                 });
                 break;
             case 'bk':
                 this.apiGet('api/bk.php').then(res => {
                     if (res.success) {
-                        contentDiv.innerHTML = this.views.bk(res.data || []);
+                        this.renderView(route, this.views.bk(res.data || []));
                     } else {
-                        contentDiv.innerHTML = this.views.error('Gagal memuat catatan guru BK', () => this.loadView('bk'));
+                        this.renderView(route, this.views.error('Gagal memuat catatan guru BK', () => this.loadView('bk')));
                     }
                 });
                 break;
@@ -292,18 +446,18 @@ const App = {
                         const hasSabtu = Array.isArray(this._jadwalData['Sabtu']) && this._jadwalData['Sabtu'].length > 0;
                         const validDays = hasSabtu ? ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] : ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
                         this._jadwalSelectedDay = validDays.includes(todayName) ? todayName : 'Senin';
-                        contentDiv.innerHTML = this.views.jadwal(this._jadwalData, this._jadwalSelectedDay);
+                        this.renderView(route, this.views.jadwal(this._jadwalData, this._jadwalSelectedDay));
                     } else {
-                        contentDiv.innerHTML = this.views.error('Gagal memuat jadwal pelajaran', () => this.loadView('jadwal'));
+                        this.renderView(route, this.views.error('Gagal memuat jadwal pelajaran', () => this.loadView('jadwal')));
                     }
                 });
                 break;
             case 'konsultasi':
                 this.apiGet('api/konsultasi.php').then(res => {
                     if (res.success) {
-                        contentDiv.innerHTML = this.views.konsultasi(res.data || []);
+                        this.renderView(route, this.views.konsultasi(res.data || []));
                     } else {
-                        contentDiv.innerHTML = this.views.error('Gagal memuat riwayat konsultasi', () => this.loadView('konsultasi'));
+                        this.renderView(route, this.views.error('Gagal memuat riwayat konsultasi', () => this.loadView('konsultasi')));
                     }
                 });
                 break;
@@ -311,9 +465,9 @@ const App = {
                 this.apiGet('api/ekskur.php?action=list').then(res => {
                     if (res.success) {
                         this.state.ekskurData = res.data || { my_ekskur: [], available: [] };
-                        contentDiv.innerHTML = this.views.ekskur(this.state.ekskurData);
+                        this.renderView(route, this.views.ekskur(this.state.ekskurData));
                     } else {
-                        contentDiv.innerHTML = this.views.error(res.message || 'Gagal memuat data Ekskur', () => this.loadView('ekskur'));
+                        this.renderView(route, this.views.error(res.message || 'Gagal memuat data Ekskur', () => this.loadView('ekskur')));
                     }
                 });
                 break;
@@ -339,7 +493,7 @@ const App = {
     views: {
         error(msg, retryFn) {
             return `
-                <div class="page-enter" style="text-align:center; padding:40px 20px; background:#fff; border-radius:18px; border:1px solid #e2e8f0; margin-top:20px;">
+                <div class="page-enter" data-view-error="1" style="text-align:center; padding:40px 20px; background:#fff; border-radius:18px; border:1px solid #e2e8f0; margin-top:20px;">
                     <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="#ef4444" stroke-width="2" style="margin-bottom:12px;">
                         <circle cx="12" cy="12" r="10"/>
                         <line x1="12" y1="8" x2="12" y2="12"/>
@@ -1227,11 +1381,9 @@ const App = {
         const container = document.getElementById('modalContainer');
         if (container) {
             const overlay = container.querySelector('.modal-overlay');
-            const sheet = container.querySelector('.modal-sheet');
             if (overlay) {
-                overlay.style.opacity = '0';
-                if (sheet) sheet.style.transform = 'translateY(100%)';
-                setTimeout(() => { container.innerHTML = ''; }, 250);
+                overlay.classList.add('closing');
+                setTimeout(() => { container.innerHTML = ''; }, 240);
             } else {
                 container.innerHTML = '';
             }
@@ -1781,7 +1933,15 @@ const App = {
         this._jadwalSelectedDay = hari;
         const contentDiv = document.getElementById('appContent');
         if (contentDiv && this._jadwalData) {
+            // Switch day tab in place: no page re-animation, only the lesson list fades in
+            contentDiv.classList.add('no-enter-anim');
             contentDiv.innerHTML = this.views.jadwal(this._jadwalData, hari);
+            const list = document.getElementById('jadwalDayList');
+            if (list) {
+                list.classList.remove('list-swap');
+                void list.offsetWidth;
+                list.classList.add('list-swap');
+            }
         }
     },
 
@@ -2207,6 +2367,18 @@ const App = {
         const defaultToday = `${todayLocal.getFullYear()}-${String(todayLocal.getMonth() + 1).padStart(2, '0')}-${String(todayLocal.getDate()).padStart(2, '0')}`;
         const target = dateStr || (this.state.ibadahData && this.state.ibadahData.tanggal) || defaultToday;
 
+        // If the ibadah page is already on screen (date change), dim it softly instead of blanking it
+        if (contentDiv.dataset.view === 'ibadah') {
+            contentDiv.classList.add('is-soft-loading');
+            this._fetchIbadahDate(target);
+            return;
+        }
+        // Fresh navigation: router already shows the ibadah skeleton
+        if (contentDiv.querySelector('.sk-wrap')) {
+            this._fetchIbadahDate(target);
+            return;
+        }
+
         contentDiv.innerHTML = `
             <div class="page-enter">
                 <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
@@ -2224,7 +2396,13 @@ const App = {
             </div>
         `;
 
+        this._fetchIbadahDate(target);
+    },
+
+    _fetchIbadahDate(target) {
         this.apiGet('api/ibadah.php?action=get&tanggal=' + encodeURIComponent(target)).then(res => {
+            const contentDiv = document.getElementById('appContent');
+            if (!contentDiv || this.state.currentRoute !== 'ibadah') return; // user already left the page
             if (res && res.success && res.data) {
                 this.state.ibadahData = res.data;
                 const e = res.data.entry || {};
@@ -2248,6 +2426,9 @@ const App = {
                     catatan: e.catatan || ''
                 };
                 this.renderIbadahPage();
+            } else if (contentDiv.dataset.view === 'ibadah') {
+                contentDiv.classList.remove('is-soft-loading');
+                this.showToast(res?.message || 'Gagal memuat Checklist Ibadah', 'error');
             } else {
                 contentDiv.innerHTML = this.views.error(res?.message || 'Gagal memuat Checklist Ibadah', () => this.loadIbadahDate(target));
             }
@@ -2302,6 +2483,10 @@ const App = {
         const pct = Math.round((totalDone / 8) * 100);
         const sm = d.summary || {};
         const history = d.history || [];
+
+        // Repaint in place (checkbox / date change) without replaying the page-enter animation
+        const isRepaint = contentDiv.dataset.view === 'ibadah';
+        contentDiv.classList.toggle('no-enter-anim', isRepaint);
 
         contentDiv.innerHTML = `
             <div class="page-enter" style="padding-bottom:24px;">
@@ -2473,6 +2658,9 @@ const App = {
                 </div>
             </div>
         `;
+        contentDiv.dataset.view = 'ibadah';
+        contentDiv.dataset.fromCache = '';
+        contentDiv.classList.remove('is-soft-loading');
     },
 
     shiftIbadahDate(deltaDays) {
@@ -2622,6 +2810,14 @@ const App = {
     },
 
     bindEvents() {
+        // Bottom nav: tapping the active tab scrolls back to top smoothly (like native apps)
+        document.querySelectorAll('.bottom-nav-item').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (btn.dataset.page && btn.dataset.page === this.state.currentRoute) {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+            });
+        });
         const loginForm = document.getElementById('loginForm');
         if (loginForm) {
             loginForm.addEventListener('submit', (e) => {

@@ -535,7 +535,7 @@ input[type="date"] {
     background: none;
     cursor: pointer;
     color: var(--text-muted);
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: color 0.25s ease;
     position: relative;
     border-radius: var(--radius-sm);
     -webkit-tap-highlight-color: transparent;
@@ -545,14 +545,19 @@ input[type="date"] {
 .bottom-nav-item svg {
     width: 22px;
     height: 22px;
-    transition: transform 0.2s ease, color 0.2s ease;
+    transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.2s ease;
+}
+
+.bottom-nav-item:active svg {
+    transform: scale(0.86);
+    transition-duration: 0.12s;
 }
 
 .bottom-nav-item span {
     font-family: var(--font-heading);
     font-size: 11px;
     font-weight: 600;
-    transition: color 0.2s ease;
+    transition: color 0.25s ease;
 }
 
 .bottom-nav-item.active {
@@ -564,16 +569,23 @@ input[type="date"] {
     stroke-width: 2.2;
 }
 
-.bottom-nav-item.active::after {
+.bottom-nav-item::after {
     content: '';
     position: absolute;
     top: -7px;
     left: 50%;
-    transform: translateX(-50%);
     width: 20px;
     height: 3px;
     background: var(--primary);
     border-radius: 0 0 4px 4px;
+    transform: translateX(-50%) scaleX(0);
+    opacity: 0;
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
+}
+
+.bottom-nav-item.active::after {
+    transform: translateX(-50%) scaleX(1);
+    opacity: 1;
 }
 
 /* =============================================
@@ -787,8 +799,132 @@ input[type="date"] {
     to { transform: translateY(0); }
 }
 
+@keyframes slideDownModal {
+    from { transform: translateY(0); }
+    to { transform: translateY(100%); }
+}
+
+@keyframes fadeOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+
+.modal-overlay.closing {
+    animation: fadeOut 0.22s ease forwards;
+    pointer-events: none;
+}
+
+.modal-overlay.closing .modal-sheet {
+    animation: slideDownModal 0.24s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* Smooth notification dropdown panel */
+#notifPanelSiswa {
+    transform-origin: top right;
+    animation: notifPopIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes notifPopIn {
+    from { opacity: 0; transform: translateY(-8px) scale(0.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 .page-enter {
-    animation: fadeIn 0.3s ease-out forwards;
+    animation: pageEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pageEnter {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* =============================================
+   SMOOTH UX LAYER (parity with Portal Guru)
+   ============================================= */
+.app-content {
+    transition: opacity 0.2s ease;
+}
+
+/* Silent background refresh / in-place repaint: don't replay entrance animation */
+.app-content.no-enter-anim .page-enter {
+    animation: none;
+}
+
+/* Soft dim while reloading data on the same page (e.g. change date) */
+.app-content.is-soft-loading {
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+/* Day-tab list swap (Jadwal) */
+.list-swap {
+    animation: listSwap 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes listSwap {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Skeleton loading */
+.sk-wrap {
+    animation: fadeIn 0.18s ease both;
+}
+
+.sk {
+    background: linear-gradient(90deg, var(--bg-dark) 25%, var(--bg-subtle) 50%, var(--bg-dark) 75%);
+    background-size: 200% 100%;
+    animation: skShimmer 1.4s ease-in-out infinite;
+}
+
+.sk-card {
+    width: 100%;
+    border-radius: var(--radius-lg);
+    margin-bottom: 10px;
+}
+
+@keyframes skShimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+}
+
+/* Tactile press feedback */
+.app-content button {
+    -webkit-tap-highlight-color: transparent;
+}
+
+.app-content button:not(:disabled):active {
+    transform: scale(0.97);
+}
+
+button.card,
+.card[onclick] {
+    cursor: pointer;
+    transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.app-content button.card:not(:disabled):active,
+.card[onclick]:active {
+    transform: scale(0.98);
+    box-shadow: var(--shadow-xs);
+}
+
+@media (hover: hover) {
+    button.card:hover,
+    .card[onclick]:hover {
+        box-shadow: var(--shadow-md);
+    }
+}
+
+/* Respect users who prefer reduced motion */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }
 
 /* Flex & spacing helper utilities */
