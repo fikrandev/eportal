@@ -17,6 +17,12 @@ if (!$user) {
     exit;
 }
 
+if (empty($user['has_access'])) {
+    http_response_code(403);
+    echo '<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Akses Ditolak - Presence Events</title></head><body style="display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:Inter,sans-serif;background:#F5F7FA;margin:0;padding:16px;"><div style="text-align:center;padding:38px 32px;background:#fff;border-radius:18px;box-shadow:0 12px 32px rgba(15,23,42,0.08);max-width:440px;width:100%;"><div style="width:56px;height:56px;border-radius:16px;background:#FEE2E2;color:#DC2626;display:inline-flex;align-items:center;justify-content:center;font-size:26px;margin-bottom:14px;">🔒</div><h2 style="color:#0F172A;margin:0 0 10px;font-size:1.3rem;">Akses Ditolak</h2><p style="color:#64748B;margin:0 0 22px;font-size:0.92rem;line-height:1.55;">Akun Anda belum memiliki izin untuk mengakses modul <strong>Presence Events</strong>. Hubungi Superadmin untuk mendapatkan akses melalui menu <strong>Akses Modul</strong>.</p><a href="' . BASE_URL . '#/dashboard" style="display:inline-block;padding:11px 22px;background:linear-gradient(135deg,#4F46E5,#6366F1);color:white;border-radius:12px;text-decoration:none;font-weight:700;font-size:0.9rem;">← Kembali ke E-Portal</a></div></body></html>';
+    exit;
+}
+
 $school_name = get_setting('nama_sekolah', 'E-Portal');
 $school_icon = get_setting('icon_sekolah', '');
 $rbac = $user['rbac'] ?? module_rbac_resolve('presence-events', $user);

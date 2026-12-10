@@ -2835,3 +2835,174 @@ body {
     border-radius: 999px;
     background: #4f46e5;
 }
+
+/* ======================== */
+/* RESPONSIVE EKSKUR & MOBILE POLISH */
+/* ======================== */
+.ekskur-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.ekskur-desktop-table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.ekskur-desktop-table .data-table th {
+    white-space: nowrap;
+}
+
+.ekskur-mobile-cards {
+    display: none;
+    padding: 12px;
+    gap: 12px;
+    flex-direction: column;
+}
+
+.ekskur-m-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.ekskur-m-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+}
+
+.ekskur-m-title {
+    font-weight: 800;
+    font-size: 0.96rem;
+    color: #0f172a;
+    line-height: 1.3;
+}
+
+.ekskur-m-meta {
+    font-size: 0.78rem;
+    color: #64748b;
+    margin-top: 2px;
+}
+
+.ekskur-m-pembina {
+    font-size: 0.82rem;
+    color: #334155;
+    font-weight: 600;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.ekskur-m-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.ekskur-m-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid #f1f5f9;
+}
+
+.ekskur-m-actions .btn {
+    flex: 1;
+    justify-content: center;
+    padding: 7px 10px;
+    font-size: 0.78rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 9px;
+    background: #f8fafc;
+}
+
+@media (max-width: 960px) {
+    .ekskur-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 767px) {
+    .acad-topbar {
+        padding: 12px 14px;
+        gap: 8px;
+    }
+    .acad-topbar-left {
+        min-width: 0;
+        flex: 1;
+        gap: 10px;
+    }
+    .acad-topbar-left > div {
+        min-width: 0;
+        flex: 1;
+    }
+    .acad-page-title {
+        font-size: 1.08rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .acad-breadcrumb {
+        display: block;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 0.72rem;
+        margin-top: 1px;
+    }
+    .acad-topbar-right {
+        flex-shrink: 0;
+        gap: 6px;
+    }
+    .ekskur-desktop-table {
+        display: none;
+    }
+    .ekskur-mobile-cards {
+        display: flex;
+    }
+    .ekskur-search-input {
+        max-width: 100% !important;
+        width: 100% !important;
+    }
+    .ekskur-toolbar-wrap {
+        flex-direction: column;
+        align-items: stretch !important;
+    }
+    .ekskur-toolbar-wrap > div {
+        width: 100%;
+    }
+    .ekskur-toolbar-wrap .btn {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+    .data-table-wrapper {
+        -webkit-overflow-scrolling: touch;
+    }
+    .data-table th {
+        white-space: nowrap;
+        padding: 10px 12px;
+        font-size: 0.78rem;
+    }
+    .data-table td {
+        padding: 10px 12px;
+        font-size: 0.82rem;
+    }
+    .sp-pagination,
+    .table-pagination {
+        flex-wrap: wrap !important;
+        justify-content: center !important;
+        gap: 8px !important;
+        padding: 12px !important;
+    }
+}

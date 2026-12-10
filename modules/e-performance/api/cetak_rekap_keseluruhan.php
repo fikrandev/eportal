@@ -8,7 +8,7 @@ require_once __DIR__ . '/config_perf.php';
 require_once __DIR__ . '/scoring_helper.php';
 
 $auth = perf_auth_check();
-if (!$auth || (!in_array($auth['role'], ['admin', 'superadmin'], true) && !in_array('hasil', $auth['permissions'] ?? [], true))) {
+if (!$auth || !perf_can_view_all_reports($auth)) {
     die("Akses ditolak.");
 }
 

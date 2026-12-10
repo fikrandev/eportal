@@ -30,7 +30,7 @@ $kop_surat = get_setting('kop_surat', '');
 if (!$periode) die("Periode tidak ditemukan.");
 
 // Check Authorization
-$isAdmin = in_array($auth['role'], ['admin', 'superadmin'], true) || in_array('hasil', $auth['permissions'] ?? [], true);
+$isAdmin = perf_can_view_all_reports($auth);
 if (!$isAdmin) {
     if (empty($auth['ptk_id']) || (int)$auth['ptk_id'] !== (int)$ptk_id) {
         die("Akses ditolak. Anda hanya dapat melihat laporan Anda sendiri.");

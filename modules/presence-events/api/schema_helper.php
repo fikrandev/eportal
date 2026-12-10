@@ -221,6 +221,56 @@ function pe_verify_token($token)
 }
 
 /**
+ * Check whether an authenticated E-Portal user is explicitly authorized
+ * to access the Presence Events module (Superadmin, explicit module_rbac_user_roles assignment
+ * with at least 1 viewable menu, or non-guru portal user with module_presence-events / * permission).
+ */
+function pe_user_has_module_access(array $user, array $rbac): bool
+{
+    $roleLower = strtolower((string)($user['role'] ?? ''));
+    if ($roleLower === 'superadmin' || !empty($rbac['is_superadmin'])) {
+        return true;
+    }
+
+    $hasAnyViewMenu = false;
+    foreach (($rbac['menus'] ?? []) as $m) {
+        if (!empty($m['view'])) {
+            $hasAnyViewMenu = true;
+            break;
+        }
+    }
+    if (!$hasAnyViewMenu) {
+        return false;
+    }
+
+    $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
+    if ($uid > 0) {
+        try {
+            $st = db()->prepare("
+                SELECT 1
+                FROM module_rbac_user_roles
+                WHERE module_key = 'presence-events' AND user_id = ?
+                LIMIT 1
+            ");
+            $st->execute([$uid]);
+            if ($st->fetchColumn()) {
+                return true;
+            }
+        } catch (Exception $e) {
+            // Fall through to portal permission check
+        }
+    }
+
+    if ($roleLower !== 'guru') {
+        if (portal_has_permission($user, 'module_presence-events') || portal_has_permission($user, '*')) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
  * Authenticate E-Portal Admin / User via sessions table + Module RBAC
  */
 function pe_resolve_portal_user($token)
@@ -238,7 +288,15 @@ function pe_resolve_portal_user($token)
         $stmt->execute([$token]);
         $user = $stmt->fetch();
         if (!$user) return null;
-        $user['rbac'] = module_rbac_resolve('presence-events', $user);
+
+        $perms = portal_get_user_permissions((int)$user['user_id']);
+        if (strtolower((string)$user['role']) === 'superadmin') {
+            $perms[] = '*';
+        }
+        $user['permissions'] = array_values(array_unique($perms));
+        $rbac = module_rbac_resolve('presence-events', $user);
+        $user['rbac'] = $rbac;
+        $user['has_access'] = pe_user_has_module_access($user, $rbac);
         return $user;
     } catch (Exception $e) {
         return null;
@@ -251,6 +309,9 @@ function pe_auth_admin()
     $user = pe_resolve_portal_user($token);
     if (!$user) {
         json_response(401, false, 'Sesi tidak valid atau telah berakhir. Silakan login kembali.');
+    }
+    if (empty($user['has_access'])) {
+        json_response(403, false, 'Akses ditolak. Anda belum memiliki izin untuk mengakses modul Presence Events.');
     }
     return $user;
 }
@@ -283,11 +344,11 @@ function pe_auth_scanner()
         }
     }
 
-    // 2. Fallback: Portal session token with scanner view/edit access
+    // 2. Fallback: Portal session token with explicit module access & scanner view/edit permission
     $portalUser = pe_resolve_portal_user($token);
-    if ($portalUser) {
+    if ($portalUser && !empty($portalUser['has_access'])) {
         $rbac = $portalUser['rbac'] ?? null;
-        if (!$rbac || module_rbac_can_view($rbac, 'scanner')) {
+        if ($rbac && module_rbac_can_view($rbac, 'scanner')) {
             return [
                 'type' => 'admin',
                 'id' => (int)$portalUser['user_id'],

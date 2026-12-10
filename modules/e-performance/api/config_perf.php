@@ -4,6 +4,7 @@
  * Reuses eportal core config, adds performance-specific auth
  */
 require_once __DIR__ . '/../../../api/config.php';
+require_once __DIR__ . '/../../../api/module_rbac.php';
 
 // Performance module constants
 define('PERF_SESSION_DURATION', 86400); // 24 hours
@@ -97,10 +98,47 @@ function perf_auth_check() {
 
             if ($session['role'] === 'superadmin' || $effectiveRole === 'admin' || in_array('akses_modul', $permissions, true)) {
                 $perfRole = 'admin';
-            } elseif ($session['role'] === 'user' && empty($session['pu_role'])) {
+            }
+
+            // Resolve central Module RBAC for E-Performance so Admin/custom roles assigned in Akses Modul work across all APIs & PDF reports
+            $rbac = null;
+            try {
+                $rbacUser = [
+                    'user_id' => (int)$session['user_id'],
+                    'username' => $session['username'],
+                    'nama_lengkap' => $session['nama_lengkap'],
+                    'role' => $session['role'],
+                    'perf_role' => $perfRole,
+                ];
+                $rbac = module_rbac_resolve('e-performance', $rbacUser);
+                if (is_array($rbac)) {
+                    if (!empty($rbac['is_superadmin']) || !empty($rbac['is_admin'])) {
+                        $perfRole = 'admin';
+                    }
+                    foreach (($rbac['menus'] ?? []) as $mKey => $mPerm) {
+                        if (!empty($mPerm['view'])) {
+                            $permissions[] = $mKey;
+                        }
+                    }
+                    $permissions = array_values(array_unique($permissions));
+                }
+            } catch (Exception $e) {
+                $rbac = null;
+            }
+
+            if ($session['role'] === 'user' && empty($session['pu_role']) && $perfRole !== 'admin') {
+                $hasAnyRbacView = false;
+                if (is_array($rbac)) {
+                    foreach (($rbac['menus'] ?? []) as $mPerm) {
+                        if (!empty($mPerm['view'])) {
+                            $hasAnyRbacView = true;
+                            break;
+                        }
+                    }
+                }
                 if (portal_has_permission($session, 'module_e-performance') || portal_has_permission($session, '*')) {
                     $perfRole = 'admin';
-                } else {
+                } elseif (!$hasAnyRbacView) {
                     json_response(403, false, 'Anda tidak memiliki izin akses modul E-Performance.');
                 }
             }
@@ -116,7 +154,8 @@ function perf_auth_check() {
                 'tupoksi' => $resolvedTupoksi,
                 'eportal_role' => $session['role'],
                 'avatar' => $session['avatar'],
-                'permissions' => $permissions
+                'permissions' => $permissions,
+                'rbac' => $rbac
             ];
         }
     } catch (PDOException $e) {
@@ -145,6 +184,31 @@ function perf_auth_check() {
                 $resolvedRole = perf_map_ptk_to_user_role($resolvedTupoksi ?: 'guru', $session['pp_jabatan'] ?? '');
             }
 
+            $perms = $session['permissions'] ? json_decode($session['permissions'], true) : [];
+            if (!is_array($perms)) $perms = [];
+            $rbac = null;
+            try {
+                $stU = db()->prepare("SELECT id AS user_id, username, nama_lengkap, role FROM users WHERE username = ? AND status = 1 LIMIT 1");
+                $stU->execute([$session['username']]);
+                $uRow = $stU->fetch(PDO::FETCH_ASSOC);
+                if ($uRow) {
+                    $rbac = module_rbac_resolve('e-performance', array_merge($uRow, ['perf_role' => $resolvedRole]));
+                    if (is_array($rbac)) {
+                        if (!empty($rbac['is_superadmin']) || !empty($rbac['is_admin'])) {
+                            $resolvedRole = 'admin';
+                        }
+                        foreach (($rbac['menus'] ?? []) as $mKey => $mPerm) {
+                            if (!empty($mPerm['view'])) {
+                                $perms[] = $mKey;
+                            }
+                        }
+                        $perms = array_values(array_unique($perms));
+                    }
+                }
+            } catch (Exception $e) {
+                $rbac = null;
+            }
+
             return [
                 'type' => 'perf',
                 'user_id' => $session['perf_user_id'],
@@ -154,7 +218,8 @@ function perf_auth_check() {
                 'tupoksi' => $resolvedTupoksi,
                 'ptk_id' => $session['perf_ptk_id'],
                 'avatar' => null,
-                'permissions' => $session['permissions'] ? json_decode($session['permissions'], true) : []
+                'permissions' => $perms,
+                'rbac' => $rbac
             ];
         }
     } catch (PDOException $e) {
@@ -191,7 +256,29 @@ function perf_require_permission($required_perm) {
  * Require admin access
  */
 function perf_require_admin() {
-    return perf_require_role(['admin']);
+    return perf_require_role(['admin', 'superadmin']);
+}
+
+/**
+ * Check whether authenticated user is authorized to view & print all PTK performance reports.
+ */
+function perf_can_view_all_reports(array $auth): bool {
+    if (in_array($auth['role'] ?? '', ['admin', 'superadmin'], true)) {
+        return true;
+    }
+    if (in_array($auth['eportal_role'] ?? '', ['admin', 'superadmin'], true)) {
+        return true;
+    }
+    $rbac = $auth['rbac'] ?? null;
+    if (is_array($rbac)) {
+        if (!empty($rbac['is_superadmin']) || !empty($rbac['is_admin'])) {
+            return true;
+        }
+        if (module_rbac_can_view($rbac, 'hasil')) {
+            return true;
+        }
+    }
+    return in_array('hasil', $auth['permissions'] ?? [], true);
 }
 
 /**

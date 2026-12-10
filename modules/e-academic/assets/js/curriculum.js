@@ -12257,7 +12257,7 @@ title: 'Gagal Mengunci',
                                 <span id="totalHariLiburCount" style="font-size:0.75rem; color:#64748B; background:#F1F5F9; padding:2px 7px; border-radius:10px;">0 hari</span>
                             </div>
                             <div class="table-responsive" style="max-height:220px; overflow-y:auto; border:1px solid #E2E8F0; border-radius:8px;">
-                                <table class="acad-table" id="tableHariLibur" style="margin-bottom:0; font-size:0.82rem;">
+                                <table class="data-table" id="tableHariLibur" style="margin-bottom:0; font-size:0.82rem;">
                                     <thead>
                                         <tr>
                                             <th width="35" class="text-center">No</th>
@@ -12623,7 +12623,7 @@ title: 'Gagal Mengunci',
         this._ekskurState.tab = this._ekskurState.tab || 'master';
         $container.html(`
             <div class="acad-card" style="margin-bottom:16px;">
-                <div class="acad-card-body" style="padding:14px 18px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
+                <div class="acad-card-body ekskur-toolbar-wrap" style="padding:14px 18px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
                     <div style="display:flex; gap:8px; flex-wrap:wrap;">
                         <button type="button" class="btn btn-sm ${this._ekskurState.tab === 'master' ? 'btn-primary' : 'btn-ghost'}" id="ekskurTabMasterBtn" onclick="Curriculum.switchEkskurTab('master')">
                             ⭐ Ekskur / Pengembangan Diri
@@ -12747,12 +12747,14 @@ title: 'Gagal Mengunci',
                     <td style="text-align:center;">
                         <span class="badge ${it.status ? 'badge-success' : 'badge-danger'}">${it.status ? 'Aktif' : 'Nonaktif'}</span>
                     </td>
-                    <td style="text-align:right;white-space:nowrap;">
-                        <button type="button" class="btn btn-xs btn-ghost" title="Lihat Rekap" onclick="Curriculum.openEkskurRekap(${it.id})">📊 Rekap</button>
-                        ${canEdit ? `
-                            <button type="button" class="btn btn-xs btn-ghost" title="Edit" onclick="Curriculum.showEkskurForm(${it.id})">✏️ Edit</button>
-                            <button type="button" class="btn btn-xs btn-ghost" style="color:#ef4444;" title="Hapus" onclick="Curriculum.deleteEkskur(${it.id})">🗑️ Hapus</button>
-                        ` : ''}
+                    <td style="text-align:right;white-space:nowrap;padding-right:18px;">
+                        <div style="display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;">
+                            <button type="button" class="btn btn-xs btn-ghost" title="Lihat Rekap" onclick="Curriculum.openEkskurRekap(${it.id})">📊 Rekap</button>
+                            ${canEdit ? `
+                                <button type="button" class="btn btn-xs btn-ghost" title="Edit" onclick="Curriculum.showEkskurForm(${it.id})">✏️ Edit</button>
+                                <button type="button" class="btn btn-xs btn-ghost" style="color:#ef4444;" title="Hapus" onclick="Curriculum.deleteEkskur(${it.id})">🗑️ Hapus</button>
+                            ` : ''}
+                        </div>
                     </td>
                 </tr>
             `;
@@ -12764,8 +12766,56 @@ title: 'Gagal Mengunci',
             </tr>
         `;
 
+        const mobileCardsHtml = items.length ? items.map((it, idx) => {
+            const totalUsedForBar = Number(it.terpakai_total ?? it.terpakai ?? 0);
+            const pct = it.kuota > 0 ? Math.min(100, Math.round((totalUsedForBar / it.kuota) * 100)) : 0;
+            const barColor = pct >= 100 ? '#ef4444' : (pct >= 80 ? '#f59e0b' : '#10b981');
+            const jadwalMeta = [it.hari, it.jam, it.lokasi].filter(Boolean).join(' • ');
+            return `
+                <div class="ekskur-m-card">
+                    <div class="ekskur-m-top">
+                        <div style="min-width:0;flex:1;">
+                            <div class="ekskur-m-title">${idx + 1}. ${this.escapeHtml(it.nama_ekskur)}</div>
+                            ${jadwalMeta ? `<div class="ekskur-m-meta">${this.escapeHtml(jadwalMeta)}</div>` : ''}
+                        </div>
+                        <span class="badge ${it.status ? 'badge-success' : 'badge-danger'}" style="flex-shrink:0;">${it.status ? 'Aktif' : 'Nonaktif'}</span>
+                    </div>
+                    <div class="ekskur-m-pembina">
+                        <span style="color:#64748b;">👨‍🏫</span>
+                        <span>${this.escapeHtml(it.pembina_nama || '-')}</span>
+                    </div>
+                    <div>
+                        <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:4px;">
+                            <span>${isHomeroomScope ? `<strong>${it.terpakai}</strong> siswa kelas (${totalUsedForBar}/${it.kuota})` : `<strong>${it.terpakai}</strong> / ${it.kuota} terpakai`}</span>
+                            <span style="color:${it.sisa > 0 ? '#059669' : '#dc2626'};font-weight:700;">Sisa ${it.sisa}</span>
+                        </div>
+                        <div style="height:6px;background:#e2e8f0;border-radius:99px;overflow:hidden;">
+                            <div style="height:100%;width:${pct}%;background:${barColor};border-radius:99px;"></div>
+                        </div>
+                    </div>
+                    <div class="ekskur-m-chips">
+                        ${it.pending_count > 0
+                            ? `<span class="badge badge-warning" style="background:#fef3c7;color:#b45309;font-weight:700;">⏳ ${it.pending_count} Menunggu</span>`
+                            : `<span class="badge" style="background:#f1f5f9;color:#64748b;">0 Menunggu</span>`}
+                        <span class="badge badge-info" style="font-weight:700;">📅 ${it.total_kegiatan} Pertemuan</span>
+                    </div>
+                    <div class="ekskur-m-actions">
+                        <button type="button" class="btn btn-xs btn-ghost" onclick="Curriculum.openEkskurRekap(${it.id})">📊 Rekap</button>
+                        ${canEdit ? `
+                            <button type="button" class="btn btn-xs btn-ghost" onclick="Curriculum.showEkskurForm(${it.id})">✏️ Edit</button>
+                            <button type="button" class="btn btn-xs btn-ghost" style="color:#ef4444;" onclick="Curriculum.deleteEkskur(${it.id})">🗑️ Hapus</button>
+                        ` : ''}
+                    </div>
+                </div>
+            `;
+        }).join('') : `
+            <div style="text-align:center;padding:30px 14px;color:#64748b;font-size:0.86rem;">
+                ${q ? 'Tidak ada ekskur yang cocok dengan pencarian.' : (isHomeroomScope ? `Belum ada siswa dari kelas wali <strong>${this.escapeHtml(homeroomLabel || '-')}</strong> yang terdaftar pada ekskur.` : 'Belum ada data Ekskur / Pengembangan Diri. Klik <strong>+ Tambah Ekskur</strong> untuk memulai.')}
+            </div>
+        `;
+
         $('#ekskurBody').html(`
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px;">
+            <div class="ekskur-kpi-grid">
                 <div class="acad-card" style="padding:14px 16px;">
                     <div style="font-size:0.78rem;color:#64748b;font-weight:600;">${isHomeroomScope ? 'Ekskur Diikuti Kelas' : 'Total Ekskur'}</div>
                     <div style="font-size:1.55rem;font-weight:800;color:#0f172a;margin-top:4px;">${items.length}</div>
@@ -12786,28 +12836,31 @@ title: 'Gagal Mengunci',
 
             <div class="acad-card">
                 <div class="acad-card-header" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid #e2e8f0;">
-                    <div>
+                    <div style="min-width:0;flex:1 1 240px;">
                         <h3 style="margin:0;font-size:1rem;font-weight:800;color:#0f172a;">Daftar Ekskur / Pengembangan Diri${isHomeroomScope && homeroomLabel ? ` — Kelas ${this.escapeHtml(homeroomLabel)}` : ''}</h3>
                         <p style="margin:2px 0 0;font-size:0.8rem;color:#64748b;">${isHomeroomScope ? `Menampilkan ekskur yang diikuti siswa kelas wali Anda (${this.escapeHtml(homeroomLabel || '-')}).` : 'Nama ekskur diambil dari Referensi Portal Admin &amp; Pembina dari Data Guru Portal Admin.'}</p>
                     </div>
-                    <input type="text" id="ekskurSearchInput" class="form-input" placeholder="Cari ekskur atau pembina..." value="${this.escapeHtml(this._ekskurState.search)}" style="max-width:260px;">
+                    <input type="text" id="ekskurSearchInput" class="form-input ekskur-search-input" placeholder="Cari ekskur atau pembina..." value="${this.escapeHtml(this._ekskurState.search)}" style="max-width:260px;">
                 </div>
-                <div class="acad-card-body" style="padding:0;overflow-x:auto;">
-                    <table class="acad-table" style="width:100%;border-collapse:collapse;">
-                        <thead>
-                            <tr>
-                                <th style="text-align:center;">No</th>
-                                <th>Nama Ekskur</th>
-                                <th>Guru / Pembina</th>
-                                <th>Kuota / Pagu</th>
-                                <th style="text-align:center;">Approval</th>
-                                <th style="text-align:center;">Kegiatan</th>
-                                <th style="text-align:center;">Status</th>
-                                <th style="text-align:right;">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody>${rowsHtml}</tbody>
-                    </table>
+                <div class="acad-card-body" style="padding:0;">
+                    <div class="ekskur-desktop-table">
+                        <table class="data-table" style="width:100%;border-collapse:collapse;min-width:860px;">
+                            <thead>
+                                <tr>
+                                    <th style="text-align:center;width:54px;">No</th>
+                                    <th style="text-align:left;">Nama Ekskur</th>
+                                    <th style="text-align:left;">Guru / Pembina</th>
+                                    <th style="text-align:left;min-width:190px;">Kuota / Pagu</th>
+                                    <th style="text-align:center;width:120px;">Approval</th>
+                                    <th style="text-align:center;width:125px;">Kegiatan</th>
+                                    <th style="text-align:center;width:95px;">Status</th>
+                                    <th style="text-align:right;width:210px;padding-right:18px;">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>${rowsHtml}</tbody>
+                        </table>
+                    </div>
+                    <div class="ekskur-mobile-cards">${mobileCardsHtml}</div>
                 </div>
             </div>
         `);
@@ -13192,19 +13245,19 @@ title: 'Gagal Mengunci',
                     <div style="font-size:0.8rem;color:#64748b;margin-top:2px;">Pembina: <strong>${this.escapeHtml(ek.pembina_nama || '-')}</strong></div>
                 </div>
                 <div class="acad-card-body" style="padding:0;overflow-x:auto;">
-                    <table class="acad-table" style="width:100%;border-collapse:collapse;">
+                    <table class="data-table" style="width:100%;border-collapse:collapse;min-width:780px;">
                         <thead>
                             <tr>
-                                <th style="text-align:center;">No</th>
-                                <th>NIS</th>
-                                <th>Nama Peserta</th>
+                                <th style="text-align:center;width:50px;">No</th>
+                                <th style="text-align:left;">NIS</th>
+                                <th style="text-align:left;">Nama Peserta</th>
                                 <th style="text-align:center;">Kelas</th>
                                 <th style="text-align:center;">H</th>
                                 <th style="text-align:center;">I</th>
                                 <th style="text-align:center;">S</th>
                                 <th style="text-align:center;">A</th>
                                 <th style="text-align:center;">% Hadir</th>
-                                <th>Catatan Pembina</th>
+                                <th style="text-align:left;">Catatan Pembina</th>
                             </tr>
                         </thead>
                         <tbody>${memberRows}</tbody>
@@ -13217,13 +13270,13 @@ title: 'Gagal Mengunci',
                     <h3 style="margin:0;font-size:0.98rem;font-weight:800;">Catatan Kegiatan / Jurnal Ekskur</h3>
                 </div>
                 <div class="acad-card-body" style="padding:0;overflow-x:auto;">
-                    <table class="acad-table" style="width:100%;border-collapse:collapse;">
+                    <table class="data-table" style="width:100%;border-collapse:collapse;min-width:760px;">
                         <thead>
                             <tr>
-                                <th style="text-align:center;">No</th>
-                                <th>Tanggal</th>
-                                <th>Judul / Materi Kegiatan</th>
-                                <th>Catatan Kegiatan</th>
+                                <th style="text-align:center;width:50px;">No</th>
+                                <th style="text-align:left;">Tanggal</th>
+                                <th style="text-align:left;">Judul / Materi Kegiatan</th>
+                                <th style="text-align:left;">Catatan Kegiatan</th>
                                 <th style="text-align:center;">Foto Dokumentasi</th>
                                 <th style="text-align:center;">Kehadiran</th>
                             </tr>

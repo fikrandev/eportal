@@ -24,7 +24,7 @@ switch ($action) {
 
 function perf_require_rekap_access($db, $periode_id, $ptk_id) {
     $auth = perf_auth_check();
-    $isAdmin = in_array($auth['role'], ['admin', 'superadmin'], true) || in_array('hasil', $auth['permissions'] ?? [], true);
+    $isAdmin = perf_can_view_all_reports($auth);
     if (!$isAdmin) {
         if (empty($auth['ptk_id']) || (int)$auth['ptk_id'] !== (int)$ptk_id) {
             json_response(403, false, 'Akses ditolak. Anda hanya dapat melihat rekap penilaian Anda sendiri.');

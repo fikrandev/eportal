@@ -71,12 +71,12 @@ const PresenceEvents = {
     canView(key) {
         if ((this.cfg.user?.role || '') === 'superadmin') return true;
         if (key === 'access') return window.ModuleRBAC ? ModuleRBAC.canManageAccess() : false;
-        return window.ModuleRBAC ? ModuleRBAC.canView(key) : true;
+        return window.ModuleRBAC ? ModuleRBAC.canView(key) : false;
     },
 
     canEdit(key) {
         if ((this.cfg.user?.role || '') === 'superadmin') return true;
-        return window.ModuleRBAC ? ModuleRBAC.canEdit(key) : true;
+        return window.ModuleRBAC ? ModuleRBAC.canEdit(key) : false;
     },
 
     renderUserFooter() {

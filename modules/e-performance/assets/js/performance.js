@@ -3109,7 +3109,7 @@ const Perf = {
                             <button id="btnReleaseHasil" class="btn btn-outline btn-sm" onclick="Perf.toggleReleaseHasil()" style="display:none; color:#10B981; border-color:#10B981; white-space:nowrap;">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> <span>Release Hasil</span>
                             </button>
-                            <button id="btnCetakRekapKeseluruhan" class="btn btn-primary btn-sm" onclick="window.open(window.PERF_CONFIG.moduleUrl + 'api/cetak_semua.php?periode_id=' + $('#laporanPeriodeSelector').val() + '&token=' + window.PERF_CONFIG.token, '_blank')" style="display:none; background:#10B981; border-color:#10B981; color:white; white-space:nowrap;">
+                            <button id="btnCetakRekapKeseluruhan" class="btn btn-primary btn-sm" onclick="window.open(window.PERF_CONFIG.moduleUrl + 'api/cetak_semua.php?periode_id=' + encodeURIComponent($('#laporanPeriodeSelector').val() || '') + '&token=' + encodeURIComponent((window.PERF_CONFIG && window.PERF_CONFIG.token) || Perf.state.token || ''), '_blank')" style="display:none; background:#10B981; border-color:#10B981; color:white; white-space:nowrap;">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg> Cetak Rekap Keseluruhan
                             </button>
                             <button class="btn btn-outline btn-sm" onclick="Perf.loadLaporanData($('#laporanPeriodeSelector').val())" style="white-space:nowrap;">
@@ -3404,7 +3404,8 @@ const Perf = {
             let url_params = [];
             if (selected.includes('lampiran1')) url_params.push('l1=1');
             if (selected.includes('lampiran2')) url_params.push('l2=1');
-            const url = `${window.PERF_CONFIG.moduleUrl}api/cetak_lampiran.php?ptk_id=${ptk_id}&periode_id=${this.state.selectedPeriodeId}&token=${window.PERF_CONFIG.token}&${url_params.join('&')}`;
+            const tokenParam = encodeURIComponent((window.PERF_CONFIG && window.PERF_CONFIG.token) || this.state.token || '');
+            const url = `${window.PERF_CONFIG.moduleUrl}api/cetak_lampiran.php?ptk_id=${encodeURIComponent(ptk_id)}&periode_id=${encodeURIComponent(this.state.selectedPeriodeId)}&token=${tokenParam}&${url_params.join('&')}`;
             window.open(url, '_blank');
         }
 

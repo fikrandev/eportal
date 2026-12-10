@@ -76,23 +76,52 @@ function listModules() {
 
         if ($user && ($user['role'] ?? '') !== 'superadmin') {
             $userPerms = $user['permissions'] ?? [];
+            $uid = (int) ($user['user_id'] ?? 0);
+            $roleLower = strtolower((string) ($user['role'] ?? ''));
+
+            // Explicit Presence Events access check (strictly restricted to authorized users)
+            $hasPresenceAccess = false;
+            if ($roleLower !== 'guru' && (in_array('module_presence-events', $userPerms, true) || in_array('*', $userPerms, true))) {
+                $hasPresenceAccess = true;
+            } elseif ($uid > 0) {
+                try {
+                    $stmtPe = db()->prepare("
+                        SELECT 1
+                        FROM module_rbac_user_roles ur
+                        JOIN module_rbac_permissions mp ON mp.role_id = ur.role_id
+                        WHERE ur.module_key = 'presence-events'
+                          AND ur.user_id = ?
+                          AND (mp.can_view = 1 OR mp.can_edit = 1)
+                        LIMIT 1
+                    ");
+                    $stmtPe->execute([$uid]);
+                    $hasPresenceAccess = (bool) $stmtPe->fetchColumn();
+                } catch (Exception $e) {}
+            }
+
             if (!in_array('*', $userPerms, true) && !empty($user['portal_role_id'])) {
                 $hasXamAccess = false;
                 try {
                     $stmtXa = db()->prepare("SELECT 1 FROM xam_teacher_access WHERE user_id = ? AND status = 1 LIMIT 1");
-                    $stmtXa->execute([(int) $user['user_id']]);
+                    $stmtXa->execute([$uid]);
                     $hasXamAccess = (bool) $stmtXa->fetchColumn();
                 } catch (Exception $e) {}
 
                 $hasGradAccess = false;
                 try {
                     $stmtGa = db()->prepare("SELECT 1 FROM grad_teacher_access WHERE user_id = ? AND status = 1 LIMIT 1");
-                    $stmtGa->execute([(int) $user['user_id']]);
+                    $stmtGa->execute([$uid]);
                     $hasGradAccess = (bool) $stmtGa->fetchColumn();
                 } catch (Exception $e) {}
 
                 $filtered = [];
                 foreach ($modules as $m) {
+                    if ($m['slug'] === 'presence-events') {
+                        if ($hasPresenceAccess) {
+                            $filtered[] = $m;
+                        }
+                        continue;
+                    }
                     if (
                         in_array('module_' . $m['slug'], $userPerms, true)
                         || ($m['slug'] === 'e-xam-card' && $hasXamAccess)
@@ -102,6 +131,14 @@ function listModules() {
                     }
                 }
                 $modules = $filtered;
+            } else {
+                // Even without a custom portal_role_id (e.g., standard Guru), never expose presence-events unless explicitly granted
+                $modules = array_values(array_filter($modules, function ($m) use ($hasPresenceAccess) {
+                    if (($m['slug'] ?? '') === 'presence-events') {
+                        return $hasPresenceAccess;
+                    }
+                    return true;
+                }));
             }
         }
 

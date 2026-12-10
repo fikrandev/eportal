@@ -178,6 +178,36 @@ if (!$user) {
 $school_name = get_setting('nama_sekolah', 'E-Portal');
 $school_icon = get_setting('icon_sekolah', '');
 $active_academic_year = get_active_academic_year();
+
+// Resolve central Module RBAC & synchronize effective role/permissions into PERF_CONFIG
+$perfRbac = null;
+if ($mode === 'eportal') {
+    $perfRbac = module_rbac_resolve('e-performance', array_merge($user, ['perf_role' => $perfRole]));
+} elseif (!empty($user['username'])) {
+    try {
+        $stLink = db()->prepare("SELECT id AS user_id, username, nama_lengkap, role FROM users WHERE username = ? AND status = 1 LIMIT 1");
+        $stLink->execute([$user['username']]);
+        $uLink = $stLink->fetch(PDO::FETCH_ASSOC);
+        if ($uLink) {
+            $perfRbac = module_rbac_resolve('e-performance', array_merge($uLink, ['perf_role' => $perfRole]));
+        }
+    } catch (Exception $e) {
+        $perfRbac = null;
+    }
+}
+
+if (is_array($perfRbac)) {
+    if (!empty($perfRbac['is_superadmin']) || !empty($perfRbac['is_admin'])) {
+        $perfRole = 'admin';
+    }
+    $mergedPerms = is_array($user['permissions'] ?? null) ? $user['permissions'] : [];
+    foreach (($perfRbac['menus'] ?? []) as $mk => $mp) {
+        if (!empty($mp['view'])) {
+            $mergedPerms[] = $mk;
+        }
+    }
+    $user['permissions'] = array_values(array_unique($mergedPerms));
+}
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -215,7 +245,7 @@ $active_academic_year = get_active_academic_year();
                 'avatar' => $user['avatar'] ?? '',
                 'permissions' => $user['permissions'] ?? [],
             ],
-            'rbac' => ($mode === 'eportal') ? module_rbac_resolve('e-performance', array_merge($user, ['perf_role' => $perfRole])) : null,
+            'rbac' => $perfRbac,
             'school' => [
                 'nama' => $school_name,
                 'icon' => $school_icon,
