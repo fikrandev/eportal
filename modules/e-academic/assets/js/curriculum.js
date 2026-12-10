@@ -13752,7 +13752,7 @@ title: 'Gagal Mengunci',
                 <div class="acad-card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                     <div>
                         <h3 class="acad-card-title" style="margin:0;">🕌 Laporan Ibadah Harian (PTK &amp; Murid)</h3>
-                        <div style="font-size:0.8rem; color:#64748b; margin-top:2px;">Monitoring Sholat 5 Waktu (Masjid / Rumah), Tilawah, Dzikir, dan Tadabbur</div>
+                        <div style="font-size:0.8rem; color:#64748b; margin-top:2px;">Monitoring Sholat 5 Waktu (Masjid / GSG / Rumah), Tilawah (QS/Surah), Dzikir, dan Tadabbur</div>
                     </div>
                     <button type="button" class="btn-acad" onclick="Curriculum.exportIbadahPDF()" style="background:#ef4444; color:#fff; border:none; padding:9px 16px; border-radius:9px; font-weight:700; display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
                         🖨️ Export PDF
@@ -13883,7 +13883,7 @@ title: 'Gagal Mengunci',
                 <div style="background:#fff; border:1px solid #bbf7d0; border-radius:14px; padding:14px 16px;">
                     <div style="font-size:0.72rem; font-weight:700; color:#15803d; text-transform:uppercase;">Sholat 5 Waktu</div>
                     <div style="font-size:1.45rem; font-weight:900; color:#059669; margin-top:2px;">${s.total_sholat || 0}</div>
-                    <div style="font-size:0.72rem; color:#047857;">🕌 Masjid: <strong>${s.total_masjid || 0}</strong> • 🏠 Rumah: <strong>${s.total_rumah || 0}</strong></div>
+                    <div style="font-size:0.72rem; color:#047857;">🕌 Masjid: <strong>${s.total_masjid || 0}</strong> • 🏛️ GSG: <strong>${s.total_gsg || 0}</strong> • 🏠 Rumah: <strong>${s.total_rumah || 0}</strong></div>
                 </div>
                 <div style="background:#fff; border:1px solid #a7f3d0; border-radius:14px; padding:14px 16px;">
                     <div style="font-size:0.72rem; font-weight:700; color:#047857; text-transform:uppercase;">Tilawah Al-Qur'an</div>
@@ -13910,6 +13910,9 @@ title: 'Gagal Mengunci',
 
     _ibadahSholatBadge(checked, loc) {
         if (!checked) return '<span style="color:#cbd5e1; font-weight:700;">—</span>';
+        if (loc === 'gsg') {
+            return '<span style="display:inline-block; padding:2px 7px; border-radius:99px; background:#ede9fe; color:#6d28d9; font-size:0.71rem; font-weight:700; white-space:nowrap;">🏛️ GSG</span>';
+        }
         if (loc === 'rumah') {
             return '<span style="display:inline-block; padding:2px 7px; border-radius:99px; background:#e0f2fe; color:#0369a1; font-size:0.71rem; font-weight:700; white-space:nowrap;">🏠 Rumah</span>';
         }
@@ -13944,7 +13947,9 @@ title: 'Gagal Mengunci',
                     <td style="text-align:center;">${this._ibadahSholatBadge(r.ashar, r.ashar_loc)}</td>
                     <td style="text-align:center;">${this._ibadahSholatBadge(r.maghrib, r.maghrib_loc)}</td>
                     <td style="text-align:center;">${this._ibadahSholatBadge(r.isya, r.isya_loc)}</td>
-                    <td style="text-align:center; font-weight:800; color:${r.tilawah ? '#059669' : '#cbd5e1'};">${r.tilawah ? '✓' : '—'}</td>
+                    <td style="text-align:center;">
+                        ${r.tilawah ? `<div style="font-weight:800; color:#059669;">✓</div>${r.tilawah_surah ? `<div style="font-size:0.68rem; color:#047857; font-weight:600; max-width:130px; margin:2px auto 0; line-height:1.25;">${this.escapeHtml(r.tilawah_surah)}</div>` : ''}` : '<span style="font-weight:800; color:#cbd5e1;">—</span>'}
+                    </td>
                     <td style="text-align:center; font-weight:800; color:${r.dzikir ? '#0284c7' : '#cbd5e1'};">${r.dzikir ? '✓' : '—'}</td>
                     <td style="text-align:center; font-weight:800; color:${r.tadabbur ? '#7c3aed' : '#cbd5e1'};">${r.tadabbur ? '✓' : '—'}</td>
                     <td style="text-align:center;"><span style="padding:3px 8px; border-radius:99px; font-size:0.74rem; font-weight:800; background:${r.total_score >= 8 ? '#dcfce7' : (r.total_score >= 5 ? '#fef3c7' : '#fee2e2')}; color:${r.total_score >= 8 ? '#15803d' : (r.total_score >= 5 ? '#b45309' : '#dc2626')};">${r.total_score}/8</span></td>
@@ -14004,6 +14009,7 @@ title: 'Gagal Mengunci',
                     <td style="text-align:center;">${r.sholat_maghrib}</td>
                     <td style="text-align:center;">${r.sholat_isya}</td>
                     <td style="text-align:center; font-weight:700; color:#15803d;">${r.total_masjid}</td>
+                    <td style="text-align:center; font-weight:700; color:#6d28d9;">${r.total_gsg || 0}</td>
                     <td style="text-align:center; font-weight:700; color:#0369a1;">${r.total_rumah}</td>
                     <td style="text-align:center; font-weight:700; color:#047857;">${r.total_tilawah}</td>
                     <td style="text-align:center; font-weight:700; color:#1d4ed8;">${r.total_dzikir}</td>
@@ -14031,6 +14037,7 @@ title: 'Gagal Mengunci',
                                 <th style="text-align:center;">Maghrib</th>
                                 <th style="text-align:center;">Isya</th>
                                 <th style="text-align:center;">🕌 Masjid</th>
+                                <th style="text-align:center;">🏛️ GSG</th>
                                 <th style="text-align:center;">🏠 Rumah</th>
                                 <th style="text-align:center;">Tilawah</th>
                                 <th style="text-align:center;">Dzikir</th>
@@ -14068,7 +14075,7 @@ title: 'Gagal Mengunci',
                 const bg = c.sc >= 8 ? '#bbf7d0' : (c.sc >= 5 ? '#dcfce7' : '#fef3c7');
                 const fg = c.sc >= 5 ? '#166534' : '#92400e';
                 const flags = `${c.t ? 'T' : ''}${c.d ? 'D' : ''}${c.b ? 'B' : ''}`;
-                const tip = `${dt} | Sholat: ${c.s}/5 (Masjid ${c.m}, Rumah ${c.r}) | Tilawah: ${c.t ? 'Ya' : 'Tidak'} | Dzikir: ${c.d ? 'Ya' : 'Tidak'} | Tadabbur: ${c.b ? 'Ya' : 'Tidak'}`;
+                const tip = `${dt} | Sholat: ${c.s}/5 (Masjid ${c.m}, GSG ${c.g || 0}, Rumah ${c.r}) | Tilawah: ${c.t ? (c.ts ? c.ts : 'Ya') : 'Tidak'} | Dzikir: ${c.d ? 'Ya' : 'Tidak'} | Tadabbur: ${c.b ? 'Ya' : 'Tidak'}`;
                 return `
                     <td title="${this.escapeHtml(tip)}" style="text-align:center; background:${bg}; color:${fg}; padding:4px 2px; line-height:1.15; border-left:1px solid #e2e8f0;">
                         <div style="font-size:0.72rem; font-weight:800;">${c.s}/5</div>
@@ -14085,7 +14092,7 @@ title: 'Gagal Mengunci',
                         <div style="font-size:0.68rem; color:#64748b;">${this.escapeHtml(r.group_label || '-')} • ${this.escapeHtml(r.actor_label)} (${this.escapeHtml(r.jenis_kelamin)})</div>
                     </td>
                     ${cellsHtml}
-                    <td style="text-align:center; font-weight:700; background:#f0fdf4; color:#15803d; white-space:nowrap; font-size:0.74rem;">${r.total_masjid}/${r.total_rumah}</td>
+                    <td style="text-align:center; font-weight:700; background:#f0fdf4; color:#15803d; white-space:nowrap; font-size:0.74rem;">${r.total_masjid}/${r.total_gsg || 0}/${r.total_rumah}</td>
                     <td style="text-align:center; font-weight:800; background:#eff6ff; color:#1d4ed8; font-size:0.76rem;">${r.persentase}%</td>
                 </tr>
             `;
@@ -14098,7 +14105,7 @@ title: 'Gagal Mengunci',
                 <span><span style="display:inline-block; width:12px; height:12px; border-radius:3px; background:#dcfce7; border:1px solid #bbf7d0; vertical-align:middle;"></span> 5–7/8 Baik</span>
                 <span><span style="display:inline-block; width:12px; height:12px; border-radius:3px; background:#fef3c7; border:1px solid #fde68a; vertical-align:middle;"></span> 1–4/8 Sebagian</span>
                 <span><span style="display:inline-block; width:12px; height:12px; border-radius:3px; background:#f8fafc; border:1px solid #e2e8f0; vertical-align:middle;"></span> Belum Isi</span>
-                <span style="margin-left:auto; color:#64748b;">Kode: <strong>5/5</strong> = Sholat, <strong>T</strong> = Tilawah, <strong>D</strong> = Dzikir, <strong>B</strong> = Tadabbur, <strong>M/R</strong> = Masjid/Rumah</span>
+                <span style="margin-left:auto; color:#64748b;">Kode: <strong>5/5</strong> = Sholat, <strong>T</strong> = Tilawah, <strong>D</strong> = Dzikir, <strong>B</strong> = Tadabbur, <strong>M/G/R</strong> = Masjid/GSG/Rumah</span>
             </div>
             <div class="data-table-wrapper" style="overflow-x:auto;">
                 <table class="data-table" style="border-collapse:separate; border-spacing:0;">
@@ -14107,7 +14114,7 @@ title: 'Gagal Mengunci',
                             <th style="width:36px; text-align:center; position:sticky; left:0; background:#f8fafc; z-index:3;">No</th>
                             <th style="min-width:170px; position:sticky; left:36px; background:#f8fafc; z-index:3; box-shadow:2px 0 4px rgba(0,0,0,0.04);">Nama / Kelas</th>
                             ${dateHeaders}
-                            <th style="text-align:center; min-width:56px; background:#dcfce7; color:#15803d;">M/R</th>
+                            <th style="text-align:center; min-width:64px; background:#dcfce7; color:#15803d;">M/G/R</th>
                             <th style="text-align:center; min-width:54px; background:#dbeafe; color:#1e40af;">%</th>
                         </tr>
                     </thead>
@@ -14133,7 +14140,7 @@ title: 'Gagal Mengunci',
         let tableHtml = '';
         if (tab === 'data') {
             const rows = d.data || [];
-            const fmtS = (chk, loc) => !chk ? '-' : (loc === 'rumah' ? '<span class="b-r">Rumah</span>' : '<span class="b-m">Masjid</span>');
+            const fmtS = (chk, loc) => !chk ? '-' : (loc === 'gsg' ? '<span class="b-g">GSG</span>' : (loc === 'rumah' ? '<span class="b-r">Rumah</span>' : '<span class="b-m">Masjid</span>'));
             tableHtml = `
                 <table>
                     <thead>
@@ -14157,7 +14164,7 @@ title: 'Gagal Mengunci',
                                 <td>${fmtS(r.ashar, r.ashar_loc)}</td>
                                 <td>${fmtS(r.maghrib, r.maghrib_loc)}</td>
                                 <td>${fmtS(r.isya, r.isya_loc)}</td>
-                                <td>${r.tilawah ? '✓' : '-'}</td>
+                                <td>${r.tilawah ? ('✓' + (r.tilawah_surah ? '<br><small>' + this.escapeHtml(r.tilawah_surah) + '</small>' : '')) : '-'}</td>
                                 <td>${r.dzikir ? '✓' : '-'}</td>
                                 <td>${r.tadabbur ? '✓' : '-'}</td>
                                 <td><strong>${r.total_score}/8</strong></td>
@@ -14175,7 +14182,7 @@ title: 'Gagal Mengunci',
                         <tr>
                             <th>No</th><th style="text-align:left;">Nama</th><th>Tipe</th><th>Kelas/Jabatan</th><th>JK</th>
                             <th>Hari Isi</th><th>Subuh</th><th>Dzuhur</th><th>Ashar</th><th>Maghrib</th><th>Isya</th>
-                            <th>Masjid</th><th>Rumah</th><th>Tilawah</th><th>Dzikir</th><th>Tadabbur</th><th>Capaian</th>
+                            <th>Masjid</th><th>GSG</th><th>Rumah</th><th>Tilawah</th><th>Dzikir</th><th>Tadabbur</th><th>Capaian</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -14193,13 +14200,14 @@ title: 'Gagal Mengunci',
                                 <td>${r.sholat_maghrib}</td>
                                 <td>${r.sholat_isya}</td>
                                 <td class="b-m">${r.total_masjid}</td>
+                                <td class="b-g">${r.total_gsg || 0}</td>
                                 <td class="b-r">${r.total_rumah}</td>
                                 <td>${r.total_tilawah}</td>
                                 <td>${r.total_dzikir}</td>
                                 <td>${r.total_tadabbur}</td>
                                 <td><strong>${r.persentase}%</strong></td>
                             </tr>
-                        `).join('') : '<tr><td colspan="17" style="padding:18px; color:#64748b;">Tidak ada data rekap.</td></tr>'}
+                        `).join('') : '<tr><td colspan="18" style="padding:18px; color:#64748b;">Tidak ada data rekap.</td></tr>'}
                     </tbody>
                 </table>
             `;
@@ -14207,7 +14215,7 @@ title: 'Gagal Mengunci',
             const dates = d.dates || [];
             const rows = d.matrix || [];
             tableHtml = `
-                <div style="font-size:9px; color:#475569; margin-bottom:6px;">Kode Sel: <strong>5/5</strong> = Jumlah Sholat, <strong>T</strong> = Tilawah, <strong>D</strong> = Dzikir, <strong>B</strong> = Tadabbur, <strong>M/R</strong> = Masjid/Rumah</div>
+                <div style="font-size:9px; color:#475569; margin-bottom:6px;">Kode Sel: <strong>5/5</strong> = Jumlah Sholat, <strong>T</strong> = Tilawah, <strong>D</strong> = Dzikir, <strong>B</strong> = Tadabbur, <strong>M/G/R</strong> = Masjid/GSG/Rumah</div>
                 <table class="matrix-tbl">
                     <thead>
                         <tr>
@@ -14215,7 +14223,7 @@ title: 'Gagal Mengunci',
                             <th style="text-align:left; min-width:120px;">Nama</th>
                             <th>Kls/Jab</th>
                             ${dates.map(dt => `<th>${dt.substring(8, 10)}</th>`).join('')}
-                            <th>M/R</th>
+                            <th>M/G/R</th>
                             <th>%</th>
                         </tr>
                     </thead>
@@ -14232,7 +14240,7 @@ title: 'Gagal Mengunci',
                                     const fl = `${c.t ? 'T' : ''}${c.d ? 'D' : ''}${c.b ? 'B' : ''}`;
                                     return `<td class="${cls}"><div>${c.s}/5</div><div style="font-size:7px;">${fl || '-'}</div></td>`;
                                 }).join('')}
-                                <td>${r.total_masjid}/${r.total_rumah}</td>
+                                <td>${r.total_masjid}/${r.total_gsg || 0}/${r.total_rumah}</td>
                                 <td><strong>${r.persentase}%</strong></td>
                             </tr>
                         `).join('') : `<tr><td colspan="${dates.length + 5}" style="padding:18px; color:#64748b;">Tidak ada data matrix.</td></tr>`}
@@ -14258,6 +14266,7 @@ title: 'Gagal Mengunci',
             th { background: #f1f5f9 !important; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .matrix-tbl th, .matrix-tbl td { padding: 3px 2px; font-size: 8.5px; }
             .b-m { background: #dcfce7 !important; color: #15803d; font-weight: 700; border-radius: 4px; padding: 1px 5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .b-g { background: #ede9fe !important; color: #6d28d9; font-weight: 700; border-radius: 4px; padding: 1px 5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .b-r { background: #e0f2fe !important; color: #0369a1; font-weight: 700; border-radius: 4px; padding: 1px 5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .c-full { background: #bbf7d0 !important; color: #166534; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .c-good { background: #dcfce7 !important; color: #166534; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -14281,7 +14290,7 @@ title: 'Gagal Mengunci',
             </div>
             <div class="kpi">
                 <div class="kpi-item"><div class="lbl">Pengisi Aktif</div><div class="val">${s.pengisi_aktif || 0} / ${s.total_peserta || 0} (${s.total_entri || 0} entri)</div></div>
-                <div class="kpi-item"><div class="lbl">Sholat 5 Waktu</div><div class="val">${s.total_sholat || 0} (Masjid ${s.total_masjid || 0} • Rumah ${s.total_rumah || 0})</div></div>
+                <div class="kpi-item"><div class="lbl">Sholat 5 Waktu</div><div class="val">${s.total_sholat || 0} (Masjid ${s.total_masjid || 0} • GSG ${s.total_gsg || 0} • Rumah ${s.total_rumah || 0})</div></div>
                 <div class="kpi-item"><div class="lbl">Tilawah / Dzikir / Tadabbur</div><div class="val">${s.total_tilawah || 0} / ${s.total_dzikir || 0} / ${s.total_tadabbur || 0}</div></div>
                 <div class="kpi-item"><div class="lbl">Rata-rata Capaian</div><div class="val">${s.rata_capaian_pct || 0}%</div></div>
             </div>

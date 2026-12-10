@@ -8,6 +8,7 @@ require_once __DIR__ . '/config.php';
 
 define('IBADAH_PRAYERS', ['subuh', 'dzuhur', 'ashar', 'maghrib', 'isya']);
 define('IBADAH_AMALAN', ['tilawah', 'dzikir', 'tadabbur']);
+define('IBADAH_LOCATIONS', ['masjid', 'gsg', 'rumah']);
 
 /**
  * Ensure acad_ibadah_logs table (and users.jenis_kelamin column) exists.
@@ -28,16 +29,17 @@ function ibadah_ensure_schema(PDO $pdo): void
             actor_id INT NOT NULL,
             tanggal DATE NOT NULL,
             subuh TINYINT(1) NOT NULL DEFAULT 0,
-            subuh_loc ENUM('masjid', 'rumah') NULL DEFAULT NULL,
+            subuh_loc ENUM('masjid', 'gsg', 'rumah') NULL DEFAULT NULL,
             dzuhur TINYINT(1) NOT NULL DEFAULT 0,
-            dzuhur_loc ENUM('masjid', 'rumah') NULL DEFAULT NULL,
+            dzuhur_loc ENUM('masjid', 'gsg', 'rumah') NULL DEFAULT NULL,
             ashar TINYINT(1) NOT NULL DEFAULT 0,
-            ashar_loc ENUM('masjid', 'rumah') NULL DEFAULT NULL,
+            ashar_loc ENUM('masjid', 'gsg', 'rumah') NULL DEFAULT NULL,
             maghrib TINYINT(1) NOT NULL DEFAULT 0,
-            maghrib_loc ENUM('masjid', 'rumah') NULL DEFAULT NULL,
+            maghrib_loc ENUM('masjid', 'gsg', 'rumah') NULL DEFAULT NULL,
             isya TINYINT(1) NOT NULL DEFAULT 0,
-            isya_loc ENUM('masjid', 'rumah') NULL DEFAULT NULL,
+            isya_loc ENUM('masjid', 'gsg', 'rumah') NULL DEFAULT NULL,
             tilawah TINYINT(1) NOT NULL DEFAULT 0,
+            tilawah_surah VARCHAR(160) NULL DEFAULT NULL,
             dzikir TINYINT(1) NOT NULL DEFAULT 0,
             tadabbur TINYINT(1) NOT NULL DEFAULT 0,
             catatan VARCHAR(255) NULL DEFAULT NULL,
@@ -60,25 +62,34 @@ function ibadah_ensure_schema(PDO $pdo): void
         // Ignore if insufficient privileges or already exists
     }
 
-    // Defensive check for any missing columns on existing acad_ibadah_logs tables
+    // Defensive check for any missing/older columns on existing acad_ibadah_logs tables
     try {
-        $cols = $pdo->query("SHOW COLUMNS FROM acad_ibadah_logs")->fetchAll(PDO::FETCH_COLUMN);
-        $colSet = array_flip($cols ?: []);
+        $colRows = $pdo->query("SHOW COLUMNS FROM acad_ibadah_logs")->fetchAll(PDO::FETCH_ASSOC);
+        $colMap = [];
+        foreach ($colRows ?: [] as $cr) {
+            $colMap[$cr['Field']] = $cr;
+        }
         $alterDefs = [
             'academic_year_id' => "INT NULL DEFAULT NULL",
-            'subuh_loc'        => "ENUM('masjid','rumah') NULL DEFAULT NULL",
-            'dzuhur_loc'       => "ENUM('masjid','rumah') NULL DEFAULT NULL",
-            'ashar_loc'        => "ENUM('masjid','rumah') NULL DEFAULT NULL",
-            'maghrib_loc'      => "ENUM('masjid','rumah') NULL DEFAULT NULL",
-            'isya_loc'         => "ENUM('masjid','rumah') NULL DEFAULT NULL",
+            'subuh_loc'        => "ENUM('masjid','gsg','rumah') NULL DEFAULT NULL",
+            'dzuhur_loc'       => "ENUM('masjid','gsg','rumah') NULL DEFAULT NULL",
+            'ashar_loc'        => "ENUM('masjid','gsg','rumah') NULL DEFAULT NULL",
+            'maghrib_loc'      => "ENUM('masjid','gsg','rumah') NULL DEFAULT NULL",
+            'isya_loc'         => "ENUM('masjid','gsg','rumah') NULL DEFAULT NULL",
             'tilawah'          => "TINYINT(1) NOT NULL DEFAULT 0",
+            'tilawah_surah'    => "VARCHAR(160) NULL DEFAULT NULL",
             'dzikir'           => "TINYINT(1) NOT NULL DEFAULT 0",
             'tadabbur'         => "TINYINT(1) NOT NULL DEFAULT 0",
             'catatan'          => "VARCHAR(255) NULL DEFAULT NULL",
         ];
         foreach ($alterDefs as $cname => $cdef) {
-            if (!isset($colSet[$cname])) {
+            if (!isset($colMap[$cname])) {
                 $pdo->exec("ALTER TABLE acad_ibadah_logs ADD COLUMN `{$cname}` {$cdef}");
+            } elseif (substr($cname, -4) === '_loc') {
+                $curType = strtolower((string)($colMap[$cname]['Type'] ?? ''));
+                if (strpos($curType, "'gsg'") === false) {
+                    $pdo->exec("ALTER TABLE acad_ibadah_logs MODIFY COLUMN `{$cname}` ENUM('masjid','gsg','rumah') NULL DEFAULT NULL");
+                }
             }
         }
     } catch (Exception $e) {
@@ -159,6 +170,7 @@ function ibadah_format_entry(?array $row, string $tanggal, string $gender): arra
     $defaultLoc = ibadah_default_location($gender);
     $sholatCount = 0;
     $masjidCount = 0;
+    $gsgCount = 0;
     $rumahCount = 0;
     $out = [
         'id' => $row ? (int)$row['id'] : null,
@@ -172,7 +184,7 @@ function ibadah_format_entry(?array $row, string $tanggal, string $gender): arra
         $checked = $row ? ((int)$row[$p] === 1) : false;
         $rawLoc = $row ? strtolower(trim((string)($row[$p . '_loc'] ?? ''))) : '';
         $loc = $checked
-            ? (in_array($rawLoc, ['masjid', 'rumah'], true) ? $rawLoc : $defaultLoc)
+            ? (in_array($rawLoc, IBADAH_LOCATIONS, true) ? $rawLoc : $defaultLoc)
             : $defaultLoc;
         $out[$p] = $checked ? 1 : 0;
         $out[$p . '_loc'] = $checked ? $loc : null;
@@ -182,6 +194,8 @@ function ibadah_format_entry(?array $row, string $tanggal, string $gender): arra
             $sholatCount++;
             if ($loc === 'masjid') {
                 $masjidCount++;
+            } elseif ($loc === 'gsg') {
+                $gsgCount++;
             } else {
                 $rumahCount++;
             }
@@ -196,9 +210,11 @@ function ibadah_format_entry(?array $row, string $tanggal, string $gender): arra
     }
 
     $totalScore = $sholatCount + $amalanCount;
+    $out['tilawah_surah'] = $row ? (string)($row['tilawah_surah'] ?? '') : '';
     $out['catatan'] = $row ? (string)($row['catatan'] ?? '') : '';
     $out['sholat_count'] = $sholatCount;
     $out['masjid_count'] = $masjidCount;
+    $out['gsg_count'] = $gsgCount;
     $out['rumah_count'] = $rumahCount;
     $out['amalan_count'] = $amalanCount;
     $out['total_score'] = $totalScore;
@@ -243,6 +259,7 @@ function ibadah_get_actor_dashboard(PDO $pdo, string $actorType, int $actorId, s
         'hari_mengisi' => 0,
         'total_sholat' => 0,
         'total_masjid' => 0,
+        'total_gsg' => 0,
         'total_rumah' => 0,
         'total_tilawah' => 0,
         'total_dzikir' => 0,
@@ -255,6 +272,7 @@ function ibadah_get_actor_dashboard(PDO $pdo, string $actorType, int $actorId, s
         $summary['hari_mengisi']++;
         $summary['total_sholat'] += $f['sholat_count'];
         $summary['total_masjid'] += $f['masjid_count'];
+        $summary['total_gsg'] += $f['gsg_count'];
         $summary['total_rumah'] += $f['rumah_count'];
         $summary['total_tilawah'] += $f['tilawah'];
         $summary['total_dzikir'] += $f['dzikir'];
@@ -306,7 +324,7 @@ function ibadah_save_entry(PDO $pdo, string $actorType, int $actorId, string $ge
         $checked = !empty($input[$p]) ? 1 : 0;
         $rawLoc = strtolower(trim((string)($input[$p . '_loc'] ?? '')));
         if ($checked === 1) {
-            $loc = in_array($rawLoc, ['masjid', 'rumah'], true) ? $rawLoc : $defaultLoc;
+            $loc = in_array($rawLoc, IBADAH_LOCATIONS, true) ? $rawLoc : $defaultLoc;
         } else {
             $loc = null;
         }
@@ -318,6 +336,10 @@ function ibadah_save_entry(PDO $pdo, string $actorType, int $actorId, string $ge
         $vals[$a] = !empty($input[$a]) ? 1 : 0;
     }
 
+    $tilawahSurah = ibadah_safe_substr(trim((string)($input['tilawah_surah'] ?? '')), 160);
+    if ($vals['tilawah'] === 0) {
+        $tilawahSurah = '';
+    }
     $catatan = ibadah_safe_substr(trim((string)($input['catatan'] ?? '')), 255);
     $ayId = ibadah_active_year_id();
 
@@ -325,11 +347,11 @@ function ibadah_save_entry(PDO $pdo, string $actorType, int $actorId, string $ge
         INSERT INTO acad_ibadah_logs (
             academic_year_id, actor_type, actor_id, tanggal,
             subuh, subuh_loc, dzuhur, dzuhur_loc, ashar, ashar_loc, maghrib, maghrib_loc, isya, isya_loc,
-            tilawah, dzikir, tadabbur, catatan
+            tilawah, tilawah_surah, dzikir, tadabbur, catatan
         ) VALUES (
             ?, ?, ?, ?,
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-            ?, ?, ?, ?
+            ?, ?, ?, ?, ?
         )
         ON DUPLICATE KEY UPDATE
             academic_year_id = COALESCE(VALUES(academic_year_id), academic_year_id),
@@ -344,6 +366,7 @@ function ibadah_save_entry(PDO $pdo, string $actorType, int $actorId, string $ge
             isya = VALUES(isya),
             isya_loc = VALUES(isya_loc),
             tilawah = VALUES(tilawah),
+            tilawah_surah = VALUES(tilawah_surah),
             dzikir = VALUES(dzikir),
             tadabbur = VALUES(tadabbur),
             catatan = VALUES(catatan)
@@ -364,6 +387,7 @@ function ibadah_save_entry(PDO $pdo, string $actorType, int $actorId, string $ge
         $vals['isya'],
         $vals['isya_loc'],
         $vals['tilawah'],
+        $tilawahSurah !== '' ? $tilawahSurah : null,
         $vals['dzikir'],
         $vals['tadabbur'],
         $catatan !== '' ? $catatan : null
@@ -566,6 +590,7 @@ function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
             'sholat_maghrib' => 0,
             'sholat_isya' => 0,
             'total_masjid' => 0,
+            'total_gsg' => 0,
             'total_rumah' => 0,
             'total_tilawah' => 0,
             'total_dzikir' => 0,
@@ -582,6 +607,7 @@ function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
         'total_entri' => 0,
         'total_sholat' => 0,
         'total_masjid' => 0,
+        'total_gsg' => 0,
         'total_rumah' => 0,
         'total_tilawah' => 0,
         'total_dzikir' => 0,
@@ -618,11 +644,13 @@ function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
             'isya' => $f['isya'],
             'isya_loc' => $f['isya_loc'],
             'tilawah' => $f['tilawah'],
+            'tilawah_surah' => $f['tilawah_surah'],
             'dzikir' => $f['dzikir'],
             'tadabbur' => $f['tadabbur'],
             'catatan' => $f['catatan'],
             'sholat_count' => $f['sholat_count'],
             'masjid_count' => $f['masjid_count'],
+            'gsg_count' => $f['gsg_count'],
             'rumah_count' => $f['rumah_count'],
             'total_score' => $f['total_score'],
             'progress_pct' => $f['progress_pct'],
@@ -637,6 +665,7 @@ function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
         $r['sholat_maghrib'] += $f['maghrib'];
         $r['sholat_isya'] += $f['isya'];
         $r['total_masjid'] += $f['masjid_count'];
+        $r['total_gsg'] += $f['gsg_count'];
         $r['total_rumah'] += $f['rumah_count'];
         $r['total_tilawah'] += $f['tilawah'];
         $r['total_dzikir'] += $f['dzikir'];
@@ -647,8 +676,10 @@ function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
         $matrixCells[$key][$log['tanggal']] = [
             's' => $f['sholat_count'],
             'm' => $f['masjid_count'],
+            'g' => $f['gsg_count'],
             'r' => $f['rumah_count'],
             't' => $f['tilawah'],
+            'ts' => $f['tilawah_surah'],
             'd' => $f['dzikir'],
             'b' => $f['tadabbur'],
             'sc' => $f['total_score'],
@@ -658,6 +689,7 @@ function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
         $summary['total_entri']++;
         $summary['total_sholat'] += $f['sholat_count'];
         $summary['total_masjid'] += $f['masjid_count'];
+        $summary['total_gsg'] += $f['gsg_count'];
         $summary['total_rumah'] += $f['rumah_count'];
         $summary['total_tilawah'] += $f['tilawah'];
         $summary['total_dzikir'] += $f['dzikir'];
@@ -700,6 +732,7 @@ function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
             'hari_mengisi' => $r['hari_mengisi'],
             'total_sholat' => $r['total_sholat'],
             'total_masjid' => $r['total_masjid'],
+            'total_gsg' => $r['total_gsg'],
             'total_rumah' => $r['total_rumah'],
             'total_tilawah' => $r['total_tilawah'],
             'total_dzikir' => $r['total_dzikir'],

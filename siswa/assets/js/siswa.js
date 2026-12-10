@@ -2242,6 +2242,7 @@ const App = {
                     isya: Number(e.isya || 0),
                     isya_loc: e.isya_loc || defLoc,
                     tilawah: Number(e.tilawah || 0),
+                    tilawah_surah: e.tilawah_surah || '',
                     dzikir: Number(e.dzikir || 0),
                     tadabbur: Number(e.tadabbur || 0),
                     catatan: e.catatan || ''
@@ -2277,13 +2278,22 @@ const App = {
             { key: 'tadabbur', label: 'Tadabbur',           desc: 'Merenungi makna ayat / kajian', icon: '🌿', color: '#7c3aed', bg: '#f5f3ff', bd: '#ddd6fe' }
         ];
 
+        const locMeta = (loc) => {
+            if (loc === 'gsg') return { text: 'Di GSG', icon: '🏛️', color: '#7c3aed' };
+            if (loc === 'rumah') return { text: 'Di Rumah', icon: '🏠', color: '#0284c7' };
+            return { text: 'Di Masjid', icon: '🕌', color: '#059669' };
+        };
+
         let sholatDone = 0;
         let masjidDone = 0;
+        let gsgDone = 0;
         let rumahDone = 0;
         prayers.forEach(p => {
             if (f[p.key]) {
                 sholatDone++;
-                if ((f[p.key + '_loc'] || defLoc) === 'masjid') masjidDone++;
+                const l = f[p.key + '_loc'] || defLoc;
+                if (l === 'masjid') masjidDone++;
+                else if (l === 'gsg') gsgDone++;
                 else rumahDone++;
             }
         });
@@ -2314,16 +2324,16 @@ const App = {
                             <button type="button" onclick="App.shiftIbadahDate(1)" ${f.tanggal >= today ? 'disabled style="opacity:0.4; width:32px; height:32px; border-radius:10px; border:1px solid rgba(255,255,255,0.2); background:rgba(255,255,255,0.08); color:#fff; font-weight:800;"' : 'style="width:32px; height:32px; border-radius:10px; border:1px solid rgba(255,255,255,0.28); background:rgba(255,255,255,0.14); color:#fff; font-weight:800; cursor:pointer;"'}>›</button>
                         </div>
                         <span style="font-size:0.7rem; font-weight:700; padding:4px 10px; border-radius:99px; background:rgba(255,255,255,0.18); border:1px solid rgba(255,255,255,0.25);">
-                            ${isFemale ? '👩 Perempuan • Otomatis Rumah' : '👨 Laki-laki • Otomatis Masjid'}
+                            ${isFemale ? '👩 Default Rumah' : '👨 Default Masjid'}
                         </span>
                     </div>
-                    <div style="display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:6px;">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
                         <div>
                             <div style="font-size:0.74rem; opacity:0.88;">${esc(this._ibadahFormatDate(f.tanggal))}</div>
                             <div style="font-size:1.38rem; font-weight:900; line-height:1.15; margin-top:2px;">${totalDone}/8 Ibadah <span style="font-size:0.85rem; font-weight:700; opacity:0.9;">(${pct}%)</span></div>
                         </div>
-                        <div style="font-size:0.72rem; text-align:right; opacity:0.92;">
-                            🕌 Masjid: <strong>${masjidDone}</strong> • 🏠 Rumah: <strong>${rumahDone}</strong>
+                        <div style="font-size:0.71rem; text-align:right; opacity:0.95;">
+                            🕌 <strong>${masjidDone}</strong> • 🏛️ GSG: <strong>${gsgDone}</strong> • 🏠 <strong>${rumahDone}</strong>
                         </div>
                     </div>
                     <div style="height:8px; border-radius:99px; background:rgba(255,255,255,0.22); overflow:hidden;">
@@ -2336,7 +2346,7 @@ const App = {
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
                         <div>
                             <div style="font-weight:800; font-size:0.95rem; color:#0f172a;">🕌 Sholat Lima Waktu</div>
-                            <div style="font-size:0.72rem; color:#64748b;">Centang sholat &amp; sesuaikan lokasi (Masjid / Rumah)</div>
+                            <div style="font-size:0.72rem; color:#64748b;">Centang sholat &amp; pilih lokasi (Masjid / GSG / Rumah)</div>
                         </div>
                         <button type="button" onclick="App.checkAllIbadahSholat()" style="padding:6px 10px; border-radius:9px; border:1px solid #a7f3d0; background:#ecfdf5; color:#047857; font-size:0.72rem; font-weight:700; cursor:pointer;">✓ Semua</button>
                     </div>
@@ -2344,22 +2354,24 @@ const App = {
                         ${prayers.map(p => {
                             const checked = !!f[p.key];
                             const loc = f[p.key + '_loc'] || defLoc;
+                            const lm = locMeta(loc);
                             return `
-                                <div style="border:1.5px solid ${checked ? '#10b981' : '#e2e8f0'}; background:${checked ? '#f0fdf4' : '#f8fafc'}; border-radius:14px; padding:11px 12px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-                                    <div onclick="App.toggleIbadahSholat('${p.key}')" style="display:flex; align-items:center; gap:10px; cursor:pointer; flex:1; min-width:140px;">
-                                        <div style="width:24px; height:24px; border-radius:8px; border:2px solid ${checked ? '#059669' : '#cbd5e1'}; background:${checked ? '#059669' : '#fff'}; color:#fff; display:flex; align-items:center; justify-content:center; font-size:0.82rem; font-weight:900; flex-shrink:0;">
-                                            ${checked ? '✓' : ''}
-                                        </div>
-                                        <div>
-                                            <div style="font-weight:800; font-size:0.88rem; color:#0f172a;">${p.icon} ${p.label}</div>
-                                            <div style="font-size:0.7rem; color:${checked ? '#047857' : '#94a3b8'}; font-weight:600;">
-                                                ${checked ? (loc === 'masjid' ? 'Dilaksanakan di Masjid' : 'Dilaksanakan di Rumah') : 'Belum dicentang'}
+                                <div style="border:1.5px solid ${checked ? '#10b981' : '#e2e8f0'}; background:${checked ? '#f0fdf4' : '#f8fafc'}; border-radius:14px; padding:11px 12px;">
+                                    <div onclick="App.toggleIbadahSholat('${p.key}')" style="display:flex; align-items:center; justify-content:space-between; gap:10px; cursor:pointer; margin-bottom:8px;">
+                                        <div style="display:flex; align-items:center; gap:10px;">
+                                            <div style="width:24px; height:24px; border-radius:8px; border:2px solid ${checked ? '#059669' : '#cbd5e1'}; background:${checked ? '#059669' : '#fff'}; color:#fff; display:flex; align-items:center; justify-content:center; font-size:0.82rem; font-weight:900; flex-shrink:0;">
+                                                ${checked ? '✓' : ''}
                                             </div>
+                                            <div style="font-weight:800; font-size:0.88rem; color:#0f172a;">${p.icon} ${p.label}</div>
+                                        </div>
+                                        <div style="font-size:0.7rem; color:${checked ? lm.color : '#94a3b8'}; font-weight:700;">
+                                            ${checked ? (lm.icon + ' ' + lm.text) : 'Belum dicentang'}
                                         </div>
                                     </div>
-                                    <div style="display:inline-flex; background:#e2e8f0; border-radius:10px; padding:3px; gap:3px; ${checked ? '' : 'opacity:0.55;'}">
-                                        <button type="button" onclick="App.setIbadahLoc('${p.key}','masjid')" style="border:none; border-radius:8px; padding:5px 10px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'masjid' ? '#059669' : 'transparent'}; color:${checked && loc === 'masjid' ? '#fff' : '#475569'};">🕌 Masjid</button>
-                                        <button type="button" onclick="App.setIbadahLoc('${p.key}','rumah')" style="border:none; border-radius:8px; padding:5px 10px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'rumah' ? '#0284c7' : 'transparent'}; color:${checked && loc === 'rumah' ? '#fff' : '#475569'};">🏠 Rumah</button>
+                                    <div style="display:grid; grid-template-columns:repeat(3,1fr); background:#e2e8f0; border-radius:10px; padding:3px; gap:3px; ${checked ? '' : 'opacity:0.6;'}">
+                                        <button type="button" onclick="App.setIbadahLoc('${p.key}','masjid')" style="border:none; border-radius:8px; padding:6px 4px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'masjid' ? '#059669' : 'transparent'}; color:${checked && loc === 'masjid' ? '#fff' : '#475569'};">🕌 Masjid</button>
+                                        <button type="button" onclick="App.setIbadahLoc('${p.key}','gsg')" style="border:none; border-radius:8px; padding:6px 4px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'gsg' ? '#7c3aed' : 'transparent'}; color:${checked && loc === 'gsg' ? '#fff' : '#475569'};">🏛️ GSG</button>
+                                        <button type="button" onclick="App.setIbadahLoc('${p.key}','rumah')" style="border:none; border-radius:8px; padding:6px 4px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'rumah' ? '#0284c7' : 'transparent'}; color:${checked && loc === 'rumah' ? '#fff' : '#475569'};">🏠 Rumah</button>
                                     </div>
                                 </div>
                             `;
@@ -2370,22 +2382,31 @@ const App = {
                 <!-- Amalan Harian -->
                 <div class="card" style="padding:16px; border-radius:18px; border:1px solid #e2e8f0; margin-bottom:14px;">
                     <div style="font-weight:800; font-size:0.95rem; color:#0f172a; margin-bottom:4px;">✨ Amalan Harian</div>
-                    <div style="font-size:0.72rem; color:#64748b; margin-bottom:12px;">Centang amalan harian yang sudah kamu kerjakan</div>
+                    <div style="font-size:0.72rem; color:#64748b; margin-bottom:12px;">Centang amalan harian &amp; isi QS/Surah untuk Tilawah</div>
                     <div style="display:flex; flex-direction:column; gap:10px;">
                         ${amalans.map(a => {
                             const checked = !!f[a.key];
+                            const isTilawah = a.key === 'tilawah';
                             return `
-                                <div onclick="App.toggleIbadahAmalan('${a.key}')" style="cursor:pointer; border:1.5px solid ${checked ? a.color : '#e2e8f0'}; background:${checked ? a.bg : '#f8fafc'}; border-radius:14px; padding:12px 14px; display:flex; align-items:center; justify-content:space-between; gap:12px;">
-                                    <div style="display:flex; align-items:center; gap:12px;">
-                                        <div style="width:38px; height:38px; border-radius:12px; background:${checked ? '#fff' : '#f1f5f9'}; border:1px solid ${checked ? a.bd : '#e2e8f0'}; display:flex; align-items:center; justify-content:center; font-size:1.15rem; flex-shrink:0;">${a.icon}</div>
-                                        <div>
-                                            <div style="font-weight:800; font-size:0.9rem; color:#0f172a;">${a.label}</div>
-                                            <div style="font-size:0.72rem; color:#64748b;">${a.desc}</div>
+                                <div style="border:1.5px solid ${checked ? a.color : '#e2e8f0'}; background:${checked ? a.bg : '#f8fafc'}; border-radius:14px; padding:12px 14px;">
+                                    <div onclick="App.toggleIbadahAmalan('${a.key}')" style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px;">
+                                        <div style="display:flex; align-items:center; gap:12px;">
+                                            <div style="width:38px; height:38px; border-radius:12px; background:${checked ? '#fff' : '#f1f5f9'}; border:1px solid ${checked ? a.bd : '#e2e8f0'}; display:flex; align-items:center; justify-content:center; font-size:1.15rem; flex-shrink:0;">${a.icon}</div>
+                                            <div>
+                                                <div style="font-weight:800; font-size:0.9rem; color:#0f172a;">${a.label}</div>
+                                                <div style="font-size:0.72rem; color:#64748b;">${isTilawah && f.tilawah_surah ? esc(f.tilawah_surah) : a.desc}</div>
+                                            </div>
+                                        </div>
+                                        <div style="width:26px; height:26px; border-radius:8px; border:2px solid ${checked ? a.color : '#cbd5e1'}; background:${checked ? a.color : '#fff'}; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:0.85rem; flex-shrink:0;">
+                                            ${checked ? '✓' : ''}
                                         </div>
                                     </div>
-                                    <div style="width:26px; height:26px; border-radius:8px; border:2px solid ${checked ? a.color : '#cbd5e1'}; background:${checked ? a.color : '#fff'}; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:0.85rem; flex-shrink:0;">
-                                        ${checked ? '✓' : ''}
-                                    </div>
+                                    ${isTilawah ? `
+                                        <div style="margin-top:10px; padding-top:10px; border-top:1px dashed ${checked ? '#a7f3d0' : '#e2e8f0'};">
+                                            <label style="display:block; font-size:0.72rem; font-weight:700; color:#047857; margin-bottom:5px;">📖 QS / Surah &amp; Ayat</label>
+                                            <input type="text" id="siswaIbadahTilawahSurah" value="${esc(f.tilawah_surah || '')}" oninput="App.onIbadahTilawahSurahInput(this.value)" onblur="App.flushIbadahNoteSave()" placeholder="Contoh: QS. Al-Kahfi ayat 1-20" maxlength="160" style="width:100%; padding:9px 11px; border:1.5px solid ${checked ? '#6ee7b7' : '#cbd5e1'}; background:#fff; border-radius:10px; font-size:0.82rem; outline:none; box-sizing:border-box;">
+                                        </div>
+                                    ` : ''}
                                 </div>
                             `;
                         }).join('')}
@@ -2393,7 +2414,7 @@ const App = {
 
                     <div style="margin-top:14px;">
                         <label style="display:block; font-size:0.76rem; font-weight:700; color:#475569; margin-bottom:6px;">Catatan Singkat (Opsional)</label>
-                        <input type="text" id="siswaIbadahCatatan" value="${esc(f.catatan || '')}" oninput="App.onIbadahCatatanInput(this.value)" onblur="App.flushIbadahNoteSave()" placeholder="Contoh: Tilawah Juz 1 halaman 3" maxlength="255" style="width:100%; padding:10px 12px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:0.84rem; outline:none;">
+                        <input type="text" id="siswaIbadahCatatan" value="${esc(f.catatan || '')}" oninput="App.onIbadahCatatanInput(this.value)" onblur="App.flushIbadahNoteSave()" placeholder="Catatan tambahan ibadah hari ini..." maxlength="255" style="width:100%; padding:10px 12px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:0.84rem; outline:none; box-sizing:border-box;">
                     </div>
 
                     <div id="siswaIbadahSaveStatus" style="margin-top:10px; font-size:0.75rem; font-weight:700; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; border-radius:10px; ${this._ibadahSaveStatus === 'saving' ? 'background:#eff6ff; color:#1d4ed8;' : (this._ibadahSaveStatus === 'error' ? 'background:#fef2f2; color:#dc2626; cursor:pointer;' : 'background:#f0fdf4; color:#15803d;')}" ${this._ibadahSaveStatus === 'error' ? 'onclick="App.saveIbadah(true)"' : ''}>
@@ -2405,29 +2426,29 @@ const App = {
                 <div class="card" style="padding:16px; border-radius:18px; border:1px solid #e2e8f0; margin-bottom:14px;">
                     <div style="font-weight:800; font-size:0.9rem; color:#0f172a; margin-bottom:10px;">📊 Ringkasan Bulan Ini (${esc(sm.bulan || '')})</div>
                     <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; text-align:center;">
-                        <div style="background:#f8fafc; border-radius:12px; padding:10px 6px; border:1px solid #e2e8f0;">
-                            <div style="font-size:1.15rem; font-weight:900; color:#059669;">${sm.hari_mengisi || 0}</div>
-                            <div style="font-size:0.68rem; color:#64748b; font-weight:600;">Hari Mengisi</div>
-                        </div>
                         <div style="background:#f0fdf4; border-radius:12px; padding:10px 6px; border:1px solid #bbf7d0;">
                             <div style="font-size:1.15rem; font-weight:900; color:#15803d;">${sm.total_masjid || 0}</div>
-                            <div style="font-size:0.68rem; color:#166534; font-weight:600;">Sholat Masjid</div>
+                            <div style="font-size:0.68rem; color:#166534; font-weight:600;">🕌 Masjid</div>
+                        </div>
+                        <div style="background:#f5f3ff; border-radius:12px; padding:10px 6px; border:1px solid #ddd6fe;">
+                            <div style="font-size:1.15rem; font-weight:900; color:#6d28d9;">${sm.total_gsg || 0}</div>
+                            <div style="font-size:0.68rem; color:#5b21b6; font-weight:600;">🏛️ GSG</div>
                         </div>
                         <div style="background:#f0f9ff; border-radius:12px; padding:10px 6px; border:1px solid #bae6fd;">
                             <div style="font-size:1.15rem; font-weight:900; color:#0369a1;">${sm.total_rumah || 0}</div>
-                            <div style="font-size:0.68rem; color:#075985; font-weight:600;">Sholat Rumah</div>
+                            <div style="font-size:0.68rem; color:#075985; font-weight:600;">🏠 Rumah</div>
                         </div>
                         <div style="background:#ecfdf5; border-radius:12px; padding:10px 6px; border:1px solid #a7f3d0;">
                             <div style="font-size:1.15rem; font-weight:900; color:#047857;">${sm.total_tilawah || 0}</div>
-                            <div style="font-size:0.68rem; color:#065f46; font-weight:600;">Tilawah</div>
+                            <div style="font-size:0.68rem; color:#065f46; font-weight:600;">📖 Tilawah</div>
                         </div>
                         <div style="background:#eff6ff; border-radius:12px; padding:10px 6px; border:1px solid #bfdbfe;">
                             <div style="font-size:1.15rem; font-weight:900; color:#1d4ed8;">${sm.total_dzikir || 0}</div>
-                            <div style="font-size:0.68rem; color:#1e40af; font-weight:600;">Dzikir</div>
+                            <div style="font-size:0.68rem; color:#1e40af; font-weight:600;">📿 Dzikir</div>
                         </div>
-                        <div style="background:#f5f3ff; border-radius:12px; padding:10px 6px; border:1px solid #ddd6fe;">
-                            <div style="font-size:1.15rem; font-weight:900; color:#6d28d9;">${sm.total_tadabbur || 0}</div>
-                            <div style="font-size:0.68rem; color:#5b21b6; font-weight:600;">Tadabbur</div>
+                        <div style="background:#faf5ff; border-radius:12px; padding:10px 6px; border:1px solid #e9d5ff;">
+                            <div style="font-size:1.15rem; font-weight:900; color:#7e22ce;">${sm.total_tadabbur || 0}</div>
+                            <div style="font-size:0.68rem; color:#6b21a8; font-weight:600;">🌿 Tadabbur</div>
                         </div>
                     </div>
                 </div>
@@ -2442,11 +2463,11 @@ const App = {
                             <div>
                                 <div style="font-weight:700; font-size:0.83rem; color:#0f172a;">${esc(this._ibadahFormatDate(h.tanggal))}</div>
                                 <div style="font-size:0.71rem; color:#64748b; margin-top:2px;">
-                                    Sholat ${h.sholat_count}/5 (🕌${h.masjid_count} 🏠${h.rumah_count})
-                                    ${h.tilawah ? ' • 📖 Tilawah' : ''}${h.dzikir ? ' • 📿 Dzikir' : ''}${h.tadabbur ? ' • 🌿 Tadabbur' : ''}
+                                    Sholat ${h.sholat_count}/5 (🕌${h.masjid_count} 🏛️${h.gsg_count || 0} 🏠${h.rumah_count})
+                                    ${h.tilawah ? (' • 📖 ' + (h.tilawah_surah ? esc(h.tilawah_surah) : 'Tilawah')) : ''}${h.dzikir ? ' • 📿 Dzikir' : ''}${h.tadabbur ? ' • 🌿 Tadabbur' : ''}
                                 </div>
                             </div>
-                            <span style="padding:4px 9px; border-radius:99px; font-size:0.72rem; font-weight:800; background:${h.total_score >= 8 ? '#dcfce7' : (h.total_score >= 5 ? '#fef3c7' : '#fee2e2')}; color:${h.total_score >= 8 ? '#15803d' : (h.total_score >= 5 ? '#b45309' : '#dc2626')};">${h.total_score}/8</span>
+                            <span style="padding:4px 9px; border-radius:99px; font-size:0.72rem; font-weight:800; background:${h.total_score >= 8 ? '#dcfce7' : (h.total_score >= 5 ? '#fef3c7' : '#fee2e2')}; color:${h.total_score >= 8 ? '#15803d' : (h.total_score >= 5 ? '#b45309' : '#dc2626')}; flex-shrink:0;">${h.total_score}/8</span>
                         </div>
                     `).join('')}
                 </div>
@@ -2479,7 +2500,7 @@ const App = {
     setIbadahLoc(key, loc) {
         if (!this.state.ibadahForm) return;
         this.state.ibadahForm[key] = 1;
-        this.state.ibadahForm[key + '_loc'] = loc === 'rumah' ? 'rumah' : 'masjid';
+        this.state.ibadahForm[key + '_loc'] = ['masjid', 'gsg', 'rumah'].includes(loc) ? loc : 'masjid';
         this._ibadahSaveStatus = 'saving';
         this.renderIbadahPage();
         this.saveIbadah(true);
@@ -2501,10 +2522,28 @@ const App = {
 
     toggleIbadahAmalan(key) {
         if (!this.state.ibadahForm) return;
-        this.state.ibadahForm[key] = this.state.ibadahForm[key] ? 0 : 1;
+        const next = this.state.ibadahForm[key] ? 0 : 1;
+        this.state.ibadahForm[key] = next;
+        if (key === 'tilawah' && next === 0) {
+            this.state.ibadahForm.tilawah_surah = '';
+        }
         this._ibadahSaveStatus = 'saving';
         this.renderIbadahPage();
         this.saveIbadah(true);
+    },
+
+    onIbadahTilawahSurahInput(val) {
+        if (!this.state.ibadahForm) return;
+        this.state.ibadahForm.tilawah_surah = val;
+        if (val.trim() !== '') {
+            this.state.ibadahForm.tilawah = 1;
+        }
+        this._updateSiswaIbadahStatusEl('saving');
+        if (this._ibadahNoteTimer) clearTimeout(this._ibadahNoteTimer);
+        this._ibadahNoteTimer = setTimeout(() => {
+            this._ibadahNoteTimer = null;
+            this.saveIbadah(true, true);
+        }, 600);
     },
 
     onIbadahCatatanInput(val) {
@@ -2564,7 +2603,7 @@ const App = {
                 this.state.ibadahData = res.data;
                 this._ibadahSaveStatus = 'saved';
                 const activeEl = document.activeElement;
-                const noteFocused = preserveFocus || (activeEl && activeEl.id === 'siswaIbadahCatatan');
+                const noteFocused = preserveFocus || (activeEl && (activeEl.id === 'siswaIbadahCatatan' || activeEl.id === 'siswaIbadahTilawahSurah'));
                 if (noteFocused) {
                     this._updateSiswaIbadahStatusEl('saved');
                 } else {

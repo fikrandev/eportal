@@ -271,7 +271,10 @@
         },
 
         resolve() {
-            if (typeof Pages !== 'undefined' && Pages.closeHomeSholatSheet) Pages.closeHomeSholatSheet();
+            if (typeof Pages !== 'undefined') {
+                if (Pages.closeHomeSholatSheet) Pages.closeHomeSholatSheet();
+                if (Pages.closeHomeTilawahSheet) Pages.closeHomeTilawahSheet();
+            }
             const hash = decodeURIComponent(window.location.hash).replace('#/', '') || '';
             const [page, ...params] = hash.split('/');
 
@@ -5545,6 +5548,7 @@
                     isya: Number(e.isya || 0),
                     isya_loc: e.isya_loc || defLoc,
                     tilawah: Number(e.tilawah || 0),
+                    tilawah_surah: e.tilawah_surah || '',
                     dzikir: Number(e.dzikir || 0),
                     tadabbur: Number(e.tadabbur || 0),
                     catatan: e.catatan || ''
@@ -5554,6 +5558,12 @@
             } catch (e) {
                 box.innerHTML = '';
             }
+        },
+
+        _ibadahLocMeta(loc) {
+            if (loc === 'gsg') return { key: 'gsg', label: 'GSG', text: 'Di GSG', icon: '🏛️', color: '#7c3aed', bg: '#f5f3ff' };
+            if (loc === 'rumah') return { key: 'rumah', label: 'Rumah', text: 'Di Rumah', icon: '🏠', color: '#0284c7', bg: '#f0f9ff' };
+            return { key: 'masjid', label: 'Masjid', text: 'Di Masjid', icon: '🕌', color: '#059669', bg: '#ecfdf5' };
         },
 
         _paintHomeIbadahWidget() {
@@ -5576,6 +5586,12 @@
             const sholatBg = sholatDone === 5 ? '#ecfdf5' : (sholatDone > 0 ? '#fffbeb' : '#f8fafc');
             const sholatBd = sholatDone === 5 ? '#10b981' : (sholatDone > 0 ? '#f59e0b' : '#e2e8f0');
             const sholatFg = sholatDone === 5 ? '#047857' : (sholatDone > 0 ? '#b45309' : '#475569');
+
+            const tilOn = !!f.tilawah;
+            const tilSurahShort = (f.tilawah_surah || '').trim();
+            const tilBadgeTxt = tilOn
+                ? (tilSurahShort ? (tilSurahShort.length > 9 ? tilSurahShort.slice(0, 9) + '…' : tilSurahShort) : '✓ Sudah')
+                : 'Belum';
 
             const amalanTile = (key, icon, label, activeBg, activeBd, activeFg) => {
                 const on = !!f[key];
@@ -5613,7 +5629,11 @@
                             <span style="font-size:0.68rem; font-weight:800; color:${sholatFg};">Sholat</span>
                             <span style="font-size:0.64rem; font-weight:900; padding:1px 8px; border-radius:99px; background:${sholatDone === 5 ? '#059669' : (sholatDone > 0 ? '#f59e0b' : '#e2e8f0')}; color:${sholatDone > 0 ? '#fff' : '#64748b'};">${sholatDone}/5</span>
                         </button>
-                        ${amalanTile('tilawah', '📖', 'Tilawah', '#ecfdf5', '#10b981', '#047857')}
+                        <button type="button" onclick="Pages.openHomeTilawahSheet()" style="border:1.5px solid ${tilOn ? '#10b981' : '#e2e8f0'}; background:${tilOn ? '#ecfdf5' : '#f8fafc'}; border-radius:14px; padding:10px 4px; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:4px; transition:all 0.15s ease; min-width:0;">
+                            <span style="font-size:1.15rem; line-height:1;">📖</span>
+                            <span style="font-size:0.68rem; font-weight:800; color:${tilOn ? '#047857' : '#475569'};">Tilawah</span>
+                            <span style="font-size:0.6rem; font-weight:800; padding:1px 6px; border-radius:99px; background:${tilOn ? '#047857' : '#e2e8f0'}; color:${tilOn ? '#fff' : '#64748b'}; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(tilBadgeTxt)}</span>
+                        </button>
                         ${amalanTile('dzikir', '📿', 'Dzikir', '#f0f9ff', '#0284c7', '#0369a1')}
                         ${amalanTile('tadabbur', '🌿', 'Tadabbur', '#f5f3ff', '#7c3aed', '#6d28d9')}
                     </div>
@@ -5623,10 +5643,14 @@
             if (this._homeIbadahOpen) {
                 this._paintHomeSholatSheet();
             }
+            if (this._homeTilawahOpen && !(document.activeElement && document.activeElement.id === 'homeTilawahSurahInput')) {
+                this._paintHomeTilawahSheet();
+            }
         },
 
         openHomeSholatSheet() {
             if (!this._homeIbadahData || !this._homeIbadahForm) return;
+            this.closeHomeTilawahSheet();
             this._homeIbadahOpen = true;
             if (!document.getElementById('guruSholatSheetStyle')) {
                 const st = document.createElement('style');
@@ -5642,7 +5666,7 @@
                 ov.addEventListener('click', (ev) => {
                     if (ev.target === ov) Pages.closeHomeSholatSheet();
                 });
-                ov.innerHTML = '<div id="guruHomeSholatCard" style="width:100%;max-width:480px;background:#fff;border-radius:24px 24px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom, 0px));box-shadow:0 -12px 36px rgba(15,23,42,0.22);animation:guruSholatSlide 0.24s cubic-bezier(0.22,1,0.36,1);max-height:85vh;overflow-y:auto;"></div>';
+                ov.innerHTML = '<div id="guruHomeSholatCard" style="width:100%;max-width:480px;background:#fff;border-radius:24px 24px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom, 0px));box-shadow:0 -12px 36px rgba(15,23,42,0.22);animation:guruSholatSlide 0.24s cubic-bezier(0.22,1,0.36,1);max-height:86vh;overflow-y:auto;"></div>';
                 document.body.appendChild(ov);
             }
             document.body.style.overflow = 'hidden';
@@ -5653,7 +5677,7 @@
             this._homeIbadahOpen = false;
             const ov = document.getElementById('guruHomeSholatOverlay');
             if (ov) ov.remove();
-            document.body.style.overflow = '';
+            if (!this._homeTilawahOpen) document.body.style.overflow = '';
         },
 
         _paintHomeSholatSheet() {
@@ -5687,7 +5711,7 @@
                             <span style="font-size:1.02rem;font-weight:900;color:#0f172a;">🕌 Sholat 5 Waktu</span>
                             <span style="font-size:0.74rem;font-weight:900;padding:2px 9px;border-radius:99px;background:${sholatDone === 5 ? '#059669' : (sholatDone > 0 ? '#f59e0b' : '#e2e8f0')};color:${sholatDone > 0 ? '#fff' : '#475569'};">${sholatDone}/5</span>
                         </div>
-                        <div style="font-size:0.72rem;color:#64748b;margin-top:2px;">${isFemale ? '👩 Default Rumah • Bisa diubah kapan saja' : '👨 Default Masjid • Bisa diubah kapan saja'}</div>
+                        <div style="font-size:0.71rem;color:#64748b;margin-top:2px;">${isFemale ? '👩 Default Rumah' : '👨 Default Masjid'} • Pilih Masjid / GSG / Rumah</div>
                     </div>
                     <div style="display:flex;align-items:center;gap:6px;">
                         <button type="button" onclick="Pages.checkAllHomeSholat()" style="border:1px solid #a7f3d0;background:#ecfdf5;color:#047857;border-radius:10px;padding:6px 10px;font-size:0.72rem;font-weight:800;cursor:pointer;">✓ Semua</button>
@@ -5695,22 +5719,24 @@
                     </div>
                 </div>
 
-                <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+                <div style="display:flex;flex-direction:column;gap:9px;margin-bottom:12px;">
                     ${prayers.map(p => {
                         const on = !!f[p.key];
                         const loc = f[p.key + '_loc'] || defLoc;
+                        const lm = this._ibadahLocMeta(loc);
                         return `
-                            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 12px;border-radius:14px;border:1.5px solid ${on ? '#10b981' : '#e2e8f0'};background:${on ? '#f0fdf4' : '#f8fafc'};transition:all 0.15s ease;">
-                                <div onclick="Pages.toggleHomeSholat('${p.key}')" style="display:flex;align-items:center;gap:10px;flex:1;cursor:pointer;">
-                                    <span style="width:24px;height:24px;border-radius:8px;border:2px solid ${on ? '#059669' : '#cbd5e1'};background:${on ? '#059669' : '#fff'};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:0.8rem;font-weight:900;flex-shrink:0;">${on ? '✓' : ''}</span>
-                                    <div>
-                                        <div style="font-size:0.88rem;font-weight:800;color:#0f172a;">${p.icon} ${p.label}</div>
-                                        <div style="font-size:0.69rem;color:${on ? '#047857' : '#94a3b8'};font-weight:600;">${on ? (loc === 'masjid' ? 'Di Masjid' : 'Di Rumah') : 'Belum dicentang'}</div>
+                            <div style="padding:10px 12px;border-radius:15px;border:1.5px solid ${on ? '#10b981' : '#e2e8f0'};background:${on ? '#f0fdf4' : '#f8fafc'};transition:all 0.15s ease;">
+                                <div onclick="Pages.toggleHomeSholat('${p.key}')" style="display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;margin-bottom:8px;">
+                                    <div style="display:flex;align-items:center;gap:10px;">
+                                        <span style="width:24px;height:24px;border-radius:8px;border:2px solid ${on ? '#059669' : '#cbd5e1'};background:${on ? '#059669' : '#fff'};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:0.8rem;font-weight:900;flex-shrink:0;">${on ? '✓' : ''}</span>
+                                        <span style="font-size:0.88rem;font-weight:800;color:#0f172a;">${p.icon} ${p.label}</span>
                                     </div>
+                                    <span style="font-size:0.69rem;font-weight:800;color:${on ? lm.color : '#94a3b8'};">${on ? (lm.icon + ' ' + lm.text) : 'Belum'}</span>
                                 </div>
-                                <div style="display:inline-flex;background:#e2e8f0;border-radius:10px;padding:3px;gap:2px;${on ? '' : 'opacity:0.55;'}">
-                                    <button type="button" onclick="Pages.setHomeSholatLoc('${p.key}','masjid')" style="border:none;border-radius:8px;padding:5px 9px;font-size:0.71rem;font-weight:800;cursor:pointer;background:${on && loc === 'masjid' ? '#059669' : 'transparent'};color:${on && loc === 'masjid' ? '#fff' : '#475569'};">🕌 Masjid</button>
-                                    <button type="button" onclick="Pages.setHomeSholatLoc('${p.key}','rumah')" style="border:none;border-radius:8px;padding:5px 9px;font-size:0.71rem;font-weight:800;cursor:pointer;background:${on && loc === 'rumah' ? '#0284c7' : 'transparent'};color:${on && loc === 'rumah' ? '#fff' : '#475569'};">🏠 Rumah</button>
+                                <div style="display:grid;grid-template-columns:repeat(3,1fr);background:#e2e8f0;border-radius:10px;padding:3px;gap:3px;${on ? '' : 'opacity:0.6;'}">
+                                    <button type="button" onclick="Pages.setHomeSholatLoc('${p.key}','masjid')" style="border:none;border-radius:8px;padding:6px 4px;font-size:0.71rem;font-weight:800;cursor:pointer;background:${on && loc === 'masjid' ? '#059669' : 'transparent'};color:${on && loc === 'masjid' ? '#fff' : '#475569'};">🕌 Masjid</button>
+                                    <button type="button" onclick="Pages.setHomeSholatLoc('${p.key}','gsg')" style="border:none;border-radius:8px;padding:6px 4px;font-size:0.71rem;font-weight:800;cursor:pointer;background:${on && loc === 'gsg' ? '#7c3aed' : 'transparent'};color:${on && loc === 'gsg' ? '#fff' : '#475569'};">🏛️ GSG</button>
+                                    <button type="button" onclick="Pages.setHomeSholatLoc('${p.key}','rumah')" style="border:none;border-radius:8px;padding:6px 4px;font-size:0.71rem;font-weight:800;cursor:pointer;background:${on && loc === 'rumah' ? '#0284c7' : 'transparent'};color:${on && loc === 'rumah' ? '#fff' : '#475569'};">🏠 Rumah</button>
                                 </div>
                             </div>
                         `;
@@ -5720,6 +5746,130 @@
                 <div style="text-align:center;font-size:0.73rem;margin-bottom:10px;">${statusPill}</div>
                 <button type="button" onclick="Pages.closeHomeSholatSheet()" style="width:100%;padding:12px;border:none;border-radius:14px;background:#0f172a;color:#fff;font-weight:800;font-size:0.88rem;cursor:pointer;">Selesai</button>
             `;
+        },
+
+        _homeTilawahOpen: false,
+        _homeTilawahTimer: null,
+
+        openHomeTilawahSheet() {
+            if (!this._homeIbadahData || !this._homeIbadahForm) return;
+            this.closeHomeSholatSheet();
+            this._homeTilawahOpen = true;
+            if (!document.getElementById('guruSholatSheetStyle')) {
+                const st = document.createElement('style');
+                st.id = 'guruSholatSheetStyle';
+                st.textContent = '@keyframes guruSholatFade{from{opacity:0}to{opacity:1}}@keyframes guruSholatSlide{from{transform:translateY(100%)}to{transform:translateY(0)}}';
+                document.head.appendChild(st);
+            }
+            let ov = document.getElementById('guruHomeTilawahOverlay');
+            if (!ov) {
+                ov = document.createElement('div');
+                ov.id = 'guruHomeTilawahOverlay';
+                ov.style.cssText = 'position:fixed;inset:0;z-index:9995;background:rgba(15,23,42,0.5);backdrop-filter:blur(2px);display:flex;align-items:flex-end;justify-content:center;animation:guruSholatFade 0.18s ease;';
+                ov.addEventListener('click', (ev) => {
+                    if (ev.target === ov) Pages.closeHomeTilawahSheet();
+                });
+                ov.innerHTML = '<div id="guruHomeTilawahCard" style="width:100%;max-width:480px;background:#fff;border-radius:24px 24px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom, 0px));box-shadow:0 -12px 36px rgba(15,23,42,0.22);animation:guruSholatSlide 0.24s cubic-bezier(0.22,1,0.36,1);max-height:85vh;overflow-y:auto;"></div>';
+                document.body.appendChild(ov);
+            }
+            document.body.style.overflow = 'hidden';
+            this._paintHomeTilawahSheet();
+        },
+
+        closeHomeTilawahSheet() {
+            if (this._homeTilawahTimer) {
+                clearTimeout(this._homeTilawahTimer);
+                this._homeTilawahTimer = null;
+                this._saveHomeIbadahAuto();
+            }
+            this._homeTilawahOpen = false;
+            const ov = document.getElementById('guruHomeTilawahOverlay');
+            if (ov) ov.remove();
+            if (!this._homeIbadahOpen) document.body.style.overflow = '';
+        },
+
+        _paintHomeTilawahSheet() {
+            const card = document.getElementById('guruHomeTilawahCard');
+            const f = this._homeIbadahForm;
+            if (!card || !f) return;
+            const on = !!f.tilawah;
+            const quickSurahs = ['QS. Al-Baqarah', 'QS. Al-Kahfi', 'QS. Yasin', 'QS. Ar-Rahman', "QS. Al-Waqi'ah", 'QS. Al-Mulk', 'Juz Amma'];
+            const statusPill = this._homeIbadahStatus === 'saving'
+                ? '<span style="color:#2563eb;font-weight:700;">⏳ Menyimpan otomatis...</span>'
+                : (this._homeIbadahStatus === 'error'
+                    ? '<span onclick="Pages._saveHomeIbadahAuto()" style="color:#dc2626;font-weight:700;cursor:pointer;">⚠️ Gagal simpan — ketuk coba lagi</span>'
+                    : '<span style="color:#059669;font-weight:700;">✓ Tersimpan otomatis</span>');
+
+            card.innerHTML = `
+                <div style="width:42px;height:4px;border-radius:99px;background:#cbd5e1;margin:0 auto 12px;"></div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">
+                    <div>
+                        <div style="font-size:1.02rem;font-weight:900;color:#0f172a;">📖 Tilawah Al-Qur'an</div>
+                        <div style="font-size:0.72rem;color:#64748b;margin-top:2px;">Centang &amp; catat QS / Surah yang dibaca hari ini</div>
+                    </div>
+                    <button type="button" onclick="Pages.closeHomeTilawahSheet()" style="border:none;background:#f1f5f9;color:#475569;width:32px;height:32px;border-radius:50%;font-size:0.9rem;font-weight:800;cursor:pointer;">✕</button>
+                </div>
+
+                <div onclick="Pages.toggleHomeTilawahCheck()" style="cursor:pointer;padding:12px 14px;border-radius:15px;border:1.5px solid ${on ? '#10b981' : '#e2e8f0'};background:${on ? '#ecfdf5' : '#f8fafc'};display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        <span style="width:26px;height:26px;border-radius:8px;border:2px solid ${on ? '#059669' : '#cbd5e1'};background:${on ? '#059669' : '#fff'};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:0.84rem;font-weight:900;">${on ? '✓' : ''}</span>
+                        <div>
+                            <div style="font-size:0.88rem;font-weight:800;color:#0f172a;">Sudah Tilawah Hari Ini</div>
+                            <div style="font-size:0.71rem;color:${on ? '#047857' : '#64748b'};">${on ? 'Alhamdulillah, tercatat sudah tilawah' : 'Ketuk untuk menandai sudah tilawah'}</div>
+                        </div>
+                    </div>
+                    <span style="font-size:0.7rem;font-weight:800;padding:3px 9px;border-radius:99px;background:${on ? '#059669' : '#e2e8f0'};color:${on ? '#fff' : '#64748b'};">${on ? 'Sudah' : 'Belum'}</span>
+                </div>
+
+                <div style="margin-bottom:10px;">
+                    <label class="smooth-field-lbl">QS / Surah &amp; Ayat (Opsional)</label>
+                    <input type="text" id="homeTilawahSurahInput" class="smooth-input" value="${escapeHtml(f.tilawah_surah || '')}" oninput="Pages.onHomeTilawahSurahInput(this.value)" placeholder="Contoh: QS. Al-Kahfi ayat 1-20" maxlength="160">
+                </div>
+
+                <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
+                    ${quickSurahs.map(s => `<button type="button" onclick="Pages.pickHomeTilawahSurah('${s.replace(/'/g, "\\'")}')" style="border:1px solid #d1fae5;background:#f0fdf4;color:#047857;border-radius:99px;padding:5px 10px;font-size:0.71rem;font-weight:700;cursor:pointer;">${escapeHtml(s)}</button>`).join('')}
+                </div>
+
+                <div id="homeTilawahStatusTxt" style="text-align:center;font-size:0.73rem;margin-bottom:10px;">${statusPill}</div>
+                <button type="button" onclick="Pages.closeHomeTilawahSheet()" style="width:100%;padding:12px;border:none;border-radius:14px;background:#059669;color:#fff;font-weight:800;font-size:0.88rem;cursor:pointer;">Selesai</button>
+            `;
+        },
+
+        toggleHomeTilawahCheck() {
+            if (!this._homeIbadahForm) return;
+            const next = this._homeIbadahForm.tilawah ? 0 : 1;
+            this._homeIbadahForm.tilawah = next;
+            if (next === 0) this._homeIbadahForm.tilawah_surah = '';
+            this._homeIbadahStatus = 'saving';
+            this._paintHomeIbadahWidget();
+            this._paintHomeTilawahSheet();
+            this._saveHomeIbadahAuto();
+        },
+
+        pickHomeTilawahSurah(surah) {
+            if (!this._homeIbadahForm) return;
+            this._homeIbadahForm.tilawah = 1;
+            this._homeIbadahForm.tilawah_surah = surah + ' ';
+            this._homeIbadahStatus = 'saving';
+            this._paintHomeIbadahWidget();
+            this._paintHomeTilawahSheet();
+            const inp = document.getElementById('homeTilawahSurahInput');
+            if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+            this._saveHomeIbadahAuto();
+        },
+
+        onHomeTilawahSurahInput(val) {
+            if (!this._homeIbadahForm) return;
+            this._homeIbadahForm.tilawah_surah = val;
+            if (val.trim() !== '') this._homeIbadahForm.tilawah = 1;
+            this._homeIbadahStatus = 'saving';
+            const stEl = document.getElementById('homeTilawahStatusTxt');
+            if (stEl) stEl.innerHTML = '<span style="color:#2563eb;font-weight:700;">⏳ Menyimpan otomatis...</span>';
+            if (this._homeTilawahTimer) clearTimeout(this._homeTilawahTimer);
+            this._homeTilawahTimer = setTimeout(() => {
+                this._homeTilawahTimer = null;
+                this._saveHomeIbadahAuto();
+            }, 550);
         },
 
         toggleHomeSholatDrawer() {
@@ -5742,7 +5892,7 @@
         setHomeSholatLoc(key, loc) {
             if (!this._homeIbadahForm) return;
             this._homeIbadahForm[key] = 1;
-            this._homeIbadahForm[key + '_loc'] = loc === 'rumah' ? 'rumah' : 'masjid';
+            this._homeIbadahForm[key + '_loc'] = ['masjid', 'gsg', 'rumah'].includes(loc) ? loc : 'masjid';
             this._homeIbadahStatus = 'saving';
             this._paintHomeIbadahWidget();
             this._saveHomeIbadahAuto();
@@ -5780,9 +5930,13 @@
                 if (res && res.success && res.data) {
                     this._homeIbadahData = res.data;
                     this._homeIbadahStatus = 'saved';
+                    const stEl = document.getElementById('homeTilawahStatusTxt');
+                    if (stEl) stEl.innerHTML = '<span style="color:#059669;font-weight:700;">✓ Tersimpan otomatis</span>';
                     this._paintHomeIbadahWidget();
                 } else {
                     this._homeIbadahStatus = 'error';
+                    const stEl = document.getElementById('homeTilawahStatusTxt');
+                    if (stEl) stEl.innerHTML = '<span onclick="Pages._saveHomeIbadahAuto()" style="color:#dc2626;font-weight:700;cursor:pointer;">⚠️ Gagal simpan — ketuk coba lagi</span>';
                     this._paintHomeIbadahWidget();
                     Toast.show(res?.message || 'Gagal menyimpan checklist ibadah.', 'error');
                 }
@@ -5849,6 +6003,7 @@
                     isya: Number(e.isya || 0),
                     isya_loc: e.isya_loc || defLoc,
                     tilawah: Number(e.tilawah || 0),
+                    tilawah_surah: e.tilawah_surah || '',
                     dzikir: Number(e.dzikir || 0),
                     tadabbur: Number(e.tadabbur || 0),
                     catatan: e.catatan || ''
@@ -5884,11 +6039,14 @@
 
             let sholatDone = 0;
             let masjidDone = 0;
+            let gsgDone = 0;
             let rumahDone = 0;
             prayers.forEach(p => {
                 if (f[p.key]) {
                     sholatDone++;
-                    if ((f[p.key + '_loc'] || defLoc) === 'masjid') masjidDone++;
+                    const l = f[p.key + '_loc'] || defLoc;
+                    if (l === 'masjid') masjidDone++;
+                    else if (l === 'gsg') gsgDone++;
                     else rumahDone++;
                 }
             });
@@ -5908,16 +6066,16 @@
                             <button type="button" onclick="Pages.shiftIbadahDate(1)" ${f.tanggal >= today ? 'disabled style="opacity:0.4; width:32px; height:32px; border-radius:10px; border:1px solid rgba(255,255,255,0.2); background:rgba(255,255,255,0.08); color:#fff; font-weight:800;"' : 'style="width:32px; height:32px; border-radius:10px; border:1px solid rgba(255,255,255,0.28); background:rgba(255,255,255,0.14); color:#fff; font-weight:800; cursor:pointer;"'}>›</button>
                         </div>
                         <span style="font-size:0.7rem; font-weight:700; padding:4px 10px; border-radius:99px; background:rgba(255,255,255,0.18); border:1px solid rgba(255,255,255,0.25);">
-                            ${isFemale ? '👩 Perempuan • Otomatis Rumah' : '👨 Laki-laki • Otomatis Masjid'}
+                            ${isFemale ? '👩 Default Rumah' : '👨 Default Masjid'}
                         </span>
                     </div>
-                    <div style="display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:6px;">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
                         <div>
                             <div style="font-size:0.74rem; opacity:0.88;">Capaian Ibadah • ${escapeHtml(formatTanggal(f.tanggal))}</div>
                             <div style="font-size:1.35rem; font-weight:900; line-height:1.15; margin-top:2px;">${totalDone}/8 Ibadah <span style="font-size:0.85rem; font-weight:700; opacity:0.9;">(${pct}%)</span></div>
                         </div>
-                        <div style="font-size:0.72rem; text-align:right; opacity:0.92;">
-                            <div>🕌 Masjid: <strong>${masjidDone}</strong> • 🏠 Rumah: <strong>${rumahDone}</strong></div>
+                        <div style="font-size:0.71rem; text-align:right; opacity:0.95;">
+                            🕌 <strong>${masjidDone}</strong> • 🏛️ GSG: <strong>${gsgDone}</strong> • 🏠 <strong>${rumahDone}</strong>
                         </div>
                     </div>
                     <div style="height:8px; border-radius:99px; background:rgba(255,255,255,0.22); overflow:hidden;">
@@ -5930,7 +6088,7 @@
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
                         <div>
                             <div style="font-weight:800; font-size:0.95rem; color:#0f172a;">🕌 Sholat Lima Waktu</div>
-                            <div style="font-size:0.72rem; color:#64748b;">Centang sholat &amp; sesuaikan lokasi (Masjid / Rumah)</div>
+                            <div style="font-size:0.72rem; color:#64748b;">Centang sholat &amp; pilih lokasi (Masjid / GSG / Rumah)</div>
                         </div>
                         <button type="button" onclick="Pages.checkAllIbadahSholat()" style="padding:6px 10px; border-radius:9px; border:1px solid #a7f3d0; background:#ecfdf5; color:#047857; font-size:0.72rem; font-weight:700; cursor:pointer;">✓ Semua</button>
                     </div>
@@ -5938,22 +6096,24 @@
                         ${prayers.map(p => {
                             const checked = !!f[p.key];
                             const loc = f[p.key + '_loc'] || defLoc;
+                            const lm = this._ibadahLocMeta(loc);
                             return `
-                                <div style="border:1.5px solid ${checked ? '#10b981' : '#e2e8f0'}; background:${checked ? '#f0fdf4' : '#f8fafc'}; border-radius:14px; padding:11px 12px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; transition:all 0.15s ease;">
-                                    <div onclick="Pages.toggleIbadahSholat('${p.key}')" style="display:flex; align-items:center; gap:10px; cursor:pointer; flex:1; min-width:140px;">
-                                        <div style="width:24px; height:24px; border-radius:8px; border:2px solid ${checked ? '#059669' : '#cbd5e1'}; background:${checked ? '#059669' : '#fff'}; color:#fff; display:flex; align-items:center; justify-content:center; font-size:0.82rem; font-weight:900; flex-shrink:0;">
-                                            ${checked ? '✓' : ''}
-                                        </div>
-                                        <div>
-                                            <div style="font-weight:800; font-size:0.88rem; color:#0f172a;">${p.icon} ${p.label}</div>
-                                            <div style="font-size:0.7rem; color:${checked ? '#047857' : '#94a3b8'}; font-weight:600;">
-                                                ${checked ? (loc === 'masjid' ? 'Dilaksanakan di Masjid' : 'Dilaksanakan di Rumah') : 'Belum dicentang'}
+                                <div style="border:1.5px solid ${checked ? '#10b981' : '#e2e8f0'}; background:${checked ? '#f0fdf4' : '#f8fafc'}; border-radius:14px; padding:11px 12px; transition:all 0.15s ease;">
+                                    <div onclick="Pages.toggleIbadahSholat('${p.key}')" style="display:flex; align-items:center; justify-content:space-between; gap:10px; cursor:pointer; margin-bottom:8px;">
+                                        <div style="display:flex; align-items:center; gap:10px;">
+                                            <div style="width:24px; height:24px; border-radius:8px; border:2px solid ${checked ? '#059669' : '#cbd5e1'}; background:${checked ? '#059669' : '#fff'}; color:#fff; display:flex; align-items:center; justify-content:center; font-size:0.82rem; font-weight:900; flex-shrink:0;">
+                                                ${checked ? '✓' : ''}
                                             </div>
+                                            <div style="font-weight:800; font-size:0.88rem; color:#0f172a;">${p.icon} ${p.label}</div>
+                                        </div>
+                                        <div style="font-size:0.7rem; color:${checked ? lm.color : '#94a3b8'}; font-weight:700;">
+                                            ${checked ? (lm.icon + ' ' + lm.text) : 'Belum dicentang'}
                                         </div>
                                     </div>
-                                    <div style="display:inline-flex; background:#e2e8f0; border-radius:10px; padding:3px; gap:3px; ${checked ? '' : 'opacity:0.55;'}">
-                                        <button type="button" onclick="Pages.setIbadahLoc('${p.key}','masjid')" style="border:none; border-radius:8px; padding:5px 10px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'masjid' ? '#059669' : 'transparent'}; color:${checked && loc === 'masjid' ? '#fff' : '#475569'};">🕌 Masjid</button>
-                                        <button type="button" onclick="Pages.setIbadahLoc('${p.key}','rumah')" style="border:none; border-radius:8px; padding:5px 10px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'rumah' ? '#0284c7' : 'transparent'}; color:${checked && loc === 'rumah' ? '#fff' : '#475569'};">🏠 Rumah</button>
+                                    <div style="display:grid; grid-template-columns:repeat(3,1fr); background:#e2e8f0; border-radius:10px; padding:3px; gap:3px; ${checked ? '' : 'opacity:0.6;'}">
+                                        <button type="button" onclick="Pages.setIbadahLoc('${p.key}','masjid')" style="border:none; border-radius:8px; padding:6px 4px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'masjid' ? '#059669' : 'transparent'}; color:${checked && loc === 'masjid' ? '#fff' : '#475569'};">🕌 Masjid</button>
+                                        <button type="button" onclick="Pages.setIbadahLoc('${p.key}','gsg')" style="border:none; border-radius:8px; padding:6px 4px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'gsg' ? '#7c3aed' : 'transparent'}; color:${checked && loc === 'gsg' ? '#fff' : '#475569'};">🏛️ GSG</button>
+                                        <button type="button" onclick="Pages.setIbadahLoc('${p.key}','rumah')" style="border:none; border-radius:8px; padding:6px 4px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'rumah' ? '#0284c7' : 'transparent'}; color:${checked && loc === 'rumah' ? '#fff' : '#475569'};">🏠 Rumah</button>
                                     </div>
                                 </div>
                             `;
@@ -5964,22 +6124,31 @@
                 <!-- Amalan Harian -->
                 <div style="background:#fff; border:1px solid #e2e8f0; border-radius:18px; padding:16px; margin-bottom:14px; box-shadow:var(--shadow-sm);">
                     <div style="font-weight:800; font-size:0.95rem; color:#0f172a; margin-bottom:4px;">✨ Amalan Harian</div>
-                    <div style="font-size:0.72rem; color:#64748b; margin-bottom:12px;">Centang amalan harian yang telah dilaksanakan</div>
+                    <div style="font-size:0.72rem; color:#64748b; margin-bottom:12px;">Centang amalan harian &amp; isi QS/Surah untuk Tilawah</div>
                     <div style="display:flex; flex-direction:column; gap:10px;">
                         ${amalans.map(a => {
                             const checked = !!f[a.key];
+                            const isTilawah = a.key === 'tilawah';
                             return `
-                                <div onclick="Pages.toggleIbadahAmalan('${a.key}')" style="cursor:pointer; border:1.5px solid ${checked ? a.color : '#e2e8f0'}; background:${checked ? a.bg : '#f8fafc'}; border-radius:14px; padding:12px 14px; display:flex; align-items:center; justify-content:space-between; gap:12px; transition:all 0.15s ease;">
-                                    <div style="display:flex; align-items:center; gap:12px;">
-                                        <div style="width:38px; height:38px; border-radius:12px; background:${checked ? '#fff' : '#f1f5f9'}; border:1px solid ${checked ? a.bd : '#e2e8f0'}; display:flex; align-items:center; justify-content:center; font-size:1.15rem; flex-shrink:0;">${a.icon}</div>
-                                        <div>
-                                            <div style="font-weight:800; font-size:0.9rem; color:#0f172a;">${a.label}</div>
-                                            <div style="font-size:0.72rem; color:#64748b;">${a.desc}</div>
+                                <div style="border:1.5px solid ${checked ? a.color : '#e2e8f0'}; background:${checked ? a.bg : '#f8fafc'}; border-radius:14px; padding:12px 14px; transition:all 0.15s ease;">
+                                    <div onclick="Pages.toggleIbadahAmalan('${a.key}')" style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px;">
+                                        <div style="display:flex; align-items:center; gap:12px;">
+                                            <div style="width:38px; height:38px; border-radius:12px; background:${checked ? '#fff' : '#f1f5f9'}; border:1px solid ${checked ? a.bd : '#e2e8f0'}; display:flex; align-items:center; justify-content:center; font-size:1.15rem; flex-shrink:0;">${a.icon}</div>
+                                            <div>
+                                                <div style="font-weight:800; font-size:0.9rem; color:#0f172a;">${a.label}</div>
+                                                <div style="font-size:0.72rem; color:#64748b;">${isTilawah && f.tilawah_surah ? escapeHtml(f.tilawah_surah) : a.desc}</div>
+                                            </div>
+                                        </div>
+                                        <div style="width:26px; height:26px; border-radius:8px; border:2px solid ${checked ? a.color : '#cbd5e1'}; background:${checked ? a.color : '#fff'}; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:0.85rem; flex-shrink:0;">
+                                            ${checked ? '✓' : ''}
                                         </div>
                                     </div>
-                                    <div style="width:26px; height:26px; border-radius:8px; border:2px solid ${checked ? a.color : '#cbd5e1'}; background:${checked ? a.color : '#fff'}; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:0.85rem; flex-shrink:0;">
-                                        ${checked ? '✓' : ''}
-                                    </div>
+                                    ${isTilawah ? `
+                                        <div style="margin-top:10px; padding-top:10px; border-top:1px dashed ${checked ? '#a7f3d0' : '#e2e8f0'};">
+                                            <label style="display:block; font-size:0.72rem; font-weight:700; color:#047857; margin-bottom:5px;">📖 QS / Surah &amp; Ayat</label>
+                                            <input type="text" id="guruIbadahTilawahSurah" value="${escapeHtml(f.tilawah_surah || '')}" oninput="Pages.onIbadahTilawahSurahInput(this.value)" onblur="Pages.flushIbadahNoteSave()" placeholder="Contoh: QS. Al-Kahfi ayat 1-20" maxlength="160" style="width:100%; padding:9px 11px; border:1.5px solid ${checked ? '#6ee7b7' : '#cbd5e1'}; background:#fff; border-radius:10px; font-size:0.82rem; outline:none; box-sizing:border-box;">
+                                        </div>
+                                    ` : ''}
                                 </div>
                             `;
                         }).join('')}
@@ -5987,7 +6156,7 @@
 
                     <div style="margin-top:14px;">
                         <label style="display:block; font-size:0.76rem; font-weight:700; color:#475569; margin-bottom:6px;">Catatan Singkat (Opsional)</label>
-                        <input type="text" id="guruIbadahCatatan" value="${escapeHtml(f.catatan || '')}" oninput="Pages.onIbadahCatatanInput(this.value)" onblur="Pages.flushIbadahNoteSave()" placeholder="Contoh: Tilawah QS. Al-Kahfi ayat 1-20" maxlength="255" style="width:100%; padding:10px 12px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:0.84rem; outline:none;">
+                        <input type="text" id="guruIbadahCatatan" value="${escapeHtml(f.catatan || '')}" oninput="Pages.onIbadahCatatanInput(this.value)" onblur="Pages.flushIbadahNoteSave()" placeholder="Catatan tambahan ibadah hari ini..." maxlength="255" style="width:100%; padding:10px 12px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:0.84rem; outline:none; box-sizing:border-box;">
                     </div>
 
                     <div id="guruIbadahSaveStatus" style="margin-top:10px; font-size:0.75rem; font-weight:700; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; border-radius:10px; ${this._ibadahSaveStatus === 'saving' ? 'background:#eff6ff; color:#1d4ed8;' : (this._ibadahSaveStatus === 'error' ? 'background:#fef2f2; color:#dc2626; cursor:pointer;' : 'background:#f0fdf4; color:#15803d;')}" ${this._ibadahSaveStatus === 'error' ? 'onclick="Pages.saveIbadah(true)"' : ''}>
@@ -5999,29 +6168,29 @@
                 <div style="background:#fff; border:1px solid #e2e8f0; border-radius:18px; padding:16px; margin-bottom:14px; box-shadow:var(--shadow-sm);">
                     <div style="font-weight:800; font-size:0.9rem; color:#0f172a; margin-bottom:10px;">📊 Ringkasan Bulan Ini (${escapeHtml(sm.bulan || '')})</div>
                     <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; text-align:center;">
-                        <div style="background:#f8fafc; border-radius:12px; padding:10px 6px; border:1px solid #e2e8f0;">
-                            <div style="font-size:1.15rem; font-weight:900; color:#059669;">${sm.hari_mengisi || 0}</div>
-                            <div style="font-size:0.68rem; color:#64748b; font-weight:600;">Hari Mengisi</div>
-                        </div>
                         <div style="background:#f0fdf4; border-radius:12px; padding:10px 6px; border:1px solid #bbf7d0;">
                             <div style="font-size:1.15rem; font-weight:900; color:#15803d;">${sm.total_masjid || 0}</div>
-                            <div style="font-size:0.68rem; color:#166534; font-weight:600;">Sholat Masjid</div>
+                            <div style="font-size:0.68rem; color:#166534; font-weight:600;">🕌 Masjid</div>
+                        </div>
+                        <div style="background:#f5f3ff; border-radius:12px; padding:10px 6px; border:1px solid #ddd6fe;">
+                            <div style="font-size:1.15rem; font-weight:900; color:#6d28d9;">${sm.total_gsg || 0}</div>
+                            <div style="font-size:0.68rem; color:#5b21b6; font-weight:600;">🏛️ GSG</div>
                         </div>
                         <div style="background:#f0f9ff; border-radius:12px; padding:10px 6px; border:1px solid #bae6fd;">
                             <div style="font-size:1.15rem; font-weight:900; color:#0369a1;">${sm.total_rumah || 0}</div>
-                            <div style="font-size:0.68rem; color:#075985; font-weight:600;">Sholat Rumah</div>
+                            <div style="font-size:0.68rem; color:#075985; font-weight:600;">🏠 Rumah</div>
                         </div>
                         <div style="background:#ecfdf5; border-radius:12px; padding:10px 6px; border:1px solid #a7f3d0;">
                             <div style="font-size:1.15rem; font-weight:900; color:#047857;">${sm.total_tilawah || 0}</div>
-                            <div style="font-size:0.68rem; color:#065f46; font-weight:600;">Tilawah</div>
+                            <div style="font-size:0.68rem; color:#065f46; font-weight:600;">📖 Tilawah</div>
                         </div>
                         <div style="background:#eff6ff; border-radius:12px; padding:10px 6px; border:1px solid #bfdbfe;">
                             <div style="font-size:1.15rem; font-weight:900; color:#1d4ed8;">${sm.total_dzikir || 0}</div>
-                            <div style="font-size:0.68rem; color:#1e40af; font-weight:600;">Dzikir</div>
+                            <div style="font-size:0.68rem; color:#1e40af; font-weight:600;">📿 Dzikir</div>
                         </div>
-                        <div style="background:#f5f3ff; border-radius:12px; padding:10px 6px; border:1px solid #ddd6fe;">
-                            <div style="font-size:1.15rem; font-weight:900; color:#6d28d9;">${sm.total_tadabbur || 0}</div>
-                            <div style="font-size:0.68rem; color:#5b21b6; font-weight:600;">Tadabbur</div>
+                        <div style="background:#faf5ff; border-radius:12px; padding:10px 6px; border:1px solid #e9d5ff;">
+                            <div style="font-size:1.15rem; font-weight:900; color:#7e22ce;">${sm.total_tadabbur || 0}</div>
+                            <div style="font-size:0.68rem; color:#6b21a8; font-weight:600;">🌿 Tadabbur</div>
                         </div>
                     </div>
                 </div>
@@ -6036,11 +6205,11 @@
                             <div>
                                 <div style="font-weight:700; font-size:0.83rem; color:#0f172a;">${escapeHtml(formatTanggal(h.tanggal))}</div>
                                 <div style="font-size:0.71rem; color:#64748b; margin-top:2px;">
-                                    Sholat ${h.sholat_count}/5 (🕌${h.masjid_count} 🏠${h.rumah_count})
-                                    ${h.tilawah ? ' • 📖 Tilawah' : ''}${h.dzikir ? ' • 📿 Dzikir' : ''}${h.tadabbur ? ' • 🌿 Tadabbur' : ''}
+                                    Sholat ${h.sholat_count}/5 (🕌${h.masjid_count} 🏛️${h.gsg_count || 0} 🏠${h.rumah_count})
+                                    ${h.tilawah ? (' • 📖 ' + (h.tilawah_surah ? escapeHtml(h.tilawah_surah) : 'Tilawah')) : ''}${h.dzikir ? ' • 📿 Dzikir' : ''}${h.tadabbur ? ' • 🌿 Tadabbur' : ''}
                                 </div>
                             </div>
-                            <span style="padding:4px 9px; border-radius:99px; font-size:0.72rem; font-weight:800; background:${h.total_score >= 8 ? '#dcfce7' : (h.total_score >= 5 ? '#fef3c7' : '#fee2e2')}; color:${h.total_score >= 8 ? '#15803d' : (h.total_score >= 5 ? '#b45309' : '#dc2626')};">${h.total_score}/8</span>
+                            <span style="padding:4px 9px; border-radius:99px; font-size:0.72rem; font-weight:800; background:${h.total_score >= 8 ? '#dcfce7' : (h.total_score >= 5 ? '#fef3c7' : '#fee2e2')}; color:${h.total_score >= 8 ? '#15803d' : (h.total_score >= 5 ? '#b45309' : '#dc2626')}; flex-shrink:0;">${h.total_score}/8</span>
                         </div>
                     `).join('')}
                 </div>
@@ -6072,7 +6241,7 @@
         setIbadahLoc(key, loc) {
             if (!this._ibadahForm) return;
             this._ibadahForm[key] = 1;
-            this._ibadahForm[key + '_loc'] = loc === 'rumah' ? 'rumah' : 'masjid';
+            this._ibadahForm[key + '_loc'] = ['masjid', 'gsg', 'rumah'].includes(loc) ? loc : 'masjid';
             this._ibadahSaveStatus = 'saving';
             this._paintIbadahUI();
             this.saveIbadah(true);
@@ -6094,10 +6263,28 @@
 
         toggleIbadahAmalan(key) {
             if (!this._ibadahForm) return;
-            this._ibadahForm[key] = this._ibadahForm[key] ? 0 : 1;
+            const next = this._ibadahForm[key] ? 0 : 1;
+            this._ibadahForm[key] = next;
+            if (key === 'tilawah' && next === 0) {
+                this._ibadahForm.tilawah_surah = '';
+            }
             this._ibadahSaveStatus = 'saving';
             this._paintIbadahUI();
             this.saveIbadah(true);
+        },
+
+        onIbadahTilawahSurahInput(val) {
+            if (!this._ibadahForm) return;
+            this._ibadahForm.tilawah_surah = val;
+            if (val.trim() !== '') {
+                this._ibadahForm.tilawah = 1;
+            }
+            this._updateGuruIbadahStatusEl('saving');
+            if (this._ibadahNoteTimer) clearTimeout(this._ibadahNoteTimer);
+            this._ibadahNoteTimer = setTimeout(() => {
+                this._ibadahNoteTimer = null;
+                this.saveIbadah(true, true);
+            }, 600);
         },
 
         onIbadahCatatanInput(val) {
@@ -6156,7 +6343,7 @@
                     this._ibadahData = res.data;
                     this._ibadahSaveStatus = 'saved';
                     const activeEl = document.activeElement;
-                    const noteFocused = preserveFocus || (activeEl && activeEl.id === 'guruIbadahCatatan');
+                    const noteFocused = preserveFocus || (activeEl && (activeEl.id === 'guruIbadahCatatan' || activeEl.id === 'guruIbadahTilawahSurah'));
                     if (noteFocused) {
                         this._updateGuruIbadahStatusEl('saved');
                     } else {
