@@ -2393,12 +2393,12 @@ const App = {
 
                     <div style="margin-top:14px;">
                         <label style="display:block; font-size:0.76rem; font-weight:700; color:#475569; margin-bottom:6px;">Catatan Singkat (Opsional)</label>
-                        <input type="text" value="${esc(f.catatan || '')}" oninput="App.state.ibadahForm.catatan = this.value" placeholder="Contoh: Tilawah Juz 1 halaman 3" maxlength="255" style="width:100%; padding:10px 12px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:0.84rem; outline:none;">
+                        <input type="text" id="siswaIbadahCatatan" value="${esc(f.catatan || '')}" oninput="App.onIbadahCatatanInput(this.value)" onblur="App.flushIbadahNoteSave()" placeholder="Contoh: Tilawah Juz 1 halaman 3" maxlength="255" style="width:100%; padding:10px 12px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:0.84rem; outline:none;">
                     </div>
 
-                    <button type="button" id="btnSaveSiswaIbadah" onclick="App.saveIbadah()" style="margin-top:14px; width:100%; padding:13px 16px; border:none; border-radius:14px; background:linear-gradient(135deg,#059669,#10b981); color:#fff; font-weight:800; font-size:0.92rem; cursor:pointer; box-shadow:0 6px 16px rgba(5,150,105,0.28);">
-                        💾 Simpan Checklist Ibadah
-                    </button>
+                    <div id="siswaIbadahSaveStatus" style="margin-top:10px; font-size:0.75rem; font-weight:700; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; border-radius:10px; ${this._ibadahSaveStatus === 'saving' ? 'background:#eff6ff; color:#1d4ed8;' : (this._ibadahSaveStatus === 'error' ? 'background:#fef2f2; color:#dc2626; cursor:pointer;' : 'background:#f0fdf4; color:#15803d;')}" ${this._ibadahSaveStatus === 'error' ? 'onclick="App.saveIbadah(true)"' : ''}>
+                        <span>${this._ibadahSaveStatus === 'saving' ? '⏳ Menyimpan otomatis...' : (this._ibadahSaveStatus === 'error' ? '⚠️ Gagal menyimpan — ketuk untuk coba lagi' : (this._ibadahSaveStatus === 'saved' ? '✓ Tersimpan otomatis' : '✓ Otomatis tersimpan saat dicentang'))}</span>
+                    </div>
                 </div>
 
                 <!-- Ringkasan Bulan Ini -->
@@ -2471,14 +2471,18 @@ const App = {
         if (next === 1 && !this.state.ibadahForm[key + '_loc']) {
             this.state.ibadahForm[key + '_loc'] = this.state.ibadahData.default_location || 'masjid';
         }
+        this._ibadahSaveStatus = 'saving';
         this.renderIbadahPage();
+        this.saveIbadah(true);
     },
 
     setIbadahLoc(key, loc) {
         if (!this.state.ibadahForm) return;
         this.state.ibadahForm[key] = 1;
         this.state.ibadahForm[key + '_loc'] = loc === 'rumah' ? 'rumah' : 'masjid';
+        this._ibadahSaveStatus = 'saving';
         this.renderIbadahPage();
+        this.saveIbadah(true);
     },
 
     checkAllIbadahSholat() {
@@ -2490,59 +2494,91 @@ const App = {
                 this.state.ibadahForm[k + '_loc'] = defLoc;
             }
         });
+        this._ibadahSaveStatus = 'saving';
         this.renderIbadahPage();
+        this.saveIbadah(true);
     },
 
     toggleIbadahAmalan(key) {
         if (!this.state.ibadahForm) return;
         this.state.ibadahForm[key] = this.state.ibadahForm[key] ? 0 : 1;
+        this._ibadahSaveStatus = 'saving';
         this.renderIbadahPage();
+        this.saveIbadah(true);
     },
 
-    saveIbadah() {
+    onIbadahCatatanInput(val) {
         if (!this.state.ibadahForm) return;
-        const btn = document.getElementById('btnSaveSiswaIbadah');
-        if (btn) {
-            btn.disabled = true;
-            btn.textContent = 'Menyimpan...';
+        this.state.ibadahForm.catatan = val;
+        this._updateSiswaIbadahStatusEl('saving');
+        if (this._ibadahNoteTimer) clearTimeout(this._ibadahNoteTimer);
+        this._ibadahNoteTimer = setTimeout(() => {
+            this._ibadahNoteTimer = null;
+            this.saveIbadah(true, true);
+        }, 600);
+    },
+
+    flushIbadahNoteSave() {
+        if (this._ibadahNoteTimer) {
+            clearTimeout(this._ibadahNoteTimer);
+            this._ibadahNoteTimer = null;
+            this.saveIbadah(true, true);
         }
-        this.apiPost('api/ibadah.php?action=save', this.state.ibadahForm).then(res => {
+    },
+
+    _updateSiswaIbadahStatusEl(status) {
+        this._ibadahSaveStatus = status;
+        const el = document.getElementById('siswaIbadahSaveStatus');
+        if (!el) return;
+        if (status === 'saving') {
+            el.style.background = '#eff6ff';
+            el.style.color = '#1d4ed8';
+            el.style.cursor = 'default';
+            el.onclick = null;
+            el.innerHTML = '<span>⏳ Menyimpan otomatis...</span>';
+        } else if (status === 'error') {
+            el.style.background = '#fef2f2';
+            el.style.color = '#dc2626';
+            el.style.cursor = 'pointer';
+            el.onclick = () => App.saveIbadah(true);
+            el.innerHTML = '<span>⚠️ Gagal menyimpan — ketuk untuk coba lagi</span>';
+        } else {
+            el.style.background = '#f0fdf4';
+            el.style.color = '#15803d';
+            el.style.cursor = 'default';
+            el.onclick = null;
+            el.innerHTML = '<span>✓ Tersimpan otomatis</span>';
+        }
+    },
+
+    saveIbadah(silent = true, preserveFocus = false) {
+        if (!this.state.ibadahForm) return;
+        this._ibadahSaveSeq = (this._ibadahSaveSeq || 0) + 1;
+        const seq = this._ibadahSaveSeq;
+        const payload = Object.assign({}, this.state.ibadahForm);
+        this._updateSiswaIbadahStatusEl('saving');
+
+        this.apiPost('api/ibadah.php?action=save', payload).then(res => {
+            if (seq !== this._ibadahSaveSeq) return;
             if (res && res.success && res.data) {
                 this.state.ibadahData = res.data;
-                const e = res.data.entry || {};
-                const defLoc = res.data.default_location || 'masjid';
-                this.state.ibadahForm = {
-                    tanggal: res.data.tanggal,
-                    subuh: Number(e.subuh || 0),
-                    subuh_loc: e.subuh_loc || defLoc,
-                    dzuhur: Number(e.dzuhur || 0),
-                    dzuhur_loc: e.dzuhur_loc || defLoc,
-                    ashar: Number(e.ashar || 0),
-                    ashar_loc: e.ashar_loc || defLoc,
-                    maghrib: Number(e.maghrib || 0),
-                    maghrib_loc: e.maghrib_loc || defLoc,
-                    isya: Number(e.isya || 0),
-                    isya_loc: e.isya_loc || defLoc,
-                    tilawah: Number(e.tilawah || 0),
-                    dzikir: Number(e.dzikir || 0),
-                    tadabbur: Number(e.tadabbur || 0),
-                    catatan: e.catatan || ''
-                };
-                this.renderIbadahPage();
-                this.showToast('Checklist ibadah berhasil disimpan!', 'success');
-            } else {
-                this.showToast(res?.message || 'Gagal menyimpan checklist ibadah.', 'error');
-                if (btn) {
-                    btn.disabled = false;
-                    btn.textContent = '💾 Simpan Checklist Ibadah';
+                this._ibadahSaveStatus = 'saved';
+                const activeEl = document.activeElement;
+                const noteFocused = preserveFocus || (activeEl && activeEl.id === 'siswaIbadahCatatan');
+                if (noteFocused) {
+                    this._updateSiswaIbadahStatusEl('saved');
+                } else {
+                    this.renderIbadahPage();
                 }
+                if (!silent) this.showToast('Checklist ibadah tersimpan!', 'success');
+            } else {
+                this._updateSiswaIbadahStatusEl('error');
+                this.showToast(res?.message || 'Gagal menyimpan checklist ibadah.', 'error');
             }
         }).catch(() => {
+            if (seq !== this._ibadahSaveSeq) return;
+            this._updateSiswaIbadahStatusEl('error');
             this.showToast('Gagal terhubung ke server.', 'error');
-            if (btn) {
-                btn.disabled = false;
-                btn.textContent = '💾 Simpan Checklist Ibadah';
-            }
         });
     },
 
