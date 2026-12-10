@@ -329,6 +329,89 @@ switch ($action) {
         ekskur_output_excel($rekap);
         break;
 
+    case 'grades':
+        ekskur_acad_require_view($rbac);
+        $ekskurId = (int)($_GET['ekskur_id'] ?? 0);
+        $semester = trim((string)($_GET['semester'] ?? ''));
+        if ($ekskurId <= 0) json_response(400, false, 'Pilih ekskur terlebih dahulu.');
+
+        $homeroomClasses = ekskur_acad_homeroom_classes($rbac);
+        if (ekskur_acad_is_homeroom_scope($rbac) && empty($homeroomClasses)) {
+            json_response(403, false, 'Akses ditolak. Anda tidak tercatat sebagai Wali Kelas.');
+        }
+
+        $payload = ekskur_get_grades_payload($pdo, $ekskurId, $semester, $ayId, $homeroomClasses);
+        if (!$payload) json_response(404, false, 'Data ekskur tidak ditemukan.');
+        if (ekskur_acad_is_self_scope($rbac) && (int)$payload['ekskur']['pembina_user_id'] !== (int)$user['user_id']) {
+            json_response(403, false, 'Anda tidak memiliki akses ke ekskur ini.');
+        }
+        $payload['can_edit'] = (!$rbac || module_rbac_can_edit($rbac, 'ekskur')) && !ekskur_acad_is_homeroom_scope($rbac);
+        json_response(200, true, 'OK', $payload);
+        break;
+
+    case 'save_scales':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        ekskur_acad_require_edit($rbac);
+        ekskur_acad_block_homeroom_write($rbac);
+        $in = get_input();
+        $ekskurId = (int)($in['ekskur_id'] ?? 0);
+        $scales = isset($in['scales']) && is_array($in['scales']) ? $in['scales'] : [];
+        if ($ekskurId <= 0) json_response(400, false, 'ekskur_id wajib diisi.');
+
+        $chkEk = $pdo->prepare("SELECT pembina_user_id FROM acad_ekskur WHERE id = ? LIMIT 1");
+        $chkEk->execute([$ekskurId]);
+        $ownerId = (int)$chkEk->fetchColumn();
+        if (!$ownerId) json_response(404, false, 'Data ekskur tidak ditemukan.');
+        if (ekskur_acad_is_self_scope($rbac) && $ownerId !== (int)$user['user_id']) {
+            json_response(403, false, 'Anda hanya dapat mengelola deskripsi nilai ekskur binaan sendiri.');
+        }
+
+        $res = ekskur_save_scales($pdo, $ekskurId, $scales);
+        json_response($res['code'], $res['success'], $res['message'], $res['scales'] ?? null);
+        break;
+
+    case 'save_grades':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        ekskur_acad_require_edit($rbac);
+        ekskur_acad_block_homeroom_write($rbac);
+        $in = get_input();
+        $ekskurId = (int)($in['ekskur_id'] ?? 0);
+        $semester = trim((string)($in['semester'] ?? ''));
+        $grades = isset($in['grades']) && is_array($in['grades']) ? $in['grades'] : [];
+        if ($ekskurId <= 0) json_response(400, false, 'ekskur_id wajib diisi.');
+
+        $chkEk = $pdo->prepare("SELECT pembina_user_id FROM acad_ekskur WHERE id = ? LIMIT 1");
+        $chkEk->execute([$ekskurId]);
+        $ownerId = (int)$chkEk->fetchColumn();
+        if (!$ownerId) json_response(404, false, 'Data ekskur tidak ditemukan.');
+        if (ekskur_acad_is_self_scope($rbac) && $ownerId !== (int)$user['user_id']) {
+            json_response(403, false, 'Anda hanya dapat menginput nilai ekskur binaan sendiri.');
+        }
+
+        $res = ekskur_save_grades_bulk($pdo, $ekskurId, $semester, $grades, (int)$user['user_id'], $ayId);
+        json_response($res['code'], $res['success'], $res['message'], $res);
+        break;
+
+    case 'export_grades':
+        ekskur_acad_require_view($rbac);
+        $ekskurId = (int)($_GET['ekskur_id'] ?? 0);
+        $semester = trim((string)($_GET['semester'] ?? ''));
+        if ($ekskurId <= 0) json_response(400, false, 'Pilih ekskur terlebih dahulu.');
+
+        $homeroomClasses = ekskur_acad_homeroom_classes($rbac);
+        if (ekskur_acad_is_homeroom_scope($rbac) && empty($homeroomClasses)) {
+            json_response(403, false, 'Akses ditolak. Anda tidak tercatat sebagai Wali Kelas.');
+        }
+
+        $payload = ekskur_get_grades_payload($pdo, $ekskurId, $semester, $ayId, $homeroomClasses);
+        if (!$payload) json_response(404, false, 'Data ekskur tidak ditemukan.');
+        if (ekskur_acad_is_self_scope($rbac) && (int)$payload['ekskur']['pembina_user_id'] !== (int)$user['user_id']) {
+            json_response(403, false, 'Anda tidak memiliki akses ke ekskur ini.');
+        }
+
+        ekskur_output_grades_excel($payload);
+        break;
+
     default:
         json_response(400, false, 'Action tidak dikenal.');
 }

@@ -218,6 +218,16 @@ switch ($action) {
         $totalAct = count($activities);
         $pct = $totalAct > 0 ? round(($h / $totalAct) * 100, 1) : 0;
 
+        // Fetch student's semester grades for this ekskur
+        $stGr = $pdo->prepare("
+            SELECT semester, skor, deskripsi, updated_at
+            FROM acad_ekskur_grades
+            WHERE academic_year_id = ? AND ekskur_id = ? AND student_id = ?
+            ORDER BY FIELD(semester, 'Ganjil', 'Genap')
+        ");
+        $stGr->execute([$ayId, $ekskurId, $studentId]);
+        $grades = $stGr->fetchAll(PDO::FETCH_ASSOC);
+
         json_response(200, true, 'OK', [
             'ekskur' => [
                 'id' => $ekskurId,
@@ -237,6 +247,7 @@ switch ($action) {
                 'alpha' => $aCnt,
                 'persentase' => $pct
             ],
+            'grades' => $grades,
             'activities' => $activities
         ]);
         break;

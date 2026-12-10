@@ -2084,7 +2084,25 @@ const App = {
             const esc = (v) => this._escHtml(v);
             const ek = res.data.ekskur || {};
             const sm = res.data.summary || {};
+            const grades = Array.isArray(res.data.grades) ? res.data.grades : [];
             const acts = Array.isArray(res.data.activities) ? res.data.activities : [];
+
+            const gradesHtml = grades.length ? `
+                <div style="background:linear-gradient(135deg,#eff6ff 0%,#eef2ff 100%); border:1.5px solid #bfdbfe; border-radius:14px; padding:12px 14px; margin-bottom:14px;">
+                    <div style="font-weight:800; font-size:0.84rem; color:#1e3a8a; margin-bottom:8px;">🏆 Nilai Ekskur Semester</div>
+                    <div style="display:grid; gap:8px;">
+                        ${grades.map(g => `
+                            <div style="background:#fff; border:1px solid #dbeafe; border-radius:10px; padding:9px 12px; display:flex; align-items:center; justify-content:space-between; gap:10px;">
+                                <div>
+                                    <div style="font-size:0.74rem; font-weight:700; color:#64748b;">Semester ${esc(g.semester)}</div>
+                                    <div style="font-size:0.82rem; font-weight:700; color:#0f172a; margin-top:2px;">${esc(g.deskripsi || '-')}</div>
+                                </div>
+                                <span style="background:#1d4ed8; color:#fff; font-weight:900; font-size:0.95rem; min-width:36px; height:36px; border-radius:10px; display:flex; align-items:center; justify-content:center; padding:0 8px;">${esc(g.skor || '-')}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            ` : '';
 
             const statusBadge = (st) => {
                 if (st === 'H') return '<span style="background:#dcfce7; color:#15803d; padding:3px 9px; border-radius:99px; font-size:0.72rem; font-weight:800;">✓ Hadir</span>';
@@ -2135,6 +2153,8 @@ const App = {
                     <div style="font-size:0.8rem; opacity:0.9; margin-top:3px;">👨‍🏫 Pembina: <strong>${esc(ek.pembina_nama)}</strong></div>
                     ${[ek.hari, ek.jam, ek.lokasi].filter(Boolean).length ? `<div style="font-size:0.74rem; opacity:0.8; margin-top:3px;">📍 ${esc([ek.hari, ek.jam, ek.lokasi].filter(Boolean).join(' • '))}</div>` : ''}
                 </div>
+
+                ${gradesHtml}
 
                 <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:14px; text-align:center;">
                     <div style="background:#dcfce7; border-radius:12px; padding:10px 4px;">

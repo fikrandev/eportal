@@ -102,6 +102,40 @@ function ekskur_ensure_schema($pdo = null)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
+    // Master Skor & Deskripsi Nilai Ekskur (per ekskur, bisa tambah/edit/hapus)
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS acad_ekskur_grade_scales (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            ekskur_id INT NOT NULL,
+            skor VARCHAR(20) NOT NULL,
+            deskripsi VARCHAR(255) NOT NULL,
+            urutan INT NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uniq_ekskur_skor (ekskur_id, skor),
+            INDEX idx_scale_ekskur (ekskur_id, urutan)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    // Nilai Ekskur per Semester (Ganjil / Genap)
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS acad_ekskur_grades (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            academic_year_id INT NOT NULL DEFAULT 0,
+            ekskur_id INT NOT NULL,
+            student_id INT NOT NULL,
+            semester ENUM('Ganjil','Genap') NOT NULL DEFAULT 'Ganjil',
+            skor VARCHAR(20) NOT NULL DEFAULT '',
+            deskripsi VARCHAR(500) NULL,
+            graded_by INT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uniq_ekskur_grade (academic_year_id, ekskur_id, student_id, semester),
+            INDEX idx_grade_ekskur_sem (ekskur_id, academic_year_id, semester),
+            INDEX idx_grade_student (student_id, semester)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
     $done = true;
 }
 
@@ -587,5 +621,355 @@ function ekskur_output_excel($rekap)
     }
     echo '</tbody></table>';
     echo '</body></html>';
+    exit;
+}
+
+/* ==================== NILAI SEMESTER EKSKUR HELPERS ==================== */
+
+function ekskur_normalize_semester($sem = null): string
+{
+    $raw = strtolower(trim((string)$sem));
+    if ($raw === 'genap' || $raw === '2' || strpos($raw, 'genap') !== false) return 'Genap';
+    if ($raw === 'ganjil' || $raw === '1' || strpos($raw, 'ganjil') !== false) return 'Ganjil';
+
+    $ay = get_active_academic_year();
+    $aySem = strtolower(trim((string)($ay['semester'] ?? '')));
+    if (strpos($aySem, 'genap') !== false || $aySem === '2') return 'Genap';
+    if (strpos($aySem, 'ganjil') !== false || $aySem === '1') return 'Ganjil';
+
+    return ((int)date('n') >= 7) ? 'Ganjil' : 'Genap';
+}
+
+function ekskur_default_grade_scales(): array
+{
+    return [
+        ['skor' => 'A', 'deskripsi' => 'Rajin', 'urutan' => 1],
+        ['skor' => 'B', 'deskripsi' => 'Baik', 'urutan' => 2],
+        ['skor' => 'C', 'deskripsi' => 'Cukup', 'urutan' => 3],
+        ['skor' => 'D', 'deskripsi' => 'Tidak baik', 'urutan' => 4],
+        ['skor' => 'E', 'deskripsi' => 'Sangat kurang', 'urutan' => 5],
+    ];
+}
+
+function ekskur_get_scales(PDO $pdo, int $ekskurId): array
+{
+    ekskur_ensure_schema($pdo);
+    $st = $pdo->prepare("SELECT id, skor, deskripsi, urutan FROM acad_ekskur_grade_scales WHERE ekskur_id = ? ORDER BY urutan ASC, id ASC");
+    $st->execute([$ekskurId]);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+
+    if (empty($rows) && $ekskurId > 0) {
+        $ins = $pdo->prepare("INSERT IGNORE INTO acad_ekskur_grade_scales (ekskur_id, skor, deskripsi, urutan) VALUES (?, ?, ?, ?)");
+        foreach (ekskur_default_grade_scales() as $d) {
+            $ins->execute([$ekskurId, $d['skor'], $d['deskripsi'], $d['urutan']]);
+        }
+        $st->execute([$ekskurId]);
+        $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    foreach ($rows as &$r) {
+        $r['id'] = (int)$r['id'];
+        $r['urutan'] = (int)$r['urutan'];
+    }
+    unset($r);
+    return $rows;
+}
+
+function ekskur_save_scales(PDO $pdo, int $ekskurId, array $scales): array
+{
+    ekskur_ensure_schema($pdo);
+    $clean = [];
+    $seen = [];
+    $order = 1;
+    foreach ($scales as $s) {
+        $skor = trim((string)($s['skor'] ?? ''));
+        $desk = trim((string)($s['deskripsi'] ?? ''));
+        if ($skor === '' || $desk === '') continue;
+        $key = strtolower($skor);
+        if (isset($seen[$key])) continue;
+        $seen[$key] = true;
+        $clean[] = [
+            'skor' => mb_substr($skor, 0, 20),
+            'deskripsi' => mb_substr($desk, 0, 255),
+            'urutan' => $order++,
+        ];
+    }
+    if (empty($clean)) {
+        return ['success' => false, 'code' => 400, 'message' => 'Minimal harus ada 1 skor dan deskripsi.'];
+    }
+
+    try {
+        $pdo->beginTransaction();
+        $pdo->prepare("DELETE FROM acad_ekskur_grade_scales WHERE ekskur_id = ?")->execute([$ekskurId]);
+        $ins = $pdo->prepare("INSERT INTO acad_ekskur_grade_scales (ekskur_id, skor, deskripsi, urutan) VALUES (?, ?, ?, ?)");
+        foreach ($clean as $c) {
+            $ins->execute([$ekskurId, $c['skor'], $c['deskripsi'], $c['urutan']]);
+        }
+        // Also sync existing grades that match a skor so updated descriptions reflect cleanly
+        $updG = $pdo->prepare("UPDATE acad_ekskur_grades SET deskripsi = ? WHERE ekskur_id = ? AND skor = ?");
+        foreach ($clean as $c) {
+            $updG->execute([$c['deskripsi'], $ekskurId, $c['skor']]);
+        }
+        $pdo->commit();
+        return ['success' => true, 'code' => 200, 'message' => 'Daftar skor & deskripsi berhasil disimpan.', 'scales' => ekskur_get_scales($pdo, $ekskurId)];
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        return ['success' => false, 'code' => 500, 'message' => 'Gagal menyimpan deskripsi: ' . $e->getMessage()];
+    }
+}
+
+function ekskur_get_grades_payload(PDO $pdo, int $ekskurId, string $semester = '', int $ayId = 0, array $allowedClasses = []): ?array
+{
+    ekskur_ensure_schema($pdo);
+    $semester = ekskur_normalize_semester($semester);
+    if ($ayId <= 0) $ayId = ekskur_active_year_id();
+
+    $stEk = $pdo->prepare("
+        SELECT e.*, u.nama_lengkap AS pembina_nama
+        FROM acad_ekskur e
+        LEFT JOIN users u ON u.id = e.pembina_user_id
+        WHERE e.id = ?
+        LIMIT 1
+    ");
+    $stEk->execute([$ekskurId]);
+    $ekskur = $stEk->fetch(PDO::FETCH_ASSOC);
+    if (!$ekskur) return null;
+
+    $scales = ekskur_get_scales($pdo, $ekskurId);
+    $scaleMap = [];
+    foreach ($scales as $sc) {
+        $scaleMap[strtolower(trim($sc['skor']))] = $sc['deskripsi'];
+    }
+
+    $normClasses = array_values(array_unique(array_filter(array_map(static function ($c) {
+        return strtolower(trim((string)$c));
+    }, $allowedClasses))));
+
+    $whereClass = '';
+    $params = [$ayId, $ekskurId, $semester, $ekskurId];
+    if (!empty($normClasses)) {
+        $ph = implode(',', array_fill(0, count($normClasses), '?'));
+        $whereClass = " AND LOWER(TRIM(s.kelas)) IN ({$ph})";
+        $params = array_merge($params, $normClasses);
+    }
+
+    $sql = "
+        SELECT m.student_id, s.nis, s.nama, COALESCE(s.jenis_kelamin, '') AS jenis_kelamin, COALESCE(s.kelas, '') AS kelas,
+               g.skor, g.deskripsi, g.updated_at AS graded_at
+        FROM acad_ekskur_members m
+        JOIN students s ON s.id = m.student_id
+        LEFT JOIN acad_ekskur_grades g
+          ON g.academic_year_id = ? AND g.ekskur_id = ? AND g.student_id = m.student_id AND g.semester = ?
+        WHERE m.ekskur_id = ? AND m.status = 'approved' {$whereClass}
+        ORDER BY s.kelas ASC, s.nama ASC
+    ";
+    $st = $pdo->prepare($sql);
+    $st->execute($params);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+
+    $gradedCount = 0;
+    $distribusi = [];
+    foreach ($rows as &$r) {
+        $r['student_id'] = (int)$r['student_id'];
+        $jkRaw = strtoupper(trim((string)($r['jenis_kelamin'] ?? '')));
+        if ($jkRaw === 'LAKI-LAKI' || $jkRaw === 'L') $jk = 'L';
+        elseif ($jkRaw === 'PEREMPUAN' || $jkRaw === 'P') $jk = 'P';
+        else $jk = $jkRaw !== '' ? mb_substr($jkRaw, 0, 1) : '-';
+        $r['jenis_kelamin'] = $jk;
+
+        $skor = trim((string)($r['skor'] ?? ''));
+        $desk = trim((string)($r['deskripsi'] ?? ''));
+        if ($skor !== '' && $desk === '' && isset($scaleMap[strtolower($skor)])) {
+            $desk = $scaleMap[strtolower($skor)];
+        }
+        $r['skor'] = $skor;
+        $r['deskripsi'] = $desk;
+
+        if ($skor !== '') {
+            $gradedCount++;
+            $distribusi[$skor] = ($distribusi[$skor] ?? 0) + 1;
+        }
+    }
+    unset($r);
+
+    $schoolName = get_setting('school_name', 'Sekolah');
+    $schoolCity = get_setting('school_city', '');
+    if ($schoolCity === '') {
+        $addr = get_setting('school_address', '');
+        if (preg_match('/\b(Surabaya|Sidoarjo|Gresik|Malang|Jakarta|Bandung|Semarang|Yogyakarta)\b/i', $addr . ' ' . $schoolName, $m)) {
+            $schoolCity = ucfirst(strtolower($m[1]));
+        } else {
+            $schoolCity = 'Surabaya';
+        }
+    }
+
+    return [
+        'ekskur' => [
+            'id' => (int)$ekskur['id'],
+            'nama_ekskur' => (string)$ekskur['nama_ekskur'],
+            'pembina_user_id' => (int)$ekskur['pembina_user_id'],
+            'pembina_nama' => (string)($ekskur['pembina_nama'] ?: 'Belum ditentukan'),
+            'hari' => (string)($ekskur['hari'] ?? ''),
+            'jam' => (string)($ekskur['jam'] ?? ''),
+            'lokasi' => (string)($ekskur['lokasi'] ?? ''),
+        ],
+        'academic_year_id' => $ayId,
+        'academic_year_label' => ekskur_active_year_label(),
+        'semester' => $semester,
+        'school_name' => $schoolName,
+        'school_city' => $schoolCity,
+        'scales' => $scales,
+        'rows' => $rows,
+        'summary' => [
+            'total_siswa' => count($rows),
+            'sudah_dinilai' => $gradedCount,
+            'belum_dinilai' => max(0, count($rows) - $gradedCount),
+            'distribusi' => $distribusi,
+        ],
+    ];
+}
+
+function ekskur_save_grades_bulk(PDO $pdo, int $ekskurId, string $semester, array $grades, int $gradedBy, int $ayId = 0): array
+{
+    ekskur_ensure_schema($pdo);
+    $semester = ekskur_normalize_semester($semester);
+    if ($ayId <= 0) $ayId = ekskur_active_year_id();
+
+    $scales = ekskur_get_scales($pdo, $ekskurId);
+    $scaleMap = [];
+    foreach ($scales as $sc) {
+        $scaleMap[strtolower(trim($sc['skor']))] = $sc['deskripsi'];
+    }
+
+    try {
+        $pdo->beginTransaction();
+        $stUpsert = $pdo->prepare("
+            INSERT INTO acad_ekskur_grades (academic_year_id, ekskur_id, student_id, semester, skor, deskripsi, graded_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+                skor = VALUES(skor),
+                deskripsi = VALUES(deskripsi),
+                graded_by = VALUES(graded_by),
+                updated_at = CURRENT_TIMESTAMP
+        ");
+        $stDel = $pdo->prepare("
+            DELETE FROM acad_ekskur_grades
+            WHERE academic_year_id = ? AND ekskur_id = ? AND student_id = ? AND semester = ?
+        ");
+
+        $saved = 0;
+        $cleared = 0;
+        foreach ($grades as $g) {
+            $sid = (int)($g['student_id'] ?? 0);
+            if ($sid <= 0) continue;
+            $skor = trim((string)($g['skor'] ?? ''));
+            $desk = trim((string)($g['deskripsi'] ?? ''));
+
+            if ($skor === '') {
+                $stDel->execute([$ayId, $ekskurId, $sid, $semester]);
+                $cleared++;
+                continue;
+            }
+
+            // Always auto-resolve deskripsi from scale when empty
+            if ($desk === '' && isset($scaleMap[strtolower($skor)])) {
+                $desk = $scaleMap[strtolower($skor)];
+            }
+            $stUpsert->execute([$ayId, $ekskurId, $sid, $semester, mb_substr($skor, 0, 20), mb_substr($desk, 0, 500), $gradedBy ?: null]);
+            $saved++;
+        }
+
+        $pdo->commit();
+        return [
+            'success' => true,
+            'code' => 200,
+            'message' => "Nilai Semester {$semester} berhasil disimpan ({$saved} siswa dinilai).",
+            'saved' => $saved,
+            'cleared' => $cleared,
+        ];
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        return ['success' => false, 'code' => 500, 'message' => 'Gagal menyimpan nilai ekskur: ' . $e->getMessage()];
+    }
+}
+
+function ekskur_output_grades_excel(array $payload)
+{
+    $ek = $payload['ekskur'];
+    $rows = $payload['rows'] ?? [];
+    $sem = $payload['semester'] ?? 'Ganjil';
+    $school = $payload['school_name'] ?? 'Sekolah';
+    $city = $payload['school_city'] ?? 'Surabaya';
+    $ayLabel = $payload['academic_year_label'] ?? '-';
+
+    $safeName = preg_replace('/[^A-Za-z0-9_\-]+/', '_', (string)$ek['nama_ekskur']);
+    $filename = "Laporan_Nilai_Ekskur_{$safeName}_Semester_{$sem}.xls";
+
+    header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Pragma: no-cache');
+    header('Expires: 0');
+
+    $e = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+    $months = [1=>'Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+    $tglCetak = date('j') . ' ' . ($months[(int)date('n')] ?? date('M')) . ' ' . date('Y');
+
+    echo "\xEF\xBB\xBF<!DOCTYPE html><html><head><meta charset='UTF-8'><style>
+        body { font-family: Arial, sans-serif; font-size: 11pt; color: #000; }
+        table { border-collapse: collapse; width: 100%; }
+        th, td { border: 1px solid #000; padding: 6px 8px; font-size: 10pt; }
+        th { background: #f3f4f6; text-align: center; font-weight: bold; }
+        .center { text-align: center; }
+        .noborder td { border: none !important; padding: 2px 4px; }
+    </style></head><body>";
+
+    echo "<h3 style='text-align:center;margin:0;'>LAPORAN NILAI EKSTRAKURIKULER</h3>";
+    echo "<h4 style='text-align:center;margin:2px 0;'>" . $e($school) . "</h4>";
+    echo "<p style='text-align:center;margin:2px 0 14px;'>Tahun Pelajaran: " . $e($ayLabel) . " &bull; Semester: " . $e($sem) . "</p>";
+
+    echo "<table class='noborder' style='margin-bottom:10px;'>
+        <tr><td style='width:140px;'><strong>Ekstrakurikuler</strong></td><td>: " . $e($ek['nama_ekskur']) . "</td></tr>
+        <tr><td><strong>Guru / Pembina</strong></td><td>: " . $e($ek['pembina_nama']) . "</td></tr>
+        <tr><td><strong>Semester</strong></td><td>: " . $e($sem) . "</td></tr>
+    </table>";
+
+    echo "<table>
+        <thead>
+            <tr>
+                <th style='width:40px;'>No</th>
+                <th style='width:90px;'>NIS</th>
+                <th style='min-width:180px;'>Nama</th>
+                <th style='width:50px;'>L/P</th>
+                <th style='width:90px;'>Kelas</th>
+                <th style='width:70px;'>Nilai</th>
+                <th style='min-width:220px;'>Deskripsi</th>
+            </tr>
+        </thead>
+        <tbody>";
+
+    if (empty($rows)) {
+        echo "<tr><td colspan='7' class='center' style='padding:16px;'>Belum ada peserta ekskur yang disetujui.</td></tr>";
+    } else {
+        foreach ($rows as $i => $r) {
+            echo "<tr>
+                <td class='center'>" . ($i + 1) . "</td>
+                <td class='center'>" . $e($r['nis'] ?: '-') . "</td>
+                <td>" . $e($r['nama']) . "</td>
+                <td class='center'>" . $e($r['jenis_kelamin'] ?: '-') . "</td>
+                <td class='center'>" . $e($r['kelas'] ?: '-') . "</td>
+                <td class='center'><strong>" . $e($r['skor'] ?: '-') . "</strong></td>
+                <td>" . $e($r['deskripsi'] ?: '-') . "</td>
+            </tr>";
+        }
+    }
+    echo "</tbody></table>";
+
+    echo "<br><table class='noborder'>
+        <tr><td colspan='4'></td><td colspan='3'>" . $e($city) . ", " . $e($tglCetak) . "</td></tr>
+        <tr><td colspan='4'></td><td colspan='3'>Pembina Ekstrakurikuler</td></tr>
+        <tr><td colspan='7' style='height:48px;'></td></tr>
+        <tr><td colspan='4'></td><td colspan='3'><u><strong>" . $e($ek['pembina_nama']) . "</strong></u></td></tr>
+    </table>";
+    echo "</body></html>";
     exit;
 }

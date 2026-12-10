@@ -4499,15 +4499,18 @@
                     ${selectorCards}
                 </div>
 
-                <div style="display:flex; gap:6px; background:#f1f5f9; padding:5px; border-radius:14px; margin-bottom:14px;">
+                <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:4px; background:#f1f5f9; padding:5px; border-radius:14px; margin-bottom:14px;">
                     <button type="button" style="${tabBtnStyle('approval')}" onclick="Pages.switchGuruEkskurTab('approval')">
                         Approval ${active.pending_count > 0 ? `(${active.pending_count})` : ''}
                     </button>
                     <button type="button" style="${tabBtnStyle('jurnal')}" onclick="Pages.switchGuruEkskurTab('jurnal')">
-                        Jurnal &amp; Hadir
+                        Jurnal
+                    </button>
+                    <button type="button" style="${tabBtnStyle('nilai')}" onclick="Pages.switchGuruEkskurTab('nilai')">
+                        Nilai
                     </button>
                     <button type="button" style="${tabBtnStyle('rekap')}" onclick="Pages.switchGuruEkskurTab('rekap')">
-                        Rekap &amp; Unduh
+                        Rekap
                     </button>
                 </div>
 
@@ -4645,7 +4648,7 @@
                     </button>
                     ${listHtml}
                 `;
-            } else {
+            } else if (tab === 'rekap') {
                 const res = await API.get(`api/ekskur.php?action=rekap&ekskur_id=${eid}`);
                 if (!res.success) {
                     sub.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px;color:#ef4444;">${escapeHtml(res.message || 'Gagal memuat rekap.')}</div>`;
@@ -4734,7 +4737,334 @@
                         }).join('') : '<div style="font-size:0.8rem; color:#64748b; text-align:center; padding:14px;">Belum ada catatan kegiatan.</div>'}
                     </div>
                 `;
+            } else if (tab === 'nilai') {
+                await this._loadGuruEkskurNilaiTab();
             }
+        },
+
+        async _loadGuruEkskurNilaiTab() {
+            const sub = $('#guruEkskurSubBody');
+            if (!sub) return;
+            const eid = this._ekskurState.selectedId;
+            const sem = this._ekskurState.nilaiSemester || '';
+            const nilaiMode = this._ekskurState.nilaiMode || 'input'; // 'input' | 'deskripsi' | 'laporan'
+            sub.innerHTML = '<div class="skeleton skeleton-card" style="height:180px;"></div>';
+
+            const qs = sem ? `&semester=${encodeURIComponent(sem)}` : '';
+            const res = await API.get(`api/ekskur.php?action=grades&ekskur_id=${eid}${qs}`);
+            if (!res || !res.success || !res.data) {
+                sub.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px;color:#ef4444;">${escapeHtml(res?.message || 'Gagal memuat data nilai ekskur.')}</div>`;
+                return;
+            }
+            this._ekskurState.gradesData = res.data;
+            this._ekskurState.nilaiSemester = res.data.semester || 'Ganjil';
+            this._ekskurState.nilaiMode = nilaiMode;
+            this._renderGuruEkskurNilaiView();
+        },
+
+        switchGuruEkskurNilaiSemester(sem) {
+            this._ekskurState.nilaiSemester = sem;
+            this._loadGuruEkskurNilaiTab();
+        },
+
+        switchGuruEkskurNilaiMode(mode) {
+            this._ekskurState.nilaiMode = mode;
+            this._renderGuruEkskurNilaiView();
+        },
+
+        _renderGuruEkskurNilaiView() {
+            const sub = $('#guruEkskurSubBody');
+            const d = this._ekskurState.gradesData;
+            if (!sub || !d) return;
+
+            const sem = d.semester || 'Ganjil';
+            const mode = this._ekskurState.nilaiMode || 'input';
+            const scales = Array.isArray(d.scales) ? d.scales : [];
+            const rows = Array.isArray(d.rows) ? d.rows : [];
+            const sum = d.summary || {};
+
+            const pillStyle = (active) => active
+                ? 'flex:1; padding:8px 6px; border:none; border-radius:10px; background:#0f172a; color:#fff; font-weight:800; font-size:0.74rem; cursor:pointer;'
+                : 'flex:1; padding:8px 6px; border:1px solid #e2e8f0; border-radius:10px; background:#fff; color:#475569; font-weight:700; font-size:0.74rem; cursor:pointer;';
+
+            let contentHtml = '';
+
+            if (mode === 'deskripsi') {
+                const scaleRowsHtml = scales.map((sc, idx) => `
+                    <div class="g-ek-scale-row" style="display:grid; grid-template-columns:76px 1fr 36px; gap:8px; align-items:center; margin-bottom:8px;">
+                        <input type="text" class="g-ek-sc-skor" value="${escapeHtml(sc.skor)}" placeholder="Skor" maxlength="20" style="width:100%; padding:9px 10px; border:1.5px solid #cbd5e1; border-radius:10px; font-weight:800; text-align:center; font-size:0.86rem;">
+                        <input type="text" class="g-ek-sc-desk" value="${escapeHtml(sc.deskripsi)}" placeholder="Deskripsi nilai..." maxlength="255" style="width:100%; padding:9px 10px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:0.84rem;">
+                        <button type="button" onclick="this.closest('.g-ek-scale-row').remove()" title="Hapus" style="width:34px; height:36px; border:none; border-radius:10px; background:#fee2e2; color:#dc2626; font-weight:800; cursor:pointer;">✕</button>
+                    </div>
+                `).join('');
+
+                contentHtml = `
+                    <div style="background:#fff; border:1px solid #e2e8f0; border-radius:16px; padding:14px;">
+                        <div style="font-weight:800; font-size:0.9rem; color:#0f172a; margin-bottom:4px;">⚙️ Input Deskripsi Skor Nilai</div>
+                        <div style="font-size:0.75rem; color:#64748b; margin-bottom:12px;">Atur daftar skor dan deskripsi otomatis (Anda dapat menambah, mengubah, atau menghapus skor sesuai kebutuhan).</div>
+                        <div style="display:grid; grid-template-columns:76px 1fr 36px; gap:8px; font-size:0.72rem; font-weight:800; color:#64748b; margin-bottom:6px; padding:0 2px;">
+                            <div style="text-align:center;">SKOR</div>
+                            <div>DESKRIPSI</div>
+                            <div></div>
+                        </div>
+                        <div id="gEkScaleList">${scaleRowsHtml}</div>
+                        <div style="display:flex; gap:8px; margin-top:12px;">
+                            <button type="button" onclick="Pages.addGuruEkskurScaleRow()" style="flex:1; padding:10px; border:1.5px dashed #3b82f6; background:#eff6ff; color:#1d4ed8; border-radius:12px; font-weight:800; font-size:0.8rem; cursor:pointer;">+ Tambah Skor</button>
+                            <button type="button" onclick="Pages.saveGuruEkskurScales()" style="flex:1; padding:10px; border:none; background:#059669; color:#fff; border-radius:12px; font-weight:800; font-size:0.8rem; cursor:pointer;">💾 Simpan Deskripsi</button>
+                        </div>
+                    </div>
+                `;
+            } else if (mode === 'laporan') {
+                const tableRows = rows.length ? rows.map((r, i) => `
+                    <tr style="border-bottom:1px solid #f1f5f9;">
+                        <td style="padding:7px 6px; font-size:0.78rem; text-align:center;">${i + 1}</td>
+                        <td style="padding:7px 6px; font-size:0.76rem; color:#475569;">${escapeHtml(r.nis || '-')}</td>
+                        <td style="padding:7px 6px; font-size:0.8rem; font-weight:700; color:#0f172a;">${escapeHtml(r.nama)}</td>
+                        <td style="padding:7px 4px; font-size:0.78rem; text-align:center;">${escapeHtml(r.jenis_kelamin || '-')}</td>
+                        <td style="padding:7px 6px; font-size:0.78rem; text-align:center;">${escapeHtml(r.kelas || '-')}</td>
+                        <td style="padding:7px 6px; font-size:0.82rem; text-align:center; font-weight:900; color:#1d4ed8;">${escapeHtml(r.skor || '-')}</td>
+                        <td style="padding:7px 6px; font-size:0.78rem; color:#334155;">${escapeHtml(r.deskripsi || '-')}</td>
+                    </tr>
+                `).join('') : `<tr><td colspan="7" style="text-align:center; padding:22px; color:#64748b; font-size:0.82rem;">Belum ada anggota ekskur yang disetujui.</td></tr>`;
+
+                contentHtml = `
+                    <div style="background:#fff; border:1px solid #e2e8f0; border-radius:16px; padding:14px; margin-bottom:12px;">
+                        <div style="font-weight:800; font-size:0.9rem; color:#0f172a; margin-bottom:4px;">📊 Laporan Nilai Ekskur — Semester ${escapeHtml(sem)}</div>
+                        <div style="font-size:0.75rem; color:#64748b; margin-bottom:12px;">${escapeHtml(d.ekskur.nama_ekskur)} &bull; ${escapeHtml(d.academic_year_label || '')}</div>
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px;">
+                            <button type="button" onclick="Pages.printGuruEkskurGrades()" style="padding:10px; border:none; border-radius:12px; background:#2563eb; color:#fff; font-weight:800; font-size:0.8rem; cursor:pointer;">🖨️ Cetak Laporan</button>
+                            <button type="button" onclick="Pages.downloadGuruEkskurGradesExcel()" style="padding:10px; border:none; border-radius:12px; background:#059669; color:#fff; font-weight:800; font-size:0.8rem; cursor:pointer;">📥 Download Excel</button>
+                        </div>
+                        <div style="overflow-x:auto;">
+                            <table style="width:100%; border-collapse:collapse; min-width:460px;">
+                                <thead>
+                                    <tr style="background:#f8fafc; font-size:0.72rem; color:#475569; border-bottom:1.5px solid #e2e8f0;">
+                                        <th style="padding:7px 6px; text-align:center;">No</th>
+                                        <th style="padding:7px 6px; text-align:left;">NIS</th>
+                                        <th style="padding:7px 6px; text-align:left;">Nama</th>
+                                        <th style="padding:7px 4px; text-align:center;">L/P</th>
+                                        <th style="padding:7px 6px; text-align:center;">Kelas</th>
+                                        <th style="padding:7px 6px; text-align:center;">Nilai</th>
+                                        <th style="padding:7px 6px; text-align:left;">Deskripsi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>${tableRows}</tbody>
+                            </table>
+                        </div>
+                    </div>
+                `;
+            } else {
+                // Input Nilai Mode
+                const scaleOpts = (selected) => {
+                    let h = `<option value="">-- Pilih Nilai --</option>`;
+                    scales.forEach(sc => {
+                        h += `<option value="${escapeHtml(sc.skor)}" ${String(selected || '') === String(sc.skor) ? 'selected' : ''}>${escapeHtml(sc.skor)} — ${escapeHtml(sc.deskripsi)}</option>`;
+                    });
+                    return h;
+                };
+
+                const cardsHtml = rows.length ? rows.map((r, idx) => `
+                    <div class="g-ek-grade-card" data-sid="${r.student_id}" style="background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:12px; margin-bottom:10px;">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:8px;">
+                            <div>
+                                <div style="font-weight:800; font-size:0.88rem; color:#0f172a;">${idx + 1}. ${escapeHtml(r.nama)}</div>
+                                <div style="font-size:0.73rem; color:#64748b;">NIS: ${escapeHtml(r.nis || '-')} &bull; ${escapeHtml(r.jenis_kelamin || '-')} &bull; Kelas ${escapeHtml(r.kelas || '-')}</div>
+                            </div>
+                            <span class="g-ek-grade-badge" style="background:${r.skor ? '#dbeafe' : '#f1f5f9'}; color:${r.skor ? '#1d4ed8' : '#64748b'}; font-weight:900; font-size:0.78rem; padding:3px 10px; border-radius:99px;">${r.skor ? escapeHtml(r.skor) : 'Belum'}</span>
+                        </div>
+                        <div style="display:grid; grid-template-columns:130px 1fr; gap:8px;">
+                            <select class="g-ek-grade-skor" onchange="Pages.onGuruEkskurSkorChange(this)" style="width:100%; padding:8px; border:1.5px solid #cbd5e1; border-radius:10px; font-weight:700; font-size:0.82rem; background:#fff;">
+                                ${scaleOpts(r.skor)}
+                            </select>
+                            <input type="text" class="g-ek-grade-desk" value="${escapeHtml(r.deskripsi || '')}" placeholder="Deskripsi otomatis muncul..." style="width:100%; padding:8px 10px; border:1.5px solid #e2e8f0; border-radius:10px; font-size:0.8rem; background:#f8fafc;">
+                        </div>
+                    </div>
+                `).join('') : `<div style="background:#fff; border:1px dashed #cbd5e1; border-radius:14px; padding:24px; text-align:center; color:#64748b; font-size:0.82rem;">Belum ada siswa yang disetujui di ekskur ini. Silakan setujui permintaan join di tab Approval terlebih dahulu.</div>`;
+
+                contentHtml = `
+                    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px;">
+                        <div style="background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:10px; text-align:center;"><div style="font-size:1.15rem; font-weight:900;">${sum.total_siswa || 0}</div><div style="font-size:0.68rem; color:#64748b; font-weight:700;">PESERTA</div></div>
+                        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:12px; padding:10px; text-align:center;"><div style="font-size:1.15rem; font-weight:900; color:#15803d;">${sum.sudah_dinilai || 0}</div><div style="font-size:0.68rem; color:#15803d; font-weight:700;">DINILAI</div></div>
+                        <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:12px; padding:10px; text-align:center;"><div style="font-size:1.15rem; font-weight:900; color:#b45309;">${sum.belum_dinilai || 0}</div><div style="font-size:0.68rem; color:#b45309; font-weight:700;">BELUM</div></div>
+                    </div>
+                    ${cardsHtml}
+                    ${rows.length ? `
+                        <button type="button" id="btnSaveGuruEkskurGrades" onclick="Pages.saveGuruEkskurGrades()" style="width:100%; padding:13px; border:none; border-radius:14px; background:linear-gradient(135deg,#059669 0%,#047857 100%); color:#fff; font-weight:800; font-size:0.9rem; cursor:pointer; box-shadow:0 6px 16px rgba(5,150,105,0.22); margin-top:4px;">
+                            💾 Simpan Nilai Semester ${escapeHtml(sem)}
+                        </button>
+                    ` : ''}
+                `;
+            }
+
+            sub.innerHTML = `
+                <div style="background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:10px 12px; margin-bottom:10px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                    <div style="font-size:0.78rem; font-weight:800; color:#334155;">📅 Semester Penilaian:</div>
+                    <div style="display:flex; gap:6px;">
+                        <button type="button" onclick="Pages.switchGuruEkskurNilaiSemester('Ganjil')" style="padding:6px 12px; border-radius:99px; border:none; font-size:0.76rem; font-weight:800; cursor:pointer; background:${sem === 'Ganjil' ? '#2563eb' : '#f1f5f9'}; color:${sem === 'Ganjil' ? '#fff' : '#475569'};">Semester Ganjil</button>
+                        <button type="button" onclick="Pages.switchGuruEkskurNilaiSemester('Genap')" style="padding:6px 12px; border-radius:99px; border:none; font-size:0.76rem; font-weight:800; cursor:pointer; background:${sem === 'Genap' ? '#2563eb' : '#f1f5f9'}; color:${sem === 'Genap' ? '#fff' : '#475569'};">Semester Genap</button>
+                    </div>
+                </div>
+                <div style="display:flex; gap:6px; margin-bottom:12px;">
+                    <button type="button" style="${pillStyle(mode === 'input')}" onclick="Pages.switchGuruEkskurNilaiMode('input')">📝 Input Nilai</button>
+                    <button type="button" style="${pillStyle(mode === 'deskripsi')}" onclick="Pages.switchGuruEkskurNilaiMode('deskripsi')">⚙️ Deskripsi</button>
+                    <button type="button" style="${pillStyle(mode === 'laporan')}" onclick="Pages.switchGuruEkskurNilaiMode('laporan')">📊 Laporan</button>
+                </div>
+                ${contentHtml}
+            `;
+        },
+
+        onGuruEkskurSkorChange(selEl) {
+            const card = selEl.closest('.g-ek-grade-card');
+            if (!card) return;
+            const skor = selEl.value;
+            const scales = (this._ekskurState.gradesData && this._ekskurState.gradesData.scales) || [];
+            const match = scales.find(s => String(s.skor).toLowerCase() === String(skor).toLowerCase());
+            const deskInput = card.querySelector('.g-ek-grade-desk');
+            const badge = card.querySelector('.g-ek-grade-badge');
+            if (deskInput) {
+                deskInput.value = match ? match.deskripsi : (skor ? deskInput.value : '');
+            }
+            if (badge) {
+                badge.textContent = skor || 'Belum';
+                badge.style.background = skor ? '#dbeafe' : '#f1f5f9';
+                badge.style.color = skor ? '#1d4ed8' : '#64748b';
+            }
+        },
+
+        addGuruEkskurScaleRow() {
+            const list = document.getElementById('gEkScaleList');
+            if (!list) return;
+            const row = document.createElement('div');
+            row.className = 'g-ek-scale-row';
+            row.style.cssText = 'display:grid; grid-template-columns:76px 1fr 36px; gap:8px; align-items:center; margin-bottom:8px;';
+            row.innerHTML = `
+                <input type="text" class="g-ek-sc-skor" value="" placeholder="Skor" maxlength="20" style="width:100%; padding:9px 10px; border:1.5px solid #cbd5e1; border-radius:10px; font-weight:800; text-align:center; font-size:0.86rem;">
+                <input type="text" class="g-ek-sc-desk" value="" placeholder="Deskripsi nilai..." maxlength="255" style="width:100%; padding:9px 10px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:0.84rem;">
+                <button type="button" onclick="this.closest('.g-ek-scale-row').remove()" title="Hapus" style="width:34px; height:36px; border:none; border-radius:10px; background:#fee2e2; color:#dc2626; font-weight:800; cursor:pointer;">✕</button>
+            `;
+            list.appendChild(row);
+            row.querySelector('.g-ek-sc-skor').focus();
+        },
+
+        async saveGuruEkskurScales() {
+            const eid = this._ekskurState.selectedId;
+            const scales = [];
+            document.querySelectorAll('#gEkScaleList .g-ek-scale-row').forEach(r => {
+                const skor = (r.querySelector('.g-ek-sc-skor')?.value || '').trim();
+                const deskripsi = (r.querySelector('.g-ek-sc-desk')?.value || '').trim();
+                if (skor && deskripsi) scales.push({ skor, deskripsi });
+            });
+            if (!scales.length) {
+                Toast.show('Isi minimal 1 skor dan deskripsi.', 'warning');
+                return;
+            }
+            try {
+                const res = await API.post('api/ekskur.php?action=save_scales', { ekskur_id: eid, scales });
+                if (res && res.success) {
+                    Toast.show(res.message || 'Deskripsi nilai tersimpan.', 'success');
+                    await this._loadGuruEkskurNilaiTab();
+                } else {
+                    Toast.show(res?.message || 'Gagal menyimpan deskripsi.', 'error');
+                }
+            } catch (e) {
+                Toast.show('Gagal terhubung ke server.', 'error');
+            }
+        },
+
+        async saveGuruEkskurGrades() {
+            const eid = this._ekskurState.selectedId;
+            const sem = this._ekskurState.nilaiSemester || 'Ganjil';
+            const grades = [];
+            document.querySelectorAll('.g-ek-grade-card').forEach(c => {
+                const sid = Number(c.getAttribute('data-sid') || 0);
+                const skor = (c.querySelector('.g-ek-grade-skor')?.value || '').trim();
+                const deskripsi = (c.querySelector('.g-ek-grade-desk')?.value || '').trim();
+                if (sid > 0) grades.push({ student_id: sid, skor, deskripsi });
+            });
+            const btn = document.getElementById('btnSaveGuruEkskurGrades');
+            if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+            try {
+                const res = await API.post('api/ekskur.php?action=save_grades', {
+                    ekskur_id: eid,
+                    semester: sem,
+                    grades
+                });
+                if (res && res.success) {
+                    Toast.show(res.message || 'Nilai berhasil disimpan.', 'success');
+                    await this._loadGuruEkskurNilaiTab();
+                } else {
+                    Toast.show(res?.message || 'Gagal menyimpan nilai.', 'error');
+                    if (btn) { btn.disabled = false; btn.textContent = `💾 Simpan Nilai Semester ${sem}`; }
+                }
+            } catch (e) {
+                Toast.show('Gagal terhubung ke server.', 'error');
+                if (btn) { btn.disabled = false; btn.textContent = `💾 Simpan Nilai Semester ${sem}`; }
+            }
+        },
+
+        downloadGuruEkskurGradesExcel() {
+            const eid = this._ekskurState.selectedId;
+            const sem = this._ekskurState.nilaiSemester || 'Ganjil';
+            if (!eid) return;
+            const tok = Auth.token || localStorage.getItem('guru_token') || '';
+            window.open(`api/ekskur.php?action=export_grades&ekskur_id=${eid}&semester=${encodeURIComponent(sem)}&token=${encodeURIComponent(tok)}`, '_blank');
+        },
+
+        printGuruEkskurGrades() {
+            const d = this._ekskurState.gradesData;
+            if (!d) return;
+            const ek = d.ekskur || {};
+            const rows = d.rows || [];
+            const sem = d.semester || 'Ganjil';
+            const school = d.school_name || 'Sekolah';
+            const city = d.school_city || 'Surabaya';
+            const trs = rows.length ? rows.map((r, i) => `
+                <tr>
+                    <td style="text-align:center;">${i + 1}</td>
+                    <td style="text-align:center;">${escapeHtml(r.nis || '-')}</td>
+                    <td><strong>${escapeHtml(r.nama)}</strong></td>
+                    <td style="text-align:center;">${escapeHtml(r.jenis_kelamin || '-')}</td>
+                    <td style="text-align:center;">${escapeHtml(r.kelas || '-')}</td>
+                    <td style="text-align:center;font-weight:800;">${escapeHtml(r.skor || '-')}</td>
+                    <td>${escapeHtml(r.deskripsi || '-')}</td>
+                </tr>
+            `).join('') : `<tr><td colspan="7" style="text-align:center;padding:18px;">Belum ada data peserta.</td></tr>`;
+
+            const tglStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+            const win = window.open('', '_blank');
+            win.document.write(`
+                <!DOCTYPE html><html><head><meta charset="UTF-8"><title>Laporan Nilai Ekskur - ${escapeHtml(ek.nama_ekskur || '')}</title>
+                <style>
+                    body { font-family: Arial, sans-serif; padding: 24px; color: #000; }
+                    h2, h3 { text-align: center; margin: 2px 0; }
+                    p.sub { text-align: center; margin: 4px 0 18px; font-size: 13px; color: #333; }
+                    .meta { margin-bottom: 14px; font-size: 13px; line-height: 1.6; }
+                    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+                    th, td { border: 1px solid #000; padding: 6px 8px; }
+                    th { background: #f3f4f6; text-align: center; }
+                    .sig { margin-top: 32px; display: flex; justify-content: flex-end; }
+                    .sig-box { width: 240px; font-size: 13px; line-height: 1.6; }
+                </style></head><body>
+                <h2>LAPORAN NILAI EKSTRAKURIKULER</h2>
+                <h3>${escapeHtml(school)}</h3>
+                <p class="sub">Tahun Pelajaran: ${escapeHtml(d.academic_year_label || '-')} &bull; Semester: ${escapeHtml(sem)}</p>
+                <div class="meta">
+                    <div><strong>Ekstrakurikuler:</strong> ${escapeHtml(ek.nama_ekskur || '-')}</div>
+                    <div><strong>Guru / Pembina:</strong> ${escapeHtml(ek.pembina_nama || '-')}</div>
+                </div>
+                <table>
+                    <thead><tr><th style="width:36px;">No</th><th style="width:85px;">NIS</th><th>Nama</th><th style="width:44px;">L/P</th><th style="width:85px;">Kelas</th><th style="width:65px;">Nilai</th><th>Deskripsi</th></tr></thead>
+                    <tbody>${trs}</tbody>
+                </table>
+                <div class="sig"><div class="sig-box">
+                    ${escapeHtml(city)}, ${escapeHtml(tglStr)}<br>
+                    Pembina Ekstrakurikuler<br><br><br><br>
+                    <u><strong>${escapeHtml(ek.pembina_nama || '')}</strong></u>
+                </div></div>
+                <script>window.onload=function(){window.print();};<\/script>
+                </body></html>
+            `);
+            win.document.close();
         },
 
         async handleEkskurMemberAction(memberId, mode) {

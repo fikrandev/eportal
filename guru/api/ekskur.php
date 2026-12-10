@@ -329,6 +329,52 @@ switch ($action) {
         ekskur_output_excel($rekap);
         break;
 
+    case 'grades':
+        $ekskurId = (int)($_GET['ekskur_id'] ?? 0);
+        $semester = trim((string)($_GET['semester'] ?? ''));
+        if ($ekskurId <= 0) json_response(400, false, 'ekskur_id wajib diisi.');
+        guru_require_owned_ekskur($pdo, $ekskurId, $userId);
+
+        $payload = ekskur_get_grades_payload($pdo, $ekskurId, $semester, $ayId);
+        json_response(200, true, 'OK', $payload);
+        break;
+
+    case 'save_scales':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        $in = get_input();
+        $ekskurId = (int)($in['ekskur_id'] ?? 0);
+        $scales = isset($in['scales']) && is_array($in['scales']) ? $in['scales'] : [];
+        if ($ekskurId <= 0) json_response(400, false, 'ekskur_id wajib diisi.');
+        guru_require_owned_ekskur($pdo, $ekskurId, $userId);
+
+        $res = ekskur_save_scales($pdo, $ekskurId, $scales);
+        json_response($res['code'], $res['success'], $res['message'], $res['scales'] ?? null);
+        break;
+
+    case 'save_grades':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        $in = get_input();
+        $ekskurId = (int)($in['ekskur_id'] ?? 0);
+        $semester = trim((string)($in['semester'] ?? ''));
+        $grades = isset($in['grades']) && is_array($in['grades']) ? $in['grades'] : [];
+        if ($ekskurId <= 0) json_response(400, false, 'ekskur_id wajib diisi.');
+        guru_require_owned_ekskur($pdo, $ekskurId, $userId);
+
+        $res = ekskur_save_grades_bulk($pdo, $ekskurId, $semester, $grades, $userId, $ayId);
+        json_response($res['code'], $res['success'], $res['message'], $res);
+        break;
+
+    case 'export_grades':
+        $ekskurId = (int)($_GET['ekskur_id'] ?? 0);
+        $semester = trim((string)($_GET['semester'] ?? ''));
+        if ($ekskurId <= 0) json_response(400, false, 'ekskur_id wajib diisi.');
+        guru_require_owned_ekskur($pdo, $ekskurId, $userId);
+
+        $payload = ekskur_get_grades_payload($pdo, $ekskurId, $semester, $ayId);
+        if (!$payload) json_response(404, false, 'Ekskur tidak ditemukan.');
+        ekskur_output_grades_excel($payload);
+        break;
+
     default:
         json_response(400, false, 'Action tidak dikenal.');
 }
