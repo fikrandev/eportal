@@ -205,6 +205,43 @@ function guru_get_piket_assignments(int $userId, ?string $startDate = null, ?str
         $stmt->execute($params);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+        // Preload sch_jam_belajar lookup for time labels if present
+        $jamMetaByDay = [];
+        try {
+            $stJam = db()->query("SELECT hari, jam_ke, nama_jam, tipe FROM sch_jam_belajar WHERE tipe = 'Pembelajaran' OR tipe IS NULL OR tipe = ''");
+            foreach ($stJam->fetchAll(PDO::FETCH_ASSOC) as $jm) {
+                $hKey = (string)$jm['hari'];
+                $nj = trim((string)($jm['nama_jam'] ?? ''));
+                $jk = (int)$jm['jam_ke'];
+                $jamMetaByDay[$hKey][$jk] = $nj;
+                if (ctype_digit($nj)) {
+                    $jamMetaByDay[$hKey][(int)$nj] = $nj;
+                }
+            }
+        } catch (Exception $ej) {}
+
+        // Optional lookup for mapel when menggantikan guru di kelas tertentu
+        $stMapel = null;
+        try {
+            $stMapel = db()->prepare("
+                SELECT DISTINCT m.nama_mapel
+                FROM sch_jadwal j
+                JOIN sch_jam_belajar jb ON j.jam_belajar_id = jb.id
+                JOIN sch_distribusi d ON j.distribusi_id = d.id
+                JOIN sch_guru sg ON d.guru_id = sg.id
+                JOIN sch_mapel m ON d.mapel_id = m.id
+                JOIN users u ON (
+                    LOWER(TRIM(u.username)) = LOWER(TRIM(sg.kode_guru))
+                    OR (u.kode_guru IS NOT NULL AND u.kode_guru <> '' AND LOWER(TRIM(u.kode_guru)) = LOWER(TRIM(sg.kode_guru)))
+                    OR LOWER(TRIM(u.nama_lengkap)) = LOWER(TRIM(sg.nama_guru))
+                )
+                WHERE u.id = ? AND j.kelas_id = ? AND jb.hari = ?
+                LIMIT 2
+            ");
+        } catch (Exception $em) {
+            $stMapel = null;
+        }
+
         foreach ($rows as &$r) {
             $ts = strtotime((string)$r['tanggal']);
             $r['hari'] = $ts ? ($days[date('l', $ts)] ?? '') : '';
@@ -212,6 +249,29 @@ function guru_get_piket_assignments(int $userId, ?string $startDate = null, ?str
             $r['jam_display'] = $jamClean !== '' ? ('Jam ke-' . $jamClean) : 'Seharian / Umum';
             $r['jam_slots'] = guru_parse_jam_tokens($jamClean);
             $r['nama_kelas'] = $r['nama_kelas'] ?: 'Semua Kelas';
+
+            // Resolve clock / extra label if nama_jam stores time (e.g. "07:00 - 07:45")
+            $waktuParts = [];
+            if (!empty($r['jam_slots']) && !empty($jamMetaByDay[$r['hari']])) {
+                foreach ($r['jam_slots'] as $tok) {
+                    $num = (int)$tok;
+                    $lbl = $jamMetaByDay[$r['hari']][$num] ?? '';
+                    if ($lbl !== '' && preg_match('/\d{1,2}[:.]\d{2}/', $lbl)) {
+                        $waktuParts[] = $lbl;
+                    }
+                }
+            }
+            $r['jam_waktu'] = !empty($waktuParts) ? implode(', ', array_unique($waktuParts)) : '';
+
+            // Resolve mapel if replacing a teacher in a specific class
+            $r['mapel'] = '';
+            if ($stMapel && !empty($r['guru_diganti_id']) && !empty($r['kelas_id']) && $r['hari'] !== '') {
+                try {
+                    $stMapel->execute([(int)$r['guru_diganti_id'], (int)$r['kelas_id'], $r['hari']]);
+                    $mapels = $stMapel->fetchAll(PDO::FETCH_COLUMN);
+                    if (!empty($mapels)) $r['mapel'] = implode(', ', $mapels);
+                } catch (Exception $e2) {}
+            }
         }
         unset($r);
         return $rows;

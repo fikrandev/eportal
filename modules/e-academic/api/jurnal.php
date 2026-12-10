@@ -455,6 +455,7 @@ function reportJurnal($user) {
         $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-d');
         $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : $tanggal;
         $kelas_id = isset($_GET['kelas_id']) ? (int)$_GET['kelas_id'] : 0;
+        $guru_id = isset($_GET['guru_id']) ? (int)$_GET['guru_id'] : 0;
         $active_year = get_active_academic_year();
         $year_id = $active_year['id'] ?? 0;
 
@@ -469,6 +470,9 @@ function reportJurnal($user) {
         if ($type === 'guru' && $user['role'] !== 'superadmin') {
             $where .= " AND j.guru_id = ?";
             $params[] = $user['user_id'];
+        } elseif ($guru_id > 0) {
+            $where .= " AND j.guru_id = ?";
+            $params[] = $guru_id;
         }
 
         $stmt = db()->prepare("

@@ -1,6 +1,11 @@
 <?php
 /**
- * E-Curriculum Piket Guru API
+ * E-Curriculum / E-Academic — Piket Guru API
+ * - Support tanggal tunggal & rentang tanggal
+ * - Daftar guru tidak hadir (acad_ketidakhadiran) + jadwal kelas & jam yang ditinggalkan
+ * - Auto-fill & rekomendasi guru piket merujuk data Kesediaan Guru (sch_kesediaan), jadwal mengajar (sch_jadwal), & daftar piket aktif (acad_piket)
+ * - Simpan satuan / massal (save_bulk) + notifikasi & Web Push ke WebApp Guru Mobile
+ * - Rekapitulasi Piket Matrix per tanggal (format resmi) + Export Excel
  */
 require_once __DIR__ . '/auth_helper.php';
 if (!defined('NOTIF_LIB_ONLY')) {
@@ -15,8 +20,14 @@ switch ($action) {
     case 'list':
         listPiket($user);
         break;
+    case 'daily_board':
+        dailyPiketBoard($user);
+        break;
     case 'save':
         savePiket($user);
+        break;
+    case 'save_bulk':
+        savePiketBulk($user);
         break;
     case 'notify':
         notifyPiket($user);
@@ -27,6 +38,15 @@ switch ($action) {
     case 'rekap':
         rekapPiket($user);
         break;
+    case 'rekap_matrix':
+        rekapPiketMatrix($user);
+        break;
+    case 'export_rekap_excel':
+        exportRekapPiketExcel($user);
+        break;
+    case 'export_piket_excel':
+        exportDaftarPiketExcel($user);
+        break;
     case 'available_guru':
         availableGuru($user);
         break;
@@ -34,43 +54,22 @@ switch ($action) {
         json_response(400, false, 'Action tidak valid.');
 }
 
-function listPiket($user) {
+/* ==================== SHARED HELPERS ==================== */
+
+function piket_day_name(string $tanggal): string {
+    $dayMap = [
+        1 => 'Senin', 2 => 'Selasa', 3 => 'Rabu',
+        4 => 'Kamis', 5 => 'Jumat', 6 => 'Sabtu', 7 => 'Minggu'
+    ];
     try {
-        $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-d');
-        $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : '';
-
-        $where = "1=1";
-        $params = [];
-
-        if (!empty($tanggal_akhir)) {
-            $where .= " AND p.tanggal BETWEEN ? AND ?";
-            $params[] = $tanggal;
-            $params[] = $tanggal_akhir;
-        } else {
-            $where .= " AND p.tanggal = ?";
-            $params[] = $tanggal;
-        }
-
-        $stmt = db()->prepare("
-            SELECT p.*, 
-                   u1.nama_lengkap as guru_piket_nama,
-                   u2.nama_lengkap as guru_diganti_nama,
-                   k.nama_kelas
-            FROM acad_piket p
-            JOIN users u1 ON p.guru_id = u1.id
-            LEFT JOIN users u2 ON p.guru_diganti_id = u2.id
-            LEFT JOIN sch_kelas k ON p.kelas_id = k.id
-            WHERE $where
-            ORDER BY p.tanggal DESC, u1.nama_lengkap ASC
-        ");
-        $stmt->execute($params);
-        json_response(200, true, 'Data piket dimuat.', $stmt->fetchAll());
-    } catch (PDOException $e) {
-        json_response(500, false, 'Server error: ' . $e->getMessage());
+        $d = new DateTime($tanggal);
+        return $dayMap[(int)$d->format('N')] ?? 'Senin';
+    } catch (Exception $e) {
+        return 'Senin';
     }
 }
 
-function piket_format_tanggal_id(string $tanggal): string {
+function piket_format_tanggal_id(string $tanggal, bool $withDay = true): string {
     $days = [
         'Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa',
         'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'
@@ -82,9 +81,659 @@ function piket_format_tanggal_id(string $tanggal): string {
     ];
     $ts = strtotime($tanggal);
     if (!$ts) return $tanggal;
-    $hari = $days[date('l', $ts)] ?? '';
     $bulan = $months[(int)date('n', $ts)] ?? date('M', $ts);
-    return "{$hari}, " . date('j', $ts) . " {$bulan} " . date('Y', $ts);
+    $core = date('j', $ts) . " {$bulan} " . date('Y', $ts);
+    if (!$withDay) return $core;
+    $hari = $days[date('l', $ts)] ?? '';
+    return "{$hari}, {$core}";
+}
+
+/**
+ * Parse jam_ke string like "1-2", "1, 3, 4", "3-5, 7" into sorted unique integer jam list.
+ */
+function piket_parse_jam_numbers(?string $jamStr): array {
+    $s = trim((string)$jamStr);
+    if ($s === '') return [];
+    $parts = preg_split('/[,;&]+/', $s);
+    $nums = [];
+    foreach ($parts as $p) {
+        $p = trim($p);
+        if ($p === '') continue;
+        if (preg_match('/^(\d+)\s*[-–]\s*(\d+)$/', $p, $m)) {
+            $a = (int)$m[1];
+            $b = (int)$m[2];
+            if ($a > $b) { $tmp = $a; $a = $b; $b = $tmp; }
+            for ($i = $a; $i <= $b && $i <= 20; $i++) {
+                $nums[$i] = $i;
+            }
+        } elseif (preg_match('/(\d+)/', $p, $m)) {
+            $n = (int)$m[1];
+            if ($n > 0 && $n <= 20) $nums[$n] = $n;
+        }
+    }
+    ksort($nums, SORT_NUMERIC);
+    return array_values($nums);
+}
+
+function piket_count_jp(?string $jamStr): int {
+    $nums = piket_parse_jam_numbers($jamStr);
+    return !empty($nums) ? count($nums) : 1;
+}
+
+function piket_jams_overlap(array $a, array $b): bool {
+    // Empty jam_nums means "Seharian / Semua Jam" -> overlaps with anything
+    if (empty($a) || empty($b)) return true;
+    return !empty(array_intersect($a, $b));
+}
+
+function piket_get_school_meta(): array {
+    $schoolName = get_setting('school_name', 'Sekolah');
+    $schoolAddr = get_setting('school_address', '');
+    $city = get_setting('school_city', '');
+    if ($city === '' && $schoolAddr !== '') {
+        if (preg_match('/\b(Surabaya|Sidoarjo|Gresik|Malang|Jakarta|Bandung|Semarang|Yogyakarta|Medan|Makassar|Denpasar)\b/i', $schoolAddr, $m)) {
+            $city = ucfirst(strtolower($m[1]));
+        }
+    }
+    if ($city === '' && preg_match('/\b(Surabaya|Sidoarjo|Gresik|Malang|Jakarta|Bandung|Semarang|Yogyakarta)\b/i', $schoolName, $m)) {
+        $city = ucfirst(strtolower($m[1]));
+    }
+    if ($city === '') $city = 'Surabaya';
+
+    $wakaName = get_setting('waka_kurikulum_name', '');
+    if ($wakaName === '') {
+        try {
+            $stW = db()->query("
+                SELECT nama_lengkap FROM users
+                WHERE status = 1 AND (
+                    LOWER(COALESCE(jabatan,'')) LIKE '%kurikulum%'
+                    OR LOWER(COALESCE(tupoksi,'')) LIKE '%kurikulum%'
+                )
+                ORDER BY id ASC LIMIT 1
+            ");
+            $found = $stW->fetchColumn();
+            if ($found) $wakaName = (string)$found;
+        } catch (Exception $e) {}
+    }
+
+    return [
+        'school_name' => $schoolName,
+        'school_city' => $city,
+        'waka_kurikulum_name' => $wakaName,
+    ];
+}
+
+function piket_get_all_active_teachers(): array {
+    try {
+        return db()->query("
+            SELECT id, nama_lengkap, username, COALESCE(kode_guru, '') AS kode_guru,
+                   COALESCE(jabatan, '') AS jabatan
+            FROM users
+            WHERE role = 'guru' AND status = 1
+            ORDER BY nama_lengkap ASC
+        ")->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Exception $e) {
+        return db()->query("
+            SELECT id, nama_lengkap, username, '' AS kode_guru, '' AS jabatan
+            FROM users
+            WHERE role = 'guru' AND status = 1
+            ORDER BY nama_lengkap ASC
+        ")->fetchAll(PDO::FETCH_ASSOC);
+    }
+}
+
+function piket_build_teacher_lookup(array $allGuru): array {
+    $byKode = [];
+    $byUser = [];
+    $byName = [];
+    foreach ($allGuru as $g) {
+        $gid = (int)$g['id'];
+        $u = strtolower(trim((string)($g['username'] ?? '')));
+        $k = strtolower(trim((string)($g['kode_guru'] ?? '')));
+        $n = preg_replace('/[^a-z0-9]/', '', strtolower((string)($g['nama_lengkap'] ?? '')));
+        if ($u !== '') $byUser[$u] = $gid;
+        if ($k !== '') $byKode[$k] = $gid;
+        if ($n !== '') $byName[$n] = $gid;
+    }
+    return [$byKode, $byUser, $byName];
+}
+
+function piket_match_sch_guru(string $kodeGuru, string $namaGuru, array $allGuru, array $byKode, array $byUser, array $byName): ?int {
+    $kl = strtolower(trim($kodeGuru));
+    if ($kl !== '' && isset($byKode[$kl])) return $byKode[$kl];
+    if ($kl !== '' && isset($byUser[$kl])) return $byUser[$kl];
+    $cn = preg_replace('/[^a-z0-9]/', '', strtolower($namaGuru));
+    if ($cn !== '' && isset($byName[$cn])) return $byName[$cn];
+    if ($cn !== '') {
+        foreach ($allGuru as $ag) {
+            $ac = preg_replace('/[^a-z0-9]/', '', strtolower((string)$ag['nama_lengkap']));
+            if ($ac !== '' && (strpos($cn, $ac) !== false || strpos($ac, $cn) !== false)) {
+                return (int)$ag['id'];
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * Compute full availability context for a single date, integrating:
+ * - acad_ketidakhadiran (absent teachers)
+ * - sch_jadwal (teaching slots & busy jams)
+ * - sch_kesediaan (teacher availability per day & jam)
+ * - acad_piket (existing piket assignments on this date + monthly workload)
+ */
+function piket_build_day_context(string $tanggal, array $allGuru, array $lookups, array $monthlyPiketJp): array {
+    [$byKode, $byUser, $byName] = $lookups;
+    $hariIni = piket_day_name($tanggal);
+
+    // 1. Absent teachers on $tanggal
+    $stmtAbsent = db()->prepare("
+        SELECT k.guru_id, k.jenis, k.catatan, k.status, u.nama_lengkap, u.username
+        FROM acad_ketidakhadiran k
+        JOIN users u ON k.guru_id = u.id AND u.status = 1
+        WHERE k.tanggal = ? AND (k.status IS NULL OR k.status IN ('Pending', 'Approved', 'Disetujui'))
+        ORDER BY u.nama_lengkap ASC
+    ");
+    $stmtAbsent->execute([$tanggal]);
+    $absentRecords = $stmtAbsent->fetchAll(PDO::FETCH_ASSOC);
+
+    $absentInfoMap = [];
+    $absentStatusMap = [];
+    $absentGuruIds = [];
+    foreach ($absentRecords as $ar) {
+        $gid = (int)$ar['guru_id'];
+        $absentGuruIds[$gid] = true;
+        $ket = trim(($ar['jenis'] ?? '') . (!empty($ar['catatan']) ? ' (' . $ar['catatan'] . ')' : ''));
+        $absentInfoMap[$gid] = $ket ?: 'Izin / Tidak Hadir';
+        $absentStatusMap[$gid] = $ar['status'] ?: 'Approved';
+    }
+
+    // 2. Teaching schedule (sch_jadwal) on $hariIni
+    $jadwalRows = [];
+    try {
+        $stmtJadwal = db()->prepare("
+            SELECT j.id AS jadwal_id,
+                   sg.id AS sch_guru_id, sg.kode_guru, sg.nama_guru,
+                   k.id AS kelas_id, k.nama_kelas,
+                   jb.id AS jam_belajar_id, jb.jam_ke, jb.nama_jam,
+                   m.nama_mapel
+            FROM sch_jadwal j
+            JOIN sch_jam_belajar jb ON j.jam_belajar_id = jb.id
+            JOIN sch_distribusi d ON j.distribusi_id = d.id
+            JOIN sch_guru sg ON d.guru_id = sg.id
+            JOIN sch_kelas k ON j.kelas_id = k.id
+            JOIN sch_mapel m ON d.mapel_id = m.id
+            WHERE jb.hari = ? AND (jb.tipe = 'Pembelajaran' OR jb.tipe IS NULL OR jb.tipe = '')
+            ORDER BY sg.nama_guru ASC, k.nama_kelas ASC, jb.jam_ke ASC
+        ");
+        $stmtJadwal->execute([$hariIni]);
+        $jadwalRows = $stmtJadwal->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Exception $e) {
+        $jadwalRows = [];
+    }
+
+    $teacherClasses = [];
+    $teacherBusyJams = []; // [user_id => [jamNum => true]]
+    $teacherJpCount = [];
+
+    foreach ($jadwalRows as $row) {
+        $uid = piket_match_sch_guru((string)$row['kode_guru'], (string)$row['nama_guru'], $allGuru, $byKode, $byUser, $byName);
+        if (!$uid) continue;
+
+        $namaJamStr = trim((string)($row['nama_jam'] ?? ''));
+        $dispJam = ctype_digit($namaJamStr) ? (int)$namaJamStr : (int)$row['jam_ke'];
+
+        $teacherBusyJams[$uid][$dispJam] = true;
+        $teacherJpCount[$uid] = ($teacherJpCount[$uid] ?? 0) + 1;
+
+        $kId = (int)$row['kelas_id'];
+        $groupKey = $kId . '|' . trim((string)$row['nama_mapel']);
+        if (!isset($teacherClasses[$uid][$groupKey])) {
+            $teacherClasses[$uid][$groupKey] = [
+                'kelas_id' => $kId,
+                'nama_kelas' => $row['nama_kelas'],
+                'mapel' => $row['nama_mapel'],
+                'jam_list' => [],
+            ];
+        }
+        $teacherClasses[$uid][$groupKey]['jam_list'][] = $dispJam;
+    }
+
+    // Format classes per teacher (splitting non-consecutive blocks so each block has clean jam_ke)
+    $formattedTeacherClasses = [];
+    foreach ($teacherClasses as $uid => $groups) {
+        $formattedTeacherClasses[$uid] = [];
+        foreach ($groups as $c) {
+            $jams = array_values(array_unique($c['jam_list']));
+            sort($jams, SORT_NUMERIC);
+            // Format jam string
+            $jamStr = implode(', ', $jams);
+            if (count($jams) > 1) {
+                $first = reset($jams);
+                $last = end($jams);
+                if ((int)$last - (int)$first + 1 === count($jams)) {
+                    $jamStr = $first . '-' . $last;
+                }
+            }
+            $formattedTeacherClasses[$uid][] = [
+                'kelas_id' => $c['kelas_id'],
+                'nama_kelas' => $c['nama_kelas'],
+                'mapel' => $c['mapel'],
+                'jam_ke' => $jamStr,
+                'jam_nums' => $jams,
+                'first_jam' => !empty($jams) ? (int)$jams[0] : 99,
+            ];
+        }
+        usort($formattedTeacherClasses[$uid], static fn($a, $b) => $a['first_jam'] <=> $b['first_jam']);
+    }
+
+    // 3. Kesediaan Guru (sch_kesediaan) on $hariIni
+    $kesediaanByUser = [];      // [user_id => [jamNum => true]]
+    $hasAnyKesediaanData = [];  // [user_id => true] (across any day, to know if kesediaan was configured for this guru)
+    try {
+        $stKesAll = db()->query("
+            SELECT DISTINCT sg.kode_guru, sg.nama_guru
+            FROM sch_kesediaan ks
+            JOIN sch_guru sg ON ks.guru_id = sg.id
+        ");
+        foreach ($stKesAll->fetchAll(PDO::FETCH_ASSOC) as $kr) {
+            $uid = piket_match_sch_guru((string)$kr['kode_guru'], (string)$kr['nama_guru'], $allGuru, $byKode, $byUser, $byName);
+            if ($uid) $hasAnyKesediaanData[$uid] = true;
+        }
+
+        $stKesDay = db()->prepare("
+            SELECT sg.kode_guru, sg.nama_guru, jb.jam_ke, jb.nama_jam
+            FROM sch_kesediaan ks
+            JOIN sch_guru sg ON ks.guru_id = sg.id
+            JOIN sch_jam_belajar jb ON ks.jam_belajar_id = jb.id
+            WHERE jb.hari = ? AND (jb.tipe = 'Pembelajaran' OR jb.tipe IS NULL OR jb.tipe = '')
+        ");
+        $stKesDay->execute([$hariIni]);
+        foreach ($stKesDay->fetchAll(PDO::FETCH_ASSOC) as $kr) {
+            $uid = piket_match_sch_guru((string)$kr['kode_guru'], (string)$kr['nama_guru'], $allGuru, $byKode, $byUser, $byName);
+            if (!$uid) continue;
+            $nj = trim((string)($kr['nama_jam'] ?? ''));
+            $dj = ctype_digit($nj) ? (int)$nj : (int)$kr['jam_ke'];
+            $kesediaanByUser[$uid][$dj] = true;
+        }
+    } catch (Exception $e) {}
+
+    // 4. Existing Piket on $tanggal
+    $stmtEx = db()->prepare("
+        SELECT p.*, u1.nama_lengkap AS guru_piket_nama, u2.nama_lengkap AS guru_diganti_nama, k.nama_kelas
+        FROM acad_piket p
+        JOIN users u1 ON p.guru_id = u1.id
+        LEFT JOIN users u2 ON p.guru_diganti_id = u2.id
+        LEFT JOIN sch_kelas k ON p.kelas_id = k.id
+        WHERE p.tanggal = ?
+        ORDER BY p.id ASC
+    ");
+    $stmtEx->execute([$tanggal]);
+    $existingPikets = $stmtEx->fetchAll(PDO::FETCH_ASSOC);
+
+    $existingPiketBusyJams = []; // [guru_id => [ [jam_nums], ... ]]
+    foreach ($existingPikets as $ep) {
+        $pgid = (int)$ep['guru_id'];
+        $existingPiketBusyJams[$pgid][] = piket_parse_jam_numbers((string)($ep['jam_ke'] ?? ''));
+    }
+
+    return [
+        'tanggal' => $tanggal,
+        'hari' => $hariIni,
+        'absent_records' => $absentRecords,
+        'absent_ids' => $absentGuruIds,
+        'absent_info' => $absentInfoMap,
+        'absent_status' => $absentStatusMap,
+        'teacher_classes' => $formattedTeacherClasses,
+        'teacher_busy_jams' => $teacherBusyJams,
+        'teacher_jp_count' => $teacherJpCount,
+        'kesediaan_by_user' => $kesediaanByUser,
+        'has_any_kesediaan' => $hasAnyKesediaanData,
+        'existing_pikets' => $existingPikets,
+        'existing_piket_busy_jams' => $existingPiketBusyJams,
+        'monthly_piket_jp' => $monthlyPiketJp,
+    ];
+}
+
+function piket_get_monthly_jp_map(string $refDate): array {
+    $ym = substr($refDate, 0, 7);
+    $start = $ym . '-01';
+    $end = date('Y-m-t', strtotime($start));
+    $map = [];
+    try {
+        $st = db()->prepare("SELECT guru_id, jam_ke FROM acad_piket WHERE tanggal BETWEEN ? AND ?");
+        $st->execute([$start, $end]);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $gid = (int)$r['guru_id'];
+            $map[$gid] = ($map[$gid] ?? 0) + piket_count_jp($r['jam_ke'] ?? '');
+        }
+    } catch (Exception $e) {}
+    return $map;
+}
+
+/**
+ * Evaluate and rank all active non-absent teachers for a specific slot (date + jam_nums).
+ */
+function piket_rank_candidates_for_slot(array $allGuru, array $ctx, array $slotJams, array $simulatedBusy, array $simulatedCount): array {
+    $candidates = [];
+    foreach ($allGuru as $g) {
+        $gid = (int)$g['id'];
+        if (!empty($ctx['absent_ids'][$gid])) continue; // Cannot pick absent teacher
+
+        $busyJams = array_keys($ctx['teacher_busy_jams'][$gid] ?? []);
+        $kesJams = array_keys($ctx['kesediaan_by_user'][$gid] ?? []);
+        $hasKesConfig = !empty($ctx['has_any_kesediaan'][$gid]);
+        $hasKesToday = !empty($kesJams);
+
+        // Is teacher teaching during any of $slotJams?
+        $teachingConflict = !empty($slotJams) && !empty(array_intersect($slotJams, $busyJams));
+
+        // Is teacher already assigned piket (saved or simulated) during any of $slotJams?
+        $piketConflict = false;
+        foreach (($ctx['existing_piket_busy_jams'][$gid] ?? []) as $ej) {
+            if (piket_jams_overlap($slotJams, $ej)) { $piketConflict = true; break; }
+        }
+        if (!$piketConflict) {
+            foreach (($simulatedBusy[$gid] ?? []) as $sj) {
+                if (piket_jams_overlap($slotJams, $sj)) { $piketConflict = true; break; }
+            }
+        }
+
+        // Kesediaan match for this slot
+        $kesMatchesSlot = false;
+        if (!empty($slotJams)) {
+            $matchedCount = count(array_intersect($slotJams, $kesJams));
+            $kesMatchesSlot = ($matchedCount > 0 && $matchedCount === count($slotJams));
+        } else {
+            $kesMatchesSlot = $hasKesToday;
+        }
+        $kesPartialSlot = !$kesMatchesSlot && !empty($slotJams) && !empty(array_intersect($slotJams, $kesJams));
+
+        $totalJp = (int)($ctx['teacher_jp_count'][$gid] ?? 0);
+        $monthJp = (int)($ctx['monthly_piket_jp'][$gid] ?? 0) + (int)($simulatedCount[$gid] ?? 0);
+        $dayPiketCnt = count($ctx['existing_piket_busy_jams'][$gid] ?? []) + count($simulatedBusy[$gid] ?? []);
+
+        // Tiering:
+        // 1: Available di Kesediaan Guru & tidak mengajar jam tsb & tidak bentrok piket
+        // 2: Bebas jadwal hari ini & belum ada konfigurasi kesediaan / tersedia sebagian & tidak bentrok piket
+        // 3: Sedang kosong di jam tsb (walau mengajar jam lain) & tidak bentrok piket
+        // 4: Bentrok jadwal mengajar / piket (tetap bisa dipilih manual jika darurat)
+        if (!$teachingConflict && !$piketConflict && $kesMatchesSlot) {
+            $tier = 1;
+            $badge = 'Available (Kesediaan)';
+            $reason = $totalJp === 0 ? 'Tersedia di Kesediaan & bebas jadwal' : "Tersedia di Kesediaan & kosong jam ini ({$totalJp} JP lain)";
+        } elseif (!$teachingConflict && !$piketConflict && ($kesPartialSlot || (!$hasKesConfig && $totalJp === 0))) {
+            $tier = 2;
+            $badge = $kesPartialSlot ? 'Tersedia Sebagian' : 'Bebas Jadwal';
+            $reason = $kesPartialSlot ? 'Sebagian jam cocok di Kesediaan & kosong' : 'Tidak ada jadwal mengajar hari ini';
+        } elseif (!$teachingConflict && !$piketConflict) {
+            $tier = 3;
+            $badge = $hasKesToday ? 'Kosong Jam Ini' : ($hasKesConfig ? 'Di Luar Kesediaan' : 'Kosong Jam Ini');
+            $reason = $totalJp === 0
+                ? ($hasKesConfig ? 'Tidak dicentang di Kesediaan hari ini' : 'Bebas jadwal hari ini')
+                : "Kosong di jam ini (ada {$totalJp} JP di jam lain)";
+        } else {
+            $tier = 4;
+            $badge = $piketConflict ? 'Sudah Ada Piket' : 'Ada Jadwal Mengajar';
+            $reason = $piketConflict ? 'Sudah bertugas piket pada jam ini' : 'Sedang mengajar kelas lain pada jam ini';
+        }
+
+        $candidates[] = [
+            'id' => $gid,
+            'nama_lengkap' => $g['nama_lengkap'],
+            'tier' => $tier,
+            'badge' => $badge,
+            'reason' => $reason,
+            'is_kesediaan' => $kesMatchesSlot,
+            'is_free_slot' => !$teachingConflict && !$piketConflict,
+            'total_jp' => $totalJp,
+            'month_piket_jp' => $monthJp,
+            'day_piket_count' => $dayPiketCnt,
+        ];
+    }
+
+    usort($candidates, static function ($a, $b) {
+        if ($a['tier'] !== $b['tier']) return $a['tier'] <=> $b['tier'];
+        if ($a['day_piket_count'] !== $b['day_piket_count']) return $a['day_piket_count'] <=> $b['day_piket_count'];
+        if ($a['month_piket_jp'] !== $b['month_piket_jp']) return $a['month_piket_jp'] <=> $b['month_piket_jp'];
+        if ($a['total_jp'] !== $b['total_jp']) return $a['total_jp'] <=> $b['total_jp'];
+        return strcmp($a['nama_lengkap'], $b['nama_lengkap']);
+    });
+
+    return $candidates;
+}
+
+/* ==================== ENDPOINTS ==================== */
+
+function listPiket($user) {
+    try {
+        $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-d');
+        $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : '';
+
+        $where = "1=1";
+        $params = [];
+
+        if (!empty($tanggal_akhir) && $tanggal_akhir >= $tanggal) {
+            $where .= " AND p.tanggal BETWEEN ? AND ?";
+            $params[] = $tanggal;
+            $params[] = $tanggal_akhir;
+        } else {
+            $where .= " AND p.tanggal = ?";
+            $params[] = $tanggal;
+        }
+
+        $stmt = db()->prepare("
+            SELECT p.*,
+                   u1.nama_lengkap AS guru_piket_nama,
+                   u2.nama_lengkap AS guru_diganti_nama,
+                   k.nama_kelas
+            FROM acad_piket p
+            JOIN users u1 ON p.guru_id = u1.id
+            LEFT JOIN users u2 ON p.guru_diganti_id = u2.id
+            LEFT JOIN sch_kelas k ON p.kelas_id = k.id
+            WHERE $where
+            ORDER BY p.tanggal ASC, p.jam_ke ASC, u1.nama_lengkap ASC
+        ");
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as &$r) {
+            $r['hari'] = piket_day_name((string)$r['tanggal']);
+            $r['jp_count'] = piket_count_jp($r['jam_ke'] ?? '');
+        }
+        unset($r);
+        json_response(200, true, 'Data piket dimuat.', $rows);
+    } catch (PDOException $e) {
+        json_response(500, false, 'Server error: ' . $e->getMessage());
+    }
+}
+
+/**
+ * Full Piket Board for a single date or date range:
+ * - Absent teachers from acad_ketidakhadiran expanded with their class/jam slots
+ * - Available teachers ranked by sch_kesediaan + sch_jadwal + acad_piket
+ * - Smart conflict-free auto-fill suggestion per slot
+ * - Saved acad_piket rows for the selected period
+ */
+function dailyPiketBoard($user) {
+    try {
+        $tanggal = isset($_GET['tanggal']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['tanggal'])
+            ? $_GET['tanggal'] : date('Y-m-d');
+        $tanggal_akhir = isset($_GET['tanggal_akhir']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['tanggal_akhir'])
+            ? $_GET['tanggal_akhir'] : $tanggal;
+        if ($tanggal_akhir < $tanggal) $tanggal_akhir = $tanggal;
+
+        // Build date list (cap at 31 days for board performance)
+        $dates = [];
+        $cur = new DateTime($tanggal);
+        $end = new DateTime($tanggal_akhir);
+        $diffDays = (int)$cur->diff($end)->days;
+        if ($diffDays > 30) {
+            $end = (clone $cur)->modify('+30 days');
+            $tanggal_akhir = $end->format('Y-m-d');
+        }
+        while ($cur <= $end) {
+            $dates[] = $cur->format('Y-m-d');
+            $cur->modify('+1 day');
+        }
+
+        $allGuru = piket_get_all_active_teachers();
+        $lookups = piket_build_teacher_lookup($allGuru);
+        $monthlyJp = piket_get_monthly_jp_map($tanggal);
+
+        $absentSlots = [];
+        $savedPikets = [];
+        $allDaySummaries = [];
+
+        foreach ($dates as $tgl) {
+            $ctx = piket_build_day_context($tgl, $allGuru, $lookups, $monthlyJp);
+            foreach ($ctx['existing_pikets'] as $ep) {
+                $ep['hari'] = $ctx['hari'];
+                $ep['jp_count'] = piket_count_jp($ep['jam_ke'] ?? '');
+                $savedPikets[] = $ep;
+            }
+
+            // Track simulated assignments within this date so auto-suggest never double-books a teacher
+            $simulatedBusy = [];
+            $simulatedCount = [];
+
+            foreach ($ctx['absent_records'] as $ar) {
+                $agid = (int)$ar['guru_id'];
+                $classes = $ctx['teacher_classes'][$agid] ?? [];
+
+                if (empty($classes)) {
+                    // Absent teacher has no scheduled class on this day; still surface them
+                    $matchedPiket = null;
+                    foreach ($ctx['existing_pikets'] as $ep) {
+                        if ((int)($ep['guru_diganti_id'] ?? 0) === $agid) {
+                            $matchedPiket = $ep;
+                            break;
+                        }
+                    }
+                    $absentSlots[] = [
+                        'slot_key' => "{$tgl}_{$agid}_0_none",
+                        'tanggal' => $tgl,
+                        'hari' => $ctx['hari'],
+                        'guru_diganti_id' => $agid,
+                        'guru_diganti_nama' => $ar['nama_lengkap'],
+                        'alasan_absen' => $ctx['absent_info'][$agid] ?? 'Tidak Hadir',
+                        'status_absen' => $ctx['absent_status'][$agid] ?? 'Approved',
+                        'kelas_id' => null,
+                        'nama_kelas' => 'Tidak ada jam mengajar',
+                        'mapel' => '-',
+                        'jam_ke' => '',
+                        'jam_nums' => [],
+                        'no_schedule' => true,
+                        'existing_piket_id' => $matchedPiket ? (int)$matchedPiket['id'] : 0,
+                        'assigned_guru_id' => $matchedPiket ? (int)$matchedPiket['guru_id'] : 0,
+                        'assigned_guru_nama' => $matchedPiket ? (string)$matchedPiket['guru_piket_nama'] : '',
+                        'assigned_catatan' => $matchedPiket ? (string)($matchedPiket['catatan'] ?? '') : '',
+                        'auto_guru_id' => 0,
+                        'auto_guru_nama' => '',
+                        'auto_badge' => '',
+                        'candidates' => [],
+                    ];
+                    continue;
+                }
+
+                foreach ($classes as $cl) {
+                    $kId = (int)$cl['kelas_id'];
+                    $jamKe = (string)$cl['jam_ke'];
+                    $jamNums = $cl['jam_nums'] ?? [];
+
+                    // Check if already saved in acad_piket
+                    $matchedPiket = null;
+                    foreach ($ctx['existing_pikets'] as $ep) {
+                        if ((int)($ep['guru_diganti_id'] ?? 0) === $agid && (int)($ep['kelas_id'] ?? 0) === $kId) {
+                            $epJams = piket_parse_jam_numbers((string)($ep['jam_ke'] ?? ''));
+                            if ($ep['jam_ke'] === $jamKe || piket_jams_overlap($jamNums, $epJams)) {
+                                $matchedPiket = $ep;
+                                break;
+                            }
+                        }
+                    }
+
+                    $ranked = piket_rank_candidates_for_slot($allGuru, $ctx, $jamNums, $simulatedBusy, $simulatedCount);
+
+                    // Pick top conflict-free candidate for auto-fill (prefer tier 1..3)
+                    $autoPick = null;
+                    if (!$matchedPiket) {
+                        foreach ($ranked as $cand) {
+                            if ($cand['tier'] <= 3) {
+                                $autoPick = $cand;
+                                break;
+                            }
+                        }
+                        if ($autoPick) {
+                            $pickId = (int)$autoPick['id'];
+                            $simulatedBusy[$pickId][] = $jamNums;
+                            $simulatedCount[$pickId] = ($simulatedCount[$pickId] ?? 0) + max(1, count($jamNums));
+                        }
+                    }
+
+                    $absentSlots[] = [
+                        'slot_key' => "{$tgl}_{$agid}_{$kId}_" . preg_replace('/[^0-9a-z]/i', '', $jamKe),
+                        'tanggal' => $tgl,
+                        'hari' => $ctx['hari'],
+                        'guru_diganti_id' => $agid,
+                        'guru_diganti_nama' => $ar['nama_lengkap'],
+                        'alasan_absen' => $ctx['absent_info'][$agid] ?? 'Tidak Hadir',
+                        'status_absen' => $ctx['absent_status'][$agid] ?? 'Approved',
+                        'kelas_id' => $kId,
+                        'nama_kelas' => $cl['nama_kelas'],
+                        'mapel' => $cl['mapel'],
+                        'jam_ke' => $jamKe,
+                        'jam_nums' => $jamNums,
+                        'no_schedule' => false,
+                        'existing_piket_id' => $matchedPiket ? (int)$matchedPiket['id'] : 0,
+                        'assigned_guru_id' => $matchedPiket ? (int)$matchedPiket['guru_id'] : 0,
+                        'assigned_guru_nama' => $matchedPiket ? (string)$matchedPiket['guru_piket_nama'] : '',
+                        'assigned_catatan' => $matchedPiket ? (string)($matchedPiket['catatan'] ?? '') : '',
+                        'auto_guru_id' => $autoPick ? (int)$autoPick['id'] : 0,
+                        'auto_guru_nama' => $autoPick ? (string)$autoPick['nama_lengkap'] : '',
+                        'auto_badge' => $autoPick ? (string)$autoPick['badge'] : '',
+                        'candidates' => $ranked,
+                    ];
+                }
+            }
+
+            $allDaySummaries[] = [
+                'tanggal' => $tgl,
+                'hari' => $ctx['hari'],
+                'absent_count' => count($ctx['absent_records']),
+                'piket_count' => count($ctx['existing_pikets']),
+            ];
+        }
+
+        // Count summary metrics
+        $totalNeedPiket = 0;
+        $totalAssigned = 0;
+        $uniqueAbsent = [];
+        foreach ($absentSlots as $sl) {
+            $uniqueAbsent[$sl['tanggal'] . '_' . $sl['guru_diganti_id']] = true;
+            if (!$sl['no_schedule']) {
+                $totalNeedPiket++;
+                if ($sl['existing_piket_id'] > 0) $totalAssigned++;
+            }
+        }
+
+        json_response(200, true, 'Papan piket dimuat.', [
+            'tanggal' => $tanggal,
+            'tanggal_akhir' => $tanggal_akhir,
+            'absent_slots' => $absentSlots,
+            'piket_rows' => $savedPikets,
+            'day_summaries' => $allDaySummaries,
+            'summary' => [
+                'total_absent_guru' => count($uniqueAbsent),
+                'total_need_slots' => $totalNeedPiket,
+                'total_assigned_slots' => $totalAssigned,
+                'total_unassigned_slots' => max(0, $totalNeedPiket - $totalAssigned),
+                'total_saved_piket' => count($savedPikets),
+            ],
+            'school' => piket_get_school_meta(),
+        ]);
+    } catch (PDOException $e) {
+        json_response(500, false, 'Server error: ' . $e->getMessage());
+    }
 }
 
 /**
@@ -111,7 +760,7 @@ function piket_send_guru_notification(int $piketId, int $senderUserId = 0): arra
     $kelasText = !empty($row['nama_kelas']) ? ('Kelas ' . $row['nama_kelas']) : 'Semua Kelas';
 
     $lines = [
-        "Anda ditugaskan sebagai Guru Piket pada {$tglFormatted}.",
+        "Anda mendapat jatah Piket pada {$tglFormatted}.",
         "• Jam: {$jamText}",
         "• Kelas: {$kelasText}",
     ];
@@ -125,10 +774,10 @@ function piket_send_guru_notification(int $piketId, int $senderUserId = 0): arra
     $portalLink = (defined('BASE_URL') ? BASE_URL : '/') . 'guru/#/jadwal';
     try {
         $notifRes = notif_create_and_send([
-            'title' => '📌 Tugas Piket Guru',
+            'title' => '📌 Jatah Piket Hari Ini — ' . $kelasText,
             'message' => implode("\n", $lines),
             'link_url' => $portalLink,
-            'link_label' => 'Lihat Jam Piket',
+            'link_label' => 'Lihat Jadwal Piket',
             'send_modal' => 1,
             'send_push' => 1,
             'target_group' => 'guru',
@@ -197,6 +846,100 @@ function savePiket($user) {
     }
 }
 
+/**
+ * Bulk save piket assignments from the daily/range Piket Board.
+ */
+function savePiketBulk($user) {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+    acad_require_admin($user);
+
+    $input = get_input();
+    $items = isset($input['items']) && is_array($input['items']) ? $input['items'] : [];
+    $sendNotif = !isset($input['send_notif']) || !empty($input['send_notif']);
+
+    if (empty($items)) {
+        json_response(400, false, 'Tidak ada data penugasan piket yang dipilih untuk disimpan.');
+    }
+
+    $pdo = db();
+    $savedIds = [];
+    $inserted = 0;
+    $updated = 0;
+
+    try {
+        $pdo->beginTransaction();
+
+        $stUpd = $pdo->prepare("
+            UPDATE acad_piket
+            SET tanggal = ?, guru_id = ?, guru_diganti_id = ?, kelas_id = ?, jam_ke = ?, catatan = ?
+            WHERE id = ?
+        ");
+        $stFind = $pdo->prepare("
+            SELECT id FROM acad_piket
+            WHERE tanggal = ? AND guru_diganti_id <=> ? AND kelas_id <=> ? AND COALESCE(jam_ke,'') = ?
+            LIMIT 1
+        ");
+        $stIns = $pdo->prepare("
+            INSERT INTO acad_piket (tanggal, guru_id, guru_diganti_id, kelas_id, jam_ke, catatan)
+            VALUES (?, ?, ?, ?, ?, ?)
+        ");
+
+        foreach ($items as $it) {
+            $guruId = (int)($it['guru_id'] ?? 0);
+            $tanggal = trim((string)($it['tanggal'] ?? ''));
+            if ($guruId <= 0 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) continue;
+
+            $id = (int)($it['id'] ?? 0);
+            $digantiId = !empty($it['guru_diganti_id']) ? (int)$it['guru_diganti_id'] : null;
+            $kelasId = !empty($it['kelas_id']) ? (int)$it['kelas_id'] : null;
+            $jamKe = trim((string)($it['jam_ke'] ?? ''));
+            $catatan = trim((string)($it['catatan'] ?? ''));
+
+            if ($id <= 0 && $digantiId !== null) {
+                $stFind->execute([$tanggal, $digantiId, $kelasId, $jamKe]);
+                $foundId = (int)$stFind->fetchColumn();
+                if ($foundId > 0) $id = $foundId;
+            }
+
+            if ($id > 0) {
+                $stUpd->execute([$tanggal, $guruId, $digantiId, $kelasId, $jamKe !== '' ? $jamKe : null, $catatan, $id]);
+                $savedIds[] = $id;
+                $updated++;
+            } else {
+                $stIns->execute([$tanggal, $guruId, $digantiId, $kelasId, $jamKe !== '' ? $jamKe : null, $catatan]);
+                $savedIds[] = (int)$pdo->lastInsertId();
+                $inserted++;
+            }
+        }
+
+        $pdo->commit();
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        json_response(500, false, 'Gagal menyimpan piket: ' . $e->getMessage());
+    }
+
+    $notifSent = 0;
+    if ($sendNotif && !empty($savedIds)) {
+        $senderId = (int)($user['user_id'] ?? 0);
+        foreach ($savedIds as $pid) {
+            $nr = piket_send_guru_notification($pid, $senderId);
+            if (!empty($nr['sent'])) $notifSent++;
+        }
+    }
+
+    $total = $inserted + $updated;
+    $msg = "Berhasil menyimpan {$total} penugasan piket ({$inserted} baru, {$updated} diperbarui).";
+    if ($sendNotif && $notifSent > 0) {
+        $msg .= " Notifikasi terkirim ke {$notifSent} tugas piket di WebApp Guru.";
+    }
+    json_response(200, true, $msg, [
+        'saved_ids' => $savedIds,
+        'inserted' => $inserted,
+        'updated' => $updated,
+        'notif_sent' => $notifSent,
+    ]);
+}
+
 function notifyPiket($user) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
     acad_require_admin($user);
@@ -232,191 +975,297 @@ function deletePiket($user) {
     }
 }
 
+function piket_build_matrix_data(string $tanggal, string $tanggal_akhir): array {
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) $tanggal = date('Y-m-01');
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal_akhir)) $tanggal_akhir = $tanggal;
+    if ($tanggal_akhir < $tanggal) $tanggal_akhir = $tanggal;
+
+    // Build chronological date columns (cap at 62 days to prevent runaway tables)
+    $dates = [];
+    $cur = new DateTime($tanggal);
+    $end = new DateTime($tanggal_akhir);
+    if ((int)$cur->diff($end)->days > 61) {
+        $end = (clone $cur)->modify('+61 days');
+        $tanggal_akhir = $end->format('Y-m-d');
+    }
+    $monthsShort = [1=>'Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+    while ($cur <= $end) {
+        $ymd = $cur->format('Y-m-d');
+        $dates[] = [
+            'ymd' => $ymd,
+            'day' => (int)$cur->format('j'),
+            'month_short' => $monthsShort[(int)$cur->format('n')] ?? '',
+            'hari' => piket_day_name($ymd),
+        ];
+        $cur->modify('+1 day');
+    }
+
+    $stmt = db()->prepare("
+        SELECT p.id, p.tanggal, p.guru_id, p.jam_ke, u.nama_lengkap AS guru_nama
+        FROM acad_piket p
+        JOIN users u ON p.guru_id = u.id
+        WHERE p.tanggal BETWEEN ? AND ?
+        ORDER BY u.nama_lengkap ASC, p.tanggal ASC
+    ");
+    $stmt->execute([$tanggal, $tanggal_akhir]);
+    $raw = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $teacherMap = [];
+    $colTotals = [];
+    foreach ($dates as $d) $colTotals[$d['ymd']] = 0;
+
+    foreach ($raw as $r) {
+        $gid = (int)$r['guru_id'];
+        $ymd = (string)$r['tanggal'];
+        $jp = piket_count_jp($r['jam_ke'] ?? '');
+
+        if (!isset($teacherMap[$gid])) {
+            $teacherMap[$gid] = [
+                'guru_id' => $gid,
+                'guru_nama' => (string)$r['guru_nama'],
+                'counts' => [],
+                'total' => 0,
+                'total_sesi' => 0,
+            ];
+        }
+        $teacherMap[$gid]['counts'][$ymd] = ($teacherMap[$gid]['counts'][$ymd] ?? 0) + $jp;
+        $teacherMap[$gid]['total'] += $jp;
+        $teacherMap[$gid]['total_sesi'] += 1;
+
+        if (isset($colTotals[$ymd])) {
+            $colTotals[$ymd] += $jp;
+        }
+    }
+
+    $rows = array_values($teacherMap);
+    usort($rows, static function ($a, $b) {
+        if ($a['total'] !== $b['total']) return $b['total'] <=> $a['total'];
+        return strcmp($a['guru_nama'], $b['guru_nama']);
+    });
+
+    $grandTotal = array_sum($colTotals);
+    $school = piket_get_school_meta();
+
+    $periodeLabel = ($tanggal === $tanggal_akhir)
+        ? piket_format_tanggal_id($tanggal, true)
+        : (piket_format_tanggal_id($tanggal, false) . ' - ' . piket_format_tanggal_id($tanggal_akhir, false));
+
+    return [
+        'tanggal' => $tanggal,
+        'tanggal_akhir' => $tanggal_akhir,
+        'periode_label' => $periodeLabel,
+        'tgl_akhir_label' => piket_format_tanggal_id($tanggal_akhir, false),
+        'dates' => $dates,
+        'rows' => $rows,
+        'col_totals' => $colTotals,
+        'grand_total' => $grandTotal,
+        'school' => $school,
+    ];
+}
+
 function rekapPiket($user) {
     try {
         $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-01');
         $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : date('Y-m-d');
 
-        $stmt = db()->prepare("
-            SELECT u.nama_lengkap as guru_nama,
-                   COUNT(*) as total_piket
-            FROM acad_piket p
-            JOIN users u ON p.guru_id = u.id
-            WHERE p.tanggal BETWEEN ? AND ?
-            GROUP BY u.id, u.nama_lengkap
-            ORDER BY total_piket DESC
-        ");
-        $stmt->execute([$tanggal, $tanggal_akhir]);
-        json_response(200, true, 'Rekap piket dimuat.', $stmt->fetchAll());
+        $matrix = piket_build_matrix_data($tanggal, $tanggal_akhir);
+        // Legacy-compatible list + full matrix attached
+        $legacy = array_map(static function ($r) {
+            return [
+                'guru_id' => $r['guru_id'],
+                'guru_nama' => $r['guru_nama'],
+                'total_piket' => $r['total'],
+                'total_sesi' => $r['total_sesi'],
+                'counts' => $r['counts'],
+            ];
+        }, $matrix['rows']);
+
+        json_response(200, true, 'Rekap piket dimuat.', [
+            'legacy' => $legacy,
+            'matrix' => $matrix,
+        ]);
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
     }
+}
+
+function rekapPiketMatrix($user) {
+    try {
+        $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-01');
+        $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : date('Y-m-d');
+        $matrix = piket_build_matrix_data($tanggal, $tanggal_akhir);
+        json_response(200, true, 'Rekapitulasi piket dimuat.', $matrix);
+    } catch (PDOException $e) {
+        json_response(500, false, 'Server error: ' . $e->getMessage());
+    }
+}
+
+function exportRekapPiketExcel($user) {
+    $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-01');
+    $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : date('Y-m-d');
+    $wakaOverride = trim((string)($_GET['waka'] ?? ''));
+    $kotaOverride = trim((string)($_GET['kota'] ?? ''));
+
+    $m = piket_build_matrix_data($tanggal, $tanggal_akhir);
+    $schoolName = htmlspecialchars($m['school']['school_name'] ?? 'Sekolah', ENT_QUOTES, 'UTF-8');
+    $kota = htmlspecialchars($kotaOverride !== '' ? $kotaOverride : ($m['school']['school_city'] ?? 'Surabaya'), ENT_QUOTES, 'UTF-8');
+    $waka = htmlspecialchars($wakaOverride !== '' ? $wakaOverride : ($m['school']['waka_kurikulum_name'] ?: '................................'), ENT_QUOTES, 'UTF-8');
+    $dates = $m['dates'];
+    $colCount = max(1, count($dates));
+    $totalCols = $colCount + 3;
+
+    $filename = "Rekapitulasi_Piket_{$m['tanggal']}_sd_{$m['tanggal_akhir']}.xls";
+    header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Pragma: no-cache');
+    header('Expires: 0');
+
+    echo "\xEF\xBB\xBF";
+    echo "<!DOCTYPE html><html><head><meta charset='UTF-8'><style>
+        body { font-family: 'Times New Roman', Arial, sans-serif; font-size: 11pt; color: #000; }
+        table { border-collapse: collapse; width: 100%; }
+        th, td { border: 1px solid #000; padding: 5px 7px; font-size: 10pt; }
+        th { background: #f3f4f6; text-align: center; font-weight: bold; }
+        .title { text-align: center; font-weight: bold; font-size: 13pt; border: none !important; }
+        .sub { text-align: center; font-size: 11pt; border: none !important; }
+        .noborder td { border: none !important; }
+    </style></head><body>";
+
+    echo "<table>";
+    echo "<tr><td colspan='{$totalCols}' class='title'>REKAPITULASI PIKET</td></tr>";
+    echo "<tr><td colspan='{$totalCols}' class='title'>{$schoolName}</td></tr>";
+    echo "<tr><td colspan='{$totalCols}' class='sub'>Periode : " . htmlspecialchars($m['periode_label'], ENT_QUOTES, 'UTF-8') . "</td></tr>";
+    echo "<tr><td colspan='{$totalCols}' style='border:none;height:10px;'></td></tr>";
+
+    echo "<thead>";
+    echo "<tr>";
+    echo "<th rowspan='2' style='width:36px;'>No</th>";
+    echo "<th rowspan='2' style='min-width:180px;'>Data Guru Piket</th>";
+    echo "<th colspan='{$colCount}'>Tanggal</th>";
+    echo "<th rowspan='2' style='width:50px;'>Tot</th>";
+    echo "</tr><tr>";
+    foreach ($dates as $d) {
+        echo "<th style='width:28px;'>{$d['day']}</th>";
+    }
+    echo "</tr></thead><tbody>";
+
+    if (empty($m['rows'])) {
+        echo "<tr><td colspan='{$totalCols}' style='text-align:center;padding:14px;'>Belum ada data piket pada periode ini.</td></tr>";
+    } else {
+        foreach ($m['rows'] as $i => $r) {
+            echo "<tr>";
+            echo "<td style='text-align:center;'>" . ($i + 1) . "</td>";
+            echo "<td>" . htmlspecialchars($r['guru_nama'], ENT_QUOTES, 'UTF-8') . "</td>";
+            foreach ($dates as $d) {
+                $val = (int)($r['counts'][$d['ymd']] ?? 0);
+                echo "<td style='text-align:center;'>" . ($val > 0 ? $val : '-') . "</td>";
+            }
+            echo "<td style='text-align:center;font-weight:bold;'>{$r['total']}</td>";
+            echo "</tr>";
+        }
+    }
+
+    echo "<tr>";
+    echo "<td colspan='2' style='text-align:right;font-weight:bold;'>Jumlah</td>";
+    foreach ($dates as $d) {
+        $ct = (int)($m['col_totals'][$d['ymd']] ?? 0);
+        echo "<td style='text-align:center;font-weight:bold;'>" . ($ct > 0 ? $ct : '-') . "</td>";
+    }
+    echo "<td style='text-align:center;font-weight:bold;'>{$m['grand_total']}</td>";
+    echo "</tr>";
+    echo "</tbody></table>";
+
+    $sigPadCols = max(1, $totalCols - 4);
+    echo "<br><table class='noborder'>";
+    echo "<tr><td colspan='{$sigPadCols}'></td><td colspan='4'>{$kota}, " . htmlspecialchars($m['tgl_akhir_label'], ENT_QUOTES, 'UTF-8') . "</td></tr>";
+    echo "<tr><td colspan='{$sigPadCols}'></td><td colspan='4'>Waka. Kurikulum</td></tr>";
+    echo "<tr><td colspan='{$totalCols}' style='height:45px;'></td></tr>";
+    echo "<tr><td colspan='{$sigPadCols}'></td><td colspan='4'><u><strong>{$waka}</strong></u></td></tr>";
+    echo "</table></body></html>";
+    exit;
+}
+
+function exportDaftarPiketExcel($user) {
+    $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-d');
+    $tanggal_akhir = isset($_GET['tanggal_akhir']) && $_GET['tanggal_akhir'] !== '' ? $_GET['tanggal_akhir'] : $tanggal;
+    if ($tanggal_akhir < $tanggal) $tanggal_akhir = $tanggal;
+
+    $stmt = db()->prepare("
+        SELECT p.*, u1.nama_lengkap AS guru_piket_nama, u2.nama_lengkap AS guru_diganti_nama, k.nama_kelas
+        FROM acad_piket p
+        JOIN users u1 ON p.guru_id = u1.id
+        LEFT JOIN users u2 ON p.guru_diganti_id = u2.id
+        LEFT JOIN sch_kelas k ON p.kelas_id = k.id
+        WHERE p.tanggal BETWEEN ? AND ?
+        ORDER BY p.tanggal ASC, p.jam_ke ASC, u1.nama_lengkap ASC
+    ");
+    $stmt->execute([$tanggal, $tanggal_akhir]);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $school = piket_get_school_meta();
+    $schoolName = htmlspecialchars($school['school_name'], ENT_QUOTES, 'UTF-8');
+    $periode = ($tanggal === $tanggal_akhir)
+        ? piket_format_tanggal_id($tanggal, true)
+        : (piket_format_tanggal_id($tanggal, false) . ' - ' . piket_format_tanggal_id($tanggal_akhir, false));
+
+    $filename = "Daftar_Piket_Guru_{$tanggal}_sd_{$tanggal_akhir}.xls";
+    header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Pragma: no-cache');
+    header('Expires: 0');
+
+    echo "\xEF\xBB\xBF<!DOCTYPE html><html><head><meta charset='UTF-8'><style>
+        body { font-family: Arial, sans-serif; font-size: 11pt; }
+        table { border-collapse: collapse; width: 100%; }
+        th, td { border: 1px solid #000; padding: 6px 8px; }
+        th { background: #f3f4f6; text-align: center; }
+    </style></head><body>";
+    echo "<h3 style='text-align:center;margin:0;'>DAFTAR PIKET GURU</h3>";
+    echo "<h4 style='text-align:center;margin:2px 0;'>{$schoolName}</h4>";
+    echo "<p style='text-align:center;margin:2px 0 14px;'>Periode : " . htmlspecialchars($periode, ENT_QUOTES, 'UTF-8') . "</p>";
+    echo "<table><thead><tr><th>No</th><th>Tanggal</th><th>Hari</th><th>Guru Piket</th><th>Menggantikan</th><th>Kelas</th><th>Jam Ke-</th><th>JP</th><th>Catatan</th></tr></thead><tbody>";
+    if (empty($rows)) {
+        echo "<tr><td colspan='9' style='text-align:center;'>Belum ada data piket.</td></tr>";
+    } else {
+        foreach ($rows as $i => $r) {
+            echo "<tr>";
+            echo "<td style='text-align:center;'>" . ($i + 1) . "</td>";
+            echo "<td>" . htmlspecialchars($r['tanggal'], ENT_QUOTES, 'UTF-8') . "</td>";
+            echo "<td>" . htmlspecialchars(piket_day_name($r['tanggal']), ENT_QUOTES, 'UTF-8') . "</td>";
+            echo "<td>" . htmlspecialchars($r['guru_piket_nama'], ENT_QUOTES, 'UTF-8') . "</td>";
+            echo "<td>" . htmlspecialchars($r['guru_diganti_nama'] ?: '-', ENT_QUOTES, 'UTF-8') . "</td>";
+            echo "<td>" . htmlspecialchars($r['nama_kelas'] ?: 'Semua Kelas', ENT_QUOTES, 'UTF-8') . "</td>";
+            echo "<td style='text-align:center;'>" . htmlspecialchars($r['jam_ke'] ?: 'Seharian', ENT_QUOTES, 'UTF-8') . "</td>";
+            echo "<td style='text-align:center;'>" . piket_count_jp($r['jam_ke'] ?? '') . "</td>";
+            echo "<td>" . htmlspecialchars($r['catatan'] ?: '-', ENT_QUOTES, 'UTF-8') . "</td>";
+            echo "</tr>";
+        }
+    }
+    echo "</tbody></table></body></html>";
+    exit;
 }
 
 function availableGuru($user) {
     $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-d');
 
     try {
-        // 1. Day of week in Indonesian
-        $dayMap = [
-            1 => 'Senin',
-            2 => 'Selasa',
-            3 => 'Rabu',
-            4 => 'Kamis',
-            5 => 'Jumat',
-            6 => 'Sabtu',
-            7 => 'Minggu'
-        ];
-        $d = new DateTime($tanggal);
-        $dayOfWeek = (int)$d->format('N');
-        $hariIni = $dayMap[$dayOfWeek] ?? 'Senin';
+        $allGuru = piket_get_all_active_teachers();
+        $lookups = piket_build_teacher_lookup($allGuru);
+        $monthlyJp = piket_get_monthly_jp_map($tanggal);
+        $ctx = piket_build_day_context($tanggal, $allGuru, $lookups, $monthlyJp);
 
-        // 2. Get all active teachers
-        $allGuru = db()->query("
-            SELECT id, nama_lengkap, username 
-            FROM users 
-            WHERE role = 'guru' AND status = 1 
-            ORDER BY nama_lengkap ASC
-        ")->fetchAll(PDO::FETCH_ASSOC);
-
-        // 3. Get absent teachers on this date from acad_ketidakhadiran
-        $stmtAbsent = db()->prepare("
-            SELECT k.guru_id, k.jenis, k.catatan, k.status, u.nama_lengkap, u.username
-            FROM acad_ketidakhadiran k
-            JOIN users u ON k.guru_id = u.id AND u.status = 1
-            WHERE k.tanggal = ? AND (k.status IS NULL OR k.status IN ('Pending', 'Approved', 'Disetujui'))
-        ");
-        $stmtAbsent->execute([$tanggal]);
-        $absentRecords = $stmtAbsent->fetchAll(PDO::FETCH_ASSOC);
-        
-        $absentInfoMap = [];
-        $absentGuruIds = [];
-        foreach ($absentRecords as $ar) {
-            $gid = (int)$ar['guru_id'];
-            $absentGuruIds[] = $gid;
-            $ket = trim(($ar['jenis'] ?? '') . ($ar['catatan'] ? ' (' . $ar['catatan'] . ')' : ''));
-            $absentInfoMap[$gid] = $ket ?: 'Izin / Tidak Hadir';
-        }
-
-        // 4. Get schedule data on $hariIni from sch_jadwal
-        $jadwalRows = [];
-        try {
-            $stmtJadwal = db()->prepare("
-                SELECT 
-                    j.id as jadwal_id,
-                    sg.id as sch_guru_id,
-                    sg.kode_guru,
-                    sg.nama_guru,
-                    k.id as kelas_id,
-                    k.nama_kelas,
-                    jb.jam_ke,
-                    jb.nama_jam,
-                    m.nama_mapel
-                FROM sch_jadwal j
-                JOIN sch_jam_belajar jb ON j.jam_belajar_id = jb.id
-                JOIN sch_distribusi d ON j.distribusi_id = d.id
-                JOIN sch_guru sg ON d.guru_id = sg.id
-                JOIN sch_kelas k ON j.kelas_id = k.id
-                JOIN sch_mapel m ON d.mapel_id = m.id
-                WHERE jb.hari = ? AND (jb.tipe = 'Pembelajaran' OR jb.tipe IS NULL OR jb.tipe = '')
-                ORDER BY sg.nama_guru, k.nama_kelas, jb.jam_ke ASC
-            ");
-            $stmtJadwal->execute([$hariIni]);
-            $jadwalRows = $stmtJadwal->fetchAll(PDO::FETCH_ASSOC);
-        } catch (Exception $ej) {
-            // Safe fallback if schedule tables not initialized
-            $jadwalRows = [];
-        }
-
-        // Match sch_guru to users table
-        $userByUsername = [];
-        $userByName = [];
-        foreach ($allGuru as $g) {
-            $userByUsername[strtolower(trim($g['username']))] = (int)$g['id'];
-            $cleanName = preg_replace('/[^a-z0-9]/', '', strtolower($g['nama_lengkap']));
-            $userByName[$cleanName] = (int)$g['id'];
-        }
-
-        $teacherClasses = [];
-        $scheduledGuruIds = [];
-        $teacherJpCount = [];
-
-        foreach ($jadwalRows as $row) {
-            $matchedUserId = null;
-            $kodeLower = strtolower(trim($row['kode_guru']));
-            if (isset($userByUsername[$kodeLower])) {
-                $matchedUserId = $userByUsername[$kodeLower];
-            } else {
-                $cleanSchName = preg_replace('/[^a-z0-9]/', '', strtolower($row['nama_guru']));
-                if (isset($userByName[$cleanSchName])) {
-                    $matchedUserId = $userByName[$cleanSchName];
-                } else {
-                    foreach ($allGuru as $ag) {
-                        $agClean = preg_replace('/[^a-z0-9]/', '', strtolower($ag['nama_lengkap']));
-                        if ($agClean && (strpos($cleanSchName, $agClean) !== false || strpos($agClean, $cleanSchName) !== false)) {
-                            $matchedUserId = (int)$ag['id'];
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if ($matchedUserId) {
-                $scheduledGuruIds[$matchedUserId] = true;
-                $teacherJpCount[$matchedUserId] = ($teacherJpCount[$matchedUserId] ?? 0) + 1;
-
-                if (!isset($teacherClasses[$matchedUserId])) {
-                    $teacherClasses[$matchedUserId] = [];
-                }
-                $kId = (int)$row['kelas_id'];
-                if (!isset($teacherClasses[$matchedUserId][$kId])) {
-                    $teacherClasses[$matchedUserId][$kId] = [
-                        'kelas_id' => $kId,
-                        'nama_kelas' => $row['nama_kelas'],
-                        'mapel' => $row['nama_mapel'],
-                        'jam_list' => []
-                    ];
-                }
-                $namaJamStr = trim((string)($row['nama_jam'] ?? ''));
-                $dispJam = ctype_digit($namaJamStr) ? (int)$namaJamStr : (int)$row['jam_ke'];
-                $teacherClasses[$matchedUserId][$kId]['jam_list'][] = $dispJam;
-            }
-        }
-
-        // Format classes per teacher
-        $formattedTeacherClasses = [];
-        foreach ($teacherClasses as $gid => $classes) {
-            $formattedTeacherClasses[$gid] = [];
-            foreach ($classes as $c) {
-                sort($c['jam_list'], SORT_NUMERIC);
-                $jamStr = implode(', ', $c['jam_list']);
-                if (count($c['jam_list']) > 1) {
-                    $first = reset($c['jam_list']);
-                    $last = end($c['jam_list']);
-                    if ((int)$last - (int)$first + 1 === count($c['jam_list'])) {
-                        $jamStr = $first . '-' . $last;
-                    }
-                }
-                $formattedTeacherClasses[$gid][] = [
-                    'kelas_id' => $c['kelas_id'],
-                    'nama_kelas' => $c['nama_kelas'],
-                    'mapel' => $c['mapel'],
-                    'jam_ke' => $jamStr
-                ];
-            }
-        }
-
-        // 5. Categorize teachers
-        $piketCandidates = []; // Guru bebas jadwal hari ini & tidak absen (Rekomendasi Utama Piket)
-        $busyTeachers = [];    // Guru yang ada jam mengajar hari ini
-        $absentTeachers = [];  // Guru yang izin/sakit hari ini
+        $piketCandidates = [];
+        $busyTeachers = [];
+        $absentTeachers = [];
 
         foreach ($allGuru as $g) {
             $gid = (int)$g['id'];
-            $isAbsent = in_array($gid, $absentGuruIds);
-            $hasSchedule = isset($scheduledGuruIds[$gid]);
-            $jpCount = $teacherJpCount[$gid] ?? 0;
-            $myClasses = $formattedTeacherClasses[$gid] ?? [];
+            $isAbsent = !empty($ctx['absent_ids'][$gid]);
+            $jpCount = (int)($ctx['teacher_jp_count'][$gid] ?? 0);
+            $hasSchedule = $jpCount > 0;
+            $kesJams = array_keys($ctx['kesediaan_by_user'][$gid] ?? []);
+            $hasKesToday = !empty($kesJams);
+            $dayPiketCnt = count($ctx['existing_piket_busy_jams'][$gid] ?? []);
 
             $info = [
                 'id' => $gid,
@@ -424,51 +1273,53 @@ function availableGuru($user) {
                 'username' => $g['username'],
                 'has_schedule' => $hasSchedule,
                 'is_absent' => $isAbsent,
+                'is_kesediaan_today' => $hasKesToday,
+                'kesediaan_jams' => $kesJams,
+                'day_piket_count' => $dayPiketCnt,
+                'month_piket_jp' => (int)($monthlyJp[$gid] ?? 0),
                 'total_jp' => $jpCount,
-                'alasan_absen' => $absentInfoMap[$gid] ?? '',
-                'classes' => $myClasses
+                'alasan_absen' => $ctx['absent_info'][$gid] ?? '',
+                'classes' => $ctx['teacher_classes'][$gid] ?? [],
             ];
 
             if ($isAbsent) {
                 $absentTeachers[] = $info;
-            }
-
-            if (!$hasSchedule && !$isAbsent) {
+            } elseif (!$hasSchedule) {
                 $piketCandidates[] = $info;
-            } else if ($hasSchedule) {
+            } else {
                 $busyTeachers[] = $info;
             }
         }
 
-        // 6. Get all classes list for fallback
+        // Prioritize teachers marked available in sch_kesediaan today, then fewest piket count
+        usort($piketCandidates, static function ($a, $b) {
+            if ($a['is_kesediaan_today'] !== $b['is_kesediaan_today']) return $b['is_kesediaan_today'] <=> $a['is_kesediaan_today'];
+            if ($a['day_piket_count'] !== $b['day_piket_count']) return $a['day_piket_count'] <=> $b['day_piket_count'];
+            if ($a['month_piket_jp'] !== $b['month_piket_jp']) return $a['month_piket_jp'] <=> $b['month_piket_jp'];
+            return strcmp($a['nama_lengkap'], $b['nama_lengkap']);
+        });
+
         $allKelas = [];
         try {
-            $stmtKelas = db()->query("
-                SELECT id, nama_kelas, rombel 
-                FROM sch_kelas 
-                ORDER BY rombel ASC, nama_kelas ASC
-            ");
-            $allKelas = $stmtKelas->fetchAll(PDO::FETCH_ASSOC);
+            $allKelas = db()->query("SELECT id, nama_kelas, rombel FROM sch_kelas ORDER BY rombel ASC, nama_kelas ASC")->fetchAll(PDO::FETCH_ASSOC);
         } catch (Exception $ek) {}
-
         if (empty($allKelas)) {
             try {
-                $stmtRef = db()->query("SELECT id, nama_kelas, tingkat as rombel FROM ref_kelas ORDER BY tingkat ASC, nama_kelas ASC");
-                $allKelas = $stmtRef->fetchAll(PDO::FETCH_ASSOC);
+                $allKelas = db()->query("SELECT id, nama_kelas, tingkat AS rombel FROM ref_kelas ORDER BY tingkat ASC, nama_kelas ASC")->fetchAll(PDO::FETCH_ASSOC);
             } catch (Exception $er) {}
         }
 
         json_response(200, true, 'Data guru dan jadwal piket dimuat.', [
-            'hari' => $hariIni,
+            'hari' => $ctx['hari'],
             'tanggal' => $tanggal,
             'piket_candidates' => $piketCandidates,
             'busy_teachers' => $busyTeachers,
             'absent_teachers' => $absentTeachers,
             'all_teachers' => $allGuru,
-            'teacher_classes' => $formattedTeacherClasses,
+            'teacher_classes' => $ctx['teacher_classes'],
             'all_classes' => $allKelas,
             'available' => !empty($piketCandidates) ? $piketCandidates : $allGuru,
-            'absent' => $absentTeachers
+            'absent' => $absentTeachers,
         ]);
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());

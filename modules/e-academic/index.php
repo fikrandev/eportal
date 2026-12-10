@@ -174,5 +174,6 @@ $active_academic_year = get_active_academic_year();
     <script src="<?php echo BASE_URL; ?>assets/js/module-rbac.js?v=<?php echo asset_ver('assets/js/module-rbac.js'); ?>"></script>
     <script src="assets/js/curriculum.js?v=<?php echo asset_ver('modules/e-academic/assets/js/curriculum.js'); ?>"></script>
     <script src="assets/js/karyaku-agenda.js?v=<?php echo asset_ver('modules/e-academic/assets/js/karyaku-agenda.js'); ?>"></script>
+    <script src="assets/js/piket-laporan.js?v=<?php echo asset_ver('modules/e-academic/assets/js/piket-laporan.js'); ?>"></script>
 </body>
 </html>

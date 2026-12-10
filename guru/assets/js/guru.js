@@ -483,6 +483,9 @@
                         <div class="welcome-hero-decoration" style="position: absolute; right: -20px; bottom: -30px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255, 255, 255, 0.04); pointer-events: none;"></div>
                     </div>
 
+                    <!-- Banner Jatah Piket Hari Ini (Tampil Paling Atas di Mobile) -->
+                    <div id="homePiketBanner"></div>
+
                     <!-- Pengingat Belum Isi E-Performance -->
                     <div id="homeEperfReminder"></div>
 
@@ -594,6 +597,54 @@
                     const eperfReminder = res.data.eperformance_reminder || null;
                     GuruApp._piketToday = piketToday;
                     GuruApp._eperfReminder = eperfReminder;
+
+                    // Render Prominent Jatah Piket Hari Ini Banner right at top of Guru Mobile Home
+                    const piketBannerEl = $('#homePiketBanner');
+                    if (piketBannerEl) {
+                        if (piketToday && piketToday.length > 0) {
+                            const itemsHtml = piketToday.map(p => {
+                                const jamTxt = p.jam_ke ? `Jam ke-${escapeHtml(p.jam_ke)}` : 'Seharian / Umum';
+                                const waktuTxt = p.jam_waktu ? ` (${escapeHtml(p.jam_waktu)})` : '';
+                                const kelasRaw = p.nama_kelas || 'Semua Kelas';
+                                const kelasLabel = kelasRaw === 'Semua Kelas' ? 'Semua Kelas' : `Kelas ${kelasRaw}`;
+                                const kelasTxt = escapeHtml(kelasLabel);
+                                const mapelTxt = p.mapel ? ` • ${escapeHtml(p.mapel)}` : '';
+                                const gantiTxt = p.guru_diganti_nama ? `Menggantikan <strong>${escapeHtml(p.guru_diganti_nama)}</strong>` : 'Piket Mandiri / Umum';
+                                const noteTxt = p.catatan ? `<div style="font-size:0.73rem;color:#78350f;margin-top:4px;background:rgba(255,255,255,0.7);padding:5px 8px;border-radius:8px;">📝 ${escapeHtml(p.catatan)}</div>` : '';
+                                return `
+                                    <div onclick="location.hash='#/jadwal'" style="background:#ffffff;border:1px solid #fde68a;border-radius:12px;padding:10px 12px;margin-top:8px;cursor:pointer;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;box-shadow:0 2px 6px rgba(180,83,9,0.06);">
+                                        <div style="min-width:0;flex:1;">
+                                            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                                <span style="background:#d97706;color:#fff;font-size:0.72rem;font-weight:800;padding:2px 8px;border-radius:8px;">🕒 ${jamTxt}${waktuTxt}</span>
+                                                <span style="background:#eff6ff;color:#1d4ed8;font-size:0.74rem;font-weight:800;padding:2px 8px;border-radius:8px;">🏫 ${kelasTxt}</span>
+                                            </div>
+                                            <div style="font-size:0.76rem;color:#334155;margin-top:5px;">${gantiTxt}${mapelTxt}</div>
+                                            ${noteTxt}
+                                        </div>
+                                        <span style="color:#d97706;font-size:0.78rem;font-weight:800;white-space:nowrap;align-self:center;">&rsaquo;</span>
+                                    </div>
+                                `;
+                            }).join('');
+
+                            piketBannerEl.innerHTML = `
+                                <div style="margin-bottom:16px;background:linear-gradient(135deg,#fffbeb 0%,#fef3c7 100%);border:2px solid #f59e0b;border-radius:18px;padding:14px 15px;box-shadow:0 6px 18px rgba(245,158,11,0.18);">
+                                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                                        <div style="display:flex;align-items:center;gap:10px;">
+                                            <div style="width:38px;height:38px;border-radius:12px;background:#f59e0b;color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.2rem;flex-shrink:0;">📌</div>
+                                            <div>
+                                                <div style="font-size:0.9rem;font-weight:900;color:#92400e;">Anda Mendapat Jatah Piket Hari Ini!</div>
+                                                <div style="font-size:0.73rem;color:#b45309;font-weight:600;">${formatTanggal(tanggalIni)} • ${piketToday.length} Jadwal Piket</div>
+                                            </div>
+                                        </div>
+                                        <a href="#/jadwal" style="background:#92400e;color:#fff;font-size:0.7rem;font-weight:800;padding:5px 10px;border-radius:99px;text-decoration:none;white-space:nowrap;">Detail</a>
+                                    </div>
+                                    ${itemsHtml}
+                                </div>
+                            `;
+                        } else {
+                            piketBannerEl.innerHTML = '';
+                        }
+                    }
 
                     // Render E-Performance reminder card if teacher still has pending evaluations
                     const eperfContainer = $('#homeEperfReminder');
@@ -838,9 +889,10 @@
                             <div class="piket-slot-label">${p.jam_ke ? 'Jam ke' : 'Piket'}</div>
                         </div>
                         <div class="piket-slot-info">
-                            <div class="piket-slot-title">📌 Tugas Piket — ${escapeHtml(p.nama_kelas || 'Semua Kelas')}</div>
+                            <div class="piket-slot-title">📌 Tugas Piket — ${escapeHtml(p.nama_kelas && p.nama_kelas !== 'Semua Kelas' ? 'Kelas ' + p.nama_kelas : 'Semua Kelas')}${p.mapel ? ` (${escapeHtml(p.mapel)})` : ''}</div>
                             <div class="piket-slot-meta">
                                 ${p.guru_diganti_nama ? `Menggantikan: <strong>${escapeHtml(p.guru_diganti_nama)}</strong>` : 'Piket Mandiri / Umum'}
+                                ${p.jam_waktu ? ` • 🕒 ${escapeHtml(p.jam_waktu)}` : ''}
                                 ${p.tanggal ? ` • ${formatTanggal(p.tanggal)}` : ''}
                             </div>
                             ${chipsHtml}

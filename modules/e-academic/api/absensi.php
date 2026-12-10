@@ -16,7 +16,11 @@ if (!defined('ACAD_LIB_ONLY')) {
     $rbac = $user['rbac'] ?? module_rbac_resolve('e-academic', $user);
     $action = isset($_GET['action']) ? $_GET['action'] : '';
 
-    if (in_array($action, ['list', 'students', 'rekap', 'export_excel', 'get_settings'], true)) {
+    if (in_array($action, ['rekap', 'export_excel'], true)) {
+        if (!module_rbac_can_view($rbac, 'absensi') && !module_rbac_can_view($rbac, 'laporan_kehadiran')) {
+            json_response(403, false, 'Anda tidak memiliki izin melihat laporan kehadiran siswa.');
+        }
+    } elseif (in_array($action, ['list', 'students', 'get_settings'], true)) {
         module_rbac_require_view($rbac, 'absensi');
     } elseif (in_array($action, ['save', 'reset_manual', 'save_settings'], true)) {
         module_rbac_require_edit($rbac, 'absensi');

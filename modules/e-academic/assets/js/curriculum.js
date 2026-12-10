@@ -560,6 +560,7 @@ const Curriculum = {
                 dokumen: 'dokumen',
                 laporan_jurnal: 'laporan_jurnal',
                 laporan_kehadiran: 'laporan_kehadiran',
+                laporan_piket: 'laporan_piket',
                 laporan_ibadah: 'laporan_ibadah',
                 users: 'users',
                 mengajar: 'sch_jadwal'
@@ -603,6 +604,7 @@ const Curriculum = {
                 return this.can('buku_penghubung_manage') || this.can('jurnal_manage') || (!hasCustomPerms && isTeacher);
             case 'laporan_jurnal':
             case 'laporan_kehadiran':
+            case 'laporan_piket':
             case 'laporan_ibadah':
                 return this.can('laporan_view');
             case 'dokumen':
@@ -620,7 +622,7 @@ const Curriculum = {
         const u = this.state.user || {};
         if (u.role === 'superadmin') return 'dashboard';
         if (window.ModuleRBAC && ModuleRBAC.data) {
-            const order = ['dashboard', 'sch_jam', 'sch_distribusi', 'sch_kesediaan', 'sch_jadwal', 'jurnal', 'absensi', 'absensi_guru', 'ketidakhadiran', 'piket', 'buku_penghubung', 'ekskur', 'karyaku', 'agenda_sekolah', 'dokumen', 'laporan_jurnal', 'laporan_kehadiran', 'laporan_ibadah', 'users'];
+            const order = ['dashboard', 'sch_jam', 'sch_distribusi', 'sch_kesediaan', 'sch_jadwal', 'jurnal', 'absensi', 'absensi_guru', 'ketidakhadiran', 'piket', 'buku_penghubung', 'ekskur', 'karyaku', 'agenda_sekolah', 'dokumen', 'laporan_jurnal', 'laporan_kehadiran', 'laporan_piket', 'laporan_ibadah', 'users'];
             for (const r of order) {
                 if (this.canAccessRoute(r)) return r;
             }
@@ -786,12 +788,21 @@ const Curriculum = {
             navHtml += `</div>`;
         }
 
-        // 3. LAPORAN (Laporan Jurnal, Kehadiran & Ibadah)
+        // 3. LAPORAN (Laporan Jurnal, Kehadiran, Rekapitulasi Piket & Ibadah)
         const showLapJurnal = canV('laporan_jurnal');
         const showLapKehadiran = canV('laporan_kehadiran');
+        const showLapPiket = canV('laporan_piket') || canV('piket');
         const showLapIbadah = canV('laporan_ibadah');
-        if (showLapJurnal || showLapKehadiran || showLapIbadah) {
+        if (showLapJurnal || showLapKehadiran || showLapPiket || showLapIbadah) {
             navHtml += `<div class="acad-nav-group"><div class="acad-nav-label">Laporan</div>`;
+            if (showLapPiket) {
+                navHtml += `
+                    <button class="acad-nav-item" data-route="laporan_piket">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M9 16l2 2 4-4"/></svg>
+                        Rekapitulasi Piket
+                    </button>
+                `;
+            }
             if (showLapJurnal) {
                 navHtml += `
                     <button class="acad-nav-item" data-route="laporan_jurnal">
@@ -1034,6 +1045,11 @@ const Curriculum = {
                 $title.text('Laporan Kehadiran');
                 this.setBreadcrumbs([{ label: 'Laporan Kehadiran' }]);
                 this.renderLaporanKehadiran($content);
+                break;
+            case 'laporan_piket':
+                $title.text('Rekapitulasi Piket');
+                this.setBreadcrumbs([{ label: 'Laporan' }, { label: 'Rekapitulasi Piket' }]);
+                this.renderLaporanPiket($content);
                 break;
             case 'laporan_ibadah':
                 $title.text('Laporan Ibadah');
@@ -6130,10 +6146,14 @@ const Curriculum = {
                         if (candidates.length > 0) {
                             html += `<div class="acad-cs-group" style="background:#f0fdf4; color:#166534; display:flex; justify-content:space-between; align-items:center;"><span>🌟 Bebas Jadwal Hari Ini (${candidates.length})</span><span style="font-size:10px; background:#16a34a; color:#fff; padding:1px 6px; border-radius:10px;">Rekomendasi</span></div>`;
                             candidates.forEach(g => {
+                                const kesTag = g.is_kesediaan_today
+                                    ? '<span style="background:#dcfce7;color:#15803d;padding:1px 6px;border-radius:8px;font-size:10px;font-weight:700;margin-left:6px;">✓ Available (Kesediaan)</span>'
+                                    : '';
+                                const piketInfo = g.month_piket_jp > 0 ? ` • Piket bulan ini: ${g.month_piket_jp} JP` : '';
                                 html += `
                                     <div class="acad-cs-option" data-val="${g.id}" data-text="${self.escapeHtml(g.nama_lengkap)}">
-                                        <div class="acad-cs-opt-main">${self.escapeHtml(g.nama_lengkap)}</div>
-                                        <div class="acad-cs-opt-sub" style="color:#16a34a; font-weight:600;">✓ Tidak ada jam mengajar hari ini</div>
+                                        <div class="acad-cs-opt-main">${self.escapeHtml(g.nama_lengkap)}${kesTag}</div>
+                                        <div class="acad-cs-opt-sub" style="color:#16a34a; font-weight:600;">✓ Tidak ada jam mengajar hari ini${piketInfo}</div>
                                     </div>
                                 `;
                             });

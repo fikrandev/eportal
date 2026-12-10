@@ -39,6 +39,7 @@ function module_rbac_catalog($moduleKey = null)
                     ['key' => 'laporan',          'label' => 'Laporan',            'group' => 'Laporan',     'scopes' => ['all', 'homeroom'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
                     ['key' => 'laporan_jurnal',   'label' => 'Laporan Jurnal',     'group' => 'Laporan',     'scopes' => ['all', 'self', 'homeroom'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'self']],
                     ['key' => 'laporan_kehadiran','label' => 'Laporan Kehadiran',  'group' => 'Laporan',     'scopes' => ['all', 'homeroom'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'homeroom']],
+                    ['key' => 'laporan_piket',    'label' => 'Rekapitulasi Piket', 'group' => 'Laporan',     'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
                     ['key' => 'laporan_ibadah',   'label' => 'Laporan Ibadah',     'group' => 'Laporan',     'scopes' => ['all', 'self', 'homeroom'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'homeroom'], 'hint' => 'Mode Wali Kelas: melihat laporan ibadah murid kelas walinya. Mode Diri Sendiri: melihat ibadah dirinya sendiri.'],
                     ['key' => 'pengaturan_modul', 'label' => 'Pengaturan Modul',   'group' => 'Sistem',      'scopes' => ['all'], 'admin' => [0, 0, 'all'], 'guru' => [0, 0, 'all']],
                     ['key' => 'users',            'label' => 'Akses Modul',        'group' => 'Sistem',      'scopes' => ['all'], 'admin' => [0, 0, 'all'], 'guru' => [0, 0, 'all']],
