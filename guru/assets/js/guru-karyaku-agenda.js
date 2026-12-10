@@ -108,7 +108,7 @@
         },
 
         async renderKaryaku() {
-            const main = document.getElementById('mainContent');
+            const main = document.getElementById('appContent');
             if (!main) return;
             main.innerHTML = `
                 <div style="padding:14px 14px 90px;max-width:760px;margin:0 auto;">
@@ -502,7 +502,7 @@
         },
 
         async renderAgenda() {
-            const main = document.getElementById('mainContent');
+            const main = document.getElementById('appContent');
             if (!main) return;
             main.innerHTML = `
                 <div style="padding:14px 14px 90px;max-width:780px;margin:0 auto;">

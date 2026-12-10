@@ -2357,7 +2357,7 @@ const App = {
                                             </div>
                                         </div>
                                     </div>
-                                    <div style="display:inline-flex; background:#e2e8f0; border-radius:10px; padding:3px; gap:3px; ${checked ? '' : 'opacity:0.45; pointer-events:none;'}">
+                                    <div style="display:inline-flex; background:#e2e8f0; border-radius:10px; padding:3px; gap:3px; ${checked ? '' : 'opacity:0.55;'}">
                                         <button type="button" onclick="App.setIbadahLoc('${p.key}','masjid')" style="border:none; border-radius:8px; padding:5px 10px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'masjid' ? '#059669' : 'transparent'}; color:${checked && loc === 'masjid' ? '#fff' : '#475569'};">🕌 Masjid</button>
                                         <button type="button" onclick="App.setIbadahLoc('${p.key}','rumah')" style="border:none; border-radius:8px; padding:5px 10px; font-size:0.72rem; font-weight:800; cursor:pointer; background:${checked && loc === 'rumah' ? '#0284c7' : 'transparent'}; color:${checked && loc === 'rumah' ? '#fff' : '#475569'};">🏠 Rumah</button>
                                     </div>
