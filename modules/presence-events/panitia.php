@@ -457,11 +457,14 @@ $school_icon = get_setting('icon_sekolah', '');
                     listEl.innerHTML = rows.map(r => {
                         const initials = String(r.nama || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || '?';
                         const jam = String(r.attended_at || '').substring(11, 19) || '-';
+                        const maxSc = Number(r.max_scans || 1);
+                        const cntSc = Number(r.scan_count || 1);
+                        const multiTag = maxSc > 1 ? ` <span style="font-size:0.66rem;font-weight:800;background:#eef2ff;color:#4338ca;padding:1px 6px;border-radius:99px;">${cntSc}/${maxSc} Org</span>` : '';
                         return `
                             <div class="scan-att-item">
                                 <div class="scan-att-av">${this.esc(initials)}</div>
                                 <div style="flex:1;min-width:0;">
-                                    <div style="font-weight:800;font-size:0.84rem;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(r.nama)}</div>
+                                    <div style="font-weight:800;font-size:0.84rem;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(r.nama)}${multiTag}</div>
                                     <div style="font-size:0.72rem;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(r.asal_unit || r.kode_unit || '-')}${r.jabatan ? ' • ' + this.esc(r.jabatan) : ''}</div>
                                 </div>
                                 <span class="scan-att-time">✓ ${this.esc(jam)}</span>
@@ -654,8 +657,11 @@ $school_icon = get_setting('icon_sekolah', '');
                 if (this.popupTimer) clearTimeout(this.popupTimer);
                 const maxScans = Number(inv.max_scans || 1);
                 const scanCnt = Number(inv.scan_count || 1);
+                const remScans = Math.max(0, maxScans - scanCnt);
                 const multiBadge = maxScans > 1
-                    ? `<div style="display:inline-block;margin-top:8px;padding:4px 12px;border-radius:99px;background:#dcfce7;color:#15803d;font-size:0.8rem;font-weight:800;">Scan ke-${scanCnt} dari ${maxScans} Orang</div>`
+                    ? (remScans > 0
+                        ? `<div style="display:inline-block;margin-top:8px;padding:5px 12px;border-radius:99px;background:#fef3c7;color:#b45309;font-size:0.8rem;font-weight:800;border:1px solid #fcd34d;">Scan ke-${scanCnt} dari ${maxScans} Orang • Tersisa ${remScans}× scan lagi</div>`
+                        : `<div style="display:inline-block;margin-top:8px;padding:5px 12px;border-radius:99px;background:#dcfce7;color:#15803d;font-size:0.8rem;font-weight:800;border:1px solid #86efac;">Scan ke-${scanCnt} dari ${maxScans} Orang • Kuota QR Lengkap</div>`)
                     : '';
                 document.getElementById('modalRoot').innerHTML = `
                     <div class="modal-bg">

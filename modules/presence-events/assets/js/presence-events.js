@@ -624,6 +624,13 @@ const PresenceEvents = {
                     <div>
                         <label style="display:block;font-size:0.8rem;font-weight:700;margin-bottom:4px;">Berlaku Untuk</label>
                         <input id="psBerlaku" class="pe-input" style="width:100%;box-sizing:border-box;" value="${this.esc(item?.berlaku_untuk || '1 Undangan')}" placeholder="Contoh: 1 Undangan / 2 Orang">
+                        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
+                            <button type="button" class="btn btn-xs btn-ghost" onclick="$('#psBerlaku').val('1 Undangan')">1 Undangan (1× scan)</button>
+                            <button type="button" class="btn btn-xs btn-ghost" onclick="$('#psBerlaku').val('2 Orang')">2 Orang (2× scan)</button>
+                            <button type="button" class="btn btn-xs btn-ghost" onclick="$('#psBerlaku').val('3 Orang')">3 Orang (3× scan)</button>
+                            <button type="button" class="btn btn-xs btn-ghost" onclick="$('#psBerlaku').val('Suami Istri (2 Orang)')">Suami Istri (2× scan)</button>
+                        </div>
+                        <small style="display:block;margin-top:4px;color:#64748b;font-size:0.74rem;">Jika berlaku <strong>2 Orang</strong> (atau lebih), QR Code yang sama otomatis dapat dipindai sebanyak kuota orang tersebut.</small>
                     </div>
                     <div style="background:#f8fafc;border-radius:10px;padding:10px 12px;font-size:0.78rem;color:#475569;">
                         Username &amp; Password tergenerate otomatis sesuai Kode Unit (contoh: <strong>YYS-01</strong>). Username dan password dibuat sama.
@@ -747,7 +754,7 @@ const PresenceEvents = {
                     const jabatan = norm['jabatan'] || norm['posisi'] || '';
                     const asalUnit = norm['asal unit'] || norm['unit'] || norm['nama unit'] || '';
                     const kodeUnit = norm['kode unit'] || norm['kode'] || asalUnit.replace(/[^A-Za-z0-9]/g, '').substring(0, 6).toUpperCase() || 'USR';
-                    const berlaku = norm['berlaku untuk'] || norm['berlaku'] || '1 Undangan';
+                    const berlaku = norm['berlaku untuk'] || norm['berlaku'] || norm['berlaku untuk (orang)'] || norm['kuota'] || norm['jumlah orang'] || norm['jumlah undangan'] || norm['jumlah'] || '1 Undangan';
                     mapped.push({ nama, jabatan, asal_unit: asalUnit || kodeUnit, kode_unit: kodeUnit, berlaku_untuk: berlaku });
                 });
 
@@ -1023,24 +1030,38 @@ const PresenceEvents = {
         }
 
         const canEdit = this.canEdit('undangan');
-        const rows = items.length ? items.map((inv, idx) => `
+        const rows = items.length ? items.map((inv, idx) => {
+            const maxSc = Number(inv.max_scans || 1);
+            const cntSc = Number(inv.scan_count || (Number(inv.attended) ? 1 : 0));
+            const remSc = Math.max(0, maxSc - cntSc);
+            const jam = (inv.attended_at || '').substring(11, 19);
+            let statusHtml = '<span class="pe-badge pe-badge-neutral">Belum Hadir</span>';
+            if (cntSc > 0) {
+                if (maxSc > 1 && remSc > 0) {
+                    statusHtml = `<span class="pe-badge" style="background:#fef3c7;color:#b45309;font-weight:700;">✓ ${cntSc}/${maxSc} Org (Sisa ${remSc}×) ${jam}</span>`;
+                } else if (maxSc > 1) {
+                    statusHtml = `<span class="pe-badge pe-badge-success">✓ Lengkap ${cntSc}/${maxSc} Org ${jam}</span>`;
+                } else {
+                    statusHtml = `<span class="pe-badge pe-badge-success">✓ Hadir ${jam}</span>`;
+                }
+            }
+            return `
             <tr>
                 <td>${idx + 1}</td>
                 <td style="font-weight:700;">${this.esc(inv.nama)}<br><small style="color:#64748b;">${this.esc(inv.jabatan || '-')}</small></td>
                 <td>${this.esc(inv.asal_unit)} <span class="pe-badge pe-badge-info">${this.esc(inv.kode_unit)}</span></td>
-                <td>${this.esc(inv.berlaku_untuk)}</td>
+                <td>${this.esc(inv.berlaku_untuk)}${maxSc > 1 ? ` <span style="font-size:0.7rem;font-weight:800;color:#4338ca;background:#eef2ff;padding:1px 6px;border-radius:99px;">${maxSc}× scan</span>` : ''}</td>
                 <td><code>${this.esc(inv.username)}</code></td>
                 <td><code>${this.esc(inv.qr_token)}</code></td>
-                <td style="text-align:center;">
-                    ${Number(inv.attended) ? `<span class="pe-badge pe-badge-success">✓ Hadir ${(inv.attended_at || '').substring(11, 19)}</span>` : `<span class="pe-badge pe-badge-neutral">Belum Hadir</span>`}
-                </td>
+                <td style="text-align:center;">${statusHtml}</td>
                 <td style="text-align:right;white-space:nowrap;">
                     <button type="button" class="btn btn-xs btn-ghost" onclick='PresenceEvents.previewSingleQr(${JSON.stringify(inv)})'>👁️ Lihat QR</button>
-                    ${canEdit && Number(inv.attended) ? `<button type="button" class="btn btn-xs btn-ghost" onclick="PresenceEvents.resetAttendance(${inv.id})">↺ Reset</button>` : ''}
+                    ${canEdit && cntSc > 0 ? `<button type="button" class="btn btn-xs btn-ghost" onclick="PresenceEvents.resetAttendance(${inv.id})">↺ Reset</button>` : ''}
                     ${canEdit ? `<button type="button" class="btn btn-xs btn-ghost" style="color:#dc2626;" onclick="PresenceEvents.deleteInvitation(${inv.id})">🗑️</button>` : ''}
                 </td>
             </tr>
-        `).join('') : '<tr><td colspan="8" style="text-align:center;padding:30px;color:#64748b;">Belum ada QR Code digenerate untuk acara ini. Klik <strong>🔳 Generate QR Code</strong>.</td></tr>';
+        `;
+        }).join('') : '<tr><td colspan="8" style="text-align:center;padding:30px;color:#64748b;">Belum ada QR Code digenerate untuk acara ini. Klik <strong>🔳 Generate QR Code</strong>.</td></tr>';
 
         $('#qrInvTableWrap').html(`
             <div class="pe-table-wrap">
@@ -1677,8 +1698,11 @@ const PresenceEvents = {
         if (this.state.popupAutoCloseTimer) clearTimeout(this.state.popupAutoCloseTimer);
         const maxScans = Number(inv.max_scans || 1);
         const scanCnt = Number(inv.scan_count || 1);
+        const remScans = Math.max(0, maxScans - scanCnt);
         const multiBadge = maxScans > 1
-            ? `<div style="display:inline-block;margin-top:8px;padding:4px 12px;border-radius:99px;background:#dcfce7;color:#15803d;font-size:0.8rem;font-weight:800;border:1px solid #86efac;">Scan ke-${scanCnt} dari ${maxScans} Orang</div>`
+            ? (remScans > 0
+                ? `<div style="display:inline-block;margin-top:8px;padding:5px 14px;border-radius:99px;background:#fef3c7;color:#b45309;font-size:0.82rem;font-weight:800;border:1px solid #fcd34d;">Scan ke-${scanCnt} dari ${maxScans} Orang • Tersisa ${remScans}× scan lagi</div>`
+                : `<div style="display:inline-block;margin-top:8px;padding:5px 14px;border-radius:99px;background:#dcfce7;color:#15803d;font-size:0.82rem;font-weight:800;border:1px solid #86efac;">Scan ke-${scanCnt} dari ${maxScans} Orang • Kuota QR Lengkap</div>`)
             : '';
         this.openModal(
             'Presensi Berhasil',

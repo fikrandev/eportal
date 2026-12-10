@@ -98,17 +98,70 @@ function pe_ensure_schema($pdo = null)
 }
 
 /**
- * Parse maximum allowed scans from berlaku_untuk text (e.g. "2 Orang" -> 2, "1 Undangan" -> 1)
+ * Parse maximum allowed scans from berlaku_untuk text.
+ * Supports numeric & Indonesian wording formats:
+ * - "2 Orang", "Berlaku 2 Orang", "1 Undangan (2 Orang)", "1 Undangan / 2 Org" -> 2
+ * - "Dua Orang", "Berdua", "Suami Istri", "Suami/Istri", "Pasangan", "1 Pasang" -> 2
+ * - "2 Pasang" -> 4, "Tiga Orang" -> 3, "2x", "2" -> 2
+ * - "1 Undangan" / empty -> 1
  */
 function pe_parse_max_scans($berlakuUntuk)
 {
     $raw = trim((string)$berlakuUntuk);
-    if ($raw !== '' && preg_match('/(\d+)/', $raw, $m)) {
+    if ($raw === '') {
+        return 1;
+    }
+
+    // 1. Prioritize explicit person/guest count with digits (e.g. "1 Undangan (2 Orang)" -> 2)
+    if (preg_match('/(\d+)\s*(?:orang|org|peserta|tamu|pax|kursi|jiwa|individu)\b/i', $raw, $m)) {
         $n = (int)$m[1];
         if ($n >= 1 && $n <= 50) {
             return $n;
         }
     }
+
+    // 2. Pair / couple wording (e.g. "1 Pasang" -> 2, "2 Pasang" -> 4, "Suami Istri" -> 2, "Berdua" -> 2)
+    if (preg_match('/(\d+)\s*pasang(?:an)?\b/i', $raw, $m)) {
+        $n = (int)$m[1] * 2;
+        if ($n >= 2 && $n <= 50) {
+            return $n;
+        }
+    }
+    if (preg_match('/\b(suami\s*(?:&|dan|\/|-|\+)?\s*istri|berdua|pasangan|couple)\b/i', $raw)) {
+        return 2;
+    }
+
+    // 3. Explicit scan/multiplier count (e.g. "2x", "2 kali", "2 scan")
+    if (preg_match('/(\d+)\s*(?:x|kali|scan)\b/i', $raw, $m)) {
+        $n = (int)$m[1];
+        if ($n >= 1 && $n <= 50) {
+            return $n;
+        }
+    }
+
+    // 4. Indonesian number words (e.g. "Dua Orang", "Tiga Orang")
+    $wordMap = [
+        'sepuluh' => 10, 'sembilan' => 9, 'delapan' => 8, 'tujuh' => 7,
+        'enam' => 6, 'lima' => 5, 'empat' => 4, 'tiga' => 3, 'dua' => 2,
+    ];
+    foreach ($wordMap as $word => $val) {
+        if (preg_match('/\b' . $word . '\b/i', $raw)) {
+            return $val;
+        }
+    }
+
+    // 5. Fallback to largest valid number found (e.g. "2 Undangan", "2", "1 / 2")
+    if (preg_match_all('/(\d+)/', $raw, $ms) && !empty($ms[1])) {
+        $best = 1;
+        foreach ($ms[1] as $numStr) {
+            $n = (int)$numStr;
+            if ($n >= 1 && $n <= 50 && $n > $best) {
+                $best = $n;
+            }
+        }
+        return $best;
+    }
+
     return 1;
 }
 
