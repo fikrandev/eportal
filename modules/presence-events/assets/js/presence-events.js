@@ -228,7 +228,14 @@ const PresenceEvents = {
     },
 
     closeModal() {
+        if (this.state.popupAutoCloseTimer) {
+            clearTimeout(this.state.popupAutoCloseTimer);
+            this.state.popupAutoCloseTimer = null;
+        }
         $('#peModalRoot').empty();
+        if (this.state.lastScanLock) {
+            setTimeout(() => { this.state.lastScanLock = false; }, 350);
+        }
     },
 
     // ==================== 1. DASHBOARD ====================
@@ -1366,6 +1373,7 @@ const PresenceEvents = {
     },
 
     async renderScanner($main) {
+        this.state.lastScanLock = false;
         const evRes = await this.api('admin.php?action=event_list');
         const events = evRes.success ? (evRes.data || []) : [];
         const evOpts = ['<option value="0">Semua Acara (Auto Deteksi QR)</option>'].concat(
@@ -1506,32 +1514,43 @@ const PresenceEvents = {
 
     async startAdminCamera() {
         this._unlockAudio();
+        this.state.lastScanLock = false;
         if (typeof Html5Qrcode === 'undefined') {
             this.toast('Library kamera scanner tidak tersedia. Gunakan scanner USB/input manual.', 'warning');
             return;
         }
         await this.stopAdminCamera();
-        try {
-            const qrOpts = {
-                verbose: false,
-                experimentalFeatures: { useBarCodeDetectorIfSupported: true }
-            };
-            if (typeof Html5QrcodeSupportedFormats !== 'undefined') {
-                qrOpts.formatsToSupport = [Html5QrcodeSupportedFormats.QR_CODE];
+        const readerEl = document.getElementById('adminQrReader');
+        if (readerEl) readerEl.innerHTML = '';
+
+        const scanCfg = {
+            fps: 10,
+            qrbox: (vw, vh) => {
+                const minEdge = Math.min(vw || 280, vh || 280);
+                const side = Math.max(50, Math.min(minEdge, Math.floor(minEdge * 0.85)));
+                return { width: side, height: side };
             }
-            const qr = new Html5Qrcode('adminQrReader', qrOpts);
+        };
+        const onDecoded = (decoded) => {
+            if (this.state.lastScanLock) return;
+            this.state.lastScanLock = true;
+            this.lookupAdminQr(decoded);
+        };
+
+        try {
+            const qr = new Html5Qrcode('adminQrReader', false);
             this.state.html5Qr = qr;
-            await qr.start(
-                { facingMode: 'environment' },
-                { fps: 15, disableFlip: false },
-                (decoded) => {
-                    if (this.state.lastScanLock) return;
-                    this.state.lastScanLock = true;
-                    this.lookupAdminQr(decoded);
-                }
-            );
+            try {
+                await qr.start({ facingMode: 'environment' }, scanCfg, onDecoded);
+            } catch (envErr) {
+                const cams = await Html5Qrcode.getCameras();
+                if (!cams || !cams.length) throw envErr;
+                const preferred = cams.find(c => /back|rear|environment/i.test(c.label || '')) || cams[0];
+                await qr.start(preferred.id, scanCfg, onDecoded);
+            }
         } catch (err) {
-            this.toast('Gagal mengakses kamera: ' + err, 'error');
+            this.state.html5Qr = null;
+            this.toast('Gagal mengakses kamera: ' + (err?.message || err), 'error');
         }
     },
 

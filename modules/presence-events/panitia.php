@@ -214,7 +214,8 @@ $school_icon = get_setting('icon_sekolah', '');
     <div id="modalRoot"></div>
     <div id="toastRoot"></div>
 
-    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script src="<?php echo BASE_URL; ?>assets/vendor/html5-qrcode.min.js?v=<?php echo asset_ver('assets/vendor/html5-qrcode.min.js'); ?>"></script>
+    <script>if(typeof Html5Qrcode==='undefined'){document.write('<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"><\/script>');}</script>
     <script>
         const PanitiaApp = {
             token: localStorage.getItem('pe_panitia_token') || '',
@@ -476,32 +477,43 @@ $school_icon = get_setting('icon_sekolah', '');
 
             async startCamera() {
                 this._unlockAudio();
+                this.scanLocked = false;
                 if (typeof Html5Qrcode === 'undefined') {
                     this.toast('Scanner kamera tidak tersedia. Gunakan input/scanner USB.', '#d97706');
                     return;
                 }
                 await this.stopCamera();
-                try {
-                    const qrOpts = {
-                        verbose: false,
-                        experimentalFeatures: { useBarCodeDetectorIfSupported: true }
-                    };
-                    if (typeof Html5QrcodeSupportedFormats !== 'undefined') {
-                        qrOpts.formatsToSupport = [Html5QrcodeSupportedFormats.QR_CODE];
+                const readerEl = document.getElementById('qrReader');
+                if (readerEl) readerEl.innerHTML = '';
+
+                const scanCfg = {
+                    fps: 10,
+                    qrbox: (vw, vh) => {
+                        const minEdge = Math.min(vw || 280, vh || 280);
+                        const side = Math.max(50, Math.min(minEdge, Math.floor(minEdge * 0.85)));
+                        return { width: side, height: side };
                     }
-                    const qr = new Html5Qrcode('qrReader', qrOpts);
+                };
+                const onDecoded = (decodedText) => {
+                    if (this.scanLocked) return;
+                    this.scanLocked = true;
+                    this.lookupQr(decodedText);
+                };
+
+                try {
+                    const qr = new Html5Qrcode('qrReader', false);
                     this.qrScanner = qr;
-                    await qr.start(
-                        { facingMode: 'environment' },
-                        { fps: 15, disableFlip: false },
-                        (decodedText) => {
-                            if (this.scanLocked) return;
-                            this.scanLocked = true;
-                            this.lookupQr(decodedText);
-                        }
-                    );
+                    try {
+                        await qr.start({ facingMode: 'environment' }, scanCfg, onDecoded);
+                    } catch (envErr) {
+                        const cams = await Html5Qrcode.getCameras();
+                        if (!cams || !cams.length) throw envErr;
+                        const preferred = cams.find(c => /back|rear|environment/i.test(c.label || '')) || cams[0];
+                        await qr.start(preferred.id, scanCfg, onDecoded);
+                    }
                 } catch (e) {
-                    this.toast('Kamera tidak dapat diakses. Pastikan izin kamera aktif & HTTPS.', '#dc2626');
+                    this.qrScanner = null;
+                    this.toast('Kamera tidak dapat diakses (' + (e?.message || e) + '). Pastikan izin kamera aktif & HTTPS.', '#dc2626');
                 }
             },
 

@@ -129,7 +129,8 @@ $rbac = $user['rbac'] ?? module_rbac_resolve('presence-events', $user);
     <script src="<?php echo BASE_URL; ?>assets/js/module-rbac.js?v=<?php echo asset_ver('assets/js/module-rbac.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/vendor/xlsx.full.min.js"></script>
     <script src="<?php echo BASE_URL; ?>assets/vendor/qrcode.min.js"></script>
-    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script src="<?php echo BASE_URL; ?>assets/vendor/html5-qrcode.min.js?v=<?php echo asset_ver('assets/vendor/html5-qrcode.min.js'); ?>"></script>
+    <script>if(typeof Html5Qrcode==='undefined'){document.write('<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"><\/script>');}</script>
     <script src="assets/js/presence-events.js?v=<?php echo asset_ver('modules/presence-events/assets/js/presence-events.js'); ?>"></script>
 </body>
 </html>
