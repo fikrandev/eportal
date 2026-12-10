@@ -897,6 +897,7 @@
                 } else {
                     $('#lapHadirKelas').html(`<option value="0">Semua Kelas</option>${opts}`);
                 }
+            }).always(() => {
                 this.loadLaporanKehadiran();
             });
         },
@@ -1217,6 +1218,7 @@
             const mode = $('#lapJurnalMode').val() || 'single';
             const dari = $('#lapJurnalDari').val() || Curriculum.getLocalDateStr();
             const sampai = mode === 'range' ? ($('#lapJurnalSampai').val() || dari) : dari;
+            if (mode !== 'range') $('#lapJurnalSampai').val(dari);
             const kelas = $('#lapJurnalKelas').val() || '';
             const guru = $('#lapJurnalGuru').val() || '';
 

@@ -7,6 +7,13 @@ require_once __DIR__ . '/auth_helper.php';
 $user = acad_auth();
 $action = isset($_GET['action']) ? $_GET['action'] : 'list';
 
+try {
+    $colChk = db()->query("SHOW COLUMNS FROM sch_kelas LIKE 'wali_id'");
+    if ($colChk && !$colChk->fetch()) {
+        db()->exec("ALTER TABLE sch_kelas ADD COLUMN wali_id INT NULL AFTER nama_kelas");
+    }
+} catch (Exception $e) {}
+
 switch ($action) {
     case 'list':
         try {

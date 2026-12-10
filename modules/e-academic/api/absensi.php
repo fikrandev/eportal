@@ -649,18 +649,18 @@ function getRekapAbsensiData($kelas_id, $tanggal_awal, $tanggal_akhir) {
     // 1. Get all relevant students
     if ($nama_kelas_filter) {
         if ($year_id > 0) {
-            $stmtS = db()->prepare("SELECT id, nis, nisn, nama, jenis_kelamin, kelas, guru_wali FROM students WHERE kelas = ? AND academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY nama");
+            $stmtS = db()->prepare("SELECT id, nis, nisn, nama, jenis_kelamin, kelas FROM students WHERE kelas = ? AND academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY nama");
             $stmtS->execute([$nama_kelas_filter, $year_id]);
         } else {
-            $stmtS = db()->prepare("SELECT id, nis, nisn, nama, jenis_kelamin, kelas, guru_wali FROM students WHERE kelas = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY nama");
+            $stmtS = db()->prepare("SELECT id, nis, nisn, nama, jenis_kelamin, kelas FROM students WHERE kelas = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY nama");
             $stmtS->execute([$nama_kelas_filter]);
         }
     } else {
         if ($year_id > 0) {
-            $stmtS = db()->prepare("SELECT id, nis, nisn, nama, jenis_kelamin, kelas, guru_wali FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY kelas, nama");
+            $stmtS = db()->prepare("SELECT id, nis, nisn, nama, jenis_kelamin, kelas FROM students WHERE academic_year_id = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY kelas, nama");
             $stmtS->execute([$year_id]);
         } else {
-            $stmtS = db()->query("SELECT id, nis, nisn, nama, jenis_kelamin, kelas, guru_wali FROM students WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY kelas, nama");
+            $stmtS = db()->query("SELECT id, nis, nisn, nama, jenis_kelamin, kelas FROM students WHERE status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY kelas, nama");
         }
     }
     $students = $stmtS->fetchAll(PDO::FETCH_ASSOC);

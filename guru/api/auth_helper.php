@@ -35,11 +35,20 @@ function guru_find_sch_guru_id(array $user): ?int {
         trim((string)($user['kode_guru'] ?? ''))
     ])));
     if (!empty($candidates)) {
-        $stmt = db()->prepare("SELECT id, kode_guru, singkatan FROM sch_guru WHERE kode_guru = ? OR singkatan = ? LIMIT 1");
-        foreach ($candidates as $cand) {
-            $stmt->execute([$cand, $cand]);
-            $id = $stmt->fetchColumn();
-            if ($id) return (int)$id;
+        try {
+            $stmt = db()->prepare("SELECT id FROM sch_guru WHERE kode_guru = ? OR singkatan = ? LIMIT 1");
+            foreach ($candidates as $cand) {
+                $stmt->execute([$cand, $cand]);
+                $id = $stmt->fetchColumn();
+                if ($id) return (int)$id;
+            }
+        } catch (PDOException $e) {
+            $stmt = db()->prepare("SELECT id FROM sch_guru WHERE kode_guru = ? LIMIT 1");
+            foreach ($candidates as $cand) {
+                $stmt->execute([$cand]);
+                $id = $stmt->fetchColumn();
+                if ($id) return (int)$id;
+            }
         }
     }
     $nama = trim((string)($user['nama_lengkap'] ?? ''));
