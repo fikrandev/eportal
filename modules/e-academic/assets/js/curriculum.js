@@ -13453,7 +13453,7 @@ title: 'Gagal Mengunci',
         const buildOpts = (sel) => {
             let h = `<option value="">-- Pilih Nilai --</option>`;
             scales.forEach(sc => {
-                h += `<option value="${this.escapeHtml(sc.skor)}" ${String(sel || '') === String(sc.skor) ? 'selected' : ''}>${this.escapeHtml(sc.skor)} — ${this.escapeHtml(sc.deskripsi)}</option>`;
+                h += `<option value="${this.escapeHtml(sc.skor)}" ${String(sel || '') === String(sc.skor) ? 'selected' : ''}>${this.escapeHtml(sc.skor)}</option>`;
             });
             return h;
         };

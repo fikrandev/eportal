@@ -4909,9 +4909,9 @@
             } else {
                 // Input Nilai Mode
                 const scaleOpts = (selected) => {
-                    let h = `<option value="">-- Pilih Nilai --</option>`;
+                    let h = `<option value="">-- Nilai --</option>`;
                     scales.forEach(sc => {
-                        h += `<option value="${escapeHtml(sc.skor)}" ${String(selected || '') === String(sc.skor) ? 'selected' : ''}>${escapeHtml(sc.skor)} — ${escapeHtml(sc.deskripsi)}</option>`;
+                        h += `<option value="${escapeHtml(sc.skor)}" ${String(selected || '') === String(sc.skor) ? 'selected' : ''}>${escapeHtml(sc.skor)}</option>`;
                     });
                     return h;
                 };

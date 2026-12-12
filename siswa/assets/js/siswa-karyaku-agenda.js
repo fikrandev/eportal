@@ -40,6 +40,17 @@
             .ska-sheet-card { width: 100%; max-width: 520px; max-height: 88vh; background: #fff; border-radius: 24px 24px 0 0; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 -14px 40px rgba(15,23,42,0.22); animation: skaSlide 0.26s cubic-bezier(0.22,1,0.36,1) forwards; padding-bottom: env(safe-area-inset-bottom, 0px); }
             .ska-input { width: 100%; padding: 11px 13px; border: 1.5px solid #e2e8f0; border-radius: 12px; background: #f8fafc; color: #0f172a; font-size: 0.87rem; box-sizing: border-box; outline: none; }
             .ska-input:focus { background: #fff; border-color: var(--primary,#1565C0); box-shadow: 0 0 0 3px rgba(21,101,192,0.12); }
+            .ska-picker-ov { position: fixed; inset: 0; z-index: 9996; background: rgba(15,23,42,0.58); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); display: flex; align-items: flex-end; justify-content: center; animation: skaFade 0.16s ease forwards; }
+            .ska-picker-card { width: 100%; max-width: 520px; height: 82vh; max-height: 82dvh; background: #fff; border-radius: 24px 24px 0 0; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 -14px 40px rgba(15,23,42,0.26); animation: skaSlide 0.24s cubic-bezier(0.22,1,0.36,1) forwards; padding-bottom: env(safe-area-inset-bottom, 0px); }
+            .ska-picker-list { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 8px 14px 16px; }
+            .ska-pick-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 12px; border-radius: 13px; border: 1.5px solid #e2e8f0; background: #fff; margin-bottom: 8px; cursor: pointer; transition: all 0.14s ease; -webkit-tap-highlight-color: transparent; }
+            .ska-pick-item:active { transform: scale(0.985); }
+            .ska-pick-item.selected { border-color: #1565C0; background: #eff6ff; }
+            .ska-pick-item.is-self { border-color: #a7f3d0; background: #ecfdf5; cursor: default; }
+            .ska-pick-check { width: 24px; height: 24px; border-radius: 8px; border: 2px solid #cbd5e1; display: flex; align-items: center; justify-content: center; font-size: 0.78rem; font-weight: 900; color: #fff; flex-shrink: 0; background: #fff; }
+            .ska-pick-item.selected .ska-pick-check { border-color: #1565C0; background: #1565C0; }
+            .ska-pick-item.is-self .ska-pick-check { border-color: #059669; background: #059669; }
+            .ska-team-chip { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px; border-radius: 12px; background: #fff; border: 1px solid #cbd5e1; margin-bottom: 7px; }
         `;
         document.head.appendChild(st);
     }
@@ -138,9 +149,16 @@
     }
 
     function closeSheet() {
+        const pOv = document.getElementById('skaPickerOverlay');
+        if (pOv) pOv.remove();
         const ov = document.getElementById('skaModalOverlay');
         if (ov) ov.remove();
         document.body.style.overflow = '';
+    }
+
+    function closePicker() {
+        const pOv = document.getElementById('skaPickerOverlay');
+        if (pOv) pOv.remove();
     }
 
     window.addEventListener('hashchange', closeSheet);
@@ -153,7 +171,12 @@
             meta: { jenis: [], teachers: [], classes: [] },
             items: [],
             teamRows: [],
-            studentsCache: {}
+            selectedMembers: [],
+            selectedPembinaId: '',
+            studentsCache: {},
+            pickerKelas: '',
+            pickerQuery: '',
+            pembinaQuery: ''
         },
 
         async renderKaryaku() {
@@ -264,6 +287,7 @@
                             <span style="padding:3px 9px;border-radius:99px;font-size:0.68rem;font-weight:800;background:${stBg};color:${stFg};">${stTxt}</span>
                         </div>
                         <div style="font-weight:800;font-size:0.96rem;color:#0f172a;margin-top:8px;line-height:1.3;">${esc(it.judul)}</div>
+                        <div style="font-size:0.72rem;color:#64748b;margin-top:3px;font-weight:600;">📅 ${esc(formatShortDate(it.tanggal_karya || (it.created_at || '').substring(0, 10)))}</div>
                         ${!it.is_owner ? `<div style="font-size:0.74rem;color:#059669;font-weight:700;margin-top:2px;">👥 Karya Tim bersama ${esc(it.owner_nama)}</div>` : ''}
                         <div style="font-size:0.74rem;color:#64748b;margin-top:3px;">👨‍🏫 Pembina: <strong style="color:#334155;">${esc(it.pembina_nama || '-')}</strong></div>
                         ${it.deskripsi ? `<div style="font-size:0.82rem;color:#475569;margin-top:6px;white-space:pre-wrap;line-height:1.45;">${esc(it.deskripsi)}</div>` : ''}
@@ -278,21 +302,30 @@
 
         openAddModal() {
             const jenis = this._karState.meta.jenis || [];
-            const teachers = this._karState.meta.teachers || [];
+            const st = getStudent();
             this._karState.teamRows = [];
+            this._karState.selectedMembers = [];
+            this._karState.selectedPembinaId = '';
+            this._karState.pickerKelas = st.kelas || ((this._karState.meta.classes || [])[0] || '__ALL__');
+            this._karState.pickerQuery = '';
+            this._karState.pembinaQuery = '';
 
             const jenisOpts = ['<option value="">-- Pilih Jenis Karya --</option>'].concat(
                 jenis.map(j => `<option value="${j.id}">${esc(j.nama)}</option>`)
             ).join('');
-            const guruOpts = ['<option value="">-- Pilih Guru Pembina --</option>'].concat(
-                teachers.map(t => `<option value="${t.id}">${esc(t.nama_lengkap)}${t.jabatan ? ' — ' + esc(t.jabatan) : ''}</option>`)
-            ).join('');
+
+            const now = new Date();
+            const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
             openSheet('Tambah Karya Baru', `
                 <div style="display:grid;gap:12px;">
                     <div>
                         <label style="display:block;font-size:0.76rem;font-weight:700;color:#334155;margin-bottom:4px;">Judul Karya *</label>
                         <input id="sKarJudul" class="ska-input" type="text" placeholder="Contoh: Robot Line Follower / Poster Lingkungan">
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:0.76rem;font-weight:700;color:#334155;margin-bottom:4px;">Tanggal Karya *</label>
+                        <input id="sKarTanggal" class="ska-input" type="date" value="${todayStr}">
                     </div>
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                         <div>
@@ -308,14 +341,25 @@
                         </div>
                     </div>
                     <div id="sKarTeamBox" style="display:none;padding:12px;border-radius:14px;background:#f8fafc;border:1.5px dashed #cbd5e1;">
-                        <div style="font-weight:800;font-size:0.8rem;color:#0f172a;margin-bottom:4px;">👥 Pilih Anggota Tim (Kelas → Nama)</div>
-                        <div style="font-size:0.72rem;color:#64748b;margin-bottom:10px;">Setelah approval pembina, otomatis tampil di portofolio semua anggota tim.</div>
+                        <div style="font-weight:800;font-size:0.82rem;color:#0f172a;margin-bottom:4px;">👥 Anggota Tim</div>
+                        <div style="font-size:0.72rem;color:#64748b;margin-bottom:9px;line-height:1.4;">Nama Anda sudah otomatis masuk tim sebagai pembuat karya. Cukup pilih teman tim lainnya di bawah ini.</div>
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border-radius:12px;background:#ecfdf5;border:1px solid #a7f3d0;margin-bottom:8px;">
+                            <div style="min-width:0;">
+                                <div style="font-weight:800;font-size:0.82rem;color:#065f46;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">✓ ${esc(st.nama || 'Anda')}</div>
+                                <div style="font-size:0.7rem;color:#047857;">${esc(st.kelas || '-')}${st.nis ? ' • ' + esc(st.nis) : ''} • Pembuat Karya</div>
+                            </div>
+                            <span style="padding:3px 8px;border-radius:99px;background:#d1fae5;color:#065f46;font-size:0.66rem;font-weight:800;flex-shrink:0;">Otomatis</span>
+                        </div>
                         <div id="sKarTeamRows"></div>
-                        <button type="button" onclick="SiswaKaryakuAgenda.addTeamRow()" style="margin-top:6px;border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;padding:7px 12px;border-radius:10px;font-size:0.76rem;font-weight:700;cursor:pointer;">+ Tambah Anggota Tim</button>
+                        <button type="button" onclick="SiswaKaryakuAgenda.openTeamPicker()" style="width:100%;margin-top:4px;border:1.5px solid #93c5fd;background:#eff6ff;color:#1d4ed8;padding:10px 12px;border-radius:12px;font-size:0.8rem;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">🔍 Pilih / Cari Teman Tim</button>
                     </div>
                     <div>
                         <label style="display:block;font-size:0.76rem;font-weight:700;color:#334155;margin-bottom:4px;">Pilih Pembina (Guru) *</label>
-                        <select id="sKarPembina" class="ska-input">${guruOpts}</select>
+                        <input type="hidden" id="sKarPembina" value="">
+                        <button type="button" id="sKarPembinaBtn" onclick="SiswaKaryakuAgenda.openPembinaPicker()" class="ska-input" style="text-align:left;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#64748b;">
+                            <span id="sKarPembinaLabel" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">-- Cari &amp; Pilih Guru Pembina --</span>
+                            <span style="flex-shrink:0;font-size:0.85rem;">🔍</span>
+                        </button>
                     </div>
                     <div>
                         <label style="display:block;font-size:0.76rem;font-weight:700;color:#334155;margin-bottom:4px;">Deskripsi Karya</label>
@@ -329,6 +373,7 @@
                     <button type="button" id="btnSKarSubmit" onclick="SiswaKaryakuAgenda.submitKaryaku()" style="width:100%;border:none;background:var(--primary-gradient,linear-gradient(135deg,#1565C0,#0D47A1));color:#fff;padding:12px;border-radius:14px;font-weight:800;font-size:0.88rem;cursor:pointer;">💾 Simpan Karya</button>
                 </div>
             `);
+            this._renderTeamRows();
         },
 
         _onTipeChange() {
@@ -336,57 +381,280 @@
             const box = document.getElementById('sKarTeamBox');
             if (!box) return;
             box.style.display = tipe === 'tim' ? 'block' : 'none';
-            if (tipe === 'tim' && this._karState.teamRows.length === 0) {
-                this.addTeamRow();
+            if (tipe === 'tim') {
+                this._renderTeamRows();
             }
         },
 
-        addTeamRow() {
-            const key = Date.now() + Math.floor(Math.random() * 1000);
-            this._karState.teamRows.push({ key, kelas: '', member_id: '' });
+        removeSelectedMember(sid) {
+            this._karState.selectedMembers = (this._karState.selectedMembers || []).filter(m => String(m.id) !== String(sid));
             this._renderTeamRows();
-        },
-
-        removeTeamRow(key) {
-            this._karState.teamRows = this._karState.teamRows.filter(r => r.key !== key);
-            this._renderTeamRows();
-        },
-
-        async _onKelasChange(key, kelas) {
-            const row = this._karState.teamRows.find(r => r.key === key);
-            if (!row) return;
-            row.kelas = kelas;
-            row.member_id = '';
-            if (kelas && !this._karState.studentsCache[kelas]) {
-                const res = await apiGet('api/karyaku.php?action=students&kelas=' + encodeURIComponent(kelas));
-                this._karState.studentsCache[kelas] = (res && res.success) ? (res.data || []) : [];
-            }
-            this._renderTeamRows();
-        },
-
-        _onStudentChange(key, sid) {
-            const row = this._karState.teamRows.find(r => r.key === key);
-            if (row) row.member_id = sid;
         },
 
         _renderTeamRows() {
             const wrap = document.getElementById('sKarTeamRows');
             if (!wrap) return;
-            const classes = this._karState.meta.classes || [];
-            wrap.innerHTML = this._karState.teamRows.map(r => {
-                const kOpts = ['<option value="">-- Kelas --</option>'].concat(
-                    classes.map(c => `<option value="${esc(c)}" ${r.kelas === c ? 'selected' : ''}>${esc(c)}</option>`)
-                ).join('');
-                const studs = this._karState.studentsCache[r.kelas] || [];
-                const sOpts = ['<option value="">-- Pilih Nama --</option>'].concat(
-                    studs.map(s => `<option value="${s.id}" ${String(r.member_id) === String(s.id) ? 'selected' : ''}>${esc(s.nama)} (${esc(s.nis || '')})</option>`)
-                ).join('');
+            const list = this._karState.selectedMembers || [];
+            if (!list.length) {
+                wrap.innerHTML = `<div style="font-size:0.74rem;color:#94a3b8;text-align:center;padding:8px 6px 10px;">Belum ada teman tim dipilih.</div>`;
+                return;
+            }
+            wrap.innerHTML = list.map((m, idx) => `
+                <div class="ska-team-chip">
+                    <div style="min-width:0;flex:1;">
+                        <div style="font-weight:700;font-size:0.82rem;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${idx + 1}. ${esc(m.nama)}</div>
+                        <div style="font-size:0.7rem;color:#64748b;">Kelas ${esc(m.kelas || '-')}${m.nis ? ' • ' + esc(m.nis) : ''}</div>
+                    </div>
+                    <button type="button" onclick="SiswaKaryakuAgenda.removeSelectedMember(${Number(m.id)})" style="border:none;background:#fee2e2;color:#dc2626;border-radius:9px;padding:6px 9px;font-size:0.74rem;font-weight:800;cursor:pointer;flex-shrink:0;" title="Hapus">✕</button>
+                </div>
+            `).join('');
+        },
 
+        async openTeamPicker() {
+            ensureStyles();
+            closePicker();
+            const classes = this._karState.meta.classes || [];
+            const st = getStudent();
+            if (!this._karState.pickerKelas) {
+                this._karState.pickerKelas = (st.kelas && classes.includes(st.kelas)) ? st.kelas : '__ALL__';
+            }
+            this._karState.pickerQuery = '';
+
+            const ov = document.createElement('div');
+            ov.id = 'skaPickerOverlay';
+            ov.className = 'ska-picker-ov';
+            ov.innerHTML = `
+                <div class="ska-picker-card">
+                    <div style="width:40px;height:4px;border-radius:99px;background:#cbd5e1;margin:10px auto 4px;flex-shrink:0;"></div>
+                    <div style="padding:8px 16px 10px;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;">
+                        <div>
+                            <div style="font-weight:800;font-size:0.98rem;color:#0f172a;">Pilih Teman Tim</div>
+                            <div style="font-size:0.71rem;color:#64748b;">Cari nama/NIS atau pilih kelas — scroll penuh A–Z</div>
+                        </div>
+                        <button type="button" onclick="SiswaKaryakuAgenda.closePicker()" style="border:none;background:#f1f5f9;color:#475569;width:32px;height:32px;border-radius:50%;font-weight:800;cursor:pointer;flex-shrink:0;">✕</button>
+                    </div>
+                    <div style="padding:10px 14px 6px;border-bottom:1px solid #f1f5f9;flex-shrink:0;">
+                        <input type="search" id="skaPickerSearch" class="ska-input" placeholder="🔍 Ketik nama atau NIS teman..." oninput="SiswaKaryakuAgenda._onPickerSearch(this.value)" style="padding:10px 12px;margin-bottom:8px;">
+                        <div class="ska-pill-strip" id="skaPickerClassPills" style="margin-bottom:2px;"></div>
+                    </div>
+                    <div class="ska-picker-list" id="skaPickerList">
+                        <div style="text-align:center;padding:28px;color:#64748b;font-size:0.84rem;">Memuat daftar murid...</div>
+                    </div>
+                    <div style="padding:10px 14px;border-top:1px solid #e2e8f0;background:#fff;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                        <div id="skaPickerCountTxt" style="font-size:0.8rem;font-weight:700;color:#334155;">0 teman dipilih</div>
+                        <button type="button" onclick="SiswaKaryakuAgenda.closePicker()" style="border:none;background:var(--primary,#1565C0);color:#fff;padding:10px 20px;border-radius:12px;font-weight:800;font-size:0.84rem;cursor:pointer;">✓ Selesai</button>
+                    </div>
+                </div>
+            `;
+            ov.addEventListener('click', (e) => { if (e.target === ov) closePicker(); });
+            document.body.appendChild(ov);
+
+            this._renderPickerClassPills();
+            await this._loadPickerStudents(this._karState.pickerKelas);
+        },
+
+        closePicker,
+
+        _renderPickerClassPills() {
+            const wrap = document.getElementById('skaPickerClassPills');
+            if (!wrap) return;
+            const classes = this._karState.meta.classes || [];
+            const active = this._karState.pickerKelas || '__ALL__';
+            const allPills = [{ val: '__ALL__', label: 'Semua Kelas' }].concat(
+                classes.map(c => ({ val: c, label: c }))
+            );
+            wrap.innerHTML = allPills.map(p => `
+                <button type="button" class="ska-pill ${active === p.val ? 'active' : ''}" onclick="SiswaKaryakuAgenda._selectPickerKelas('${esc(p.val).replace(/'/g, "\\'")}')">${esc(p.label)}</button>
+            `).join('');
+        },
+
+        async _selectPickerKelas(kelasVal) {
+            this._karState.pickerKelas = kelasVal;
+            this._renderPickerClassPills();
+            await this._loadPickerStudents(kelasVal);
+        },
+
+        async _loadPickerStudents(kelasVal) {
+            const cacheKey = kelasVal || '__ALL__';
+            const listEl = document.getElementById('skaPickerList');
+            if (!this._karState.studentsCache[cacheKey]) {
+                if (listEl) listEl.innerHTML = '<div style="text-align:center;padding:28px;color:#64748b;font-size:0.84rem;">Memuat daftar murid...</div>';
+                const qs = cacheKey === '__ALL__' ? '' : '&kelas=' + encodeURIComponent(cacheKey);
+                try {
+                    const res = await apiGet('api/karyaku.php?action=students' + qs);
+                    this._karState.studentsCache[cacheKey] = (res && res.success) ? (res.data || []) : [];
+                } catch (e) {
+                    this._karState.studentsCache[cacheKey] = [];
+                }
+            }
+            this._renderPickerList();
+        },
+
+        _onPickerSearch(val) {
+            this._karState.pickerQuery = String(val || '');
+            this._renderPickerList();
+        },
+
+        _togglePickMember(id) {
+            const cacheKey = this._karState.pickerKelas || '__ALL__';
+            const pool = this._karState.studentsCache[cacheKey] || [];
+            const exists = (this._karState.selectedMembers || []).some(m => String(m.id) === String(id));
+            if (exists) {
+                this._karState.selectedMembers = this._karState.selectedMembers.filter(m => String(m.id) !== String(id));
+            } else {
+                const found = pool.find(s => String(s.id) === String(id));
+                if (found) {
+                    this._karState.selectedMembers.push({
+                        id: Number(found.id),
+                        nama: found.nama || '',
+                        nis: found.nis || '',
+                        kelas: found.kelas || ''
+                    });
+                }
+            }
+            this._renderPickerList();
+            this._renderTeamRows();
+        },
+
+        _renderPickerList() {
+            const listEl = document.getElementById('skaPickerList');
+            const cntEl = document.getElementById('skaPickerCountTxt');
+            if (!listEl) return;
+
+            const selected = this._karState.selectedMembers || [];
+            const selectedIds = new Set(selected.map(m => String(m.id)));
+            if (cntEl) cntEl.textContent = `${selected.length} teman dipilih`;
+
+            const cacheKey = this._karState.pickerKelas || '__ALL__';
+            const rawList = this._karState.studentsCache[cacheKey] || [];
+            const q = (this._karState.pickerQuery || '').trim().toLowerCase();
+            const st = getStudent();
+
+            // Check if current student matches search & active class so they never feel "missing"
+            const selfMatchesClass = cacheKey === '__ALL__' || String(st.kelas || '') === String(cacheKey);
+            const selfMatchesQuery = !q ||
+                String(st.nama || '').toLowerCase().includes(q) ||
+                String(st.nis || '').toLowerCase().includes(q);
+
+            const filtered = q
+                ? rawList.filter(s =>
+                    String(s.nama || '').toLowerCase().includes(q) ||
+                    String(s.nis || '').toLowerCase().includes(q) ||
+                    String(s.kelas || '').toLowerCase().includes(q)
+                )
+                : rawList;
+
+            let html = '';
+            if (st && st.nama && selfMatchesClass && selfMatchesQuery) {
+                html += `
+                    <div class="ska-pick-item is-self">
+                        <div style="min-width:0;flex:1;">
+                            <div style="font-weight:800;font-size:0.85rem;color:#065f46;">${esc(st.nama)} <span style="font-size:0.7rem;font-weight:700;color:#059669;">(Anda)</span></div>
+                            <div style="font-size:0.71rem;color:#047857;">Kelas ${esc(st.kelas || '-')}${st.nis ? ' • ' + esc(st.nis) : ''} • Sudah otomatis masuk tim</div>
+                        </div>
+                        <div class="ska-pick-check">✓</div>
+                    </div>
+                `;
+            }
+
+            if (!filtered.length && !html) {
+                listEl.innerHTML = `<div style="text-align:center;padding:30px 14px;color:#94a3b8;font-size:0.84rem;">Tidak ada murid yang cocok dengan "${esc(this._karState.pickerQuery)}".<br><span style="font-size:0.74rem;">Coba pilih tab <strong>Semua Kelas</strong> di atas.</span></div>`;
+                return;
+            }
+
+            html += filtered.map(s => {
+                const isSel = selectedIds.has(String(s.id));
                 return `
-                    <div style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:6px;margin-bottom:8px;align-items:center;">
-                        <select class="ska-input" style="padding:8px;font-size:0.78rem;" onchange="SiswaKaryakuAgenda._onKelasChange(${r.key}, this.value)">${kOpts}</select>
-                        <select class="ska-input" style="padding:8px;font-size:0.78rem;" onchange="SiswaKaryakuAgenda._onStudentChange(${r.key}, this.value)">${sOpts}</select>
-                        <button type="button" onclick="SiswaKaryakuAgenda.removeTeamRow(${r.key})" style="border:none;background:#fee2e2;color:#dc2626;border-radius:10px;padding:8px 10px;font-size:0.75rem;font-weight:800;cursor:pointer;">✕</button>
+                    <div class="ska-pick-item ${isSel ? 'selected' : ''}" onclick="SiswaKaryakuAgenda._togglePickMember(${Number(s.id)})">
+                        <div style="min-width:0;flex:1;">
+                            <div style="font-weight:700;font-size:0.85rem;color:#0f172a;">${esc(s.nama)}</div>
+                            <div style="font-size:0.71rem;color:#64748b;">Kelas ${esc(s.kelas || '-')}${s.nis ? ' • ' + esc(s.nis) : ''}</div>
+                        </div>
+                        <div class="ska-pick-check">${isSel ? '✓' : ''}</div>
+                    </div>
+                `;
+            }).join('');
+
+            listEl.innerHTML = html;
+        },
+
+        openPembinaPicker() {
+            ensureStyles();
+            closePicker();
+            this._karState.pembinaQuery = '';
+
+            const ov = document.createElement('div');
+            ov.id = 'skaPickerOverlay';
+            ov.className = 'ska-picker-ov';
+            ov.innerHTML = `
+                <div class="ska-picker-card">
+                    <div style="width:40px;height:4px;border-radius:99px;background:#cbd5e1;margin:10px auto 4px;flex-shrink:0;"></div>
+                    <div style="padding:8px 16px 10px;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;">
+                        <div>
+                            <div style="font-weight:800;font-size:0.98rem;color:#0f172a;">Pilih Guru Pembina</div>
+                            <div style="font-size:0.71rem;color:#64748b;">Ketik nama guru atau scroll A–Z</div>
+                        </div>
+                        <button type="button" onclick="SiswaKaryakuAgenda.closePicker()" style="border:none;background:#f1f5f9;color:#475569;width:32px;height:32px;border-radius:50%;font-weight:800;cursor:pointer;flex-shrink:0;">✕</button>
+                    </div>
+                    <div style="padding:10px 14px 8px;border-bottom:1px solid #f1f5f9;flex-shrink:0;">
+                        <input type="search" id="skaPembinaSearch" class="ska-input" placeholder="🔍 Ketik nama guru pembina..." oninput="SiswaKaryakuAgenda._onPembinaSearch(this.value)" style="padding:10px 12px;">
+                    </div>
+                    <div class="ska-picker-list" id="skaPembinaList"></div>
+                </div>
+            `;
+            ov.addEventListener('click', (e) => { if (e.target === ov) closePicker(); });
+            document.body.appendChild(ov);
+            this._renderPembinaList();
+        },
+
+        _onPembinaSearch(val) {
+            this._karState.pembinaQuery = String(val || '');
+            this._renderPembinaList();
+        },
+
+        _selectPembina(id) {
+            const teachers = this._karState.meta.teachers || [];
+            const found = teachers.find(t => String(t.id) === String(id));
+            this._karState.selectedPembinaId = found ? String(found.id) : '';
+            const inp = document.getElementById('sKarPembina');
+            const lbl = document.getElementById('sKarPembinaLabel');
+            const btn = document.getElementById('sKarPembinaBtn');
+            if (inp) inp.value = this._karState.selectedPembinaId;
+            if (lbl) {
+                lbl.textContent = found
+                    ? (found.nama_lengkap + (found.jabatan ? ' — ' + found.jabatan : ''))
+                    : '-- Cari & Pilih Guru Pembina --';
+            }
+            if (btn) btn.style.color = found ? '#0f172a' : '#64748b';
+            closePicker();
+        },
+
+        _renderPembinaList() {
+            const listEl = document.getElementById('skaPembinaList');
+            if (!listEl) return;
+            const teachers = this._karState.meta.teachers || [];
+            const q = (this._karState.pembinaQuery || '').trim().toLowerCase();
+            const cur = String(this._karState.selectedPembinaId || '');
+            const filtered = q
+                ? teachers.filter(t =>
+                    String(t.nama_lengkap || '').toLowerCase().includes(q) ||
+                    String(t.jabatan || '').toLowerCase().includes(q)
+                )
+                : teachers;
+
+            if (!filtered.length) {
+                listEl.innerHTML = `<div style="text-align:center;padding:30px 14px;color:#94a3b8;font-size:0.84rem;">Guru pembina tidak ditemukan.</div>`;
+                return;
+            }
+            listEl.innerHTML = filtered.map(t => {
+                const isSel = cur === String(t.id);
+                return `
+                    <div class="ska-pick-item ${isSel ? 'selected' : ''}" onclick="SiswaKaryakuAgenda._selectPembina(${Number(t.id)})">
+                        <div style="min-width:0;flex:1;">
+                            <div style="font-weight:700;font-size:0.85rem;color:#0f172a;">${esc(t.nama_lengkap)}</div>
+                            ${t.jabatan ? `<div style="font-size:0.71rem;color:#64748b;">${esc(t.jabatan)}</div>` : ''}
+                        </div>
+                        <div class="ska-pick-check">${isSel ? '✓' : ''}</div>
                     </div>
                 `;
             }).join('');
@@ -394,21 +662,23 @@
 
         async submitKaryaku() {
             const judul = (document.getElementById('sKarJudul')?.value || '').trim();
+            const tanggalKarya = (document.getElementById('sKarTanggal')?.value || '').trim();
             const jenisId = document.getElementById('sKarJenis')?.value || '';
             const tipe = document.getElementById('sKarTipe')?.value || 'personal';
-            const pembinaId = document.getElementById('sKarPembina')?.value || '';
+            const pembinaId = document.getElementById('sKarPembina')?.value || this._karState.selectedPembinaId || '';
             const desk = (document.getElementById('sKarDesk')?.value || '').trim();
             const fileEl = document.getElementById('sKarFile');
 
             if (!judul) { toast('Judul karya wajib diisi.', 'error'); return; }
+            if (!tanggalKarya) { toast('Tanggal karya wajib diisi.', 'error'); return; }
             if (!jenisId) { toast('Jenis karya wajib dipilih.', 'error'); return; }
             if (!pembinaId) { toast('Guru Pembina wajib dipilih.', 'error'); return; }
 
-            const members = this._karState.teamRows
-                .filter(r => r.member_id)
-                .map(r => ({ member_type: 'student', member_id: Number(r.member_id), member_kelas: r.kelas || '' }));
+            const members = (this._karState.selectedMembers || [])
+                .filter(m => m.id)
+                .map(m => ({ member_type: 'student', member_id: Number(m.id), member_kelas: m.kelas || '' }));
             if (tipe === 'tim' && members.length === 0) {
-                toast('Pilih minimal 1 teman tim (pilih kelas lalu nama).', 'error');
+                toast('Pilih minimal 1 teman tim (klik tombol Pilih / Cari Teman Tim).', 'error');
                 return;
             }
 
@@ -417,6 +687,7 @@
 
             const fd = new FormData();
             fd.append('judul', judul);
+            fd.append('tanggal_karya', tanggalKarya);
             fd.append('jenis_id', jenisId);
             fd.append('tipe_karya', tipe);
             fd.append('pembina_user_id', pembinaId);
@@ -462,8 +733,9 @@
                     ? '<br><small>Tim: ' + esc(it.owner_nama) + ', ' + it.members.map(m => esc(m.nama)).join(', ') + '</small>'
                     : '';
                 const status = it.status === 'approved' ? 'Disetujui' : (it.status === 'rejected' ? 'Ditolak' : 'Menunggu Approval');
-                return `<tr><td>${i + 1}</td><td style="text-align:left;"><strong>${esc(it.judul)}</strong>${it.deskripsi ? '<br><small>' + esc(it.deskripsi) + '</small>' : ''}${tim}</td><td>${esc(it.jenis_nama)}</td><td>${it.tipe_karya === 'tim' ? 'Tim' : 'Personal'}</td><td>${esc(it.pembina_nama || '-')}</td><td><strong>${status}</strong></td></tr>`;
-            }).join('') : '<tr><td colspan="6" style="padding:18px;color:#64748b;">Belum ada karya.</td></tr>';
+                const tglTxt = formatShortDate(it.tanggal_karya || (it.created_at || '').substring(0, 10));
+                return `<tr><td>${i + 1}</td><td style="white-space:nowrap;">${esc(tglTxt)}</td><td style="text-align:left;"><strong>${esc(it.judul)}</strong>${it.deskripsi ? '<br><small>' + esc(it.deskripsi) + '</small>' : ''}${tim}</td><td>${esc(it.jenis_nama)}</td><td>${it.tipe_karya === 'tim' ? 'Tim' : 'Personal'}</td><td>${esc(it.pembina_nama || '-')}</td><td><strong>${status}</strong></td></tr>`;
+            }).join('') : '<tr><td colspan="7" style="padding:18px;color:#64748b;">Belum ada karya.</td></tr>';
 
             const w = window.open('', '_blank', 'width=960,height=720');
             w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Rekapitulasi Karyaku — ${esc(st.nama || '')}</title><style>
@@ -480,7 +752,7 @@
                 </div>
                 <div><strong>Nama:</strong> ${esc(st.nama || '-')} &bull; <strong>Kelas:</strong> ${esc(st.kelas || '-')} &bull; <strong>NIS:</strong> ${esc(st.nis || '-')}</div>
                 <table>
-                    <thead><tr><th>No</th><th style="text-align:left;">Judul &amp; Deskripsi Karya</th><th>Jenis Karya</th><th>Tipe</th><th>Pembina</th><th>Status</th></tr></thead>
+                    <thead><tr><th>No</th><th>Tanggal</th><th style="text-align:left;">Judul &amp; Deskripsi Karya</th><th>Jenis Karya</th><th>Tipe</th><th>Pembina</th><th>Status</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
                 <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>

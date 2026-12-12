@@ -32,6 +32,7 @@ function karyaku_ensure_schema(PDO $pdo): void
             owner_type ENUM('student', 'guru') NOT NULL,
             owner_id INT NOT NULL,
             judul VARCHAR(200) NOT NULL,
+            tanggal_karya DATE NULL DEFAULT NULL,
             jenis_id INT NULL DEFAULT NULL,
             jenis_nama VARCHAR(120) NOT NULL,
             tipe_karya ENUM('personal', 'tim') NOT NULL DEFAULT 'personal',
@@ -66,6 +67,15 @@ function karyaku_ensure_schema(PDO $pdo): void
             KEY idx_km_member (member_type, member_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
+
+    // Auto-upgrade existing acad_karyaku with tanggal_karya column
+    try {
+        $colTgl = $pdo->query("SHOW COLUMNS FROM acad_karyaku LIKE 'tanggal_karya'");
+        if ($colTgl && !$colTgl->fetch()) {
+            $pdo->exec("ALTER TABLE acad_karyaku ADD COLUMN tanggal_karya DATE NULL DEFAULT NULL AFTER judul");
+            $pdo->exec("UPDATE acad_karyaku SET tanggal_karya = DATE(created_at) WHERE tanggal_karya IS NULL");
+        }
+    } catch (Exception $e) {}
 
     // Seed default Jenis Karya once if table is empty
     try {
@@ -290,6 +300,7 @@ function karyaku_enrich_rows(PDO $pdo, array $rows): array
             'owner_sub' => $ownerSub,
             'owner_identifier' => $ownerIdent,
             'judul' => (string)$r['judul'],
+            'tanggal_karya' => !empty($r['tanggal_karya']) ? (string)$r['tanggal_karya'] : (!empty($r['created_at']) ? substr((string)$r['created_at'], 0, 10) : ''),
             'jenis_id' => $r['jenis_id'] ? (int)$r['jenis_id'] : null,
             'jenis_nama' => (string)$r['jenis_nama'],
             'tipe_karya' => (string)$r['tipe_karya'],
@@ -321,6 +332,10 @@ function karyaku_create(PDO $pdo, string $ownerType, int $ownerId, array $input,
     karyaku_ensure_schema($pdo);
 
     $judul = trim((string)($input['judul'] ?? ''));
+    $rawTgl = trim((string)($input['tanggal_karya'] ?? $input['tanggal'] ?? ''));
+    $tanggalKarya = (preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawTgl) && strtotime($rawTgl) !== false)
+        ? $rawTgl
+        : date('Y-m-d');
     $jenisId = !empty($input['jenis_id']) ? (int)$input['jenis_id'] : null;
     $jenisNama = trim((string)($input['jenis_nama'] ?? ''));
     $tipeKarya = strtolower(trim((string)($input['tipe_karya'] ?? 'personal')));
@@ -390,14 +405,15 @@ function karyaku_create(PDO $pdo, string $ownerType, int $ownerId, array $input,
     try {
         $ins = $pdo->prepare("
             INSERT INTO acad_karyaku
-                (academic_year_id, owner_type, owner_id, judul, jenis_id, jenis_nama, tipe_karya, deskripsi, pembina_user_id, file_path, file_name, file_type, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                (academic_year_id, owner_type, owner_id, judul, tanggal_karya, jenis_id, jenis_nama, tipe_karya, deskripsi, pembina_user_id, file_path, file_name, file_type, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
         ");
         $ins->execute([
             $ayId,
             $ownerType,
             $ownerId,
             $judul,
+            $tanggalKarya,
             $jenisId,
             $jenisNama,
             $tipeKarya,

@@ -1,0 +1,583 @@
+<?php
+/**
+ * The Alumni — Admin API
+ * - Dashboard KPI & Charts
+ * - Data Alumni CRUD + Photo Upload
+ * - Salin Data Kelulusan dari Portal Admin / E-Graduation (username=NIS, password=DDMMYYYY)
+ * - Rekapitulasi & Download/Cetak Data Alumni
+ */
+
+require_once __DIR__ . '/schema_helper.php';
+
+$pdo = db();
+alumni_ensure_schema($pdo);
+$user = alumni_auth_admin();
+$rbac = $user['rbac'] ?? null;
+
+$action = $_GET['action'] ?? 'dashboard';
+
+function alumni_req_view($rbac, $menuKey): void
+{
+    if ($rbac) module_rbac_require_view($rbac, $menuKey);
+}
+
+function alumni_req_edit($rbac, $menuKey): void
+{
+    if ($rbac) module_rbac_require_edit($rbac, $menuKey);
+}
+
+switch ($action) {
+    // ==================== DASHBOARD ====================
+    case 'dashboard':
+        alumni_req_view($rbac, 'dashboard');
+        $total = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles")->fetchColumn();
+        $fromPortal = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles WHERE source_type = 'portal_admin'")->fetchColumn();
+        $fromReg = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles WHERE source_type = 'register'")->fetchColumn();
+        $completed = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles WHERE profile_completed = 1")->fetchColumn();
+        $bekerja = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles WHERE status_pekerjaan = 'Bekerja'")->fetchColumn();
+        $wirausaha = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles WHERE status_pekerjaan = 'Wirausaha'")->fetchColumn();
+        $studi = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles WHERE status_pekerjaan = 'Melanjutkan Studi'")->fetchColumn();
+
+        $byYear = $pdo->query("
+            SELECT tahun_lulus, COUNT(*) AS total,
+                   SUM(status_pekerjaan = 'Bekerja') AS bekerja,
+                   SUM(status_pekerjaan = 'Wirausaha') AS wirausaha
+            FROM alumni_profiles
+            GROUP BY tahun_lulus
+            ORDER BY tahun_lulus DESC
+            LIMIT 12
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
+        $byJenjang = $pdo->query("
+            SELECT COALESCE(NULLIF(TRIM(pendidikan_jenjang), ''), 'Belum Diisi') AS label, COUNT(*) AS total
+            FROM alumni_profiles
+            GROUP BY label
+            ORDER BY total DESC
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
+        $byStatus = $pdo->query("
+            SELECT COALESCE(NULLIF(TRIM(status_pekerjaan), ''), 'Belum Diisi') AS label, COUNT(*) AS total
+            FROM alumni_profiles
+            GROUP BY label
+            ORDER BY total DESC
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
+        $recent = $pdo->query("SELECT * FROM alumni_profiles ORDER BY updated_at DESC, id DESC LIMIT 8")->fetchAll(PDO::FETCH_ASSOC);
+        $recent = array_map('alumni_public_row', $recent);
+
+        json_response(200, true, 'OK', [
+            'stats' => [
+                'total' => $total,
+                'from_portal' => $fromPortal,
+                'from_register' => $fromReg,
+                'completed' => $completed,
+                'pending_profile' => max(0, $total - $completed),
+                'bekerja' => $bekerja,
+                'wirausaha' => $wirausaha,
+                'studi' => $studi,
+            ],
+            'by_year' => $byYear,
+            'by_jenjang' => $byJenjang,
+            'by_status' => $byStatus,
+            'recent' => $recent,
+            'year_options' => alumni_year_options(),
+        ]);
+        break;
+
+    // ==================== LIST & FILTER DATA ALUMNI ====================
+    case 'list':
+        alumni_req_view($rbac, 'alumni');
+        $tahun = (int)($_GET['tahun_lulus'] ?? 0);
+        $status = trim((string)($_GET['status_pekerjaan'] ?? ''));
+        $jenjang = trim((string)($_GET['pendidikan_jenjang'] ?? ''));
+        $source = trim((string)($_GET['source_type'] ?? ''));
+        $q = trim((string)($_GET['q'] ?? ''));
+
+        $w = ['1 = 1'];
+        $p = [];
+        if ($tahun > 0) {
+            $w[] = 'tahun_lulus = ?';
+            $p[] = $tahun;
+        }
+        if ($status !== '') {
+            if ($status === '__EMPTY__') {
+                $w[] = "(status_pekerjaan IS NULL OR status_pekerjaan = '')";
+            } else {
+                $w[] = 'status_pekerjaan = ?';
+                $p[] = $status;
+            }
+        }
+        if ($jenjang !== '') {
+            $w[] = 'pendidikan_jenjang = ?';
+            $p[] = $jenjang;
+        }
+        if (in_array($source, ['portal_admin', 'register'], true)) {
+            $w[] = 'source_type = ?';
+            $p[] = $source;
+        }
+        if ($q !== '') {
+            $like = '%' . $q . '%';
+            $w[] = '(nama_lengkap LIKE ? OR nis LIKE ? OR username LIKE ? OR no_wa LIKE ? OR email LIKE ? OR domisili LIKE ? OR kerja_perusahaan LIKE ? OR usaha_nama LIKE ? OR pendidikan_institusi LIKE ?)';
+            array_push($p, $like, $like, $like, $like, $like, $like, $like, $like, $like);
+        }
+
+        $st = $pdo->prepare("
+            SELECT * FROM alumni_profiles
+            WHERE " . implode(' AND ', $w) . "
+            ORDER BY tahun_lulus DESC, nama_lengkap ASC
+        ");
+        $st->execute($p);
+        $items = array_map('alumni_public_row', $st->fetchAll(PDO::FETCH_ASSOC));
+
+        $years = $pdo->query("SELECT DISTINCT tahun_lulus FROM alumni_profiles ORDER BY tahun_lulus DESC")->fetchAll(PDO::FETCH_COLUMN);
+
+        json_response(200, true, 'OK', [
+            'items' => $items,
+            'years' => array_map('intval', $years),
+            'year_options' => alumni_year_options(),
+        ]);
+        break;
+
+    // ==================== CREATE / UPDATE ALUMNI ====================
+    case 'save':
+        alumni_req_edit($rbac, 'alumni');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        $in = !empty($_POST) ? $_POST : get_input();
+        $id = (int)($in['id'] ?? 0);
+        $data = alumni_sanitize_payload(is_array($in) ? $in : []);
+
+        if ($data['nama_lengkap'] === '') {
+            json_response(400, false, 'Nama lengkap wajib diisi.');
+        }
+
+        $photoFile = $_FILES['foto'] ?? ($_FILES['photo'] ?? null);
+        $upload = alumni_handle_photo_upload($photoFile);
+        if (!empty($upload['error'])) {
+            json_response(400, false, $upload['error']);
+        }
+
+        $dobPass = alumni_dob_to_password($data['tanggal_lahir']);
+
+        if ($id > 0) {
+            $stOld = $pdo->prepare("SELECT * FROM alumni_profiles WHERE id = ? LIMIT 1");
+            $stOld->execute([$id]);
+            $old = $stOld->fetch(PDO::FETCH_ASSOC);
+            if (!$old) json_response(404, false, 'Data alumni tidak ditemukan.');
+
+            $fotoPath = $old['foto_path'];
+            if (!empty($upload['uploaded'])) {
+                if (!empty($old['foto_path']) && strpos($old['foto_path'], 'uploads/alumni/') === 0) {
+                    safe_unlink_in_dir($old['foto_path'], 'uploads');
+                }
+                $fotoPath = $upload['path'];
+            }
+
+            $newUsername = $old['username'];
+            if ($data['nis'] !== '' && $data['nis'] !== (string)$old['nis']) {
+                $chkU = $pdo->prepare("SELECT id FROM alumni_profiles WHERE username = ? AND id != ? LIMIT 1");
+                $chkU->execute([$data['nis'], $id]);
+                if (!$chkU->fetchColumn()) {
+                    $newUsername = $data['nis'];
+                }
+            }
+
+            $newPassPlain = $dobPass !== '' ? $dobPass : ($old['password_plain'] ?: $newUsername);
+
+            $upd = $pdo->prepare("
+                UPDATE alumni_profiles SET
+                    tahun_lulus = ?, nis = ?, username = ?, password_plain = ?,
+                    nama_lengkap = ?, jenis_kelamin = ?, tempat_lahir = ?, tanggal_lahir = ?, kelas_terakhir = ?,
+                    no_wa = ?, email = ?, domisili = ?, linkedin_url = ?, instagram_handle = ?,
+                    pendidikan_jenjang = ?, pendidikan_institusi = ?, pendidikan_tahun_lulus = ?,
+                    status_pekerjaan = ?, kerja_perusahaan = ?, kerja_industri = ?, kerja_jabatan = ?, kerja_lokasi = ?, kerja_tahun_mulai = ?,
+                    usaha_nama = ?, usaha_bidang = ?, usaha_skala = ?, foto_path = ?,
+                    profile_completed = 1
+                WHERE id = ?
+            ");
+            $upd->execute([
+                $data['tahun_lulus'],
+                $data['nis'] !== '' ? $data['nis'] : null,
+                $newUsername,
+                $newPassPlain,
+                $data['nama_lengkap'],
+                $data['jenis_kelamin'],
+                $data['tempat_lahir'] !== '' ? $data['tempat_lahir'] : null,
+                $data['tanggal_lahir'],
+                $data['kelas_terakhir'] !== '' ? $data['kelas_terakhir'] : null,
+                $data['no_wa'] !== '' ? $data['no_wa'] : null,
+                $data['email'] !== '' ? $data['email'] : null,
+                $data['domisili'] !== '' ? $data['domisili'] : null,
+                $data['linkedin_url'] !== '' ? $data['linkedin_url'] : null,
+                $data['instagram_handle'] !== '' ? $data['instagram_handle'] : null,
+                $data['pendidikan_jenjang'] !== '' ? $data['pendidikan_jenjang'] : null,
+                $data['pendidikan_institusi'] !== '' ? $data['pendidikan_institusi'] : null,
+                $data['pendidikan_tahun_lulus'] !== '' ? $data['pendidikan_tahun_lulus'] : null,
+                $data['status_pekerjaan'] !== '' ? $data['status_pekerjaan'] : null,
+                $data['kerja_perusahaan'] !== '' ? $data['kerja_perusahaan'] : null,
+                $data['kerja_industri'] !== '' ? $data['kerja_industri'] : null,
+                $data['kerja_jabatan'] !== '' ? $data['kerja_jabatan'] : null,
+                $data['kerja_lokasi'] !== '' ? $data['kerja_lokasi'] : null,
+                $data['kerja_tahun_mulai'] !== '' ? $data['kerja_tahun_mulai'] : null,
+                $data['usaha_nama'] !== '' ? $data['usaha_nama'] : null,
+                $data['usaha_bidang'] !== '' ? $data['usaha_bidang'] : null,
+                $data['usaha_skala'] !== '' ? $data['usaha_skala'] : null,
+                $fotoPath,
+                $id
+            ]);
+            json_response(200, true, 'Data alumni berhasil diperbarui.');
+        }
+
+        // Create new alumni
+        if ($data['nis'] !== '') {
+            $chkNis = $pdo->prepare("SELECT id FROM alumni_profiles WHERE nis = ? OR username = ? LIMIT 1");
+            $chkNis->execute([$data['nis'], $data['nis']]);
+            if ($chkNis->fetchColumn()) {
+                json_response(409, false, 'NIS tersebut sudah terdaftar di database Alumni.');
+            }
+        }
+        $username = alumni_generate_username($pdo, $data['nis'], $data['email'], $data['no_wa']);
+        $passPlain = $dobPass !== '' ? $dobPass : $username;
+
+        $ins = $pdo->prepare("
+            INSERT INTO alumni_profiles (
+                source_type, tahun_lulus, nis, username, password_plain,
+                nama_lengkap, jenis_kelamin, tempat_lahir, tanggal_lahir, kelas_terakhir,
+                no_wa, email, domisili, linkedin_url, instagram_handle,
+                pendidikan_jenjang, pendidikan_institusi, pendidikan_tahun_lulus,
+                status_pekerjaan, kerja_perusahaan, kerja_industri, kerja_jabatan, kerja_lokasi, kerja_tahun_mulai,
+                usaha_nama, usaha_bidang, usaha_skala, foto_path, privacy_agreed, profile_completed
+            ) VALUES (
+                'register', ?, ?, ?, ?,
+                ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?,
+                ?, ?, ?,
+                ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, 1, 1
+            )
+        ");
+        $ins->execute([
+            $data['tahun_lulus'],
+            $data['nis'] !== '' ? $data['nis'] : null,
+            $username,
+            $passPlain,
+            $data['nama_lengkap'],
+            $data['jenis_kelamin'],
+            $data['tempat_lahir'] !== '' ? $data['tempat_lahir'] : null,
+            $data['tanggal_lahir'],
+            $data['kelas_terakhir'] !== '' ? $data['kelas_terakhir'] : null,
+            $data['no_wa'] !== '' ? $data['no_wa'] : null,
+            $data['email'] !== '' ? $data['email'] : null,
+            $data['domisili'] !== '' ? $data['domisili'] : null,
+            $data['linkedin_url'] !== '' ? $data['linkedin_url'] : null,
+            $data['instagram_handle'] !== '' ? $data['instagram_handle'] : null,
+            $data['pendidikan_jenjang'] !== '' ? $data['pendidikan_jenjang'] : null,
+            $data['pendidikan_institusi'] !== '' ? $data['pendidikan_institusi'] : null,
+            $data['pendidikan_tahun_lulus'] !== '' ? $data['pendidikan_tahun_lulus'] : null,
+            $data['status_pekerjaan'] !== '' ? $data['status_pekerjaan'] : null,
+            $data['kerja_perusahaan'] !== '' ? $data['kerja_perusahaan'] : null,
+            $data['kerja_industri'] !== '' ? $data['kerja_industri'] : null,
+            $data['kerja_jabatan'] !== '' ? $data['kerja_jabatan'] : null,
+            $data['kerja_lokasi'] !== '' ? $data['kerja_lokasi'] : null,
+            $data['kerja_tahun_mulai'] !== '' ? $data['kerja_tahun_mulai'] : null,
+            $data['usaha_nama'] !== '' ? $data['usaha_nama'] : null,
+            $data['usaha_bidang'] !== '' ? $data['usaha_bidang'] : null,
+            $data['usaha_skala'] !== '' ? $data['usaha_skala'] : null,
+            !empty($upload['uploaded']) ? $upload['path'] : null,
+        ]);
+        json_response(201, true, 'Data alumni berhasil ditambahkan.', ['id' => (int)$pdo->lastInsertId()]);
+        break;
+
+    case 'delete':
+        alumni_req_edit($rbac, 'alumni');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        $in = get_input();
+        $id = (int)($in['id'] ?? 0);
+        if ($id <= 0) json_response(400, false, 'ID alumni tidak valid.');
+        $st = $pdo->prepare("SELECT foto_path FROM alumni_profiles WHERE id = ? LIMIT 1");
+        $st->execute([$id]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$row) json_response(404, false, 'Data alumni tidak ditemukan.');
+        if (!empty($row['foto_path']) && strpos($row['foto_path'], 'uploads/alumni/') === 0) {
+            safe_unlink_in_dir($row['foto_path'], 'uploads');
+        }
+        $pdo->prepare("DELETE FROM alumni_profiles WHERE id = ?")->execute([$id]);
+        json_response(200, true, 'Data alumni berhasil dihapus.');
+        break;
+
+    // ==================== SALIN DATA KELULUSAN DARI PORTAL ADMIN ====================
+    case 'graduation_candidates':
+        alumni_req_view($rbac, 'salin');
+        $ayId = (int)($_GET['academic_year_id'] ?? 0);
+        $mode = trim((string)($_GET['mode'] ?? 'lulus')); // lulus | grade12 | all
+        $kelas = trim((string)($_GET['kelas'] ?? ''));
+        $q = trim((string)($_GET['q'] ?? ''));
+
+        // Academic years dropdown
+        $years = [];
+        try {
+            $years = $pdo->query("SELECT id, tahun_ajaran, is_active FROM academic_years ORDER BY is_active DESC, id DESC")->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Exception $e) {}
+        if ($ayId <= 0 && !empty($years)) {
+            $ayId = (int)$years[0]['id'];
+        }
+
+        // Check whether grad_student_statuses table exists
+        $hasGradTable = false;
+        try {
+            $chkG = $pdo->query("SHOW TABLES LIKE 'grad_student_statuses'");
+            $hasGradTable = (bool)($chkG && $chkG->fetchColumn());
+        } catch (Exception $e) {}
+
+        $w = ["s.status = 1"];
+        $p = [];
+        if ($ayId > 0) {
+            $w[] = "s.academic_year_id = ?";
+            $p[] = $ayId;
+        }
+        if ($kelas !== '') {
+            $w[] = "s.kelas = ?";
+            $p[] = $kelas;
+        }
+        if ($mode === 'lulus') {
+            if ($hasGradTable) {
+                $w[] = "(g.graduation_status = 'lulus' OR LOWER(TRIM(COALESCE(s.status_siswa, ''))) = 'lulus')";
+            } else {
+                $w[] = "LOWER(TRIM(COALESCE(s.status_siswa, ''))) = 'lulus'";
+            }
+        } elseif ($mode === 'grade12') {
+            $w[] = "(s.kelas LIKE '12%' OR s.kelas LIKE 'XII%' OR LOWER(TRIM(COALESCE(s.status_siswa, ''))) = 'lulus')";
+        }
+        if ($q !== '') {
+            $like = '%' . $q . '%';
+            $w[] = "(s.nama LIKE ? OR s.nis LIKE ? OR s.kelas LIKE ?)";
+            array_push($p, $like, $like, $like);
+        }
+
+        $gradJoin = $hasGradTable
+            ? "LEFT JOIN grad_student_statuses g ON g.student_id = s.id AND g.academic_year_id = s.academic_year_id"
+            : "";
+        $gradCol = $hasGradTable
+            ? "COALESCE(g.graduation_status, '') AS graduation_status"
+            : "'' AS graduation_status";
+
+        $sql = "
+            SELECT s.id, s.academic_year_id, s.nis, s.nama, s.jenis_kelamin, s.tempat_lahir, s.tanggal_lahir,
+                   s.kelas, s.email, s.no_hp_siswa, s.foto_path, s.status_siswa, {$gradCol}
+            FROM students s
+            {$gradJoin}
+            WHERE " . implode(' AND ', $w) . "
+            ORDER BY s.kelas ASC, s.nama ASC
+        ";
+        $st = $pdo->prepare($sql);
+        $st->execute($p);
+        $students = $st->fetchAll(PDO::FETCH_ASSOC);
+
+        // Preload already copied student IDs & NIS
+        $copiedIds = [];
+        $copiedNis = [];
+        foreach ($pdo->query("SELECT source_student_id, nis FROM alumni_profiles")->fetchAll(PDO::FETCH_ASSOC) as $ex) {
+            if (!empty($ex['source_student_id'])) $copiedIds[(int)$ex['source_student_id']] = true;
+            if (!empty($ex['nis'])) $copiedNis[strtolower(trim((string)$ex['nis']))] = true;
+        }
+
+        $items = [];
+        foreach ($students as $s) {
+            $sid = (int)$s['id'];
+            $nisNorm = strtolower(trim((string)($s['nis'] ?? '')));
+            $already = isset($copiedIds[$sid]) || ($nisNorm !== '' && isset($copiedNis[$nisNorm]));
+            $isLulus = ($s['graduation_status'] === 'lulus') || (strtolower(trim((string)$s['status_siswa'])) === 'lulus');
+            $items[] = [
+                'id' => $sid,
+                'nis' => $s['nis'] ?? '',
+                'nama' => $s['nama'] ?? '',
+                'jenis_kelamin' => alumni_normalize_gender($s['jenis_kelamin'] ?? 'L'),
+                'tempat_lahir' => $s['tempat_lahir'] ?? '',
+                'tanggal_lahir' => $s['tanggal_lahir'] ?? '',
+                'password_preview' => alumni_dob_to_password($s['tanggal_lahir'] ?? ''),
+                'kelas' => $s['kelas'] ?? '',
+                'status_lulus' => $isLulus ? 'Lulus' : ($s['status_siswa'] ?: 'Aktif'),
+                'already_copied' => $already,
+            ];
+        }
+
+        // Class list for chosen academic year
+        $stC = $pdo->prepare("SELECT DISTINCT kelas FROM students WHERE status = 1" . ($ayId > 0 ? " AND academic_year_id = ?" : "") . " AND kelas IS NOT NULL AND kelas != '' ORDER BY kelas ASC");
+        $stC->execute($ayId > 0 ? [$ayId] : []);
+        $classes = $stC->fetchAll(PDO::FETCH_COLUMN);
+
+        // Suggest tahun_lulus from academic year label (e.g. "2026/2027" -> 2027)
+        $suggestedYear = (int)date('Y');
+        foreach ($years as $yr) {
+            if ((int)$yr['id'] === $ayId && preg_match('/(\d{4})\s*\/\s*(\d{4})/', (string)$yr['tahun_ajaran'], $m)) {
+                $suggestedYear = (int)$m[2];
+                break;
+            }
+        }
+
+        json_response(200, true, 'OK', [
+            'academic_years' => $years,
+            'selected_ay_id' => $ayId,
+            'suggested_tahun_lulus' => $suggestedYear,
+            'classes' => $classes,
+            'items' => $items,
+            'year_options' => alumni_year_options(),
+        ]);
+        break;
+
+    case 'copy_from_portal':
+        alumni_req_edit($rbac, 'salin');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        $in = get_input();
+        $studentIds = is_array($in['student_ids'] ?? null)
+            ? array_values(array_unique(array_filter(array_map('intval', $in['student_ids']))))
+            : [];
+        $tahunLulus = (int)($in['tahun_lulus'] ?? date('Y'));
+        if ($tahunLulus < 1950 || $tahunLulus > ((int)date('Y') + 5)) {
+            $tahunLulus = (int)date('Y');
+        }
+        if (empty($studentIds)) {
+            json_response(400, false, 'Pilih minimal 1 siswa untuk disalin ke database Alumni.');
+        }
+
+        $ph = implode(',', array_fill(0, count($studentIds), '?'));
+        $st = $pdo->prepare("
+            SELECT id, nis, nama, jenis_kelamin, tempat_lahir, tanggal_lahir, kelas, email, no_hp_siswa, foto_path
+            FROM students
+            WHERE id IN ({$ph})
+        ");
+        $st->execute($studentIds);
+        $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+
+        $existingByNis = [];
+        $existingBySid = [];
+        foreach ($pdo->query("SELECT source_student_id, nis, username FROM alumni_profiles")->fetchAll(PDO::FETCH_ASSOC) as $ex) {
+            if (!empty($ex['source_student_id'])) $existingBySid[(int)$ex['source_student_id']] = true;
+            if (!empty($ex['nis'])) $existingByNis[strtolower(trim((string)$ex['nis']))] = true;
+            if (!empty($ex['username'])) $existingByNis[strtolower(trim((string)$ex['username']))] = true;
+        }
+
+        $ins = $pdo->prepare("
+            INSERT INTO alumni_profiles (
+                source_student_id, source_type, tahun_lulus, nis, username, password_plain,
+                nama_lengkap, jenis_kelamin, tempat_lahir, tanggal_lahir, kelas_terakhir,
+                no_wa, email, pendidikan_jenjang, foto_path, privacy_agreed, profile_completed
+            ) VALUES (
+                ?, 'portal_admin', ?, ?, ?, ?,
+                ?, ?, ?, ?, ?,
+                ?, ?, 'SMA', ?, 0, 0
+            )
+        ");
+
+        $copied = 0;
+        $skipped = 0;
+        $pdo->beginTransaction();
+        try {
+            foreach ($rows as $s) {
+                $sid = (int)$s['id'];
+                $nis = trim((string)($s['nis'] ?? ''));
+                $nisLow = strtolower($nis);
+                if (isset($existingBySid[$sid]) || ($nisLow !== '' && isset($existingByNis[$nisLow]))) {
+                    $skipped++;
+                    continue;
+                }
+                $username = $nis !== '' ? $nis : alumni_generate_username($pdo, '', (string)($s['email'] ?? ''), (string)($s['no_hp_siswa'] ?? ''));
+                $dobIso = alumni_normalize_date($s['tanggal_lahir'] ?? '');
+                $passPlain = alumni_dob_to_password($dobIso) ?: $username;
+
+                $ins->execute([
+                    $sid,
+                    $tahunLulus,
+                    $nis !== '' ? $nis : null,
+                    $username,
+                    $passPlain,
+                    trim((string)$s['nama']),
+                    alumni_normalize_gender($s['jenis_kelamin'] ?? 'L'),
+                    trim((string)($s['tempat_lahir'] ?? '')) ?: null,
+                    $dobIso,
+                    trim((string)($s['kelas'] ?? '')) ?: null,
+                    trim((string)($s['no_hp_siswa'] ?? '')) ?: null,
+                    trim((string)($s['email'] ?? '')) ?: null,
+                    trim((string)($s['foto_path'] ?? '')) ?: null,
+                ]);
+                $existingBySid[$sid] = true;
+                if ($nisLow !== '') $existingByNis[$nisLow] = true;
+                $existingByNis[strtolower($username)] = true;
+                $copied++;
+            }
+            $pdo->commit();
+        } catch (Exception $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            json_response(500, false, 'Gagal menyalin data kelulusan: ' . $e->getMessage());
+        }
+
+        json_response(200, true, "Berhasil menyalin {$copied} siswa ke database Alumni" . ($skipped > 0 ? " ({$skipped} sudah ada sebelumnya)." : "."), [
+            'copied' => $copied,
+            'skipped' => $skipped,
+        ]);
+        break;
+
+    // ==================== REKAPITULASI & EXPORT ====================
+    case 'rekap':
+        alumni_req_view($rbac, 'rekap');
+        $tahun = (int)($_GET['tahun_lulus'] ?? 0);
+        $status = trim((string)($_GET['status_pekerjaan'] ?? ''));
+        $jenjang = trim((string)($_GET['pendidikan_jenjang'] ?? ''));
+        $q = trim((string)($_GET['q'] ?? ''));
+
+        $w = ['1 = 1'];
+        $p = [];
+        if ($tahun > 0) { $w[] = 'tahun_lulus = ?'; $p[] = $tahun; }
+        if ($status !== '') { $w[] = 'status_pekerjaan = ?'; $p[] = $status; }
+        if ($jenjang !== '') { $w[] = 'pendidikan_jenjang = ?'; $p[] = $jenjang; }
+        if ($q !== '') {
+            $like = '%' . $q . '%';
+            $w[] = '(nama_lengkap LIKE ? OR nis LIKE ? OR domisili LIKE ? OR kerja_perusahaan LIKE ? OR usaha_nama LIKE ?)';
+            array_push($p, $like, $like, $like, $like, $like);
+        }
+
+        $st = $pdo->prepare("SELECT * FROM alumni_profiles WHERE " . implode(' AND ', $w) . " ORDER BY tahun_lulus DESC, nama_lengkap ASC");
+        $st->execute($p);
+        $items = array_map('alumni_public_row', $st->fetchAll(PDO::FETCH_ASSOC));
+
+        $byYear = [];
+        $byJenjang = [];
+        $byStatus = [];
+        $bySkala = [];
+        foreach ($items as $it) {
+            $y = (string)$it['tahun_lulus'];
+            if (!isset($byYear[$y])) $byYear[$y] = ['tahun_lulus' => (int)$y, 'total' => 0, 'bekerja' => 0, 'wirausaha' => 0, 'studi' => 0, 'lainnya' => 0];
+            $byYear[$y]['total']++;
+            if ($it['status_pekerjaan'] === 'Bekerja') $byYear[$y]['bekerja']++;
+            elseif ($it['status_pekerjaan'] === 'Wirausaha') $byYear[$y]['wirausaha']++;
+            elseif ($it['status_pekerjaan'] === 'Melanjutkan Studi') $byYear[$y]['studi']++;
+            else $byYear[$y]['lainnya']++;
+
+            $j = $it['pendidikan_jenjang'] ?: 'Belum Diisi';
+            $byJenjang[$j] = ($byJenjang[$j] ?? 0) + 1;
+
+            $s = $it['status_pekerjaan'] ?: 'Belum Diisi';
+            $byStatus[$s] = ($byStatus[$s] ?? 0) + 1;
+
+            if ($it['status_pekerjaan'] === 'Wirausaha') {
+                $sk = $it['usaha_skala'] ?: 'Belum Diisi';
+                $bySkala[$sk] = ($bySkala[$sk] ?? 0) + 1;
+            }
+        }
+        krsort($byYear);
+
+        $years = $pdo->query("SELECT DISTINCT tahun_lulus FROM alumni_profiles ORDER BY tahun_lulus DESC")->fetchAll(PDO::FETCH_COLUMN);
+
+        json_response(200, true, 'OK', [
+            'total' => count($items),
+            'by_year' => array_values($byYear),
+            'by_jenjang' => $byJenjang,
+            'by_status' => $byStatus,
+            'by_skala' => $bySkala,
+            'items' => $items,
+            'years' => array_map('intval', $years),
+        ]);
+        break;
+
+    default:
+        json_response(400, false, 'Action tidak dikenal.');
+}

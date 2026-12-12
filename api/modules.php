@@ -58,6 +58,24 @@ function ensurePresenceEventsModule() {
                 $nextOrder
             ]);
         }
+
+        // Auto-register built-in The Alumni module if missing (idempotent)
+        $chkAl = $pdo->prepare("SELECT id FROM modules WHERE slug = 'the-alumni' LIMIT 1");
+        $chkAl->execute();
+        if (!$chkAl->fetch()) {
+            $nextOrderAl = (int)$pdo->query("SELECT COALESCE(MAX(urutan), 0) + 1 FROM modules")->fetchColumn();
+            $svgAl = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>';
+            $insAl = $pdo->prepare("INSERT INTO modules (nama_modul, slug, deskripsi, icon_svg, url_path, color, status, urutan) VALUES (?, ?, ?, ?, ?, ?, 1, ?)");
+            $insAl->execute([
+                'The Alumni',
+                'the-alumni',
+                'Database & portal tracer alumni sekolah, salin data kelulusan, register/login alumni & rekapitulasi',
+                $svgAl,
+                'modules/the-alumni/',
+                '#0D9488',
+                $nextOrderAl
+            ]);
+        }
     } catch (Exception $e) {
         // Ignore if modules table not yet initialized
     }
@@ -79,25 +97,30 @@ function listModules() {
             $uid = (int) ($user['user_id'] ?? 0);
             $roleLower = strtolower((string) ($user['role'] ?? ''));
 
-            // Explicit Presence Events access check (strictly restricted to authorized users)
-            $hasPresenceAccess = false;
-            if ($roleLower !== 'guru' && (in_array('module_presence-events', $userPerms, true) || in_array('*', $userPerms, true))) {
-                $hasPresenceAccess = true;
-            } elseif ($uid > 0) {
-                try {
-                    $stmtPe = db()->prepare("
-                        SELECT 1
-                        FROM module_rbac_user_roles ur
-                        JOIN module_rbac_permissions mp ON mp.role_id = ur.role_id
-                        WHERE ur.module_key = 'presence-events'
-                          AND ur.user_id = ?
-                          AND (mp.can_view = 1 OR mp.can_edit = 1)
-                        LIMIT 1
-                    ");
-                    $stmtPe->execute([$uid]);
-                    $hasPresenceAccess = (bool) $stmtPe->fetchColumn();
-                } catch (Exception $e) {}
-            }
+            // Explicit restricted module access checks (Presence Events & The Alumni)
+            $checkRestrictedAccess = function ($modSlug) use ($roleLower, $userPerms, $uid) {
+                if ($roleLower !== 'guru' && (in_array('module_' . $modSlug, $userPerms, true) || in_array('*', $userPerms, true))) {
+                    return true;
+                }
+                if ($uid > 0) {
+                    try {
+                        $stmtMod = db()->prepare("
+                            SELECT 1
+                            FROM module_rbac_user_roles ur
+                            JOIN module_rbac_permissions mp ON mp.role_id = ur.role_id
+                            WHERE ur.module_key = ?
+                              AND ur.user_id = ?
+                              AND (mp.can_view = 1 OR mp.can_edit = 1)
+                            LIMIT 1
+                        ");
+                        $stmtMod->execute([$modSlug, $uid]);
+                        return (bool) $stmtMod->fetchColumn();
+                    } catch (Exception $e) {}
+                }
+                return false;
+            };
+            $hasPresenceAccess = $checkRestrictedAccess('presence-events');
+            $hasAlumniAccess = $checkRestrictedAccess('the-alumni');
 
             if (!in_array('*', $userPerms, true) && !empty($user['portal_role_id'])) {
                 $hasXamAccess = false;
@@ -117,9 +140,11 @@ function listModules() {
                 $filtered = [];
                 foreach ($modules as $m) {
                     if ($m['slug'] === 'presence-events') {
-                        if ($hasPresenceAccess) {
-                            $filtered[] = $m;
-                        }
+                        if ($hasPresenceAccess) $filtered[] = $m;
+                        continue;
+                    }
+                    if ($m['slug'] === 'the-alumni') {
+                        if ($hasAlumniAccess) $filtered[] = $m;
                         continue;
                     }
                     if (
@@ -132,11 +157,10 @@ function listModules() {
                 }
                 $modules = $filtered;
             } else {
-                // Even without a custom portal_role_id (e.g., standard Guru), never expose presence-events unless explicitly granted
-                $modules = array_values(array_filter($modules, function ($m) use ($hasPresenceAccess) {
-                    if (($m['slug'] ?? '') === 'presence-events') {
-                        return $hasPresenceAccess;
-                    }
+                // Even without a custom portal_role_id (e.g., standard Guru), never expose restricted modules unless explicitly granted
+                $modules = array_values(array_filter($modules, function ($m) use ($hasPresenceAccess, $hasAlumniAccess) {
+                    if (($m['slug'] ?? '') === 'presence-events') return $hasPresenceAccess;
+                    if (($m['slug'] ?? '') === 'the-alumni') return $hasAlumniAccess;
                     return true;
                 }));
             }

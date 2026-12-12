@@ -1523,13 +1523,10 @@ const PresenceEvents = {
         const readerEl = document.getElementById('adminQrReader');
         if (readerEl) readerEl.innerHTML = '';
 
+        // Full-frame QR scan (no qrbox cropping, 1:1 natural video aspect ratio, QR_CODE only)
         const scanCfg = {
-            fps: 10,
-            qrbox: (vw, vh) => {
-                const minEdge = Math.min(vw || 280, vh || 280);
-                const side = Math.max(50, Math.min(minEdge, Math.floor(minEdge * 0.85)));
-                return { width: side, height: side };
-            }
+            fps: 12,
+            disableFlip: false
         };
         const onDecoded = (decoded) => {
             if (this.state.lastScanLock) return;
@@ -1538,7 +1535,14 @@ const PresenceEvents = {
         };
 
         try {
-            const qr = new Html5Qrcode('adminQrReader', false);
+            const qrInitCfg = {
+                verbose: false,
+                experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+            };
+            if (typeof Html5QrcodeSupportedFormats !== 'undefined') {
+                qrInitCfg.formatsToSupport = [Html5QrcodeSupportedFormats.QR_CODE];
+            }
+            const qr = new Html5Qrcode('adminQrReader', qrInitCfg);
             this.state.html5Qr = qr;
             try {
                 await qr.start({ facingMode: 'environment' }, scanCfg, onDecoded);

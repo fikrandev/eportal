@@ -41,6 +41,7 @@ function get_module_theme_css($moduleSlug, $defaultColor = null) {
         'e-schedule'    => '#FF8F00',
         'e-xam-card'    => '#2547A8',
         'presence-events' => '#4F46E5',
+        'the-alumni'      => '#0D9488',
     ];
     $fallback = $defaultColor ?: ($defaultMap[$moduleSlug] ?? '#1565C0');
     $themeColor = $fallback;

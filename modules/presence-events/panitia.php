@@ -59,9 +59,9 @@ $school_icon = get_setting('icon_sekolah', '');
         .circle-icon.err { background: #dc2626; }
         .toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 10px 18px; border-radius: 99px; font-size: 0.82rem; font-weight: 700; z-index: 1200; box-shadow: 0 10px 25px rgba(0,0,0,0.25); }
         .cam-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-        .cam-reader { width: 100%; height: 280px; background: #0f172a; border-radius: 14px; overflow: hidden; position: relative; }
+        .cam-reader { width: 100%; min-height: 240px; max-height: 360px; background: #0f172a; border-radius: 14px; overflow: hidden; position: relative; display: flex; align-items: center; justify-content: center; }
         .cam-reader #qr-shaded-region { display: none !important; }
-        .cam-reader video { width: 100% !important; height: 100% !important; object-fit: cover !important; display: block; }
+        .cam-reader video { width: 100% !important; height: auto !important; display: block; }
         .cam-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
         .auto-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 700; color: #334155; background: #f1f5f9; padding: 7px 10px; border-radius: 10px; cursor: pointer; user-select: none; }
         .auto-toggle input { accent-color: #16a34a; width: 15px; height: 15px; }
@@ -81,7 +81,7 @@ $school_icon = get_setting('icon_sekolah', '');
         .tab-scan-wrap.is-fullscreen .scan-fs-bar { display: flex; }
         .tab-scan-wrap.is-fullscreen .scan-fs-grid { flex: 1; min-height: 0; padding: 14px 16px; display: grid; grid-template-columns: 1.15fr 0.85fr; grid-template-rows: 1fr auto; gap: 12px 14px; overflow: hidden; }
         .tab-scan-wrap.is-fullscreen .cam-card { grid-column: 1; grid-row: 1; margin: 0; display: flex; flex-direction: column; min-height: 0; padding: 12px; }
-        .tab-scan-wrap.is-fullscreen .cam-reader { flex: 1; height: auto; min-height: 180px; }
+        .tab-scan-wrap.is-fullscreen .cam-reader { flex: 1; height: auto; min-height: 180px; max-height: none; }
         .tab-scan-wrap.is-fullscreen .usb-card { grid-column: 1; grid-row: 2; margin: 0; padding: 10px 12px; }
         .tab-scan-wrap.is-fullscreen .usb-card-desc { display: none; }
         .tab-scan-wrap.is-fullscreen .scan-att-panel { display: flex; grid-column: 2; grid-row: 1 / span 2; height: 100%; }
@@ -486,13 +486,10 @@ $school_icon = get_setting('icon_sekolah', '');
                 const readerEl = document.getElementById('qrReader');
                 if (readerEl) readerEl.innerHTML = '';
 
+                // Full-frame QR scan (no qrbox cropping, 1:1 natural video aspect ratio, QR_CODE only)
                 const scanCfg = {
-                    fps: 10,
-                    qrbox: (vw, vh) => {
-                        const minEdge = Math.min(vw || 280, vh || 280);
-                        const side = Math.max(50, Math.min(minEdge, Math.floor(minEdge * 0.85)));
-                        return { width: side, height: side };
-                    }
+                    fps: 12,
+                    disableFlip: false
                 };
                 const onDecoded = (decodedText) => {
                     if (this.scanLocked) return;
@@ -501,7 +498,14 @@ $school_icon = get_setting('icon_sekolah', '');
                 };
 
                 try {
-                    const qr = new Html5Qrcode('qrReader', false);
+                    const qrInitCfg = {
+                        verbose: false,
+                        experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+                    };
+                    if (typeof Html5QrcodeSupportedFormats !== 'undefined') {
+                        qrInitCfg.formatsToSupport = [Html5QrcodeSupportedFormats.QR_CODE];
+                    }
+                    const qr = new Html5Qrcode('qrReader', qrInitCfg);
                     this.qrScanner = qr;
                     try {
                         await qr.start({ facingMode: 'environment' }, scanCfg, onDecoded);
@@ -556,9 +560,9 @@ $school_icon = get_setting('icon_sekolah', '');
                         try { docEl.webkitRequestFullscreen(); } catch (e) {}
                     }
                 }
-                if (!this.qrScanner) {
+                setTimeout(() => {
                     this.startCamera();
-                }
+                }, 120);
             },
 
             exitCameraFullscreen(fromNativeExit = false) {

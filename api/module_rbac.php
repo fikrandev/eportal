@@ -168,6 +168,17 @@ function module_rbac_catalog($moduleKey = null)
                     ['key' => 'access',    'label' => 'Akses Modul',            'group' => 'Sistem',      'scopes' => ['all'], 'admin' => [0, 0, 'all'], 'guru' => [0, 0, 'all']],
                 ],
             ],
+            'the-alumni' => [
+                'name' => 'The Alumni',
+                'access_menu' => 'access',
+                'menus' => [
+                    ['key' => 'dashboard', 'label' => 'Dashboard',            'group' => 'Utama',   'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'all']],
+                    ['key' => 'alumni',    'label' => 'Data Alumni',          'group' => 'Alumni',  'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'all']],
+                    ['key' => 'salin',     'label' => 'Salin Data Kelulusan', 'group' => 'Alumni',  'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
+                    ['key' => 'rekap',     'label' => 'Rekapitulasi & Cetak', 'group' => 'Laporan', 'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'all']],
+                    ['key' => 'access',    'label' => 'Akses Modul',          'group' => 'Sistem',  'scopes' => ['all'], 'admin' => [0, 0, 'all'], 'guru' => [0, 0, 'all']],
+                ],
+            ],
         ];
     }
 

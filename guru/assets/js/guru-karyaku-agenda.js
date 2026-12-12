@@ -285,6 +285,7 @@
                             <span style="padding:3px 9px;border-radius:99px;font-size:0.68rem;font-weight:800;background:${stBg};color:${stFg};">${stTxt}</span>
                         </div>
                         <div style="font-family:var(--font-heading);font-weight:800;font-size:0.96rem;color:#0f172a;margin-top:8px;line-height:1.3;">${esc(it.judul)}</div>
+                        <div style="font-size:0.72rem;color:#64748b;margin-top:3px;font-weight:600;">📅 ${esc(formatShortDate(it.tanggal_karya || (it.created_at || '').substring(0, 10)))}</div>
                         ${isBimb ? `<div style="font-size:0.75rem;color:#0284c7;font-weight:700;margin-top:3px;">👤 Murid: ${esc(it.owner_nama)} (${esc(it.owner_sub || '-')})</div>` : (!it.is_owner ? `<div style="font-size:0.74rem;color:#059669;font-weight:700;margin-top:3px;">👥 Karya Tim bersama ${esc(it.owner_nama)}</div>` : '')}
                         ${it.deskripsi ? `<div style="font-size:0.81rem;color:#475569;margin-top:6px;white-space:pre-wrap;line-height:1.45;">${esc(it.deskripsi)}</div>` : ''}
                         ${teamHtml}
@@ -303,11 +304,18 @@
                 jenis.map(j => `<option value="${j.id}">${esc(j.nama)}</option>`)
             ).join('');
 
+            const now = new Date();
+            const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
             openSheet('Tambah Karya Baru', `
                 <div style="display:grid;gap:12px;">
                     <div>
                         <label class="smooth-field-lbl">Judul Karya *</label>
                         <input id="gKarJudul" class="smooth-input" type="text" placeholder="Contoh: Modul Ajar Interaktif / PTK / Media Pembelajaran">
+                    </div>
+                    <div>
+                        <label class="smooth-field-lbl">Tanggal Karya *</label>
+                        <input id="gKarTanggal" class="smooth-input" type="date" value="${todayStr}">
                     </div>
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                         <div>
@@ -483,11 +491,13 @@
         async submitKaryaku() {
             const judul = (document.getElementById('gKarJudul')?.value || '').trim();
             const jenisId = document.getElementById('gKarJenis')?.value || '';
+            const tanggalKarya = (document.getElementById('gKarTanggal')?.value || '').trim();
             const tipe = document.getElementById('gKarTipe')?.value || 'personal';
             const desk = (document.getElementById('gKarDesk')?.value || '').trim();
             const fileEl = document.getElementById('gKarFile');
 
             if (!judul) { showToast('Judul karya wajib diisi.', 'warning'); return; }
+            if (!tanggalKarya) { showToast('Tanggal karya wajib diisi.', 'warning'); return; }
             if (!jenisId) { showToast('Jenis karya wajib dipilih.', 'warning'); return; }
 
             const members = this._karState.teamRows
@@ -503,6 +513,7 @@
 
             const fd = new FormData();
             fd.append('judul', judul);
+            fd.append('tanggal_karya', tanggalKarya);
             fd.append('jenis_id', jenisId);
             fd.append('tipe_karya', tipe);
             fd.append('deskripsi', desk);
@@ -547,8 +558,9 @@
                     ? '<br><small>Tim: ' + esc(it.owner_nama) + ', ' + it.members.map(m => esc(m.nama)).join(', ') + '</small>'
                     : '';
                 const st = it.status === 'approved' ? 'Disetujui' : (it.status === 'rejected' ? 'Ditolak' : 'Menunggu Approval');
-                return `<tr><td>${i + 1}</td><td style="text-align:left;"><strong>${esc(it.judul)}</strong>${it.deskripsi ? '<br><small>' + esc(it.deskripsi) + '</small>' : ''}${tim}</td><td>${esc(it.jenis_nama)}</td><td>${it.tipe_karya === 'tim' ? 'Tim' : 'Personal'}</td><td><strong>${st}</strong></td></tr>`;
-            }).join('') : '<tr><td colspan="5" style="padding:18px;color:#64748b;">Belum ada karya.</td></tr>';
+                const tglTxt = formatShortDate(it.tanggal_karya || (it.created_at || '').substring(0, 10));
+                return `<tr><td>${i + 1}</td><td style="white-space:nowrap;">${esc(tglTxt)}</td><td style="text-align:left;"><strong>${esc(it.judul)}</strong>${it.deskripsi ? '<br><small>' + esc(it.deskripsi) + '</small>' : ''}${tim}</td><td>${esc(it.jenis_nama)}</td><td>${it.tipe_karya === 'tim' ? 'Tim' : 'Personal'}</td><td><strong>${st}</strong></td></tr>`;
+            }).join('') : '<tr><td colspan="6" style="padding:18px;color:#64748b;">Belum ada karya.</td></tr>';
 
             const w = window.open('', '_blank', 'width=960,height=720');
             w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Rekapitulasi Karyaku — ${esc(user.nama_lengkap || '')}</title><style>
@@ -565,7 +577,7 @@
                 </div>
                 <div><strong>Nama:</strong> ${esc(user.nama_lengkap || '-')} &bull; <strong>Dicetak:</strong> ${new Date().toLocaleString('id-ID')}</div>
                 <table>
-                    <thead><tr><th>No</th><th style="text-align:left;">Judul &amp; Deskripsi Karya</th><th>Jenis Karya</th><th>Tipe</th><th>Status</th></tr></thead>
+                    <thead><tr><th>No</th><th>Tanggal</th><th style="text-align:left;">Judul &amp; Deskripsi Karya</th><th>Jenis Karya</th><th>Tipe</th><th>Status</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
                 <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>

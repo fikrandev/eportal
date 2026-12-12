@@ -1,0 +1,261 @@
+/* The Alumni — Admin Module Styles */
+.alm-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    margin-bottom: 16px;
+    overflow: hidden;
+}
+.alm-card-head {
+    padding: 15px 18px;
+    border-bottom: 1px solid #e2e8f0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+.alm-card-head h3 {
+    margin: 0;
+    font-family: 'Outfit', sans-serif;
+    font-size: 1.02rem;
+    font-weight: 800;
+    color: #0f172a;
+}
+.alm-card-body {
+    padding: 16px 18px;
+}
+.alm-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+.alm-kpi {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 15px;
+    padding: 15px 16px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+}
+.alm-kpi-lbl {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #64748b;
+}
+.alm-kpi-val {
+    font-family: 'Outfit', sans-serif;
+    font-size: 1.75rem;
+    font-weight: 900;
+    color: #0f172a;
+    margin-top: 4px;
+    line-height: 1.1;
+}
+.alm-kpi-sub {
+    font-size: 0.74rem;
+    color: #64748b;
+    margin-top: 4px;
+}
+.alm-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+@media (max-width: 900px) {
+    .alm-grid-2 { grid-template-columns: 1fr; }
+}
+.alm-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+.alm-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.84rem;
+}
+.alm-table th {
+    background: #f8fafc;
+    color: #475569;
+    font-weight: 700;
+    text-align: left;
+    padding: 11px 14px;
+    border-bottom: 1px solid #e2e8f0;
+    white-space: nowrap;
+}
+.alm-table td {
+    padding: 11px 14px;
+    border-bottom: 1px solid #f1f5f9;
+    color: #1e293b;
+    vertical-align: middle;
+}
+.alm-table tbody tr:hover {
+    background: #f8fafc;
+}
+.alm-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #0D9488, #0F766E);
+    color: #fff;
+    font-family: 'Outfit', sans-serif;
+    font-weight: 800;
+    font-size: 0.86rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+.alm-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.alm-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 99px;
+    font-size: 0.71rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.alm-badge-teal   { background: #ccfbf1; color: #0f766e; }
+.alm-badge-blue   { background: #e0f2fe; color: #0369a1; }
+.alm-badge-amber  { background: #fef3c7; color: #b45309; }
+.alm-badge-purple { background: #ede9fe; color: #6d28d9; }
+.alm-badge-slate  { background: #f1f5f9; color: #475569; }
+.alm-badge-green  { background: #dcfce7; color: #15803d; }
+
+.alm-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+.alm-input, .alm-select {
+    padding: 8px 11px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 10px;
+    font-size: 0.84rem;
+    background: #fff;
+    color: #0f172a;
+    outline: none;
+}
+.alm-input:focus, .alm-select:focus {
+    border-color: #0D9488;
+    box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.12);
+}
+.alm-modal-ov {
+    position: fixed;
+    inset: 0;
+    z-index: 9990;
+    background: rgba(15, 23, 42, 0.58);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+.alm-modal {
+    background: #fff;
+    border-radius: 20px;
+    width: 100%;
+    max-width: 720px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+}
+.alm-modal-head {
+    padding: 16px 20px;
+    border-bottom: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.alm-modal-head h3 {
+    margin: 0;
+    font-family: 'Outfit', sans-serif;
+    font-size: 1.08rem;
+    font-weight: 800;
+}
+.alm-modal-body {
+    padding: 18px 20px;
+    overflow-y: auto;
+    flex: 1;
+}
+.alm-modal-foot {
+    padding: 14px 20px;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    background: #f8fafc;
+}
+.alm-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+@media (max-width: 640px) {
+    .alm-form-grid { grid-template-columns: 1fr; }
+}
+.alm-field label {
+    display: block;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #334155;
+    margin-bottom: 4px;
+}
+.alm-field input, .alm-field select {
+    width: 100%;
+    padding: 9px 11px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 10px;
+    font-size: 0.85rem;
+    outline: none;
+    box-sizing: border-box;
+}
+.alm-field input:focus, .alm-field select:focus {
+    border-color: #0D9488;
+}
+.alm-section-box {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 13px 14px;
+    margin-top: 12px;
+}
+.alm-section-title {
+    font-weight: 800;
+    font-size: 0.84rem;
+    color: #0f766e;
+    margin-bottom: 10px;
+}
+.alm-toast-root {
+    position: fixed;
+    top: 18px;
+    right: 18px;
+    z-index: 99999;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.alm-toast {
+    padding: 11px 16px;
+    border-radius: 12px;
+    background: #0f172a;
+    color: #fff;
+    font-size: 0.84rem;
+    font-weight: 700;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.25);
+}
+.alm-toast.success { background: #059669; }
+.alm-toast.error   { background: #dc2626; }
+.alm-toast.warning { background: #d97706; }

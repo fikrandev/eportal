@@ -147,7 +147,13 @@
                         : '<span class="badge badge-warning" style="background:#fef3c7;color:#b45309;">⏳ Menunggu</span>');
 
                 const membersHtml = (it.tipe_karya === 'tim' && Array.isArray(it.members) && it.members.length)
-                    ? `<div style="margin-top:4px;font-size:0.73rem;color:#475569;"><strong>Tim:</strong> ${it.members.map(m => `${this.escapeHtml(m.nama)}${m.kelas ? ` (${this.escapeHtml(m.kelas)})` : ''}`).join(', ')}</div>`
+                    ? (() => {
+                        const ownerTxt = `${this.escapeHtml(it.owner_nama)}${it.owner_sub ? ` (${this.escapeHtml(it.owner_sub)})` : ''}`;
+                        const others = it.members
+                            .filter(m => !(String(m.member_type || '') === String(it.owner_type || '') && Number(m.member_id || 0) === Number(it.owner_id || 0)))
+                            .map(m => `${this.escapeHtml(m.nama)}${m.kelas ? ` (${this.escapeHtml(m.kelas)})` : ''}`);
+                        return `<div style="margin-top:4px;font-size:0.73rem;color:#475569;"><strong>Tim:</strong> ${[ownerTxt, ...others].join(', ')}</div>`;
+                    })()
                     : '';
 
                 const fileUrl = this._karyakuFileUrl(it.file_path);
@@ -159,9 +165,19 @@
 
                 const canApproveRow = canEdit && (isAdmin || (it.owner_type === 'student' && Number(it.pembina_user_id) === curUid));
 
+                const tglRaw = it.tanggal_karya || (it.created_at || '').substring(0, 10);
+                const tglLabel = (() => {
+                    if (!tglRaw) return '-';
+                    const parts = String(tglRaw).split('-');
+                    if (parts.length !== 3) return tglRaw;
+                    const months = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+                    return `${parseInt(parts[2], 10)} ${months[parseInt(parts[1], 10)] || parts[1]} ${parts[0]}`;
+                })();
+
                 return `
                     <tr>
                         <td style="text-align:center;width:44px;">${idx + 1}</td>
+                        <td style="white-space:nowrap;font-weight:600;color:#334155;font-size:0.8rem;">${this.escapeHtml(tglLabel)}</td>
                         <td>
                             <div style="font-weight:800;color:#0f172a;">${this.escapeHtml(it.judul)}</div>
                             ${it.deskripsi ? `<div style="font-size:0.77rem;color:#64748b;margin-top:2px;max-width:300px;white-space:pre-wrap;">${this.escapeHtml(it.deskripsi)}</div>` : ''}
@@ -195,7 +211,7 @@
                     </tr>
                 `;
             }).join('') : `
-                <tr><td colspan="8" style="text-align:center;padding:38px;color:#64748b;">Belum ada data karya yang sesuai filter.</td></tr>
+                <tr><td colspan="9" style="text-align:center;padding:38px;color:#64748b;">Belum ada data karya yang sesuai filter.</td></tr>
             `;
 
             $('#karyakuBody').html(`
@@ -248,6 +264,7 @@
                             <thead>
                                 <tr>
                                     <th style="text-align:center;">No</th>
+                                    <th>Tanggal</th>
                                     <th>Judul &amp; Deskripsi Karya</th>
                                     <th>Pembuat</th>
                                     <th>Jenis &amp; Tipe</th>
@@ -447,12 +464,27 @@
             const schoolName = (window.CURRICULUM_CONFIG && window.CURRICULUM_CONFIG.school && window.CURRICULUM_CONFIG.school.nama) || 'E-Portal Sekolah';
             const rows = items.length ? items.map((it, i) => {
                 const timStr = it.tipe_karya === 'tim' && it.members.length
-                    ? '<br><small>Tim: ' + it.members.map(m => `${this.escapeHtml(m.nama)}${m.kelas ? ` (${this.escapeHtml(m.kelas)})` : ''}`).join(', ') + '</small>'
+                    ? (() => {
+                        const ownerTxt = `${this.escapeHtml(it.owner_nama)}${it.owner_sub ? ` (${this.escapeHtml(it.owner_sub)})` : ''}`;
+                        const others = it.members
+                            .filter(m => !(String(m.member_type || '') === String(it.owner_type || '') && Number(m.member_id || 0) === Number(it.owner_id || 0)))
+                            .map(m => `${this.escapeHtml(m.nama)}${m.kelas ? ` (${this.escapeHtml(m.kelas)})` : ''}`);
+                        return '<br><small>Tim: ' + [ownerTxt, ...others].join(', ') + '</small>';
+                    })()
                     : '';
                 const stTxt = it.status === 'approved' ? 'Disetujui' : (it.status === 'rejected' ? 'Ditolak' : 'Menunggu');
+                const tglRaw = it.tanggal_karya || (it.created_at || '').substring(0, 10);
+                const tglTxt = (() => {
+                    if (!tglRaw) return '-';
+                    const p = String(tglRaw).split('-');
+                    if (p.length !== 3) return tglRaw;
+                    const m = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+                    return `${parseInt(p[2], 10)} ${m[parseInt(p[1], 10)] || p[1]} ${p[0]}`;
+                })();
                 return `
                     <tr>
                         <td>${i + 1}</td>
+                        <td style="white-space:nowrap;">${this.escapeHtml(tglTxt)}</td>
                         <td style="text-align:left;"><strong>${this.escapeHtml(it.judul)}</strong>${it.deskripsi ? `<br><small>${this.escapeHtml(it.deskripsi)}</small>` : ''}${timStr}</td>
                         <td style="text-align:left;">${this.escapeHtml(it.owner_nama)}<br><small>${this.escapeHtml(it.owner_label)} • ${this.escapeHtml(it.owner_sub || '-')}</small></td>
                         <td>${this.escapeHtml(it.jenis_nama)}</td>
@@ -461,7 +493,7 @@
                         <td><strong>${stTxt}</strong></td>
                     </tr>
                 `;
-            }).join('') : '<tr><td colspan="7" style="padding:18px;color:#64748b;">Belum ada data karya.</td></tr>';
+            }).join('') : '<tr><td colspan="8" style="padding:18px;color:#64748b;">Belum ada data karya.</td></tr>';
 
             const w = window.open('', '_blank', 'width=1100,height=760');
             w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Rekapitulasi Karyaku — ${this.escapeHtml(schoolName)}</title><style>
@@ -486,7 +518,7 @@
                     <div class="kpi-box"><small>Murid / Guru</small><div style="font-size:14px;font-weight:800;">${s.murid || 0} / ${s.guru || 0}</div></div>
                 </div>
                 <table>
-                    <thead><tr><th>No</th><th style="text-align:left;">Judul &amp; Deskripsi Karya</th><th style="text-align:left;">Pembuat</th><th>Jenis Karya</th><th>Tipe</th><th>Pembina</th><th>Status</th></tr></thead>
+                    <thead><tr><th>No</th><th>Tanggal</th><th style="text-align:left;">Judul &amp; Deskripsi Karya</th><th style="text-align:left;">Pembuat</th><th>Jenis Karya</th><th>Tipe</th><th>Pembina</th><th>Status</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
                 <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>

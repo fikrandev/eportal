@@ -398,11 +398,15 @@
 
 .pe-cam-reader {
     width: 100%;
-    height: 280px;
+    min-height: 240px;
+    max-height: 360px;
     background: #0f172a;
     border-radius: 12px;
     overflow: hidden;
     position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .pe-cam-reader #qr-shaded-region {
@@ -411,8 +415,7 @@
 
 .pe-cam-reader video {
     width: 100% !important;
-    height: 100% !important;
-    object-fit: cover !important;
+    height: auto !important;
     display: block;
 }
 
@@ -620,6 +623,7 @@
     flex: 1;
     height: auto;
     min-height: 200px;
+    max-height: none;
 }
 
 .pe-scan-shell.is-fullscreen .pe-usb-card {
