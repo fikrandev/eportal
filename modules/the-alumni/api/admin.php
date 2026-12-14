@@ -672,13 +672,17 @@ switch ($action) {
         if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
             json_response(400, false, 'Masukkan alamat email tujuan tes yang valid.');
         }
+        $cfg = alumni_get_mail_config($pdo);
+        if (!$cfg['smtp_enabled'] || $cfg['smtp_host'] === '') {
+            json_response(400, false, 'Centang "Aktifkan Pengiriman via SMTP" dan isi SMTP Host, Username, serta Password/App Password terlebih dahulu agar email pasti masuk ke Inbox (tidak ditolak Gmail/Yahoo).');
+        }
         $schoolName = get_setting('nama_sekolah', 'E-Portal');
         $html = alumni_build_verification_email($schoolName, 'Admin Sekolah (Tes)', 'admin_tes', '123456', '', 'register');
         $res = alumni_send_email($pdo, $to, 'Tes Email Alumni', "Tes Pengiriman Email The Alumni — {$schoolName}", $html);
         if (empty($res['sent'])) {
             json_response(500, false, $res['error'] ?? 'Gagal mengirim email tes.');
         }
-        json_response(200, true, "Email tes berhasil dikirim ke {$to} via " . strtoupper($res['driver'] ?? 'SMTP') . "!");
+        json_response(200, true, "Email tes berhasil dikirim ke {$to} via SMTP ({$cfg['smtp_host']}:{$cfg['smtp_port']})! Silakan cek Inbox / folder Spam.");
         break;
 
     default:

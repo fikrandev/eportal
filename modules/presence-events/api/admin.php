@@ -324,7 +324,7 @@ switch ($action) {
             $uUpper = strtoupper(trim((string)$eu));
             if ($uUpper === '') continue;
             $usedUsernames[$uUpper] = true;
-            if (preg_match('/^([A-Z0-9_-]+)-(\d+)$/', $uUpper, $m)) {
+            if (preg_match('/^([A-Z]+)-?(\d+)$/', $uUpper, $m)) {
                 $pfx = $m[1];
                 $num = (int)$m[2];
                 if (!isset($maxByPrefix[$pfx]) || $num > $maxByPrefix[$pfx]) {
@@ -353,7 +353,7 @@ switch ($action) {
             $curNum = $maxByPrefix[$kodeUnit] ?? 0;
             do {
                 $curNum++;
-                $cred = $kodeUnit . '-' . str_pad((string)$curNum, 2, '0', STR_PAD_LEFT);
+                $cred = $kodeUnit . str_pad((string)$curNum, 2, '0', STR_PAD_LEFT);
             } while (isset($usedUsernames[strtoupper($cred)]));
             $maxByPrefix[$kodeUnit] = $curNum;
             $usedUsernames[strtoupper($cred)] = true;

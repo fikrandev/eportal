@@ -80,8 +80,9 @@ switch ($action) {
         $stmt->execute([$qrRaw]);
         $inv = $stmt->fetch();
 
-        // Fallback: if panitia typed/scanned participant username (e.g. YYS-01) and event_id is selected
+        // Fallback: if panitia typed/scanned participant username (e.g. YYS01) and event_id is selected
         if (!$inv && $eventId > 0) {
+            $cleanQr = str_replace('-', '', $qrRaw);
             $stmtU = $pdo->prepare("
                 SELECT i.*,
                        e.nama_acara, e.penyelenggara, e.tanggal, e.jam, e.tempat,
@@ -89,10 +90,10 @@ switch ($action) {
                 FROM pe_invitations i
                 JOIN pe_events e ON e.id = i.event_id
                 JOIN pe_participants p ON p.id = i.participant_id
-                WHERE i.event_id = ? AND LOWER(p.username) = LOWER(?)
+                WHERE i.event_id = ? AND (LOWER(p.username) = LOWER(?) OR LOWER(REPLACE(p.username, '-', '')) = LOWER(?))
                 LIMIT 1
             ");
-            $stmtU->execute([$eventId, $qrRaw]);
+            $stmtU->execute([$eventId, $qrRaw, $cleanQr]);
             $inv = $stmtU->fetch();
         }
 

@@ -62,11 +62,11 @@ $school_icon = get_setting('icon_sekolah', '');
         <div class="login-card">
             <div style="font-size:0.74rem;font-weight:800;color:#4F46E5;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:4px;">THE EVENTS — <?php echo htmlspecialchars($school_name, ENT_QUOTES, 'UTF-8'); ?></div>
             <h1>Login Peserta Kegiatan</h1>
-            <p>Masukkan username dan password undangan Anda (contoh: <code>YYS-01</code>) untuk menampilkan QR Code presensi.</p>
+            <p>Masukkan username dan password undangan Anda (contoh: <code>YYS01</code>) untuk menampilkan QR Code presensi.</p>
             <form onsubmit="event.preventDefault(); PesertaApp.login();">
                 <div class="field">
                     <label>Username</label>
-                    <input id="pUser" type="text" required autocomplete="username" placeholder="Contoh: YYS-01">
+                    <input id="pUser" type="text" required autocomplete="username" placeholder="Contoh: YYS01">
                 </div>
                 <div class="field">
                     <label>Password</label>

@@ -172,7 +172,7 @@ $school_icon = get_setting('icon_sekolah', '');
 
                     <div class="card usb-card">
                         <div style="font-weight:800;font-size:0.95rem;margin-bottom:4px;">🔌 Alat Scanner USB / Input Kode</div>
-                        <div class="usb-card-desc" style="font-size:0.76rem;color:#64748b;margin-bottom:10px;">Gunakan alat barcode/QR scanner yang terhubung ke komputer atau ketik kode QR / username (misal <code>YYS-01</code>).</div>
+                        <div class="usb-card-desc" style="font-size:0.76rem;color:#64748b;margin-bottom:10px;">Gunakan alat barcode/QR scanner yang terhubung ke komputer atau ketik kode QR / username (misal <code>YYS01</code>).</div>
                         <form onsubmit="event.preventDefault(); PanitiaApp._unlockAudio(); PanitiaApp.lookupQr(document.getElementById('usbInput').value);" style="display:flex;gap:8px;">
                             <input id="usbInput" type="text" placeholder="Scan QR atau ketik kode..." style="flex:1;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:10px;font-weight:700;">
                             <button type="submit" class="btn btn-dark">Cek</button>

@@ -322,7 +322,7 @@ const PresenceEvents = {
                 <div class="pe-portal-card">
                     <div>
                         <div style="font-weight:800;font-size:0.98rem;color:#0f172a;">🎫 Login Peserta Kegiatan</div>
-                        <div style="font-size:0.8rem;color:#64748b;margin-top:4px;">Peserta login memakai username &amp; password (misal YYS-01) untuk melihat &amp; menyimpan QR Undangan.</div>
+                        <div style="font-size:0.8rem;color:#64748b;margin-top:4px;">Peserta login memakai username &amp; password (misal YYS01) untuk melihat &amp; menyimpan QR Undangan.</div>
                     </div>
                     <div style="display:flex;gap:8px;">
                         <a href="${pesertaUrl}" target="_blank" class="btn btn-sm btn-primary" style="text-decoration:none;">Buka Portal</a>
@@ -511,7 +511,7 @@ const PresenceEvents = {
                 <div class="pe-card-header">
                     <div>
                         <h3>Daftar Peserta Kegiatan</h3>
-                        <div style="font-size:0.78rem;color:#64748b;margin-top:2px;">Username &amp; Password otomatis dibuat sama sesuai Kode Unit (contoh: <code>YYS-01</code>).</div>
+                        <div style="font-size:0.78rem;color:#64748b;margin-top:2px;">Username &amp; Password otomatis dibuat sama sesuai Kode Unit (contoh: <code>YYS01</code>).</div>
                     </div>
                     <div class="pe-toolbar-group">
                         ${canEdit ? `
@@ -685,7 +685,7 @@ const PresenceEvents = {
                         <small style="display:block;margin-top:4px;color:#64748b;font-size:0.74rem;">Jika berlaku <strong>2 Orang</strong> (atau lebih), QR Code yang sama otomatis dapat dipindai sebanyak kuota orang tersebut.</small>
                     </div>
                     <div style="background:#f8fafc;border-radius:10px;padding:10px 12px;font-size:0.78rem;color:#475569;">
-                        Username &amp; Password tergenerate otomatis sesuai Kode Unit (contoh: <strong>YYS-01</strong>). Username dan password dibuat sama.
+                        Username &amp; Password tergenerate otomatis sesuai Kode Unit (contoh: <strong>YYS01</strong>). Username dan password dibuat sama.
                     </div>
                 </div>
             `,
@@ -758,7 +758,7 @@ const PresenceEvents = {
                     <strong>Ketentuan Import Excel (BUKAN CSV):</strong><br>
                     • Format file wajib <strong>.xlsx</strong> atau <strong>.xls</strong> (file .csv ditolak).<br>
                     • Kolom header: <code>Nama</code>, <code>Jabatan</code>, <code>Asal Unit</code>, <code>Kode Unit</code>, <code>Berlaku Untuk</code>.<br>
-                    • <strong>Username &amp; Password</strong> otomatis dibuat sama sesuai <code>Kode Unit</code> (contoh: <code>YYS-01</code>, <code>SMA-01</code>).
+                    • <strong>Username &amp; Password</strong> otomatis dibuat sama sesuai <code>Kode Unit</code> (contoh: <code>YYS01</code>, <code>SMA01</code>).
                 </div>
                 <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
                     <input type="file" id="peExcelInput" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" class="pe-input" style="flex:1;" onchange="PresenceEvents._handleExcelFileSelect(this)">
@@ -1592,9 +1592,9 @@ const PresenceEvents = {
 
                         <div id="adminUsbCard" class="pe-usb-card" style="border:1px solid #e2e8f0;border-radius:14px;padding:16px;background:#fff;">
                             <div style="font-weight:800;margin-bottom:8px;">🔌 Alat Barcode/QR Scanner USB &amp; Input Manual</div>
-                            <p class="pe-usb-desc" style="font-size:0.8rem;color:#64748b;margin:0 0 12px;">Arahkan kursor pada kolom di bawah, scan dengan alat scanner USB (otomatis Enter), atau ketik Kode QR / Username peserta (misal <code>YYS-01</code>).</p>
+                            <p class="pe-usb-desc" style="font-size:0.8rem;color:#64748b;margin:0 0 12px;">Arahkan kursor pada kolom di bawah, scan dengan alat scanner USB (otomatis Enter), atau ketik Kode QR / Username peserta (misal <code>YYS01</code>).</p>
                             <form onsubmit="event.preventDefault();PresenceEvents._unlockAudio();PresenceEvents.lookupAdminQr($('#adminUsbScanInput').val())" style="display:flex;gap:8px;">
-                                <input id="adminUsbScanInput" class="pe-input" style="flex:1;font-weight:700;" placeholder="Scan QR atau ketik token / YYS-01..." autofocus>
+                                <input id="adminUsbScanInput" class="pe-input" style="flex:1;font-weight:700;" placeholder="Scan QR atau ketik token / YYS01..." autofocus>
                                 <button type="submit" class="btn btn-sm btn-primary">Cek QR</button>
                             </form>
                             <div id="adminScanHint" style="margin-top:14px;font-size:0.8rem;color:#475569;background:#f8fafc;padding:12px;border-radius:10px;">

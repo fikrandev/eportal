@@ -180,7 +180,7 @@
                         <td style="white-space:nowrap;font-weight:600;color:#334155;font-size:0.8rem;">${this.escapeHtml(tglLabel)}</td>
                         <td>
                             <div style="font-weight:800;color:#0f172a;">${this.escapeHtml(it.judul)}</div>
-                            ${it.deskripsi ? `<div style="font-size:0.77rem;color:#64748b;margin-top:2px;max-width:300px;white-space:pre-wrap;">${this.escapeHtml(it.deskripsi)}</div>` : ''}
+                            ${it.deskripsi ? `<div style="font-size:0.78rem;color:#475569;margin-top:5px;min-width:220px;max-width:340px;max-height:110px;overflow-y:auto;-webkit-overflow-scrolling:touch;white-space:pre-wrap;line-height:1.45;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 9px;scrollbar-width:thin;">${this.escapeHtml(it.deskripsi)}</div>` : ''}
                             ${membersHtml}
                             ${it.catatan_approval ? `<div style="font-size:0.72rem;color:#0369a1;margin-top:3px;">💬 ${this.escapeHtml(it.catatan_approval)}</div>` : ''}
                         </td>

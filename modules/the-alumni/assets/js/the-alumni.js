@@ -831,34 +831,43 @@ const TheAlumni = {
             return;
         }
         const c = res.data;
+        const rootDomain = (window.location.hostname || '').replace(/^(www|portal|app)\./i, '') || 'domainsekolah.sch.id';
         document.getElementById('alumniModalRoot').innerHTML = `
             <div class="alm-modal-ov" onclick="if(event.target===this) TheAlumni.closeModal()">
-                <div class="alm-modal" style="max-width:600px;">
+                <div class="alm-modal" style="max-width:620px;">
                     <div class="alm-modal-head">
                         <h3>📧 Pengaturan Email Verifikasi (SMTP)</h3>
                         <button type="button" class="btn btn-xs btn-ghost" onclick="TheAlumni.closeModal()">✕</button>
                     </div>
                     <form id="almMailForm" class="alm-modal-body" onsubmit="event.preventDefault(); TheAlumni.saveMailSettings();">
-                        <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;padding:11px 13px;font-size:0.8rem;color:#115e59;margin-bottom:14px;">
-                            Digunakan untuk mengirim kode verifikasi 6 digit &amp; tautan konfirmasi email saat alumni mendaftar atau mengganti username/password. Mendukung SMTP cPanel maupun Gmail App Password.
+                        <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;padding:11px 13px;font-size:0.8rem;color:#115e59;margin-bottom:12px;line-height:1.5;">
+                            Agar email verifikasi alumni <strong>pasti masuk Inbox Gmail/Yahoo</strong>, aktifkan SMTP menggunakan akun email cPanel sekolah atau <strong>Gmail + App Password (16 karakter)</strong>.
                         </div>
-                        <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.86rem;margin-bottom:14px;cursor:pointer;">
-                            <input type="checkbox" name="smtp_enabled" value="1" ${c.smtp_enabled ? 'checked' : ''} style="width:17px;height:17px;">
-                            Aktifkan Pengiriman via SMTP (Direkomendasikan)
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                            <button type="button" class="btn btn-xs btn-ghost" style="border:1px solid #cbd5e1;" onclick="TheAlumni._applySmtpPreset('gmail')">📨 Preset Gmail (SSL 465)</button>
+                            <button type="button" class="btn btn-xs btn-ghost" style="border:1px solid #cbd5e1;" onclick="TheAlumni._applySmtpPreset('cpanel', '${this.esc(rootDomain)}')">🌐 Preset cPanel (mail.${this.esc(rootDomain)})</button>
+                        </div>
+                        <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.85rem;margin-bottom:8px;cursor:pointer;">
+                            <input type="checkbox" id="almSmtpEnabled" name="smtp_enabled" value="1" ${c.smtp_enabled ? 'checked' : ''} style="width:17px;height:17px;">
+                            Aktifkan Pengiriman via SMTP (Wajib agar email masuk Inbox)
+                        </label>
+                        <label style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:0.82rem;color:#0f766e;margin-bottom:14px;cursor:pointer;">
+                            <input type="checkbox" name="wa_backup_enabled" value="1" ${c.wa_backup_enabled !== false ? 'checked' : ''} style="width:16px;height:16px;">
+                            📱 Kirim salinan kode OTP juga ke WhatsApp alumni (via WA Gateway E-Portal)
                         </label>
                         <div class="alm-form-grid">
-                            <div class="alm-field"><label>SMTP Host</label><input type="text" name="smtp_host" value="${this.esc(c.smtp_host || '')}" placeholder="mail.domainsekolah.sch.id / smtp.gmail.com"></div>
-                            <div class="alm-field"><label>Port</label><input type="number" name="smtp_port" value="${this.esc(c.smtp_port || 465)}" placeholder="465 (SSL) atau 587 (TLS)"></div>
+                            <div class="alm-field"><label>SMTP Host</label><input type="text" id="almSmtpHost" name="smtp_host" value="${this.esc(c.smtp_host || '')}" placeholder="smtp.gmail.com / mail.domainsekolah.sch.id"></div>
+                            <div class="alm-field"><label>Port</label><input type="number" id="almSmtpPort" name="smtp_port" value="${this.esc(c.smtp_port || 465)}" placeholder="465 (SSL) atau 587 (TLS)"></div>
                             <div class="alm-field"><label>Enkripsi</label>
-                                <select name="smtp_secure">
+                                <select id="almSmtpSecure" name="smtp_secure">
                                     <option value="ssl" ${c.smtp_secure === 'ssl' ? 'selected' : ''}>SSL (Port 465)</option>
                                     <option value="tls" ${c.smtp_secure === 'tls' ? 'selected' : ''}>STARTTLS (Port 587)</option>
                                     <option value="none" ${c.smtp_secure === 'none' ? 'selected' : ''}>Tanpa Enkripsi (Port 25)</option>
                                 </select>
                             </div>
-                            <div class="alm-field"><label>Username SMTP (Email)</label><input type="text" name="smtp_user" value="${this.esc(c.smtp_user || '')}" placeholder="alumni@sekolah.sch.id"></div>
-                            <div class="alm-field" style="grid-column:1/-1;"><label>Password SMTP / App Password</label><input type="password" name="smtp_pass" value="${this.esc(c.smtp_pass || '')}" placeholder="${c.smtp_pass_set ? 'Kosongkan / biarkan jika tidak diganti' : 'Masukkan password SMTP / Gmail App Password'}"></div>
-                            <div class="alm-field"><label>Email Pengirim (From)</label><input type="email" name="from_email" value="${this.esc(c.from_email || '')}" placeholder="alumni@sekolah.sch.id"></div>
+                            <div class="alm-field"><label>Username SMTP (Email)</label><input type="text" id="almSmtpUser" name="smtp_user" value="${this.esc(c.smtp_user || '')}" placeholder="emailsekolah@gmail.com / alumni@sekolah.sch.id"></div>
+                            <div class="alm-field" style="grid-column:1/-1;"><label>Password SMTP / Gmail App Password</label><input type="password" name="smtp_pass" value="${this.esc(c.smtp_pass || '')}" placeholder="${c.smtp_pass_set ? 'Kosongkan / biarkan jika tidak diganti' : 'Masukkan password SMTP / 16 digit Gmail App Password'}"></div>
+                            <div class="alm-field"><label>Email Pengirim (From)</label><input type="email" id="almFromEmail" name="from_email" value="${this.esc(c.from_email || '')}" placeholder="Samakan dengan Username SMTP"></div>
                             <div class="alm-field"><label>Nama Pengirim</label><input type="text" name="from_name" value="${this.esc(c.from_name || '')}" placeholder="The Alumni Sekolah"></div>
                         </div>
                         <div class="alm-section-box" style="margin-top:14px;">
@@ -867,6 +876,7 @@ const TheAlumni = {
                                 <input type="email" id="almTestEmailInput" class="alm-input" style="flex:1;" placeholder="Masukkan email Anda untuk tes pengiriman...">
                                 <button type="button" id="btnAlmTestMail" class="btn btn-sm btn-ghost" style="border:1px solid #0d9488;color:#0f766e;font-weight:700;" onclick="TheAlumni.sendTestMail()">Kirim Tes</button>
                             </div>
+                            <div id="almTestMailStatus" style="display:none;margin-top:10px;padding:9px 11px;border-radius:8px;font-size:0.78rem;font-weight:600;line-height:1.45;"></div>
                         </div>
                     </form>
                     <div class="alm-modal-foot">
@@ -878,12 +888,29 @@ const TheAlumni = {
         `;
     },
 
+    _applySmtpPreset(kind, domain = '') {
+        const chk = document.getElementById('almSmtpEnabled');
+        if (chk) chk.checked = true;
+        if (kind === 'gmail') {
+            $('#almSmtpHost').val('smtp.gmail.com');
+            $('#almSmtpPort').val('465');
+            $('#almSmtpSecure').val('ssl');
+            this.toast('Preset Gmail diterapkan! Isi Username Gmail & 16-digit App Password Google Anda.', 'info');
+        } else {
+            $('#almSmtpHost').val('mail.' + (domain || 'domainsekolah.sch.id'));
+            $('#almSmtpPort').val('465');
+            $('#almSmtpSecure').val('ssl');
+            this.toast('Preset cPanel diterapkan! Isi akun email & password email hosting Anda.', 'info');
+        }
+    },
+
     async saveMailSettings() {
         const form = document.getElementById('almMailForm');
         if (!form) return;
         const fd = new FormData(form);
         const payload = {
             smtp_enabled: fd.get('smtp_enabled') ? 1 : 0,
+            wa_backup_enabled: fd.get('wa_backup_enabled') ? 1 : 0,
             smtp_host: fd.get('smtp_host') || '',
             smtp_port: Number(fd.get('smtp_port') || 465),
             smtp_secure: fd.get('smtp_secure') || 'ssl',
@@ -908,13 +935,33 @@ const TheAlumni = {
         if (!to) { this.toast('Isi alamat email tujuan tes terlebih dahulu.', 'error'); return; }
         await this.saveMailSettings();
         const btn = document.getElementById('btnAlmTestMail');
+        const stBox = document.getElementById('almTestMailStatus');
         if (btn) { btn.disabled = true; btn.textContent = 'Mengirim...'; }
+        if (stBox) {
+            stBox.style.display = 'block';
+            stBox.style.background = '#f8fafc';
+            stBox.style.color = '#475569';
+            stBox.style.border = '1px solid #cbd5e1';
+            stBox.textContent = 'Menghubungkan ke server SMTP...';
+        }
         const res = await this.api('admin.php?action=mail_settings_test', { method: 'POST', data: { test_email: to } });
         if (btn) { btn.disabled = false; btn.textContent = 'Kirim Tes'; }
         if (res.success) {
             this.toast(res.message || 'Email tes terkirim!', 'success');
+            if (stBox) {
+                stBox.style.background = '#ecfdf5';
+                stBox.style.color = '#065f46';
+                stBox.style.border = '1px solid #a7f3d0';
+                stBox.textContent = '✅ ' + (res.message || 'Email tes berhasil terkirim!');
+            }
         } else {
             this.toast(res.message || 'Gagal mengirim email tes.', 'error');
+            if (stBox) {
+                stBox.style.background = '#fef2f2';
+                stBox.style.color = '#991b1b';
+                stBox.style.border = '1px solid #fecaca';
+                stBox.textContent = '❌ ' + (res.message || 'Gagal mengirim email tes.');
+            }
         }
     },
 

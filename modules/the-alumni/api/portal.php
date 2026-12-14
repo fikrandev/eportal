@@ -301,20 +301,34 @@ switch ($action) {
 
         $schoolName = get_setting('nama_sekolah', 'E-Portal');
         $verifyUrl = alumni_portal_base_url() . '?verify=' . urlencode($verifyToken);
-        $htmlMail = alumni_build_verification_email($schoolName, $data['nama_lengkap'], $username, $verifyCode, $verifyUrl, 'register');
-        $mailRes = alumni_send_email($pdo, $data['email'], $data['nama_lengkap'], "Verifikasi Email Alumni — {$schoolName}", $htmlMail);
+        $bundle = alumni_send_verification_bundle($pdo, $data['email'], $data['no_wa'], $schoolName, $data['nama_lengkap'], $username, $verifyCode, $verifyUrl, 'register');
 
-        $msg = !empty($mailRes['sent'])
-            ? "Pendaftaran tersimpan! Kode & tautan verifikasi telah dikirim ke {$data['email']}. Silakan verifikasi email untuk mengaktifkan akun Anda."
-            : "Data pendaftaran tersimpan, namun email verifikasi belum terkirim ({$mailRes['error']}). Hubungi Admin sekolah untuk mengaktifkan Pengaturan SMTP, lalu klik Kirim Ulang Kode.";
+        if ($bundle['email_sent'] && $bundle['wa_sent']) {
+            $msg = "Pendaftaran tersimpan! Kode & tautan verifikasi telah dikirim ke Email {$data['email']} dan WhatsApp {$data['no_wa']}.";
+        } elseif ($bundle['email_sent']) {
+            $msg = "Pendaftaran tersimpan! Kode & tautan verifikasi telah dikirim ke Email {$data['email']}. Periksa Inbox atau folder Spam.";
+        } elseif ($bundle['wa_sent']) {
+            $msg = "Pendaftaran tersimpan! Kode verifikasi telah dikirim ke WhatsApp {$data['no_wa']} (dan email {$data['email']}).";
+        } elseif ($bundle['allow_fallback_code']) {
+            $msg = "Pendaftaran tersimpan! Email SMTP sekolah belum dikonfigurasi, silakan gunakan kode verifikasi di layar untuk mengaktifkan akun Anda.";
+        } else {
+            $msg = "Data pendaftaran tersimpan, namun email verifikasi gagal terkirim ({$bundle['mail_error']}). Periksa pengaturan SMTP di Admin The Alumni lalu klik Kirim Ulang Kode.";
+        }
 
-        json_response(201, true, $msg, [
+        $respData = [
             'requires_verification' => true,
             'email' => $data['email'],
             'username' => $username,
-            'mail_sent' => !empty($mailRes['sent']),
-            'mail_error' => $mailRes['error'] ?? '',
-        ]);
+            'mail_sent' => $bundle['any_delivered'],
+            'email_sent' => $bundle['email_sent'],
+            'wa_sent' => $bundle['wa_sent'],
+            'channels' => $bundle['channels'],
+            'mail_error' => $bundle['any_delivered'] ? '' : $bundle['mail_error'],
+        ];
+        if ($bundle['allow_fallback_code']) {
+            $respData['fallback_code'] = $verifyCode;
+        }
+        json_response(201, true, $msg, $respData);
         break;
 
     case 'verify_email':
@@ -430,13 +444,28 @@ switch ($action) {
         $schoolName = get_setting('nama_sekolah', 'E-Portal');
         $verifyUrl = alumni_portal_base_url() . '?verify=' . urlencode($verifyToken);
         $purpose = !empty($row['pending_account_json']) ? 'account_change' : 'register';
-        $htmlMail = alumni_build_verification_email($schoolName, (string)$row['nama_lengkap'], (string)$row['username'], $verifyCode, $verifyUrl, $purpose);
-        $mailRes = alumni_send_email($pdo, $email, (string)$row['nama_lengkap'], "Kode Verifikasi Email Alumni — {$schoolName}", $htmlMail);
+        $bundle = alumni_send_verification_bundle($pdo, $email, (string)($row['no_wa'] ?? ''), $schoolName, (string)$row['nama_lengkap'], (string)$row['username'], $verifyCode, $verifyUrl, $purpose);
 
-        if (empty($mailRes['sent'])) {
-            json_response(500, false, $mailRes['error'] ?? 'Gagal mengirim email verifikasi.');
+        if (!$bundle['any_delivered'] && !$bundle['allow_fallback_code']) {
+            json_response(500, false, $bundle['mail_error'] ?: 'Gagal mengirim email verifikasi. Pastikan Pengaturan Email SMTP di Admin The Alumni sudah benar.');
         }
-        json_response(200, true, "Kode verifikasi baru telah dikirim ke {$email}.");
+
+        $rData = [
+            'email_sent' => $bundle['email_sent'],
+            'wa_sent' => $bundle['wa_sent'],
+            'channels' => $bundle['channels'],
+        ];
+        if ($bundle['allow_fallback_code']) {
+            $rData['fallback_code'] = $verifyCode;
+            $rMsg = 'SMTP sekolah belum aktif. Gunakan kode verifikasi sementara yang tampil di layar.';
+        } elseif ($bundle['email_sent'] && $bundle['wa_sent']) {
+            $rMsg = "Kode verifikasi baru telah dikirim ke Email {$email} dan WhatsApp Anda.";
+        } elseif ($bundle['wa_sent']) {
+            $rMsg = "Kode verifikasi baru telah dikirim ke WhatsApp Anda.";
+        } else {
+            $rMsg = "Kode verifikasi baru telah dikirim ke Email {$email}. Cek Inbox / folder Spam.";
+        }
+        json_response(200, true, $rMsg, $rData);
         break;
 
     case 'me':
@@ -500,16 +529,28 @@ switch ($action) {
 
         $schoolName = get_setting('nama_sekolah', 'E-Portal');
         $verifyUrl = alumni_portal_base_url() . '?verify=' . urlencode($verifyToken);
-        $htmlMail = alumni_build_verification_email($schoolName, (string)$me['nama_lengkap'], $newUsername, $verifyCode, $verifyUrl, 'account_change');
-        $mailRes = alumni_send_email($pdo, $newEmail, (string)$me['nama_lengkap'], "Konfirmasi Perubahan Akun Alumni — {$schoolName}", $htmlMail);
+        $bundle = alumni_send_verification_bundle($pdo, $newEmail, (string)($me['no_wa'] ?? ''), $schoolName, (string)$me['nama_lengkap'], $newUsername, $verifyCode, $verifyUrl, 'account_change');
 
-        if (empty($mailRes['sent'])) {
-            json_response(500, false, 'Gagal mengirim kode verifikasi ke email: ' . ($mailRes['error'] ?? 'SMTP belum dikonfigurasi.'));
+        if (!$bundle['any_delivered'] && !$bundle['allow_fallback_code']) {
+            json_response(500, false, 'Gagal mengirim kode verifikasi ke email: ' . ($bundle['mail_error'] ?: 'SMTP belum dikonfigurasi dengan benar.'));
         }
 
-        json_response(200, true, "Kode konfirmasi 6 digit telah dikirim ke {$newEmail}. Masukkan kode tersebut untuk menyimpan perubahan username/password/email Anda.", [
+        $resPayload = [
             'pending_email' => $newEmail,
-        ]);
+            'email_sent' => $bundle['email_sent'],
+            'wa_sent' => $bundle['wa_sent'],
+        ];
+        if ($bundle['allow_fallback_code']) {
+            $resPayload['fallback_code'] = $verifyCode;
+            $cMsg = 'Email SMTP belum dikonfigurasi. Gunakan kode konfirmasi sementara di layar untuk menyimpan perubahan akun Anda.';
+        } elseif ($bundle['email_sent'] && $bundle['wa_sent']) {
+            $cMsg = "Kode konfirmasi 6 digit telah dikirim ke Email {$newEmail} dan WhatsApp Anda.";
+        } elseif ($bundle['wa_sent']) {
+            $cMsg = "Kode konfirmasi 6 digit telah dikirim ke WhatsApp Anda.";
+        } else {
+            $cMsg = "Kode konfirmasi 6 digit telah dikirim ke Email {$newEmail}. Cek Inbox / folder Spam.";
+        }
+        json_response(200, true, $cMsg, $resPayload);
         break;
 
     case 'confirm_account_change':

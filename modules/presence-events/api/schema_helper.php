@@ -92,6 +92,21 @@ function pe_ensure_schema($pdo = null)
         if ($colScanLogs && !$colScanLogs->fetch()) {
             $pdo->exec("ALTER TABLE pe_invitations ADD COLUMN scan_logs TEXT NULL AFTER scan_count");
         }
+        // Auto-strip hyphen '-' from existing participant usernames & passwords (e.g., YYS-01 -> YYS01)
+        $hyphenRows = $pdo->query("SELECT id, username, password_plain FROM pe_participants WHERE username LIKE '%-%' OR password_plain LIKE '%-%'")->fetchAll(PDO::FETCH_ASSOC);
+        if (!empty($hyphenRows)) {
+            $chkU = $pdo->prepare("SELECT id FROM pe_participants WHERE username = ? AND id != ? LIMIT 1");
+            $updU = $pdo->prepare("UPDATE pe_participants SET username = ?, password_plain = ?, password_hash = '' WHERE id = ?");
+            foreach ($hyphenRows as $hr) {
+                $newU = str_replace('-', '', (string)$hr['username']);
+                $newP = str_replace('-', '', (string)$hr['password_plain']);
+                if ($newU === '') continue;
+                $chkU->execute([$newU, (int)$hr['id']]);
+                if (!$chkU->fetchColumn()) {
+                    $updU->execute([$newU, $newP, (int)$hr['id']]);
+                }
+            }
+        }
     } catch (Exception $e) {}
 
     $done = true;
@@ -166,18 +181,18 @@ function pe_parse_max_scans($berlakuUntuk)
 }
 
 /**
- * Normalize unit code (e.g. "yys ", "RT-RW" -> "YYS", "RT-RW")
+ * Normalize unit code (e.g. "yys ", "RT-RW" -> "YYS", "RTRW") — no hyphens
  */
 function pe_normalize_kode_unit($kode)
 {
     $k = strtoupper(trim((string)$kode));
-    $k = preg_replace('/[^A-Z0-9_-]+/', '', $k);
+    $k = preg_replace('/[^A-Z0-9]+/', '', $k);
     return $k !== '' ? substr($k, 0, 24) : 'USR';
 }
 
 /**
- * Generate next unique username/password for a given Kode Unit (e.g., YYS-01, YYS-02).
- * Username and password are identical per specification.
+ * Generate next unique username/password for a given Kode Unit (e.g., YYS01, YYS02).
+ * Username and password are identical per specification (without hyphen).
  */
 function pe_generate_next_credential($pdo, $kodeUnit, &$usedCache = null)
 {
@@ -188,9 +203,9 @@ function pe_generate_next_credential($pdo, $kodeUnit, &$usedCache = null)
         $maxNum = $usedCache[$prefix];
     } else {
         $stmt = $pdo->prepare("SELECT username FROM pe_participants WHERE username LIKE ?");
-        $stmt->execute([$prefix . '-%']);
+        $stmt->execute([$prefix . '%']);
         foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $u) {
-            if (preg_match('/^' . preg_quote($prefix, '/') . '-(\d+)$/i', (string)$u, $m)) {
+            if (preg_match('/^' . preg_quote($prefix, '/') . '-?(\d+)$/i', (string)$u, $m)) {
                 $num = (int)$m[1];
                 if ($num > $maxNum) $maxNum = $num;
             }
@@ -199,7 +214,7 @@ function pe_generate_next_credential($pdo, $kodeUnit, &$usedCache = null)
 
     do {
         $maxNum++;
-        $candidate = $prefix . '-' . str_pad((string)$maxNum, 2, '0', STR_PAD_LEFT);
+        $candidate = $prefix . str_pad((string)$maxNum, 2, '0', STR_PAD_LEFT);
         $chk = $pdo->prepare("SELECT 1 FROM pe_participants WHERE username = ? LIMIT 1");
         $chk->execute([$candidate]);
     } while ($chk->fetchColumn());

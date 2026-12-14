@@ -1002,8 +1002,13 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
         }
 
         if (mode === 'register' && json.data && json.data.requires_verification) {
-          showToast(json.message || 'Silakan cek email Anda untuk verifikasi.', json.data.mail_sent ? 'ok' : 'err');
-          showVerifyPanel(json.data.email || '', json.data.mail_sent ? '' : (json.data.mail_error || ''));
+          showToast(json.message || 'Silakan cek email Anda untuk verifikasi.', (json.data.mail_sent || json.data.fallback_code) ? 'ok' : 'err');
+          showVerifyPanel(json.data.email || '', {
+            mailError: json.data.mail_error || '',
+            emailSent: !!json.data.email_sent,
+            waSent: !!json.data.wa_sent,
+            fallbackCode: json.data.fallback_code || '',
+          });
           return;
         }
 
@@ -1020,15 +1025,42 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     });
   }
 
-  function showVerifyPanel(email, mailError = '') {
+  function showVerifyPanel(email, opts = {}) {
+    if (typeof opts === 'string') opts = { mailError: opts };
     $('panelRegister').classList.add('hidden');
     $('panelLogin').classList.add('hidden');
     $('panelVerify').classList.remove('hidden');
     $('verifyEmail').value = email || '';
     $('verifyCode').value = '';
+
+    const desc = $('verifyDesc');
+    if (opts.emailSent && opts.waSent) {
+      desc.innerHTML = `Kode verifikasi 6 digit telah dikirim ke <strong>Email (${esc(email)})</strong> dan <strong>WhatsApp</strong> Anda. Periksa Inbox / folder Spam atau chat WhatsApp.`;
+    } else if (opts.waSent) {
+      desc.innerHTML = `Kode verifikasi 6 digit telah dikirim ke <strong>WhatsApp</strong> Anda. Masukkan kode 6 digit di bawah ini untuk mengaktifkan akun.`;
+    } else if (opts.emailSent) {
+      desc.innerHTML = `Kode verifikasi 6 digit beserta tautan konfirmasi telah dikirim ke <strong>${esc(email)}</strong>. Periksa kotak masuk (Inbox) atau folder Spam.`;
+    } else if (opts.fallbackCode) {
+      desc.innerHTML = `Akun Anda sudah tersimpan. Karena server Email SMTP sekolah belum dikonfigurasi, silakan konfirmasi menggunakan kode sementara di bawah ini.`;
+    } else {
+      desc.innerHTML = `Masukkan alamat email aktif dan kode verifikasi 6 digit yang telah dikirimkan kepada Anda.`;
+    }
+
     const warn = $('verifyMailWarn');
-    if (mailError) {
-      warn.innerHTML = `<span>⚠️</span><div><strong>Info Pengiriman Email:</strong> ${esc(mailError)}</div>`;
+    if (opts.fallbackCode) {
+      warn.innerHTML = `
+        <span>🔑</span>
+        <div style="width:100%;">
+          <strong>Kode Verifikasi Sementara (SMTP belum aktif):</strong>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;background:#fff;border:1px dashed #d97706;border-radius:10px;padding:8px 12px;">
+            <span style="font-size:22px;font-weight:900;letter-spacing:6px;color:#0f766e;">${esc(opts.fallbackCode)}</span>
+            <button type="button" class="btn btn-outline" style="padding:6px 12px;font-size:12px;" onclick="document.getElementById('verifyCode').value='${esc(opts.fallbackCode)}';document.getElementById('verifyCode').focus();">Isi Kode</button>
+          </div>
+        </div>
+      `;
+      warn.classList.remove('hidden');
+    } else if (opts.mailError) {
+      warn.innerHTML = `<span>⚠️</span><div><strong>Info Pengiriman Email:</strong> ${esc(opts.mailError)}</div>`;
       warn.classList.remove('hidden');
     } else {
       warn.classList.add('hidden');
@@ -1289,7 +1321,11 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.message || 'Gagal mengirim ulang kode.');
       showToast(json.message || 'Kode baru dikirim!', 'ok');
-      $('verifyMailWarn').classList.add('hidden');
+      if (json.data && json.data.fallback_code) {
+        showVerifyPanel(email, { fallbackCode: json.data.fallback_code });
+      } else {
+        showVerifyPanel(email, { emailSent: !!(json.data && json.data.email_sent), waSent: !!(json.data && json.data.wa_sent) });
+      }
     } catch (err) {
       showToast(err.message || 'Gagal mengirim ulang kode.', 'err');
     } finally {
@@ -1326,9 +1362,15 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.message || 'Gagal mengirim kode konfirmasi.');
-      showToast(json.message || 'Kode konfirmasi terkirim ke email!', 'ok');
+      showToast(json.message || 'Kode konfirmasi terkirim!', 'ok');
       $('accOtpBox').classList.remove('hidden');
-      $('accOtpInfo').textContent = `Kode 6 digit telah dikirim ke ${json.data?.pending_email || $('accEmail').value.trim()}. Masukkan kode tersebut di bawah ini untuk mengaktifkan perubahan.`;
+      if (json.data && json.data.fallback_code) {
+        $('accOtpInfo').innerHTML = `Server Email SMTP belum aktif. Gunakan kode konfirmasi sementara: <strong style="font-size:16px;letter-spacing:4px;background:#fff;padding:2px 8px;border-radius:6px;border:1px dashed #0d9488;">${esc(json.data.fallback_code)}</strong>`;
+      } else if (json.data && json.data.wa_sent && !json.data.email_sent) {
+        $('accOtpInfo').textContent = `Kode 6 digit telah dikirim ke WhatsApp Anda. Masukkan kode tersebut di bawah ini untuk mengaktifkan perubahan.`;
+      } else {
+        $('accOtpInfo').textContent = `Kode 6 digit telah dikirim ke ${json.data?.pending_email || $('accEmail').value.trim()}${json.data?.wa_sent ? ' & WhatsApp Anda' : ''}. Masukkan kode tersebut di bawah ini untuk mengaktifkan perubahan.`;
+      }
       $('accOtpCode').value = '';
       $('accOtpCode').focus();
     } catch (err) {

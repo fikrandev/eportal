@@ -23,15 +23,17 @@ switch ($action) {
             json_response(400, false, 'Username dan password wajib diisi.');
         }
 
-        $stmt = $pdo->prepare("SELECT * FROM pe_participants WHERE LOWER(username) = LOWER(?) LIMIT 1");
-        $stmt->execute([$username]);
+        $cleanUser = str_replace('-', '', $username);
+        $cleanPass = str_replace('-', '', $password);
+        $stmt = $pdo->prepare("SELECT * FROM pe_participants WHERE LOWER(username) = LOWER(?) OR LOWER(REPLACE(username, '-', '')) = LOWER(?) LIMIT 1");
+        $stmt->execute([$username, $cleanUser]);
         $row = $stmt->fetch();
 
         $valid = false;
         if ($row) {
-            if (!empty($row['password_hash']) && password_verify($password, $row['password_hash'])) {
+            if (!empty($row['password_hash']) && (password_verify($password, $row['password_hash']) || password_verify($cleanPass, $row['password_hash']))) {
                 $valid = true;
-            } elseif (strcasecmp($password, (string)$row['password_plain']) === 0) {
+            } elseif (strcasecmp($password, (string)$row['password_plain']) === 0 || strcasecmp($cleanPass, str_replace('-', '', (string)$row['password_plain'])) === 0) {
                 $valid = true;
             }
         }

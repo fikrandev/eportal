@@ -290,7 +290,7 @@
                         <div style="font-size:0.72rem;color:#64748b;margin-top:3px;font-weight:600;">📅 ${esc(formatShortDate(it.tanggal_karya || (it.created_at || '').substring(0, 10)))}</div>
                         ${!it.is_owner ? `<div style="font-size:0.74rem;color:#059669;font-weight:700;margin-top:2px;">👥 Karya Tim bersama ${esc(it.owner_nama)}</div>` : ''}
                         <div style="font-size:0.74rem;color:#64748b;margin-top:3px;">👨‍🏫 Pembina: <strong style="color:#334155;">${esc(it.pembina_nama || '-')}</strong></div>
-                        ${it.deskripsi ? `<div style="font-size:0.82rem;color:#475569;margin-top:6px;white-space:pre-wrap;line-height:1.45;">${esc(it.deskripsi)}</div>` : ''}
+                        ${it.deskripsi ? `<div style="font-size:0.82rem;color:#475569;margin-top:6px;max-height:120px;overflow-y:auto;-webkit-overflow-scrolling:touch;white-space:pre-wrap;line-height:1.45;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;scrollbar-width:thin;">${esc(it.deskripsi)}</div>` : ''}
                         ${teamHtml}
                         ${fileHtml}
                         ${it.catatan_approval ? `<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#eff6ff;color:#1e40af;font-size:0.74rem;">💬 Catatan Pembina: ${esc(it.catatan_approval)}</div>` : ''}
