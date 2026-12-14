@@ -1,9 +1,10 @@
 <?php
 /**
- * The Alumni — Zero-Dependency SMTP, PHP Mail & WhatsApp OTP Helper
- * - Supports SMTP SSL (465), STARTTLS (587, TLS 1.2/1.3), AUTH LOGIN & AUTH PLAIN
- * - Sends RFC-compliant multipart/alternative (text/plain + text/html) with Message-ID for Inbox delivery
- * - Optional automatic backup delivery via E-Portal's WhatsApp Gateway (api/wa_gateway_client.php)
+ * The Alumni — Reliable SMTP, HTTP Email API (Brevo/Resend) & WhatsApp OTP Helper
+ * - Loop-safe SSL/STARTTLS SMTP client (465 <-> 587 auto-fallback, AUTH LOGIN/PLAIN, Gmail App Password space-stripping)
+ * - Optional HTTPS port-443 Email APIs (Brevo / Resend) for hostings that block outbound SMTP ports
+ * - RFC-compliant multipart/alternative (text/plain + text/html) with Message-ID
+ * - Strict WhatsApp Gateway backup verification + recent delivery log for diagnostics
  */
 
 if (file_exists(__DIR__ . '/../../../api/wa_gateway_client.php')) {
@@ -20,49 +21,89 @@ function alumni_root_domain(): string
     return strtolower($host);
 }
 
-function alumni_get_mail_config(PDO $pdo): array
+function alumni_get_mail_config(PDO $pdo, bool $rawForForm = false): array
 {
     $schoolName = get_setting('nama_sekolah', 'E-Portal Sekolah');
+    $mailDriver = strtolower(trim((string)get_setting('alumni_mail_driver', 'smtp')));
+    if (!in_array($mailDriver, ['smtp', 'brevo', 'resend'], true)) {
+        $mailDriver = 'smtp';
+    }
     $smtpUser = trim((string)get_setting('alumni_smtp_user', ''));
     $savedFrom = trim((string)get_setting('alumni_mail_from_email', ''));
-    // Prefer explicit from_email; else match smtp_user (required by Gmail & many cPanel relays); else noreply@rootdomain
-    if ($savedFrom !== '' && filter_var($savedFrom, FILTER_VALIDATE_EMAIL)) {
-        $fromEmail = $savedFrom;
+
+    // Auto-resolve effective sender email (prevent stale noreply@ mismatch when smtp_user is set)
+    if ($savedFrom !== '' && filter_var($savedFrom, FILTER_VALIDATE_EMAIL) && stripos($savedFrom, 'noreply@') !== 0) {
+        $effectiveFrom = $savedFrom;
     } elseif ($smtpUser !== '' && filter_var($smtpUser, FILTER_VALIDATE_EMAIL)) {
-        $fromEmail = $smtpUser;
+        $effectiveFrom = $smtpUser;
+    } elseif ($savedFrom !== '' && filter_var($savedFrom, FILTER_VALIDATE_EMAIL)) {
+        $effectiveFrom = $savedFrom;
     } else {
-        $fromEmail = 'noreply@' . alumni_root_domain();
+        $effectiveFrom = 'noreply@' . alumni_root_domain();
     }
 
     return [
+        'mail_driver'       => $mailDriver, // smtp | brevo | resend
         'smtp_enabled'      => get_setting('alumni_smtp_enabled', '0') === '1',
         'smtp_host'         => trim((string)get_setting('alumni_smtp_host', '')),
         'smtp_port'         => (int)get_setting('alumni_smtp_port', '465') ?: 465,
         'smtp_secure'       => strtolower(trim((string)get_setting('alumni_smtp_secure', 'ssl'))), // ssl | tls | none
         'smtp_user'         => $smtpUser,
         'smtp_pass'         => (string)get_setting('alumni_smtp_pass', ''),
-        'from_email'        => $fromEmail,
+        'api_key'           => (string)get_setting('alumni_mail_api_key', ''),
+        'from_email'        => $rawForForm ? ($savedFrom !== '' && stripos($savedFrom, 'noreply@') !== 0 ? $savedFrom : ($smtpUser ?: '')) : $effectiveFrom,
         'from_name'         => trim((string)get_setting('alumni_mail_from_name', '')) ?: ('The Alumni — ' . $schoolName),
         'wa_backup_enabled' => get_setting('alumni_wa_backup_enabled', '1') !== '0',
     ];
 }
 
+function alumni_is_mail_configured(array $cfg): bool
+{
+    if (empty($cfg['smtp_enabled'])) return false;
+    if ($cfg['mail_driver'] === 'brevo' || $cfg['mail_driver'] === 'resend') {
+        return trim((string)$cfg['api_key']) !== '';
+    }
+    return trim((string)$cfg['smtp_host']) !== '';
+}
+
 function alumni_save_mail_config(PDO $pdo, array $in): void
 {
+    $driver = strtolower(trim((string)($in['mail_driver'] ?? 'smtp')));
+    if (!in_array($driver, ['smtp', 'brevo', 'resend'], true)) $driver = 'smtp';
+
+    $smtpHost = trim((string)($in['smtp_host'] ?? ''));
+    $smtpUser = trim((string)($in['smtp_user'] ?? ''));
+    $fromEmail = trim((string)($in['from_email'] ?? ''));
+    if ($fromEmail === '' && filter_var($smtpUser, FILTER_VALIDATE_EMAIL)) {
+        $fromEmail = $smtpUser;
+    }
+
     $map = [
+        'alumni_mail_driver'       => $driver,
         'alumni_smtp_enabled'      => !empty($in['smtp_enabled']) ? '1' : '0',
-        'alumni_smtp_host'         => trim((string)($in['smtp_host'] ?? '')),
+        'alumni_smtp_host'         => $smtpHost,
         'alumni_smtp_port'         => (string)max(1, (int)($in['smtp_port'] ?? 465)),
         'alumni_smtp_secure'       => in_array(strtolower(trim((string)($in['smtp_secure'] ?? 'ssl'))), ['ssl', 'tls', 'none'], true)
             ? strtolower(trim((string)$in['smtp_secure']))
             : 'ssl',
-        'alumni_smtp_user'         => trim((string)($in['smtp_user'] ?? '')),
-        'alumni_mail_from_email'   => trim((string)($in['from_email'] ?? '')),
+        'alumni_smtp_user'         => $smtpUser,
+        'alumni_mail_from_email'   => $fromEmail,
         'alumni_mail_from_name'    => trim((string)($in['from_name'] ?? '')),
         'alumni_wa_backup_enabled' => isset($in['wa_backup_enabled']) ? (!empty($in['wa_backup_enabled']) ? '1' : '0') : '1',
     ];
     if (isset($in['smtp_pass']) && (string)$in['smtp_pass'] !== '' && (string)$in['smtp_pass'] !== '••••••••') {
-        $map['alumni_smtp_pass'] = (string)$in['smtp_pass'];
+        $passRaw = (string)$in['smtp_pass'];
+        // Automatically strip spaces from 16-char Google App Passwords (e.g. "abcd efgh ijkl mnop")
+        if (stripos($smtpHost, 'gmail.com') !== false) {
+            $compact = preg_replace('/\s+/', '', $passRaw);
+            if (strlen($compact) === 16) {
+                $passRaw = $compact;
+            }
+        }
+        $map['alumni_smtp_pass'] = $passRaw;
+    }
+    if (isset($in['api_key']) && (string)$in['api_key'] !== '' && (string)$in['api_key'] !== '••••••••') {
+        $map['alumni_mail_api_key'] = trim((string)$in['api_key']);
     }
 
     foreach ($map as $k => $v) {
@@ -78,25 +119,69 @@ function alumni_save_mail_config(PDO $pdo, array $in): void
     }
 }
 
+function alumni_get_mail_logs(): array
+{
+    $raw = (string)get_setting('alumni_mail_recent_logs', '[]');
+    $arr = json_decode($raw, true);
+    return is_array($arr) ? $arr : [];
+}
+
+function alumni_log_mail_attempt(PDO $pdo, string $to, string $driver, bool $ok, string $detail): void
+{
+    try {
+        $logs = alumni_get_mail_logs();
+        array_unshift($logs, [
+            'time'   => date('Y-m-d H:i:s'),
+            'to'     => $to,
+            'driver' => $driver,
+            'ok'     => $ok,
+            'detail' => substr($detail, 0, 260),
+        ]);
+        $logs = array_slice($logs, 0, 8);
+        $json = json_encode($logs, JSON_UNESCAPED_UNICODE);
+        if (function_exists('upsert_setting')) {
+            upsert_setting('alumni_mail_recent_logs', $json, 'text', 'The Alumni Recent Mail Logs');
+        }
+    } catch (Throwable $e) {
+        // Never break mail flow on logging error
+    }
+}
+
+function alumni_smtp_write_all($fp, string $data): bool
+{
+    $total = strlen($data);
+    $written = 0;
+    while ($written < $total) {
+        $n = @fwrite($fp, substr($data, $written));
+        if ($n === false || $n === 0) {
+            return false;
+        }
+        $written += $n;
+    }
+    return true;
+}
+
 function alumni_smtp_read($fp): string
 {
     $out = '';
     while (!feof($fp)) {
-        $line = fgets($fp, 515);
+        $line = @fgets($fp, 4096);
         if ($line === false) break;
         $out .= $line;
-        if (strlen($line) < 4 || $line[3] === ' ') break;
+        if (preg_match('/^\d{3}(\s|\r|\n|$)/', $line)) break;
     }
     return $out;
 }
 
 function alumni_smtp_cmd($fp, string $cmd, array $expectCodes): array
 {
-    fwrite($fp, $cmd . "\r\n");
+    if (!alumni_smtp_write_all($fp, $cmd . "\r\n")) {
+        return ['ok' => false, 'code' => 0, 'resp' => 'Gagal menulis ke socket SMTP (koneksi terputus).'];
+    }
     $resp = alumni_smtp_read($fp);
     $code = (int)substr(trim($resp), 0, 3);
     if (!in_array($code, $expectCodes, true)) {
-        return ['ok' => false, 'code' => $code, 'resp' => trim($resp)];
+        return ['ok' => false, 'code' => $code, 'resp' => trim($resp) ?: 'Tidak ada respons dari server SMTP (timeout).'];
     }
     return ['ok' => true, 'code' => $code, 'resp' => trim($resp)];
 }
@@ -119,6 +204,182 @@ function alumni_html_to_plain(string $html): string
     return trim($txt);
 }
 
+function alumni_send_via_http_api(array $cfg, string $toEmail, string $toName, string $fromEmail, string $fromName, string $subject, string $htmlBody, string $plainText): array
+{
+    $driver = $cfg['mail_driver'];
+    $apiKey = trim((string)$cfg['api_key']);
+    if ($apiKey === '') {
+        return ['sent' => false, 'smtp_configured' => true, 'driver' => $driver, 'error' => 'API Key email belum diisi.'];
+    }
+
+    if ($driver === 'brevo') {
+        $url = 'https://api.brevo.com/v3/smtp/email';
+        $payload = json_encode([
+            'sender'      => ['name' => $fromName, 'email' => $fromEmail],
+            'to'          => [['email' => $toEmail, 'name' => $toName ?: $toEmail]],
+            'subject'     => $subject,
+            'htmlContent' => $htmlBody,
+            'textContent' => $plainText,
+        ]);
+        $headers = [
+            'accept: application/json',
+            'content-type: application/json',
+            'api-key: ' . $apiKey,
+        ];
+    } else {
+        // Resend API
+        $url = 'https://api.resend.com/emails';
+        $payload = json_encode([
+            'from'    => "{$fromName} <{$fromEmail}>",
+            'to'      => [$toEmail],
+            'subject' => $subject,
+            'html'    => $htmlBody,
+            'text'    => $plainText,
+        ]);
+        $headers = [
+            'Content-Type: application/json',
+            'Authorization: Bearer ' . $apiKey,
+        ];
+    }
+
+    $ch = curl_init($url);
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 8);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+    $resp = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+
+    if ($resp === false) {
+        return ['sent' => false, 'smtp_configured' => true, 'driver' => $driver, 'error' => "Koneksi API {$driver} gagal: {$curlErr}"];
+    }
+    if ($httpCode >= 200 && $httpCode < 300) {
+        return ['sent' => true, 'smtp_configured' => true, 'driver' => $driver];
+    }
+    $dec = json_decode((string)$resp, true);
+    $errMsg = is_array($dec) ? (string)($dec['message'] ?? $dec['error'] ?? $resp) : (string)$resp;
+    return ['sent' => false, 'smtp_configured' => true, 'driver' => $driver, 'error' => "API {$driver} ditolak (HTTP {$httpCode}): {$errMsg}"];
+}
+
+function alumni_try_smtp_once(string $host, int $port, string $secure, string $smtpUser, string $smtpPass, string $fromEmail, string $fromName, string $toEmail, string $toName, string $subject, string $multipartBody, string $boundary, string $messageId): array
+{
+    $remote = ($secure === 'ssl' ? 'ssl://' : '') . $host . ':' . $port;
+    $ctx = stream_context_create([
+        'ssl' => [
+            'verify_peer' => false,
+            'verify_peer_name' => false,
+            'allow_self_signed' => true,
+        ],
+    ]);
+    $errno = 0;
+    $errstr = '';
+    $fp = @stream_socket_client($remote, $errno, $errstr, 12, STREAM_CLIENT_CONNECT, $ctx);
+    if (!$fp) {
+        return ['sent' => false, 'connect_failed' => true, 'error' => "Koneksi SMTP gagal ({$host}:{$port} {$secure}): {$errstr} (#{$errno})"];
+    }
+    stream_set_timeout($fp, 15);
+
+    $greet = alumni_smtp_read($fp);
+    if ((int)substr(trim($greet), 0, 3) !== 220) {
+        fclose($fp);
+        return ['sent' => false, 'connect_failed' => true, 'error' => 'SMTP greeting gagal: ' . trim($greet)];
+    }
+
+    $ehloHost = alumni_root_domain();
+    $r = alumni_smtp_cmd($fp, "EHLO {$ehloHost}", [250]);
+    if (!$r['ok']) {
+        fclose($fp);
+        return ['sent' => false, 'error' => 'SMTP EHLO gagal: ' . $r['resp']];
+    }
+
+    if ($secure === 'tls') {
+        $r = alumni_smtp_cmd($fp, 'STARTTLS', [220]);
+        if (!$r['ok']) {
+            fclose($fp);
+            return ['sent' => false, 'error' => 'SMTP STARTTLS gagal: ' . $r['resp']];
+        }
+        $cryptoMethod = STREAM_CRYPTO_METHOD_TLS_CLIENT;
+        if (defined('STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT')) {
+            $cryptoMethod = STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT;
+            if (defined('STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT')) {
+                $cryptoMethod |= STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT;
+            }
+        }
+        $cryptoOk = @stream_socket_enable_crypto($fp, true, $cryptoMethod);
+        if (!$cryptoOk) {
+            $cryptoOk = @stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
+        }
+        if (!$cryptoOk) {
+            fclose($fp);
+            return ['sent' => false, 'error' => 'Negosiasi TLS gagal pada port ' . $port . '.'];
+        }
+        $r = alumni_smtp_cmd($fp, "EHLO {$ehloHost}", [250]);
+        if (!$r['ok']) {
+            fclose($fp);
+            return ['sent' => false, 'error' => 'SMTP EHLO pasca TLS gagal: ' . $r['resp']];
+        }
+    }
+
+    if ($smtpUser !== '') {
+        $passToUse = $smtpPass;
+        if (stripos($host, 'gmail.com') !== false) {
+            $compact = preg_replace('/\s+/', '', $passToUse);
+            if (strlen($compact) === 16) $passToUse = $compact;
+        }
+        $r = alumni_smtp_cmd($fp, 'AUTH LOGIN', [334]);
+        if ($r['ok']) {
+            $r = alumni_smtp_cmd($fp, base64_encode($smtpUser), [334]);
+            if (!$r['ok']) { fclose($fp); return ['sent' => false, 'error' => 'SMTP username ditolak: ' . $r['resp']]; }
+            $r = alumni_smtp_cmd($fp, base64_encode($passToUse), [235]);
+            if (!$r['ok']) { fclose($fp); return ['sent' => false, 'error' => 'SMTP password/App Password ditolak: ' . $r['resp']]; }
+        } else {
+            $plainAuth = base64_encode("\0" . $smtpUser . "\0" . $passToUse);
+            $r2 = alumni_smtp_cmd($fp, "AUTH PLAIN {$plainAuth}", [235]);
+            if (!$r2['ok']) { fclose($fp); return ['sent' => false, 'error' => 'SMTP AUTH gagal: ' . $r2['resp']]; }
+        }
+    }
+
+    $envelopeFrom = filter_var($smtpUser, FILTER_VALIDATE_EMAIL) ? $smtpUser : $fromEmail;
+    $effectiveFrom = (stripos($host, 'gmail.com') !== false && filter_var($smtpUser, FILTER_VALIDATE_EMAIL)) ? $smtpUser : $fromEmail;
+    $encodedFrom = alumni_encode_header($fromName) . " <{$effectiveFrom}>";
+    $encodedTo = $toName !== '' ? (alumni_encode_header($toName) . " <{$toEmail}>") : $toEmail;
+    $encodedSubject = alumni_encode_header($subject);
+
+    $r = alumni_smtp_cmd($fp, "MAIL FROM:<{$envelopeFrom}>", [250]);
+    if (!$r['ok']) { fclose($fp); return ['sent' => false, 'error' => 'SMTP MAIL FROM gagal: ' . $r['resp']]; }
+
+    $r = alumni_smtp_cmd($fp, "RCPT TO:<{$toEmail}>", [250, 251]);
+    if (!$r['ok']) { fclose($fp); return ['sent' => false, 'error' => 'SMTP RCPT TO gagal: ' . $r['resp']]; }
+
+    $r = alumni_smtp_cmd($fp, 'DATA', [354]);
+    if (!$r['ok']) { fclose($fp); return ['sent' => false, 'error' => 'SMTP DATA gagal: ' . $r['resp']]; }
+
+    $headers = [
+        "Date: " . date('r'),
+        "Message-ID: {$messageId}",
+        "From: {$encodedFrom}",
+        "Reply-To: {$effectiveFrom}",
+        "To: {$encodedTo}",
+        "Subject: {$encodedSubject}",
+        "MIME-Version: 1.0",
+        "Content-Type: multipart/alternative; boundary=\"{$boundary}\"",
+    ];
+    $safeBody = preg_replace('/^\./m', '..', $multipartBody);
+    $payload = implode("\r\n", $headers) . "\r\n\r\n" . $safeBody . "\r\n.";
+    $r = alumni_smtp_cmd($fp, $payload, [250]);
+    @alumni_smtp_write_all($fp, "QUIT\r\n");
+    fclose($fp);
+
+    if (!$r['ok']) {
+        return ['sent' => false, 'error' => 'SMTP pengiriman gagal: ' . $r['resp']];
+    }
+    return ['sent' => true, 'driver' => "smtp:{$host}:{$port}"];
+}
+
 function alumni_send_email(PDO $pdo, string $toEmail, string $toName, string $subject, string $htmlBody): array
 {
     $toEmail = trim($toEmail);
@@ -130,14 +391,17 @@ function alumni_send_email(PDO $pdo, string $toEmail, string $toName, string $su
     $fromEmail = filter_var($cfg['from_email'], FILTER_VALIDATE_EMAIL) ? $cfg['from_email'] : ('noreply@' . alumni_root_domain());
     $fromName = $cfg['from_name'] ?: 'The Alumni';
     $domainPart = explode('@', $fromEmail)[1] ?? alumni_root_domain();
+    $plainText = alumni_html_to_plain($htmlBody);
 
-    $encodedSubject = alumni_encode_header($subject);
-    $encodedFrom = alumni_encode_header($fromName) . " <{$fromEmail}>";
-    $encodedTo = $toName !== '' ? (alumni_encode_header($toName) . " <{$toEmail}>") : $toEmail;
+    // 1. HTTP API Drivers (Brevo / Resend — HTTPS port 443, never blocked by hosting firewalls)
+    if ($cfg['smtp_enabled'] && ($cfg['mail_driver'] === 'brevo' || $cfg['mail_driver'] === 'resend')) {
+        $res = alumni_send_via_http_api($cfg, $toEmail, $toName, $fromEmail, $fromName, $subject, $htmlBody, $plainText);
+        alumni_log_mail_attempt($pdo, $toEmail, $cfg['mail_driver'], !empty($res['sent']), !empty($res['sent']) ? 'Terkirim via ' . strtoupper($cfg['mail_driver']) : ($res['error'] ?? 'Gagal'));
+        return $res;
+    }
+
     $messageId = '<alumni-' . bin2hex(random_bytes(8)) . '@' . $domainPart . '>';
     $boundary = 'b1_' . bin2hex(random_bytes(10));
-
-    $plainText = alumni_html_to_plain($htmlBody);
     $multipartBody = "--{$boundary}\r\n"
         . "Content-Type: text/plain; charset=UTF-8\r\n"
         . "Content-Transfer-Encoding: base64\r\n\r\n"
@@ -148,127 +412,32 @@ function alumni_send_email(PDO $pdo, string $toEmail, string $toName, string $su
         . rtrim(chunk_split(base64_encode($htmlBody)), "\r\n") . "\r\n\r\n"
         . "--{$boundary}--";
 
+    // 2. SMTP Driver (with automatic 465 SSL <-> 587 STARTTLS retry if port is blocked by hosting firewall)
     if ($cfg['smtp_enabled'] && $cfg['smtp_host'] !== '') {
         $host = $cfg['smtp_host'];
         $port = $cfg['smtp_port'] ?: 465;
         $secure = $cfg['smtp_secure'];
-        $remote = ($secure === 'ssl' ? 'ssl://' : '') . $host . ':' . $port;
 
-        $ctx = stream_context_create([
-            'ssl' => [
-                'verify_peer' => false,
-                'verify_peer_name' => false,
-                'allow_self_signed' => true,
-            ],
-        ]);
-        $errno = 0;
-        $errstr = '';
-        $fp = @stream_socket_client($remote, $errno, $errstr, 15, STREAM_CLIENT_CONNECT, $ctx);
-        if (!$fp) {
-            return ['sent' => false, 'smtp_configured' => true, 'error' => "Koneksi SMTP gagal ({$host}:{$port}): {$errstr} (#{$errno})"];
-        }
-        stream_set_timeout($fp, 15);
-
-        $greet = alumni_smtp_read($fp);
-        if ((int)substr(trim($greet), 0, 3) !== 220) {
-            fclose($fp);
-            return ['sent' => false, 'smtp_configured' => true, 'error' => 'SMTP greeting gagal: ' . trim($greet)];
-        }
-
-        $ehloHost = alumni_root_domain();
-        $r = alumni_smtp_cmd($fp, "EHLO {$ehloHost}", [250]);
-        if (!$r['ok']) {
-            fclose($fp);
-            return ['sent' => false, 'smtp_configured' => true, 'error' => 'SMTP EHLO gagal: ' . $r['resp']];
-        }
-
-        if ($secure === 'tls') {
-            $r = alumni_smtp_cmd($fp, 'STARTTLS', [220]);
-            if (!$r['ok']) {
-                fclose($fp);
-                return ['sent' => false, 'smtp_configured' => true, 'error' => 'SMTP STARTTLS gagal: ' . $r['resp']];
-            }
-            $cryptoMethod = STREAM_CRYPTO_METHOD_TLS_CLIENT;
-            if (defined('STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT')) {
-                $cryptoMethod = STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT;
-                if (defined('STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT')) {
-                    $cryptoMethod |= STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT;
-                }
-            }
-            $cryptoOk = @stream_socket_enable_crypto($fp, true, $cryptoMethod);
-            if (!$cryptoOk) {
-                $cryptoOk = @stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
-            }
-            if (!$cryptoOk) {
-                fclose($fp);
-                return ['sent' => false, 'smtp_configured' => true, 'error' => 'Negosiasi TLS SMTP gagal. Coba ganti Enkripsi ke SSL (Port 465).'];
-            }
-            $r = alumni_smtp_cmd($fp, "EHLO {$ehloHost}", [250]);
-            if (!$r['ok']) {
-                fclose($fp);
-                return ['sent' => false, 'smtp_configured' => true, 'error' => 'SMTP EHLO pasca TLS gagal: ' . $r['resp']];
-            }
-        }
-
-        if ($cfg['smtp_user'] !== '') {
-            $r = alumni_smtp_cmd($fp, 'AUTH LOGIN', [334]);
-            if ($r['ok']) {
-                $r = alumni_smtp_cmd($fp, base64_encode($cfg['smtp_user']), [334]);
-                if (!$r['ok']) { fclose($fp); return ['sent' => false, 'smtp_configured' => true, 'error' => 'SMTP username ditolak: ' . $r['resp']]; }
-                $r = alumni_smtp_cmd($fp, base64_encode($cfg['smtp_pass']), [235]);
-                if (!$r['ok']) { fclose($fp); return ['sent' => false, 'smtp_configured' => true, 'error' => 'SMTP password/App Password ditolak: ' . $r['resp']]; }
+        $res = alumni_try_smtp_once($host, $port, $secure, $cfg['smtp_user'], $cfg['smtp_pass'], $fromEmail, $fromName, $toEmail, $toName, $subject, $multipartBody, $boundary, $messageId);
+        if (empty($res['sent']) && !empty($res['connect_failed'])) {
+            // Auto-retry alternate port (465 SSL <-> 587 STARTTLS)
+            $altPort = ($port === 465) ? 587 : 465;
+            $altSecure = ($altPort === 587) ? 'tls' : 'ssl';
+            $resAlt = alumni_try_smtp_once($host, $altPort, $altSecure, $cfg['smtp_user'], $cfg['smtp_pass'], $fromEmail, $fromName, $toEmail, $toName, $subject, $multipartBody, $boundary, $messageId);
+            if (!empty($resAlt['sent'])) {
+                $res = $resAlt;
             } else {
-                // Fallback to AUTH PLAIN
-                $plainAuth = base64_encode("\0" . $cfg['smtp_user'] . "\0" . $cfg['smtp_pass']);
-                $r2 = alumni_smtp_cmd($fp, "AUTH PLAIN {$plainAuth}", [235]);
-                if (!$r2['ok']) {
-                    fclose($fp);
-                    return ['sent' => false, 'smtp_configured' => true, 'error' => 'SMTP AUTH gagal: ' . $r2['resp']];
-                }
+                $res['error'] .= " | Fallback port {$altPort}: " . ($resAlt['error'] ?? '');
             }
         }
-
-        // For Gmail / strict relays, MAIL FROM & From header must align with authenticated user
-        $envelopeFrom = filter_var($cfg['smtp_user'], FILTER_VALIDATE_EMAIL) ? $cfg['smtp_user'] : $fromEmail;
-        if (stripos($host, 'gmail.com') !== false && filter_var($cfg['smtp_user'], FILTER_VALIDATE_EMAIL)) {
-            $encodedFrom = alumni_encode_header($fromName) . " <{$cfg['smtp_user']}>";
-            $fromEmail = $cfg['smtp_user'];
-        }
-
-        $r = alumni_smtp_cmd($fp, "MAIL FROM:<{$envelopeFrom}>", [250]);
-        if (!$r['ok']) { fclose($fp); return ['sent' => false, 'smtp_configured' => true, 'error' => 'SMTP MAIL FROM gagal: ' . $r['resp']]; }
-
-        $r = alumni_smtp_cmd($fp, "RCPT TO:<{$toEmail}>", [250, 251]);
-        if (!$r['ok']) { fclose($fp); return ['sent' => false, 'smtp_configured' => true, 'error' => 'SMTP RCPT TO gagal: ' . $r['resp']]; }
-
-        $r = alumni_smtp_cmd($fp, 'DATA', [354]);
-        if (!$r['ok']) { fclose($fp); return ['sent' => false, 'smtp_configured' => true, 'error' => 'SMTP DATA gagal: ' . $r['resp']]; }
-
-        $headers = [
-            "Date: " . date('r'),
-            "Message-ID: {$messageId}",
-            "From: {$encodedFrom}",
-            "Reply-To: {$fromEmail}",
-            "To: {$encodedTo}",
-            "Subject: {$encodedSubject}",
-            "MIME-Version: 1.0",
-            "Content-Type: multipart/alternative; boundary=\"{$boundary}\"",
-        ];
-        // Dot-stuff lines beginning with '.' per RFC 5321
-        $safeBody = preg_replace('/^\./m', '..', $multipartBody);
-        $payload = implode("\r\n", $headers) . "\r\n\r\n" . $safeBody . "\r\n.";
-        $r = alumni_smtp_cmd($fp, $payload, [250]);
-        @fwrite($fp, "QUIT\r\n");
-        fclose($fp);
-
-        if (!$r['ok']) {
-            return ['sent' => false, 'smtp_configured' => true, 'error' => 'SMTP pengiriman gagal: ' . $r['resp']];
-        }
-        return ['sent' => true, 'smtp_configured' => true, 'driver' => 'smtp'];
+        $res['smtp_configured'] = true;
+        alumni_log_mail_attempt($pdo, $toEmail, $res['driver'] ?? 'smtp', !empty($res['sent']), !empty($res['sent']) ? 'Terkirim (250 OK)' : ($res['error'] ?? 'Gagal'));
+        return $res;
     }
 
-    // SMTP is NOT configured yet — try native PHP mail() with proper envelope sender (-f),
-    // but mark smtp_configured=false because shared-host PHP mail() is frequently dropped by Gmail/Yahoo!
+    // 3. Unconfigured fallback (PHP mail() — flagged smtp_configured=false because shared hosts drop unauthenticated mail)
+    $encodedSubject = alumni_encode_header($subject);
+    $encodedFrom = alumni_encode_header($fromName) . " <{$fromEmail}>";
     $headers = [
         "MIME-Version: 1.0",
         "Message-ID: {$messageId}",
@@ -278,11 +447,12 @@ function alumni_send_email(PDO $pdo, string $toEmail, string $toName, string $su
         "X-Mailer: PHP/" . phpversion(),
     ];
     $ok = @mail($toEmail, $encodedSubject, $multipartBody, implode("\r\n", $headers), '-f' . $fromEmail);
+    alumni_log_mail_attempt($pdo, $toEmail, 'php_mail_unconfigured', false, 'SMTP/API belum diaktifkan di Pengaturan Email Admin The Alumni');
     return [
         'sent' => (bool)$ok,
         'smtp_configured' => false,
         'driver' => 'mail_unverified',
-        'error' => $ok ? '' : 'SMTP belum dikonfigurasi dan PHP mail() gagal di server.',
+        'error' => 'Pengaturan Email (SMTP / Brevo / Resend) belum diaktifkan di Admin The Alumni.',
     ];
 }
 
@@ -340,18 +510,13 @@ function alumni_send_whatsapp_otp(string $noWa, string $schoolName, string $nama
         return ['sent' => false, 'error' => $curlErr ?: "HTTP {$httpCode}"];
     }
     $decoded = json_decode((string)$resp, true);
-    if (is_array($decoded) && isset($decoded['success']) && !$decoded['success']) {
-        return ['sent' => false, 'error' => (string)($decoded['message'] ?? 'WA Gateway gagal.')];
+    // Strict success check matching E-Portal WA Gateway response contract ({ success: true })
+    if (!is_array($decoded) || empty($decoded['success'])) {
+        return ['sent' => false, 'error' => is_array($decoded) ? (string)($decoded['message'] ?? 'WA Gateway gagal.') : 'Respons WA Gateway tidak valid.'];
     }
     return ['sent' => true, 'phone' => $cleanPhone];
 }
 
-/**
- * Unified verification dispatcher:
- * 1) Sends Email via configured SMTP (or native mail fallback)
- * 2) Sends WhatsApp backup via E-Portal WA Gateway if enabled & phone available
- * 3) If SMTP is NOT configured AND WhatsApp did not succeed, returns allow_fallback_code=true so alumni are never dead-ended
- */
 function alumni_send_verification_bundle(PDO $pdo, string $email, string $noWa, string $schoolName, string $nama, string $username, string $code, string $verifyUrl, string $purpose = 'register'): array
 {
     $cfg = alumni_get_mail_config($pdo);
@@ -371,11 +536,11 @@ function alumni_send_verification_bundle(PDO $pdo, string $email, string $noWa, 
     if ($smtpOk) $channels[] = 'email';
     if ($waSent) $channels[] = 'whatsapp';
 
-    // Only allow on-screen fallback code when SMTP is NOT configured yet AND WA wasn't delivered
-    $allowFallback = (!$cfg['smtp_enabled'] || $cfg['smtp_host'] === '') && !$waSent;
+    // Only allow on-screen fallback code when mail provider is NOT configured AND WA wasn't delivered
+    $allowFallback = !alumni_is_mail_configured($cfg) && !$waSent;
 
     return [
-        'smtp_configured'     => !empty($mailRes['smtp_configured']),
+        'smtp_configured'     => alumni_is_mail_configured($cfg),
         'email_sent'          => $smtpOk,
         'mail_driver'         => $mailRes['driver'] ?? '',
         'mail_error'          => (string)($mailRes['error'] ?? ''),

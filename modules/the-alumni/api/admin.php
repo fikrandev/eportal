@@ -650,9 +650,12 @@ switch ($action) {
 
     case 'mail_settings_get':
         alumni_req_edit($rbac, 'alumni');
-        $cfg = alumni_get_mail_config($pdo);
+        $cfg = alumni_get_mail_config($pdo, true);
         $cfg['smtp_pass_set'] = $cfg['smtp_pass'] !== '';
         $cfg['smtp_pass'] = $cfg['smtp_pass'] !== '' ? '••••••••' : '';
+        $cfg['api_key_set'] = $cfg['api_key'] !== '';
+        $cfg['api_key'] = $cfg['api_key'] !== '' ? '••••••••' : '';
+        $cfg['recent_logs'] = alumni_get_mail_logs();
         json_response(200, true, 'OK', $cfg);
         break;
 
@@ -661,7 +664,7 @@ switch ($action) {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
         $in = get_input();
         alumni_save_mail_config($pdo, is_array($in) ? $in : []);
-        json_response(200, true, 'Pengaturan Email (SMTP) berhasil disimpan.');
+        json_response(200, true, 'Pengaturan Email berhasil disimpan.');
         break;
 
     case 'mail_settings_test':
@@ -673,16 +676,18 @@ switch ($action) {
             json_response(400, false, 'Masukkan alamat email tujuan tes yang valid.');
         }
         $cfg = alumni_get_mail_config($pdo);
-        if (!$cfg['smtp_enabled'] || $cfg['smtp_host'] === '') {
-            json_response(400, false, 'Centang "Aktifkan Pengiriman via SMTP" dan isi SMTP Host, Username, serta Password/App Password terlebih dahulu agar email pasti masuk ke Inbox (tidak ditolak Gmail/Yahoo).');
+        if (!alumni_is_mail_configured($cfg)) {
+            json_response(400, false, 'Centang "Aktifkan Pengiriman Email" dan lengkapi SMTP Host/Username/Password (atau API Key Brevo/Resend) terlebih dahulu.');
         }
         $schoolName = get_setting('nama_sekolah', 'E-Portal');
         $html = alumni_build_verification_email($schoolName, 'Admin Sekolah (Tes)', 'admin_tes', '123456', '', 'register');
         $res = alumni_send_email($pdo, $to, 'Tes Email Alumni', "Tes Pengiriman Email The Alumni — {$schoolName}", $html);
         if (empty($res['sent'])) {
-            json_response(500, false, $res['error'] ?? 'Gagal mengirim email tes.');
+            json_response(500, false, $res['error'] ?? 'Gagal mengirim email tes.', ['recent_logs' => alumni_get_mail_logs()]);
         }
-        json_response(200, true, "Email tes berhasil dikirim ke {$to} via SMTP ({$cfg['smtp_host']}:{$cfg['smtp_port']})! Silakan cek Inbox / folder Spam.");
+        json_response(200, true, "Email tes berhasil dikirim ke {$to} via " . strtoupper((string)($res['driver'] ?? $cfg['mail_driver'])) . "! Silakan cek Inbox / folder Spam.", [
+            'recent_logs' => alumni_get_mail_logs(),
+        ]);
         break;
 
     default:
