@@ -5,9 +5,11 @@
 
 require_once __DIR__ . '/../../../api/config.php';
 require_once __DIR__ . '/../../../api/module_rbac.php';
+require_once __DIR__ . '/mailer.php';
 
 define('ALUMNI_PRIVACY_NOTICE', 'Data hanya digunakan untuk keperluan data sekolah dan tidak akan disebarluaskan ke pihak lainnya');
 define('ALUMNI_JENJANG_LIST', ['SMA', 'DI', 'DII', 'DIII', 'DIV', 'S1', 'S2', 'S3']);
+define('ALUMNI_STUDI_JENJANG_LIST', ['D1', 'D2', 'D3', 'D4', 'S1', 'S2', 'S3', 'Profesi', 'Kursus / Vokasi']);
 define('ALUMNI_STATUS_LIST', ['Bekerja', 'Wirausaha', 'Melanjutkan Studi', 'Lainnya']);
 define('ALUMNI_SKALA_LIST', ['UMKM', 'Nasional', 'Multinasional']);
 
@@ -64,6 +66,39 @@ function alumni_ensure_schema(PDO $pdo): void
             KEY idx_alumni_jenjang (pendidikan_jenjang)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
+
+    // Incremental safe column migrations for TikTok, Melanjutkan Studi & Email Verification
+    $cols = [];
+    try {
+        foreach ($pdo->query("SHOW COLUMNS FROM alumni_profiles")->fetchAll(PDO::FETCH_ASSOC) as $c) {
+            $cols[$c['Field']] = true;
+        }
+    } catch (Exception $e) {
+        return;
+    }
+
+    $migrations = [
+        'tiktok_handle'        => "ALTER TABLE alumni_profiles ADD COLUMN tiktok_handle VARCHAR(120) NULL DEFAULT NULL AFTER instagram_handle",
+        'studi_jenjang'        => "ALTER TABLE alumni_profiles ADD COLUMN studi_jenjang VARCHAR(40) NULL DEFAULT NULL AFTER usaha_skala",
+        'studi_kampus'         => "ALTER TABLE alumni_profiles ADD COLUMN studi_kampus VARCHAR(180) NULL DEFAULT NULL AFTER studi_jenjang",
+        'studi_jurusan'        => "ALTER TABLE alumni_profiles ADD COLUMN studi_jurusan VARCHAR(150) NULL DEFAULT NULL AFTER studi_kampus",
+        'studi_tahun_masuk'    => "ALTER TABLE alumni_profiles ADD COLUMN studi_tahun_masuk VARCHAR(10) NULL DEFAULT NULL AFTER studi_jurusan",
+        'studi_lokasi'         => "ALTER TABLE alumni_profiles ADD COLUMN studi_lokasi VARCHAR(150) NULL DEFAULT NULL AFTER studi_tahun_masuk",
+        'email_verified'       => "ALTER TABLE alumni_profiles ADD COLUMN email_verified TINYINT(1) NOT NULL DEFAULT 0 AFTER privacy_agreed",
+        'email_verify_code'    => "ALTER TABLE alumni_profiles ADD COLUMN email_verify_code VARCHAR(12) NULL DEFAULT NULL AFTER email_verified",
+        'email_verify_token'   => "ALTER TABLE alumni_profiles ADD COLUMN email_verify_token VARCHAR(80) NULL DEFAULT NULL AFTER email_verify_code",
+        'email_verify_expires' => "ALTER TABLE alumni_profiles ADD COLUMN email_verify_expires DATETIME NULL DEFAULT NULL AFTER email_verify_token",
+        'pending_account_json' => "ALTER TABLE alumni_profiles ADD COLUMN pending_account_json TEXT NULL DEFAULT NULL AFTER email_verify_expires",
+    ];
+    foreach ($migrations as $colName => $sql) {
+        if (empty($cols[$colName])) {
+            try {
+                $pdo->exec($sql);
+            } catch (Exception $e) {
+                // Ignore if already exists in race condition
+            }
+        }
+    }
 }
 
 function alumni_normalize_gender($raw): string
@@ -243,12 +278,22 @@ function alumni_auth_member(PDO $pdo): array
 
 function alumni_public_row(array $r): array
 {
-    unset($r['password_hash']);
+    $hasCustomPass = !empty($r['password_hash']);
+    $pendingRaw = (string)($r['pending_account_json'] ?? '');
+    $pendingDecoded = $pendingRaw !== '' ? json_decode($pendingRaw, true) : null;
+    unset($r['password_hash'], $r['email_verify_code'], $r['email_verify_token'], $r['email_verify_expires'], $r['pending_account_json']);
     $r['id'] = (int)$r['id'];
     $r['source_student_id'] = !empty($r['source_student_id']) ? (int)$r['source_student_id'] : null;
     $r['tahun_lulus'] = (int)$r['tahun_lulus'];
     $r['privacy_agreed'] = (int)($r['privacy_agreed'] ?? 0) === 1;
+    $r['email_verified'] = (int)($r['email_verified'] ?? 0) === 1;
     $r['profile_completed'] = (int)($r['profile_completed'] ?? 0) === 1;
+    $r['has_custom_password'] = $hasCustomPass;
+    $r['has_pending_account_change'] = is_array($pendingDecoded) && !empty($pendingDecoded);
+    $r['pending_account_email'] = is_array($pendingDecoded) ? (string)($pendingDecoded['email'] ?? '') : '';
+    if (empty($r['tiktok_handle']) && !empty($r['linkedin_url'])) {
+        $r['tiktok_handle'] = $r['linkedin_url'];
+    }
     $foto = trim((string)($r['foto_path'] ?? ''));
     $r['foto_url'] = $foto !== ''
         ? (preg_match('/^https?:\/\//i', $foto) ? $foto : BASE_URL . ltrim(str_replace('\\', '/', $foto), '/'))
@@ -335,7 +380,8 @@ function alumni_sanitize_payload(array $in): array
         'no_wa' => trim((string)($in['no_wa'] ?? '')),
         'email' => trim((string)($in['email'] ?? '')),
         'domisili' => trim((string)($in['domisili'] ?? '')),
-        'linkedin_url' => trim((string)($in['linkedin_url'] ?? '')),
+        'tiktok_handle' => trim((string)($in['tiktok_handle'] ?? ($in['linkedin_url'] ?? ''))),
+        'linkedin_url' => trim((string)($in['tiktok_handle'] ?? ($in['linkedin_url'] ?? ''))),
         'instagram_handle' => trim((string)($in['instagram_handle'] ?? '')),
         'pendidikan_jenjang' => $jenjang,
         'pendidikan_institusi' => trim((string)($in['pendidikan_institusi'] ?? '')),
@@ -349,6 +395,11 @@ function alumni_sanitize_payload(array $in): array
         'usaha_nama' => ($statusPekerjaan === 'Wirausaha') ? trim((string)($in['usaha_nama'] ?? '')) : '',
         'usaha_bidang' => ($statusPekerjaan === 'Wirausaha') ? trim((string)($in['usaha_bidang'] ?? '')) : '',
         'usaha_skala' => ($statusPekerjaan === 'Wirausaha') ? $skala : '',
+        'studi_jenjang' => ($statusPekerjaan === 'Melanjutkan Studi') ? trim((string)($in['studi_jenjang'] ?? '')) : '',
+        'studi_kampus' => ($statusPekerjaan === 'Melanjutkan Studi') ? trim((string)($in['studi_kampus'] ?? '')) : '',
+        'studi_jurusan' => ($statusPekerjaan === 'Melanjutkan Studi') ? trim((string)($in['studi_jurusan'] ?? '')) : '',
+        'studi_tahun_masuk' => ($statusPekerjaan === 'Melanjutkan Studi') ? trim((string)($in['studi_tahun_masuk'] ?? '')) : '',
+        'studi_lokasi' => ($statusPekerjaan === 'Melanjutkan Studi') ? trim((string)($in['studi_lokasi'] ?? '')) : '',
         'privacy_agreed' => !empty($in['privacy_agreed']) ? 1 : 0,
     ];
 }

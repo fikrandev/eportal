@@ -6,6 +6,7 @@ const TheAlumni = {
     state: {
         route: 'dashboard',
         items: [],
+        selectedIds: new Set(),
         years: [],
         filters: { tahun_lulus: '', status_pekerjaan: '', pendidikan_jenjang: '', source_type: '', q: '' },
         salin: { academic_years: [], selected_ay_id: 0, mode: 'lulus', kelas: '', q: '', items: [], classes: [], selectedIds: new Set(), tahun_lulus: new Date().getFullYear() },
@@ -26,6 +27,47 @@ const TheAlumni = {
         this.renderSidebar();
         this.bindGlobalEvents();
         this.navigate(this.getRouteFromHash());
+    },
+
+    doLogout() {
+        const execLogout = () => {
+            const loader = window.EModal ? EModal.loading('Logging out...') : null;
+            const baseUrl = this.cfg.baseUrl || '../../';
+            const token = this.cfg.token || (window.localStorage ? localStorage.getItem('eportal_token') : '') || '';
+            const finish = () => {
+                try {
+                    if (window.localStorage) {
+                        localStorage.removeItem('eportal_token');
+                        localStorage.removeItem('eportal_user');
+                        localStorage.removeItem('eportal_school');
+                        localStorage.removeItem('eportal_academic_year');
+                        localStorage.removeItem('perf_token');
+                    }
+                    if (window.sessionStorage) {
+                        sessionStorage.removeItem('eportal_intended_module');
+                        sessionStorage.removeItem('eportal_intended_slug');
+                    }
+                } catch (e) {}
+                if (loader && window.EModal) EModal.close(loader);
+                window.location.href = baseUrl + '#/login';
+            };
+            fetch(baseUrl + 'api/auth.php?action=logout&token=' + encodeURIComponent(token), {
+                method: 'POST',
+                headers: token ? { 'Authorization': 'Bearer ' + token } : {}
+            }).finally(finish);
+        };
+
+        if (window.EModal && typeof EModal.confirm === 'function') {
+            EModal.confirm({
+                title: 'Logout',
+                message: 'Yakin ingin keluar dari akun E-Portal?',
+                type: 'danger',
+                confirmText: 'Ya, Logout',
+                onConfirm: execLogout
+            });
+        } else if (confirm('Yakin ingin keluar dari akun E-Portal?')) {
+            execLogout();
+        }
     },
 
     esc(v) {
@@ -296,7 +338,9 @@ const TheAlumni = {
         if (st === 'Wirausaha') {
             return `<span class="alm-badge alm-badge-amber">🚀 Wirausaha</span>${r.usaha_nama ? `<div style="font-size:0.73rem;color:#475569;margin-top:2px;">${this.esc(r.usaha_nama)}${r.usaha_skala ? ' (' + this.esc(r.usaha_skala) + ')' : ''}</div>` : ''}`;
         }
-        if (st === 'Melanjutkan Studi') return `<span class="alm-badge alm-badge-purple">🎓 Studi</span>`;
+        if (st === 'Melanjutkan Studi') {
+            return `<span class="alm-badge alm-badge-purple">🎓 Melanjutkan Studi</span>${r.studi_kampus ? `<div style="font-size:0.73rem;color:#475569;margin-top:2px;">${this.esc(r.studi_jenjang ? r.studi_jenjang + ' ' : '')}${this.esc(r.studi_jurusan ? r.studi_jurusan + ' — ' : '')}${this.esc(r.studi_kampus)}</div>` : ''}`;
+        }
         if (st) return `<span class="alm-badge alm-badge-slate">${this.esc(st)}</span>`;
         return `<span class="alm-badge alm-badge-slate">Belum diisi</span>`;
     },
@@ -357,6 +401,7 @@ const TheAlumni = {
             return;
         }
         this.state.items = res.data.items || [];
+        this.state.selectedIds = new Set();
         this.state.years = res.data.years || [];
 
         const curYear = f.tahun_lulus;
@@ -372,12 +417,28 @@ const TheAlumni = {
             return;
         }
 
+        const yearOptsBulk = (this.cfg.yearOptions || []).map(y => `<option value="${y}" ${Number(y) === (new Date().getFullYear()) ? 'selected' : ''}>${y}</option>`).join('');
+
         $('#almTableContainer').html(`
-            <div style="font-size:0.78rem;color:#64748b;margin-bottom:8px;">Menampilkan <strong>${rows.length}</strong> alumni</div>
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+                <div style="font-size:0.78rem;color:#64748b;">
+                    Menampilkan <strong>${rows.length}</strong> alumni
+                    ${canEdit ? `• <span id="almSelInfo" style="font-weight:700;color:#0f766e;">0 dipilih</span>` : ''}
+                </div>
+                ${canEdit ? `
+                    <div id="almBulkBar" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+                        <select id="almBulkTargetYear" class="alm-select" style="padding:5px 10px;font-size:0.78rem;font-weight:700;" title="Tahun Lulus Tujuan">${yearOptsBulk}</select>
+                        <button type="button" id="btnAlmBulkYear" class="btn btn-xs btn-ghost" style="border:1px solid #0d9488;color:#0f766e;font-weight:700;" onclick="TheAlumni.bulkUpdateYear()" disabled>📅 Ubah Tahun Terpilih</button>
+                        <button type="button" id="btnAlmBulkDelete" class="btn btn-xs" style="background:#dc2626;color:#fff;border:none;font-weight:700;border-radius:8px;padding:6px 12px;" onclick="TheAlumni.bulkDeleteAlumni()" disabled>🗑️ Hapus Terpilih</button>
+                        <button type="button" class="btn btn-xs btn-ghost" style="border:1px solid #fca5a5;color:#dc2626;font-weight:700;" onclick="TheAlumni.deleteAllFilteredAlumni()">⚠️ Hapus Semua (${rows.length})</button>
+                    </div>
+                ` : ''}
+            </div>
             <div class="alm-table-wrap">
-                <table class="alm-table" style="min-width:960px;">
+                <table class="alm-table" style="min-width:980px;">
                     <thead>
                         <tr>
+                            ${canEdit ? `<th style="width:38px;text-align:center;"><input type="checkbox" id="almCheckAll" onchange="TheAlumni._toggleAlumniAll(this.checked)" title="Pilih Semua"></th>` : ''}
                             <th style="width:42px;text-align:center;">No</th>
                             <th>Alumni</th>
                             <th style="text-align:center;">Lulus</th>
@@ -391,6 +452,7 @@ const TheAlumni = {
                     <tbody>
                         ${rows.map((r, i) => `
                             <tr>
+                                ${canEdit ? `<td style="text-align:center;"><input type="checkbox" class="alm-row-cb" value="${r.id}" onchange="TheAlumni._toggleAlumniOne(${r.id}, this.checked)"></td>` : ''}
                                 <td style="text-align:center;">${i + 1}</td>
                                 <td>
                                     <div style="display:flex;align-items:center;gap:10px;">
@@ -414,10 +476,14 @@ const TheAlumni = {
                                 <td>${this._statusBadge(r)}</td>
                                 <td style="text-align:center;">
                                     <span class="alm-badge ${r.source_type === 'portal_admin' ? 'alm-badge-green' : 'alm-badge-purple'}">${r.source_type === 'portal_admin' ? 'Kelulusan' : 'Register'}</span>
+                                    <div style="margin-top:3px;font-size:0.7rem;font-weight:700;color:${r.email_verified ? '#0f766e' : '#d97706'};">
+                                        ${r.email_verified ? '✅ Email Aktif' : '⏳ Belum Verif'}
+                                    </div>
                                 </td>
                                 <td style="text-align:right;white-space:nowrap;">
                                     <button type="button" class="btn btn-xs btn-ghost" onclick="TheAlumni.viewAlumniDetail(${r.id})">👁️ Detail</button>
                                     ${canEdit ? `
+                                        ${!r.email_verified && r.source_type === 'register' ? `<button type="button" class="btn btn-xs btn-ghost" style="color:#0f766e;" onclick="TheAlumni.verifyManual(${r.id})" title="Verifikasi Email Manual">✅ Verif</button>` : ''}
                                         <button type="button" class="btn btn-xs btn-ghost" onclick="TheAlumni.openAlumniForm(${r.id})">✏️ Edit</button>
                                         <button type="button" class="btn btn-xs btn-ghost" style="color:#dc2626;" onclick="TheAlumni.deleteAlumni(${r.id})">🗑️</button>
                                     ` : ''}
@@ -457,7 +523,18 @@ const TheAlumni = {
                     <div><small style="color:#64748b;">Skala Bisnis</small><div style="font-weight:700;">${this.esc(r.usaha_skala || '-')}</div></div>
                 </div>
             </div>
-        ` : '');
+        ` : (r.status_pekerjaan === 'Melanjutkan Studi' ? `
+            <div class="alm-section-box">
+                <div class="alm-section-title">🎓 Detail Melanjutkan Studi</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.84rem;">
+                    <div><small style="color:#64748b;">Jenjang Studi</small><div style="font-weight:700;">${this.esc(r.studi_jenjang || '-')}</div></div>
+                    <div><small style="color:#64748b;">Nama Perguruan Tinggi / Kampus</small><div style="font-weight:700;">${this.esc(r.studi_kampus || '-')}</div></div>
+                    <div><small style="color:#64748b;">Program Studi / Jurusan</small><div style="font-weight:700;">${this.esc(r.studi_jurusan || '-')}</div></div>
+                    <div><small style="color:#64748b;">Tahun Masuk</small><div style="font-weight:700;">${this.esc(r.studi_tahun_masuk || '-')}</div></div>
+                    <div><small style="color:#64748b;">Lokasi Kampus</small><div style="font-weight:700;">${this.esc(r.studi_lokasi || '-')}</div></div>
+                </div>
+            </div>
+        ` : ''));
 
         document.getElementById('alumniModalRoot').innerHTML = `
             <div class="alm-modal-ov" onclick="if(event.target===this) TheAlumni.closeModal()">
@@ -474,7 +551,7 @@ const TheAlumni = {
                             <div>
                                 <div style="font-family:'Outfit',sans-serif;font-size:1.2rem;font-weight:900;">${this.esc(r.nama_lengkap)}</div>
                                 <div style="font-size:0.82rem;color:#64748b;">Lulus Tahun <strong>${r.tahun_lulus}</strong> • NIS: <strong>${this.esc(r.nis || '-')}</strong> • ${r.jenis_kelamin === 'P' ? 'Perempuan' : 'Laki-laki'}</div>
-                                <div style="font-size:0.75rem;color:#0f766e;margin-top:3px;">Login Portal Alumni: <code>${this.esc(r.username)}</code> / Password: <code>${this.esc(r.password_plain || '-')}</code></div>
+                                <div style="font-size:0.75rem;color:#0f766e;margin-top:3px;">Username: <code>${this.esc(r.username)}</code> • ${r.has_custom_password ? 'Password: <em>diatur alumni</em>' : `Password Awal: <code>${this.esc(r.password_plain || '-')}</code>`} • ${r.email_verified ? '✅ Email Terverifikasi' : '⏳ Belum Verifikasi Email'}</div>
                             </div>
                         </div>
                         <div class="alm-section-box">
@@ -484,7 +561,7 @@ const TheAlumni = {
                                 <div><small style="color:#64748b;">WhatsApp / Telepon</small><div style="font-weight:600;">${this.esc(r.no_wa || '-')}</div></div>
                                 <div><small style="color:#64748b;">Email Pribadi</small><div style="font-weight:600;">${this.esc(r.email || '-')}</div></div>
                                 <div><small style="color:#64748b;">Domisili Saat Ini</small><div style="font-weight:600;">${this.esc(r.domisili || '-')}</div></div>
-                                <div><small style="color:#64748b;">LinkedIn</small><div style="font-weight:600;word-break:break-all;">${this.esc(r.linkedin_url || '-')}</div></div>
+                                <div><small style="color:#64748b;">TikTok</small><div style="font-weight:600;word-break:break-all;">${this.esc(r.tiktok_handle || '-')}</div></div>
                                 <div><small style="color:#64748b;">Instagram</small><div style="font-weight:600;">${this.esc(r.instagram_handle || '-')}</div></div>
                             </div>
                         </div>
@@ -519,6 +596,9 @@ const TheAlumni = {
         const skalaOpts = ['<option value="">-- Pilih Skala --</option>'].concat(
             (this.cfg.skalaList || []).map(sk => `<option value="${this.esc(sk)}" ${r.usaha_skala === sk ? 'selected' : ''}>${this.esc(sk)}</option>`)
         ).join('');
+        const studiJenjangOpts = ['<option value="">-- Pilih Jenjang Studi --</option>'].concat(
+            (this.cfg.studiJenjangList || ['D1','D2','D3','D4','S1','S2','S3','Profesi','Kursus / Vokasi']).map(sj => `<option value="${this.esc(sj)}" ${r.studi_jenjang === sj ? 'selected' : ''}>${this.esc(sj)}</option>`)
+        ).join('');
 
         document.getElementById('alumniModalRoot').innerHTML = `
             <div class="alm-modal-ov" onclick="if(event.target===this) TheAlumni.closeModal()">
@@ -539,7 +619,7 @@ const TheAlumni = {
                             <div class="alm-field"><label>No. WhatsApp / Telepon Aktif</label><input type="text" name="no_wa" value="${this.esc(r.no_wa || '')}" placeholder="08xxxxxxxxxx"></div>
                             <div class="alm-field"><label>Alamat Email Pribadi</label><input type="email" name="email" value="${this.esc(r.email || '')}"></div>
                             <div class="alm-field"><label>Domisili Saat Ini</label><input type="text" name="domisili" value="${this.esc(r.domisili || '')}" placeholder="Kota / Kabupaten / Negara"></div>
-                            <div class="alm-field"><label>LinkedIn (Profesional)</label><input type="text" name="linkedin_url" value="${this.esc(r.linkedin_url || '')}" placeholder="linkedin.com/in/username"></div>
+                            <div class="alm-field"><label>TikTok</label><input type="text" name="tiktok_handle" value="${this.esc(r.tiktok_handle || '')}" placeholder="@username"></div>
                             <div class="alm-field"><label>Instagram</label><input type="text" name="instagram_handle" value="${this.esc(r.instagram_handle || '')}" placeholder="@username"></div>
                         </div>
 
@@ -570,6 +650,13 @@ const TheAlumni = {
                                 <div class="alm-field"><label>Bidang Usaha</label><input type="text" name="usaha_bidang" value="${this.esc(r.usaha_bidang || '')}"></div>
                                 <div class="alm-field"><label>Skala Bisnis</label><select name="usaha_skala">${skalaOpts}</select></div>
                             </div>
+                            <div id="almFormStudi" class="alm-form-grid" style="display:${r.status_pekerjaan === 'Melanjutkan Studi' ? 'grid' : 'none'};">
+                                <div class="alm-field"><label>Jenjang Studi</label><select name="studi_jenjang">${studiJenjangOpts}</select></div>
+                                <div class="alm-field"><label>Nama Perguruan Tinggi / Kampus</label><input type="text" name="studi_kampus" value="${this.esc(r.studi_kampus || '')}" placeholder="Contoh: Universitas Airlangga / ITS"></div>
+                                <div class="alm-field"><label>Program Studi / Jurusan</label><input type="text" name="studi_jurusan" value="${this.esc(r.studi_jurusan || '')}" placeholder="Contoh: Teknik Informatika"></div>
+                                <div class="alm-field"><label>Tahun Masuk</label><input type="text" name="studi_tahun_masuk" value="${this.esc(r.studi_tahun_masuk || '')}" placeholder="Contoh: 2026"></div>
+                                <div class="alm-field"><label>Lokasi Kampus (Kota/Negara)</label><input type="text" name="studi_lokasi" value="${this.esc(r.studi_lokasi || '')}" placeholder="Contoh: Surabaya / Malang"></div>
+                            </div>
                         </div>
 
                         <div class="alm-section-box">
@@ -591,8 +678,10 @@ const TheAlumni = {
         const val = document.getElementById('almFormStatus')?.value || '';
         const b = document.getElementById('almFormBekerja');
         const w = document.getElementById('almFormWirausaha');
+        const s = document.getElementById('almFormStudi');
         if (b) b.style.display = val === 'Bekerja' ? 'grid' : 'none';
         if (w) w.style.display = val === 'Wirausaha' ? 'grid' : 'none';
+        if (s) s.style.display = val === 'Melanjutkan Studi' ? 'grid' : 'none';
     },
 
     async saveAlumniForm() {
@@ -621,6 +710,235 @@ const TheAlumni = {
             this.loadAlumniList();
         } else {
             this.toast(res.message || 'Gagal menghapus.', 'error');
+        }
+    },
+
+    _toggleAlumniAll(checked) {
+        this.state.selectedIds = new Set();
+        document.querySelectorAll('.alm-row-cb').forEach(cb => {
+            cb.checked = checked;
+            if (checked) this.state.selectedIds.add(Number(cb.value));
+        });
+        this._updateAlumniSelectionUI();
+    },
+
+    _toggleAlumniOne(id, checked) {
+        if (checked) this.state.selectedIds.add(Number(id));
+        else this.state.selectedIds.delete(Number(id));
+        const allCbs = document.querySelectorAll('.alm-row-cb');
+        const chkAll = document.getElementById('almCheckAll');
+        if (chkAll) chkAll.checked = allCbs.length > 0 && this.state.selectedIds.size === allCbs.length;
+        this._updateAlumniSelectionUI();
+    },
+
+    _updateAlumniSelectionUI() {
+        const count = this.state.selectedIds.size;
+        const info = document.getElementById('almSelInfo');
+        const btnDel = document.getElementById('btnAlmBulkDelete');
+        const btnYr = document.getElementById('btnAlmBulkYear');
+        if (info) info.textContent = count + ' dipilih';
+        if (btnDel) {
+            btnDel.disabled = count === 0;
+            btnDel.textContent = count > 0 ? `🗑️ Hapus Terpilih (${count})` : '🗑️ Hapus Terpilih';
+        }
+        if (btnYr) {
+            btnYr.disabled = count === 0;
+            btnYr.textContent = count > 0 ? `📅 Ubah Tahun (${count})` : '📅 Ubah Tahun Terpilih';
+        }
+    },
+
+    confirmAction(title, message, confirmText = 'Ya, Lanjutkan') {
+        return new Promise((resolve) => {
+            if (window.EModal && typeof EModal.confirm === 'function') {
+                EModal.confirm({
+                    title,
+                    message,
+                    type: 'danger',
+                    confirmText,
+                    onConfirm: () => resolve(true),
+                    onCancel: () => resolve(false)
+                });
+            } else {
+                resolve(window.confirm(`${title}\n\n${message}`));
+            }
+        });
+    },
+
+    async bulkUpdateYear() {
+        const ids = Array.from(this.state.selectedIds);
+        if (!ids.length) {
+            this.toast('Centang minimal satu data alumni terlebih dahulu.', 'error');
+            return;
+        }
+        const targetYear = Number($('#almBulkTargetYear').val() || 0);
+        if (!targetYear) return;
+        const ok = await this.confirmAction('Ubah Tahun Lulus Massal', `Ubah tahun lulus ${ids.length} alumni terpilih menjadi Lulus Tahun ${targetYear}?`, 'Ya, Ubah');
+        if (!ok) return;
+
+        const res = await this.api('admin.php?action=bulk_update_year', {
+            method: 'POST',
+            data: { ids, tahun_lulus: targetYear }
+        });
+        if (res.success) {
+            this.toast(res.message || 'Tahun lulus diperbarui.', 'success');
+            this.loadAlumniList();
+        } else {
+            this.toast(res.message || 'Gagal mengubah tahun lulus.', 'error');
+        }
+    },
+
+    async bulkDeleteAlumni() {
+        const ids = Array.from(this.state.selectedIds);
+        if (!ids.length) {
+            this.toast('Centang minimal satu data alumni untuk dihapus.', 'error');
+            return;
+        }
+        const ok = await this.confirmAction('Hapus Massal Alumni', `Yakin ingin menghapus ${ids.length} data alumni yang dipilih? Data yang dihapus tidak dapat dikembalikan.`, 'Ya, Hapus Semua');
+        if (!ok) return;
+
+        const res = await this.api('admin.php?action=bulk_delete', {
+            method: 'POST',
+            data: { ids }
+        });
+        if (res.success) {
+            this.toast(res.message || 'Data alumni berhasil dihapus.', 'success');
+            this.loadAlumniList();
+        } else {
+            this.toast(res.message || 'Gagal menghapus data alumni.', 'error');
+        }
+    },
+
+    async verifyManual(id) {
+        const ok = await this.confirmAction('Verifikasi Email Manual', 'Tandai email alumni ini sebagai terverifikasi agar dapat langsung login?', 'Ya, Verifikasi');
+        if (!ok) return;
+        const res = await this.api('admin.php?action=verify_manual', { method: 'POST', data: { id } });
+        if (res.success) {
+            this.toast(res.message || 'Email diverifikasi.', 'success');
+            this.loadAlumniList();
+        } else {
+            this.toast(res.message || 'Gagal memverifikasi.', 'error');
+        }
+    },
+
+    async openMailSettingsModal() {
+        if (!this.canEdit('alumni')) {
+            this.toast('Hanya Admin dengan izin edit yang dapat mengatur Email SMTP.', 'error');
+            return;
+        }
+        const res = await this.api('admin.php?action=mail_settings_get');
+        if (!res.success || !res.data) {
+            this.toast(res.message || 'Gagal memuat pengaturan email.', 'error');
+            return;
+        }
+        const c = res.data;
+        document.getElementById('alumniModalRoot').innerHTML = `
+            <div class="alm-modal-ov" onclick="if(event.target===this) TheAlumni.closeModal()">
+                <div class="alm-modal" style="max-width:600px;">
+                    <div class="alm-modal-head">
+                        <h3>📧 Pengaturan Email Verifikasi (SMTP)</h3>
+                        <button type="button" class="btn btn-xs btn-ghost" onclick="TheAlumni.closeModal()">✕</button>
+                    </div>
+                    <form id="almMailForm" class="alm-modal-body" onsubmit="event.preventDefault(); TheAlumni.saveMailSettings();">
+                        <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;padding:11px 13px;font-size:0.8rem;color:#115e59;margin-bottom:14px;">
+                            Digunakan untuk mengirim kode verifikasi 6 digit &amp; tautan konfirmasi email saat alumni mendaftar atau mengganti username/password. Mendukung SMTP cPanel maupun Gmail App Password.
+                        </div>
+                        <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.86rem;margin-bottom:14px;cursor:pointer;">
+                            <input type="checkbox" name="smtp_enabled" value="1" ${c.smtp_enabled ? 'checked' : ''} style="width:17px;height:17px;">
+                            Aktifkan Pengiriman via SMTP (Direkomendasikan)
+                        </label>
+                        <div class="alm-form-grid">
+                            <div class="alm-field"><label>SMTP Host</label><input type="text" name="smtp_host" value="${this.esc(c.smtp_host || '')}" placeholder="mail.domainsekolah.sch.id / smtp.gmail.com"></div>
+                            <div class="alm-field"><label>Port</label><input type="number" name="smtp_port" value="${this.esc(c.smtp_port || 465)}" placeholder="465 (SSL) atau 587 (TLS)"></div>
+                            <div class="alm-field"><label>Enkripsi</label>
+                                <select name="smtp_secure">
+                                    <option value="ssl" ${c.smtp_secure === 'ssl' ? 'selected' : ''}>SSL (Port 465)</option>
+                                    <option value="tls" ${c.smtp_secure === 'tls' ? 'selected' : ''}>STARTTLS (Port 587)</option>
+                                    <option value="none" ${c.smtp_secure === 'none' ? 'selected' : ''}>Tanpa Enkripsi (Port 25)</option>
+                                </select>
+                            </div>
+                            <div class="alm-field"><label>Username SMTP (Email)</label><input type="text" name="smtp_user" value="${this.esc(c.smtp_user || '')}" placeholder="alumni@sekolah.sch.id"></div>
+                            <div class="alm-field" style="grid-column:1/-1;"><label>Password SMTP / App Password</label><input type="password" name="smtp_pass" value="${this.esc(c.smtp_pass || '')}" placeholder="${c.smtp_pass_set ? 'Kosongkan / biarkan jika tidak diganti' : 'Masukkan password SMTP / Gmail App Password'}"></div>
+                            <div class="alm-field"><label>Email Pengirim (From)</label><input type="email" name="from_email" value="${this.esc(c.from_email || '')}" placeholder="alumni@sekolah.sch.id"></div>
+                            <div class="alm-field"><label>Nama Pengirim</label><input type="text" name="from_name" value="${this.esc(c.from_name || '')}" placeholder="The Alumni Sekolah"></div>
+                        </div>
+                        <div class="alm-section-box" style="margin-top:14px;">
+                            <div class="alm-section-title">🧪 Kirim Email Tes</div>
+                            <div style="display:flex;gap:8px;">
+                                <input type="email" id="almTestEmailInput" class="alm-input" style="flex:1;" placeholder="Masukkan email Anda untuk tes pengiriman...">
+                                <button type="button" id="btnAlmTestMail" class="btn btn-sm btn-ghost" style="border:1px solid #0d9488;color:#0f766e;font-weight:700;" onclick="TheAlumni.sendTestMail()">Kirim Tes</button>
+                            </div>
+                        </div>
+                    </form>
+                    <div class="alm-modal-foot">
+                        <button type="button" class="btn btn-sm btn-ghost" onclick="TheAlumni.closeModal()">Tutup</button>
+                        <button type="button" id="btnAlmSaveMail" class="btn btn-sm btn-primary" style="background:#0D9488;border:none;color:#fff;" onclick="TheAlumni.saveMailSettings()">💾 Simpan Pengaturan</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    },
+
+    async saveMailSettings() {
+        const form = document.getElementById('almMailForm');
+        if (!form) return;
+        const fd = new FormData(form);
+        const payload = {
+            smtp_enabled: fd.get('smtp_enabled') ? 1 : 0,
+            smtp_host: fd.get('smtp_host') || '',
+            smtp_port: Number(fd.get('smtp_port') || 465),
+            smtp_secure: fd.get('smtp_secure') || 'ssl',
+            smtp_user: fd.get('smtp_user') || '',
+            smtp_pass: fd.get('smtp_pass') || '',
+            from_email: fd.get('from_email') || '',
+            from_name: fd.get('from_name') || ''
+        };
+        const btn = document.getElementById('btnAlmSaveMail');
+        if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+        const res = await this.api('admin.php?action=mail_settings_save', { method: 'POST', data: payload });
+        if (btn) { btn.disabled = false; btn.textContent = '💾 Simpan Pengaturan'; }
+        if (res.success) {
+            this.toast(res.message || 'Pengaturan email tersimpan!', 'success');
+        } else {
+            this.toast(res.message || 'Gagal menyimpan pengaturan email.', 'error');
+        }
+    },
+
+    async sendTestMail() {
+        const to = ($('#almTestEmailInput').val() || '').trim();
+        if (!to) { this.toast('Isi alamat email tujuan tes terlebih dahulu.', 'error'); return; }
+        await this.saveMailSettings();
+        const btn = document.getElementById('btnAlmTestMail');
+        if (btn) { btn.disabled = true; btn.textContent = 'Mengirim...'; }
+        const res = await this.api('admin.php?action=mail_settings_test', { method: 'POST', data: { test_email: to } });
+        if (btn) { btn.disabled = false; btn.textContent = 'Kirim Tes'; }
+        if (res.success) {
+            this.toast(res.message || 'Email tes terkirim!', 'success');
+        } else {
+            this.toast(res.message || 'Gagal mengirim email tes.', 'error');
+        }
+    },
+
+    async deleteAllFilteredAlumni() {
+        const ids = (this.state.items || []).map(x => Number(x.id)).filter(Boolean);
+        if (!ids.length) return;
+        const f = this.state.filters || {};
+        const scopeLabel = f.tahun_lulus ? `Lulus Tahun ${f.tahun_lulus}` : 'yang tampil saat ini';
+        const ok = await this.confirmAction(
+            'Hapus Semua Data Alumni',
+            `Yakin ingin menghapus SEMUA ${ids.length} data alumni (${scopeLabel})? Tindakan ini tidak bisa dibatalkan.`,
+            `Ya, Hapus ${ids.length} Data`
+        );
+        if (!ok) return;
+
+        const res = await this.api('admin.php?action=bulk_delete', {
+            method: 'POST',
+            data: { ids }
+        });
+        if (res.success) {
+            this.toast(res.message || 'Semua data alumni dihapus.', 'success');
+            this.loadAlumniList();
+        } else {
+            this.toast(res.message || 'Gagal menghapus data alumni.', 'error');
         }
     },
 
@@ -864,7 +1182,9 @@ const TheAlumni = {
                                 ? `Bekerja: ${r.kerja_jabatan || '-'} di ${r.kerja_perusahaan || '-'} (${r.kerja_industri || '-'}, ${r.kerja_lokasi || '-'}, mulai ${r.kerja_tahun_mulai || '-'})`
                                 : (r.status_pekerjaan === 'Wirausaha'
                                     ? `Wirausaha: ${r.usaha_nama || '-'} (${r.usaha_bidang || '-'}, Skala ${r.usaha_skala || '-'})`
-                                    : (r.status_pekerjaan || '-'));
+                                    : (r.status_pekerjaan === 'Melanjutkan Studi'
+                                        ? `Studi ${r.studi_jenjang || ''}: ${r.studi_jurusan || '-'} di ${r.studi_kampus || '-'} (${r.studi_lokasi || '-'}, masuk ${r.studi_tahun_masuk || '-'})`
+                                        : (r.status_pekerjaan || '-')));
                             return `
                                 <tr>
                                     <td>${i + 1}</td>
@@ -875,7 +1195,7 @@ const TheAlumni = {
                                     <td>${this.esc(r.tempat_lahir || '-')}, ${this.esc(r.tanggal_lahir || '-')}</td>
                                     <td>${this.esc(r.no_wa || '-')}<br><small style="color:#64748b;">${this.esc(r.email || '')}</small></td>
                                     <td>${this.esc(r.domisili || '-')}</td>
-                                    <td><small>${r.linkedin_url ? 'in: ' + this.esc(r.linkedin_url) + '<br>' : ''}${r.instagram_handle ? 'IG: ' + this.esc(r.instagram_handle) : ''}</small></td>
+                                    <td><small>${r.tiktok_handle ? 'TikTok: ' + this.esc(r.tiktok_handle) + '<br>' : ''}${r.instagram_handle ? 'IG: ' + this.esc(r.instagram_handle) : ''}</small></td>
                                     <td>${this.esc(r.pendidikan_jenjang || '-')} ${this.esc(r.pendidikan_institusi || '')} ${r.pendidikan_tahun_lulus ? '(' + this.esc(r.pendidikan_tahun_lulus) + ')' : ''}</td>
                                     <td>${this.esc(karir)}</td>
                                 </tr>
@@ -908,7 +1228,7 @@ const TheAlumni = {
             'No WhatsApp / Telp': r.no_wa || '',
             'Email Pribadi': r.email || '',
             'Domisili Saat Ini': r.domisili || '',
-            'LinkedIn': r.linkedin_url || '',
+            'TikTok': r.tiktok_handle || '',
             'Instagram': r.instagram_handle || '',
             'Pendidikan Jenjang': r.pendidikan_jenjang || '',
             'Institusi Pendidikan': r.pendidikan_institusi || '',
@@ -922,6 +1242,12 @@ const TheAlumni = {
             'Nama Usaha / Bisnis': r.usaha_nama || '',
             'Bidang Usaha': r.usaha_bidang || '',
             'Skala Bisnis': r.usaha_skala || '',
+            'Jenjang Studi Lanjut': r.studi_jenjang || '',
+            'Kampus / Perguruan Tinggi': r.studi_kampus || '',
+            'Program Studi / Jurusan': r.studi_jurusan || '',
+            'Tahun Masuk Studi': r.studi_tahun_masuk || '',
+            'Lokasi Kampus': r.studi_lokasi || '',
+            'Email Terverifikasi': r.email_verified ? 'Ya' : 'Belum',
             'Sumber Data': r.source_type === 'portal_admin' ? 'Salinan Kelulusan' : 'Register Mandiri'
         }));
 
@@ -951,7 +1277,9 @@ const TheAlumni = {
                 ? `<strong>Bekerja</strong> — ${this.esc(r.kerja_jabatan || '')} di ${this.esc(r.kerja_perusahaan || '')} (${this.esc(r.kerja_industri || '-')}, ${this.esc(r.kerja_lokasi || '-')}, ${this.esc(r.kerja_tahun_mulai || '-')})`
                 : (r.status_pekerjaan === 'Wirausaha'
                     ? `<strong>Wirausaha</strong> — ${this.esc(r.usaha_nama || '')} (${this.esc(r.usaha_bidang || '-')}, Skala ${this.esc(r.usaha_skala || '-')})`
-                    : this.esc(r.status_pekerjaan || '-'));
+                    : (r.status_pekerjaan === 'Melanjutkan Studi'
+                        ? `<strong>Melanjutkan Studi</strong> — ${this.esc(r.studi_jenjang || '')} ${this.esc(r.studi_jurusan || '')} di ${this.esc(r.studi_kampus || '')} (${this.esc(r.studi_lokasi || '-')}, masuk ${this.esc(r.studi_tahun_masuk || '-')})`
+                        : this.esc(r.status_pekerjaan || '-')));
             return `
                 <tr>
                     <td>${i + 1}</td>

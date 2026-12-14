@@ -187,11 +187,12 @@ switch ($action) {
                 UPDATE alumni_profiles SET
                     tahun_lulus = ?, nis = ?, username = ?, password_plain = ?,
                     nama_lengkap = ?, jenis_kelamin = ?, tempat_lahir = ?, tanggal_lahir = ?, kelas_terakhir = ?,
-                    no_wa = ?, email = ?, domisili = ?, linkedin_url = ?, instagram_handle = ?,
+                    no_wa = ?, email = ?, domisili = ?, linkedin_url = ?, tiktok_handle = ?, instagram_handle = ?,
                     pendidikan_jenjang = ?, pendidikan_institusi = ?, pendidikan_tahun_lulus = ?,
                     status_pekerjaan = ?, kerja_perusahaan = ?, kerja_industri = ?, kerja_jabatan = ?, kerja_lokasi = ?, kerja_tahun_mulai = ?,
-                    usaha_nama = ?, usaha_bidang = ?, usaha_skala = ?, foto_path = ?,
-                    profile_completed = 1
+                    usaha_nama = ?, usaha_bidang = ?, usaha_skala = ?,
+                    studi_jenjang = ?, studi_kampus = ?, studi_jurusan = ?, studi_tahun_masuk = ?, studi_lokasi = ?,
+                    foto_path = ?, profile_completed = 1
                 WHERE id = ?
             ");
             $upd->execute([
@@ -207,7 +208,8 @@ switch ($action) {
                 $data['no_wa'] !== '' ? $data['no_wa'] : null,
                 $data['email'] !== '' ? $data['email'] : null,
                 $data['domisili'] !== '' ? $data['domisili'] : null,
-                $data['linkedin_url'] !== '' ? $data['linkedin_url'] : null,
+                $data['tiktok_handle'] !== '' ? $data['tiktok_handle'] : null,
+                $data['tiktok_handle'] !== '' ? $data['tiktok_handle'] : null,
                 $data['instagram_handle'] !== '' ? $data['instagram_handle'] : null,
                 $data['pendidikan_jenjang'] !== '' ? $data['pendidikan_jenjang'] : null,
                 $data['pendidikan_institusi'] !== '' ? $data['pendidikan_institusi'] : null,
@@ -221,6 +223,11 @@ switch ($action) {
                 $data['usaha_nama'] !== '' ? $data['usaha_nama'] : null,
                 $data['usaha_bidang'] !== '' ? $data['usaha_bidang'] : null,
                 $data['usaha_skala'] !== '' ? $data['usaha_skala'] : null,
+                $data['studi_jenjang'] !== '' ? $data['studi_jenjang'] : null,
+                $data['studi_kampus'] !== '' ? $data['studi_kampus'] : null,
+                $data['studi_jurusan'] !== '' ? $data['studi_jurusan'] : null,
+                $data['studi_tahun_masuk'] !== '' ? $data['studi_tahun_masuk'] : null,
+                $data['studi_lokasi'] !== '' ? $data['studi_lokasi'] : null,
                 $fotoPath,
                 $id
             ]);
@@ -242,17 +249,21 @@ switch ($action) {
             INSERT INTO alumni_profiles (
                 source_type, tahun_lulus, nis, username, password_plain,
                 nama_lengkap, jenis_kelamin, tempat_lahir, tanggal_lahir, kelas_terakhir,
-                no_wa, email, domisili, linkedin_url, instagram_handle,
+                no_wa, email, domisili, linkedin_url, tiktok_handle, instagram_handle,
                 pendidikan_jenjang, pendidikan_institusi, pendidikan_tahun_lulus,
                 status_pekerjaan, kerja_perusahaan, kerja_industri, kerja_jabatan, kerja_lokasi, kerja_tahun_mulai,
-                usaha_nama, usaha_bidang, usaha_skala, foto_path, privacy_agreed, profile_completed
+                usaha_nama, usaha_bidang, usaha_skala,
+                studi_jenjang, studi_kampus, studi_jurusan, studi_tahun_masuk, studi_lokasi,
+                foto_path, privacy_agreed, email_verified, profile_completed
             ) VALUES (
                 'register', ?, ?, ?, ?,
                 ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?,
                 ?, ?, ?,
                 ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, 1, 1
+                ?, ?, ?,
+                ?, ?, ?, ?, ?,
+                ?, 1, 1, 1
             )
         ");
         $ins->execute([
@@ -268,7 +279,8 @@ switch ($action) {
             $data['no_wa'] !== '' ? $data['no_wa'] : null,
             $data['email'] !== '' ? $data['email'] : null,
             $data['domisili'] !== '' ? $data['domisili'] : null,
-            $data['linkedin_url'] !== '' ? $data['linkedin_url'] : null,
+            $data['tiktok_handle'] !== '' ? $data['tiktok_handle'] : null,
+            $data['tiktok_handle'] !== '' ? $data['tiktok_handle'] : null,
             $data['instagram_handle'] !== '' ? $data['instagram_handle'] : null,
             $data['pendidikan_jenjang'] !== '' ? $data['pendidikan_jenjang'] : null,
             $data['pendidikan_institusi'] !== '' ? $data['pendidikan_institusi'] : null,
@@ -282,6 +294,11 @@ switch ($action) {
             $data['usaha_nama'] !== '' ? $data['usaha_nama'] : null,
             $data['usaha_bidang'] !== '' ? $data['usaha_bidang'] : null,
             $data['usaha_skala'] !== '' ? $data['usaha_skala'] : null,
+            $data['studi_jenjang'] !== '' ? $data['studi_jenjang'] : null,
+            $data['studi_kampus'] !== '' ? $data['studi_kampus'] : null,
+            $data['studi_jurusan'] !== '' ? $data['studi_jurusan'] : null,
+            $data['studi_tahun_masuk'] !== '' ? $data['studi_tahun_masuk'] : null,
+            $data['studi_lokasi'] !== '' ? $data['studi_lokasi'] : null,
             !empty($upload['uploaded']) ? $upload['path'] : null,
         ]);
         json_response(201, true, 'Data alumni berhasil ditambahkan.', ['id' => (int)$pdo->lastInsertId()]);
@@ -302,6 +319,48 @@ switch ($action) {
         }
         $pdo->prepare("DELETE FROM alumni_profiles WHERE id = ?")->execute([$id]);
         json_response(200, true, 'Data alumni berhasil dihapus.');
+        break;
+
+    case 'bulk_delete':
+        alumni_req_edit($rbac, 'alumni');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        $in = get_input();
+        $ids = array_values(array_unique(array_filter(array_map('intval', is_array($in['ids'] ?? null) ? $in['ids'] : []), function ($v) { return $v > 0; })));
+        if (empty($ids)) {
+            json_response(400, false, 'Pilih minimal satu data alumni untuk dihapus.');
+        }
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $stPhotos = $pdo->prepare("SELECT foto_path FROM alumni_profiles WHERE id IN ($ph) AND foto_path IS NOT NULL AND foto_path != ''");
+        $stPhotos->execute($ids);
+        foreach ($stPhotos->fetchAll(PDO::FETCH_COLUMN) as $fp) {
+            if (strpos((string)$fp, 'uploads/alumni/') === 0) {
+                safe_unlink_in_dir((string)$fp, 'uploads');
+            }
+        }
+        $del = $pdo->prepare("DELETE FROM alumni_profiles WHERE id IN ($ph)");
+        $del->execute($ids);
+        $deletedCount = $del->rowCount();
+        json_response(200, true, "Berhasil menghapus {$deletedCount} data alumni.", ['deleted' => $deletedCount]);
+        break;
+
+    case 'bulk_update_year':
+        alumni_req_edit($rbac, 'alumni');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        $in = get_input();
+        $ids = array_values(array_unique(array_filter(array_map('intval', is_array($in['ids'] ?? null) ? $in['ids'] : []), function ($v) { return $v > 0; })));
+        $targetYear = (int)($in['tahun_lulus'] ?? 0);
+        if (empty($ids)) {
+            json_response(400, false, 'Pilih minimal satu data alumni.');
+        }
+        if ($targetYear < 1950 || $targetYear > ((int)date('Y') + 5)) {
+            json_response(400, false, 'Tahun lulus tujuan tidak valid.');
+        }
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $params = array_merge([$targetYear], $ids);
+        $upd = $pdo->prepare("UPDATE alumni_profiles SET tahun_lulus = ? WHERE id IN ($ph)");
+        $upd->execute($params);
+        $updatedCount = $upd->rowCount();
+        json_response(200, true, "Berhasil mengubah tahun lulus {$updatedCount} alumni menjadi {$targetYear}.", ['updated' => $updatedCount, 'tahun_lulus' => $targetYear]);
         break;
 
     // ==================== SALIN DATA KELULUSAN DARI PORTAL ADMIN ====================
@@ -576,6 +635,50 @@ switch ($action) {
             'items' => $items,
             'years' => array_map('intval', $years),
         ]);
+        break;
+
+    case 'verify_manual':
+        alumni_req_edit($rbac, 'alumni');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        $in = get_input();
+        $id = (int)($in['id'] ?? 0);
+        if ($id <= 0) json_response(400, false, 'ID alumni tidak valid.');
+        $pdo->prepare("UPDATE alumni_profiles SET email_verified = 1, email_verify_code = NULL, email_verify_token = NULL, email_verify_expires = NULL WHERE id = ?")
+            ->execute([$id]);
+        json_response(200, true, 'Email alumni berhasil diverifikasi secara manual.');
+        break;
+
+    case 'mail_settings_get':
+        alumni_req_edit($rbac, 'alumni');
+        $cfg = alumni_get_mail_config($pdo);
+        $cfg['smtp_pass_set'] = $cfg['smtp_pass'] !== '';
+        $cfg['smtp_pass'] = $cfg['smtp_pass'] !== '' ? '••••••••' : '';
+        json_response(200, true, 'OK', $cfg);
+        break;
+
+    case 'mail_settings_save':
+        alumni_req_edit($rbac, 'alumni');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        $in = get_input();
+        alumni_save_mail_config($pdo, is_array($in) ? $in : []);
+        json_response(200, true, 'Pengaturan Email (SMTP) berhasil disimpan.');
+        break;
+
+    case 'mail_settings_test':
+        alumni_req_edit($rbac, 'alumni');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        $in = get_input();
+        $to = trim((string)($in['test_email'] ?? ''));
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            json_response(400, false, 'Masukkan alamat email tujuan tes yang valid.');
+        }
+        $schoolName = get_setting('nama_sekolah', 'E-Portal');
+        $html = alumni_build_verification_email($schoolName, 'Admin Sekolah (Tes)', 'admin_tes', '123456', '', 'register');
+        $res = alumni_send_email($pdo, $to, 'Tes Email Alumni', "Tes Pengiriman Email The Alumni — {$schoolName}", $html);
+        if (empty($res['sent'])) {
+            json_response(500, false, $res['error'] ?? 'Gagal mengirim email tes.');
+        }
+        json_response(200, true, "Email tes berhasil dikirim ke {$to} via " . strtoupper($res['driver'] ?? 'SMTP') . "!");
         break;
 
     default:

@@ -6,12 +6,14 @@ const PresenceEvents = {
     state: {
         route: 'dashboard',
         events: [],
+        panitia: [],
         participants: [],
         participantUnits: [],
         selectedParticipantIds: new Set(),
         selectedEventId: 0,
         undanganSubTab: 'events',
         invitations: [],
+        selectedInvitationIds: new Set(),
         invitationUnits: [],
         reportData: null,
         html5Qr: null,
@@ -32,6 +34,48 @@ const PresenceEvents = {
         this.renderSidebar();
         this.bindGlobalEvents();
         this.navigate(this.getRouteFromHash());
+    },
+
+    doLogout() {
+        const execLogout = () => {
+            try { this.stopScanner(); } catch (e) {}
+            const loader = window.EModal ? EModal.loading('Logging out...') : null;
+            const baseUrl = this.cfg.baseUrl || '../../';
+            const token = this.cfg.token || (window.localStorage ? localStorage.getItem('eportal_token') : '') || '';
+            const finish = () => {
+                try {
+                    if (window.localStorage) {
+                        localStorage.removeItem('eportal_token');
+                        localStorage.removeItem('eportal_user');
+                        localStorage.removeItem('eportal_school');
+                        localStorage.removeItem('eportal_academic_year');
+                        localStorage.removeItem('perf_token');
+                    }
+                    if (window.sessionStorage) {
+                        sessionStorage.removeItem('eportal_intended_module');
+                        sessionStorage.removeItem('eportal_intended_slug');
+                    }
+                } catch (e) {}
+                if (loader && window.EModal) EModal.close(loader);
+                window.location.href = baseUrl + '#/login';
+            };
+            fetch(baseUrl + 'api/auth.php?action=logout&token=' + encodeURIComponent(token), {
+                method: 'POST',
+                headers: token ? { 'Authorization': 'Bearer ' + token } : {}
+            }).finally(finish);
+        };
+
+        if (window.EModal && typeof EModal.confirm === 'function') {
+            EModal.confirm({
+                title: 'Logout',
+                message: 'Yakin ingin keluar dari akun E-Portal?',
+                type: 'danger',
+                confirmText: 'Ya, Logout',
+                onConfirm: execLogout
+            });
+        } else if (confirm('Yakin ingin keluar dari akun E-Portal?')) {
+            execLogout();
+        }
     },
 
     esc(v) {
@@ -352,6 +396,7 @@ const PresenceEvents = {
         $main.html('<div class="pe-card"><div class="pe-card-body">Memuat akun panitia...</div></div>');
         const res = await this.api('admin.php?action=panitia_list');
         const list = res.success ? (res.data || []) : [];
+        this.state.panitia = list;
         const canEdit = this.canEdit('panitia');
         const panitiaUrl = this.fullUrl('panitia.php');
 
@@ -380,8 +425,8 @@ const PresenceEvents = {
                                     <td style="font-size:0.78rem;color:#64748b;">${this.esc(p.created_at || '')}</td>
                                     <td style="text-align:right;white-space:nowrap;">
                                         ${canEdit ? `
-                                            <button type="button" class="btn btn-xs btn-ghost" onclick='PresenceEvents.showPanitiaModal(${JSON.stringify(p)})'>✏️ Edit</button>
-                                            <button type="button" class="btn btn-xs btn-ghost" style="color:#dc2626;" onclick="PresenceEvents.deletePanitia(${p.id}, '${this.esc(p.nama)}')">🗑️ Hapus</button>
+                                            <button type="button" class="btn btn-xs btn-ghost" onclick="PresenceEvents.editPanitiaById(${p.id})">✏️ Edit</button>
+                                            <button type="button" class="btn btn-xs btn-ghost" style="color:#dc2626;" onclick="PresenceEvents.deletePanitiaById(${p.id})">🗑️ Hapus</button>
                                         ` : '-'}
                                     </td>
                                 </tr>
@@ -542,8 +587,8 @@ const PresenceEvents = {
                 <td><code>${this.esc(p.password_plain)}</code></td>
                 <td style="text-align:right;white-space:nowrap;">
                     ${canEdit ? `
-                        <button type="button" class="btn btn-xs btn-ghost" onclick='PresenceEvents.showPesertaModal(${JSON.stringify(p)})'>✏️ Edit</button>
-                        <button type="button" class="btn btn-xs btn-ghost" style="color:#dc2626;" onclick="PresenceEvents.deletePeserta(${p.id}, '${this.esc(p.nama).replace(/'/g, "\\'")}')">🗑️ Hapus</button>
+                        <button type="button" class="btn btn-xs btn-ghost" onclick="PresenceEvents.editPesertaById(${p.id})">✏️ Edit</button>
+                        <button type="button" class="btn btn-xs btn-ghost" style="color:#dc2626;" onclick="PresenceEvents.deletePesertaById(${p.id})">🗑️ Hapus</button>
                     ` : '-'}
                 </td>
             </tr>
@@ -879,26 +924,33 @@ const PresenceEvents = {
                 </div>
                 <div class="pe-table-wrap">
                     <table class="pe-table">
-                        <thead><tr><th>No</th><th>Nama Acara</th><th>Penyelenggara</th><th>Tanggal</th><th>Jam</th><th>Tempat</th><th style="text-align:center;">QR / Hadir</th><th style="text-align:right;">Aksi</th></tr></thead>
+                        <thead><tr><th>No</th><th>Nama Acara</th><th>Penyelenggara</th><th>Tanggal</th><th>Jam</th><th>Tempat</th><th style="text-align:center;">Status</th><th style="text-align:center;">QR / Hadir</th><th style="text-align:right;">Aksi</th></tr></thead>
                         <tbody>
-                            ${events.length ? events.map((e, i) => `
-                                <tr>
+                            ${events.length ? events.map((e, i) => {
+                                const isActive = Number(e.status ?? 1) === 1;
+                                return `
+                                <tr style="${isActive ? '' : 'opacity:0.72;background:#f8fafc;'}">
                                     <td>${i + 1}</td>
                                     <td style="font-weight:800;color:#0f172a;">${this.esc(e.nama_acara)}</td>
                                     <td>${this.esc(e.penyelenggara)}</td>
                                     <td style="white-space:nowrap;">${this.esc(e.tanggal)}</td>
                                     <td style="white-space:nowrap;">${this.esc(e.jam || '-')}</td>
                                     <td>${this.esc(e.tempat || '-')}</td>
+                                    <td style="text-align:center;white-space:nowrap;">
+                                        <span class="pe-badge ${isActive ? 'pe-badge-success' : 'pe-badge-neutral'}">${isActive ? '✅ Aktif' : '⏸️ Non-Aktif'}</span>
+                                    </td>
                                     <td style="text-align:center;"><span class="pe-badge pe-badge-info">${e.total_undangan} QR</span> <span class="pe-badge pe-badge-success">${e.total_hadir} Hadir</span></td>
                                     <td style="text-align:right;white-space:nowrap;">
                                         <button type="button" class="btn btn-xs btn-ghost" onclick="PresenceEvents.state.selectedEventId=${e.id};PresenceEvents.state.undanganSubTab='qr';PresenceEvents.renderUndangan($('#mainContent'))">🔳 Kelola QR</button>
                                         ${canEdit ? `
-                                            <button type="button" class="btn btn-xs btn-ghost" onclick='PresenceEvents.showEventModal(${JSON.stringify(e)})'>✏️ Edit</button>
-                                            <button type="button" class="btn btn-xs btn-ghost" style="color:#dc2626;" onclick="PresenceEvents.deleteEvent(${e.id}, '${this.esc(e.nama_acara).replace(/'/g, "\\'")}')">🗑️ Hapus</button>
+                                            <button type="button" class="btn btn-xs btn-ghost" style="color:${isActive ? '#d97706' : '#059669'};" onclick="PresenceEvents.toggleEventStatus(${e.id}, ${isActive ? 0 : 1})" title="${isActive ? 'Non-Aktifkan acara agar data tetap tersimpan namun tidak tampil di scan aktif' : 'Aktifkan kembali acara'}">${isActive ? '⏸️ Non-Aktifkan' : '▶️ Aktifkan'}</button>
+                                            <button type="button" class="btn btn-xs btn-ghost" onclick="PresenceEvents.editEventById(${e.id})">✏️ Edit</button>
+                                            <button type="button" class="btn btn-xs btn-ghost" style="color:#dc2626;" onclick="PresenceEvents.deleteEventById(${e.id})">🗑️ Hapus</button>
                                         ` : ''}
                                     </td>
                                 </tr>
-                            `).join('') : '<tr><td colspan="8" style="text-align:center;padding:30px;color:#64748b;">Belum ada data acara. Klik <strong>+ Tambah Acara</strong>.</td></tr>'}
+                            `;
+                            }).join('') : '<tr><td colspan="9" style="text-align:center;padding:30px;color:#64748b;">Belum ada data acara. Klik <strong>+ Tambah Acara</strong>.</td></tr>'}
                         </tbody>
                     </table>
                 </div>
@@ -934,6 +986,13 @@ const PresenceEvents = {
                         <label style="display:block;font-size:0.8rem;font-weight:700;margin-bottom:4px;">Tempat</label>
                         <input id="evTempat" class="pe-input" style="width:100%;box-sizing:border-box;" value="${this.esc(item?.tempat || '')}" placeholder="Contoh: GEDUNG SERBAGUNA">
                     </div>
+                    <div>
+                        <label style="display:block;font-size:0.8rem;font-weight:700;margin-bottom:4px;">Status Acara</label>
+                        <select id="evStatus" class="pe-select" style="width:100%;box-sizing:border-box;">
+                            <option value="1" ${Number(item?.status ?? 1) === 1 ? 'selected' : ''}>✅ Aktif (Tampil di Scan Panitia, Portal Peserta &amp; Live)</option>
+                            <option value="0" ${Number(item?.status ?? 1) === 0 ? 'selected' : ''}>⏸️ Non-Aktif / Arsip (Data kehadiran &amp; report tetap tersimpan)</option>
+                        </select>
+                    </div>
                 </div>
             `,
             `
@@ -950,7 +1009,8 @@ const PresenceEvents = {
             penyelenggara: ($('#evOrg').val() || '').trim(),
             tanggal: ($('#evTgl').val() || '').trim(),
             jam: ($('#evJam').val() || '').trim(),
-            tempat: ($('#evTempat').val() || '').trim()
+            tempat: ($('#evTempat').val() || '').trim(),
+            status: Number($('#evStatus').val() ?? 1)
         };
         if (!payload.nama_acara || !payload.penyelenggara || !payload.tanggal) {
             this.toast('Nama Acara, Penyelenggara, dan Tanggal wajib diisi.', 'warning');
@@ -964,6 +1024,57 @@ const PresenceEvents = {
             this.renderUndangan($('#mainContent'));
         } else {
             this.toast(res.message || 'Gagal menyimpan acara.', 'error');
+        }
+    },
+
+    editPanitiaById(id) {
+        const item = (this.state.panitia || []).find(x => Number(x.id) === Number(id));
+        if (item) this.showPanitiaModal(item);
+    },
+
+    deletePanitiaById(id) {
+        const item = (this.state.panitia || []).find(x => Number(x.id) === Number(id));
+        if (item) this.deletePanitia(item.id, item.nama);
+    },
+
+    editPesertaById(id) {
+        const item = (this.state.participants || []).find(x => Number(x.id) === Number(id));
+        if (item) this.showPesertaModal(item);
+    },
+
+    deletePesertaById(id) {
+        const item = (this.state.participants || []).find(x => Number(x.id) === Number(id));
+        if (item) this.deletePeserta(item.id, item.nama);
+    },
+
+    editEventById(id) {
+        const item = (this.state.events || []).find(x => Number(x.id) === Number(id));
+        if (item) this.showEventModal(item);
+    },
+
+    deleteEventById(id) {
+        const item = (this.state.events || []).find(x => Number(x.id) === Number(id));
+        if (item) this.deleteEvent(item.id, item.nama_acara);
+    },
+
+    previewSingleQrById(id) {
+        const item = (this.state.invitations || []).find(x => Number(x.id) === Number(id));
+        if (item) this.previewSingleQr(item);
+    },
+
+    async toggleEventStatus(id, newStatus) {
+        const item = (this.state.events || []).find(x => Number(x.id) === Number(id));
+        const nama = item ? item.nama_acara : 'acara ini';
+        const msg = newStatus
+            ? `Aktifkan kembali acara "${nama}"?`
+            : `Non-aktifkan acara "${nama}"? Data QR & kehadiran tetap tersimpan aman untuk arsip/laporan, namun tidak tampil sebagai acara aktif di Portal Panitia & Peserta.`;
+        if (!confirm(msg)) return;
+        const res = await this.api('admin.php?action=event_toggle_status', { method: 'POST', data: { id, status: newStatus } });
+        if (res.success) {
+            this.toast(res.message, 'success');
+            this.renderUndangan($('#mainContent'));
+        } else {
+            this.toast(res.message || 'Gagal mengubah status acara.', 'error');
         }
     },
 
@@ -1025,6 +1136,7 @@ const PresenceEvents = {
         const items = res.data.items || [];
         const units = res.data.units || [];
         this.state.invitations = items;
+        this.state.selectedInvitationIds = new Set();
         this.state.invitationUnits = units;
         this.state.currentEventObj = res.data.event;
 
@@ -1054,6 +1166,7 @@ const PresenceEvents = {
             }
             return `
             <tr>
+                ${canEdit ? `<td style="width:36px;text-align:center;"><input type="checkbox" class="pe-chk-inv" value="${inv.id}" onchange="PresenceEvents._toggleInvitationChk(${inv.id}, this.checked)"></td>` : ''}
                 <td>${idx + 1}</td>
                 <td style="font-weight:700;">${this.esc(inv.nama)}<br><small style="color:#64748b;">${this.esc(inv.jabatan || '-')}</small></td>
                 <td>${this.esc(inv.asal_unit)} <span class="pe-badge pe-badge-info">${this.esc(inv.kode_unit)}</span></td>
@@ -1062,22 +1175,88 @@ const PresenceEvents = {
                 <td><code>${this.esc(inv.qr_token)}</code></td>
                 <td style="text-align:center;">${statusHtml}</td>
                 <td style="text-align:right;white-space:nowrap;">
-                    <button type="button" class="btn btn-xs btn-ghost" onclick='PresenceEvents.previewSingleQr(${JSON.stringify(inv)})'>👁️ Lihat QR</button>
+                    <button type="button" class="btn btn-xs btn-ghost" onclick="PresenceEvents.previewSingleQrById(${inv.id})">👁️ Lihat QR</button>
                     ${canEdit && cntSc > 0 ? `<button type="button" class="btn btn-xs btn-ghost" onclick="PresenceEvents.resetAttendance(${inv.id})">↺ Reset</button>` : ''}
                     ${canEdit ? `<button type="button" class="btn btn-xs btn-ghost" style="color:#dc2626;" onclick="PresenceEvents.deleteInvitation(${inv.id})">🗑️</button>` : ''}
                 </td>
             </tr>
         `;
-        }).join('') : '<tr><td colspan="8" style="text-align:center;padding:30px;color:#64748b;">Belum ada QR Code digenerate untuk acara ini. Klik <strong>🔳 Generate QR Code</strong>.</td></tr>';
+        }).join('') : `<tr><td colspan="${canEdit ? 9 : 8}" style="text-align:center;padding:30px;color:#64748b;">Belum ada QR Code digenerate untuk acara ini. Klik <strong>🔳 Generate QR Code</strong>.</td></tr>`;
 
         $('#qrInvTableWrap').html(`
+            ${canEdit && items.length ? `
+                <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;padding:8px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
+                    <div style="font-size:0.8rem;color:#475569;">
+                        Total <strong>${items.length}</strong> QR Undangan • <span id="peInvSelInfo" style="font-weight:700;color:#4f46e5;">0 dipilih</span>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button type="button" id="btnDelSelectedInv" class="btn btn-xs" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:6px 12px;font-weight:700;" onclick="PresenceEvents.deleteSelectedInvitations()" disabled>🗑️ Hapus Terpilih</button>
+                        <button type="button" class="btn btn-xs btn-ghost" style="border:1px solid #fca5a5;color:#dc2626;font-weight:700;" onclick="PresenceEvents.deleteAllEventInvitations(${eventId}, ${items.length})">⚠️ Hapus Semua QR (${items.length})</button>
+                    </div>
+                </div>
+            ` : ''}
             <div class="pe-table-wrap">
                 <table class="pe-table">
-                    <thead><tr><th>No</th><th>Peserta</th><th>Unit</th><th>Berlaku</th><th>Akun</th><th>Token QR</th><th style="text-align:center;">Status</th><th style="text-align:right;">Aksi</th></tr></thead>
+                    <thead><tr>${canEdit ? `<th style="width:36px;text-align:center;"><input type="checkbox" id="chkAllInvitations" onchange="PresenceEvents._toggleAllInvitations(this.checked)" title="Pilih Semua"></th>` : ''}<th>No</th><th>Peserta</th><th>Unit</th><th>Berlaku</th><th>Akun</th><th>Token QR</th><th style="text-align:center;">Status</th><th style="text-align:right;">Aksi</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
             </div>
         `);
+    },
+
+    _toggleAllInvitations(checked) {
+        this.state.selectedInvitationIds = new Set();
+        document.querySelectorAll('.pe-chk-inv').forEach(cb => {
+            cb.checked = checked;
+            if (checked) this.state.selectedInvitationIds.add(Number(cb.value));
+        });
+        this._updateInvSelUI();
+    },
+
+    _toggleInvitationChk(id, checked) {
+        if (checked) this.state.selectedInvitationIds.add(Number(id));
+        else this.state.selectedInvitationIds.delete(Number(id));
+        const allCbs = document.querySelectorAll('.pe-chk-inv');
+        const chkAll = document.getElementById('chkAllInvitations');
+        if (chkAll) chkAll.checked = allCbs.length > 0 && this.state.selectedInvitationIds.size === allCbs.length;
+        this._updateInvSelUI();
+    },
+
+    _updateInvSelUI() {
+        const cnt = this.state.selectedInvitationIds.size;
+        const info = document.getElementById('peInvSelInfo');
+        const btn = document.getElementById('btnDelSelectedInv');
+        if (info) info.textContent = cnt + ' dipilih';
+        if (btn) {
+            btn.disabled = cnt === 0;
+            btn.textContent = cnt > 0 ? `🗑️ Hapus Terpilih (${cnt})` : '🗑️ Hapus Terpilih';
+        }
+    },
+
+    async deleteSelectedInvitations() {
+        const ids = Array.from(this.state.selectedInvitationIds);
+        if (!ids.length) return;
+        if (!confirm(`Hapus ${ids.length} QR undangan terpilih? Data scan kehadiran untuk QR tersebut juga akan terhapus.`)) return;
+        const res = await this.api('admin.php?action=invitation_delete_bulk', { method: 'POST', data: { ids } });
+        if (res.success) {
+            this.toast(res.message, 'success');
+            this.loadInvitationsTable(true);
+        } else {
+            this.toast(res.message || 'Gagal menghapus QR terpilih.', 'error');
+        }
+    },
+
+    async deleteAllEventInvitations(eventId, count) {
+        const ev = this.state.currentEventObj;
+        const label = ev ? ev.nama_acara : 'acara ini';
+        if (!confirm(`Hapus SEMUA (${count}) QR undangan pada acara "${label}"?`)) return;
+        const res = await this.api('admin.php?action=invitation_delete_bulk', { method: 'POST', data: { event_id: eventId, delete_all: true } });
+        if (res.success) {
+            this.toast(res.message, 'success');
+            this.loadInvitationsTable(true);
+        } else {
+            this.toast(res.message || 'Gagal menghapus semua QR.', 'error');
+        }
     },
 
     async showGenerateQrModal() {

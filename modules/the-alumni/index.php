@@ -67,6 +67,7 @@ $rbac = $user['rbac'] ?? module_rbac_resolve('the-alumni', $user);
             'privacyNotice' => ALUMNI_PRIVACY_NOTICE,
             'yearOptions' => alumni_year_options(),
             'jenjangList' => ALUMNI_JENJANG_LIST,
+            'studiJenjangList' => ALUMNI_STUDI_JENJANG_LIST,
             'statusList' => ALUMNI_STATUS_LIST,
             'skalaList' => ALUMNI_SKALA_LIST,
         ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE); ?>;
@@ -94,9 +95,9 @@ $rbac = $user['rbac'] ?? module_rbac_resolve('the-alumni', $user);
                         <div class="sp-user-name" id="sidebarUserName"></div>
                         <div class="sp-user-role" id="sidebarUserRole"></div>
                     </div>
-                    <a class="sp-logout-btn" href="<?php echo BASE_URL; ?>#/dashboard" title="Kembali ke Portal">
+                    <button type="button" class="sp-logout-btn" onclick="TheAlumni.doLogout()" title="Logout">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-                    </a>
+                    </button>
                 </div>
             </div>
         </aside>
@@ -115,6 +116,7 @@ $rbac = $user['rbac'] ?? module_rbac_resolve('the-alumni', $user);
                 <div class="sp-topbar-right" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                     <a href="portal.php" target="_blank" class="btn btn-sm" style="background:#0D9488;color:#fff;text-decoration:none;border-radius:10px;font-weight:700;">🎓 Portal Alumni</a>
                     <button type="button" class="btn btn-sm btn-ghost" onclick="TheAlumni.copyPortalLink()">📋 Salin Link</button>
+                    <button type="button" class="btn btn-sm btn-ghost" onclick="TheAlumni.openMailSettingsModal()" title="Pengaturan Email Verifikasi (SMTP)">📧 Email SMTP</button>
                     <a href="<?php echo BASE_URL; ?>#/dashboard" class="btn btn-sm btn-ghost" style="text-decoration:none;">← Portal</a>
                 </div>
             </header>

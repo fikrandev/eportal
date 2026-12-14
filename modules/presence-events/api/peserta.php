@@ -67,7 +67,7 @@ switch ($action) {
                    e.nama_acara, e.penyelenggara, e.tanggal, e.jam, e.tempat
             FROM pe_invitations i
             JOIN pe_events e ON e.id = i.event_id
-            WHERE i.participant_id = ?
+            WHERE i.participant_id = ? AND e.status = 1
             ORDER BY e.id DESC, i.id DESC
         ");
         $stmt->execute([(int)$peserta['id']]);

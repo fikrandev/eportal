@@ -230,6 +230,12 @@ const Dashboard = {
     openModule(slug, urlPath) {
         const isExternal = urlPath && (urlPath.startsWith('http://') || urlPath.startsWith('https://'));
 
+        // Public Alumni Portal: guests clicking The Alumni go directly to Register/Login portal
+        if (!App.state.token && slug === 'the-alumni') {
+            window.location.href = App.baseUrl + 'modules/the-alumni/portal.php';
+            return;
+        }
+
         if (!App.state.token && !isExternal) {
             EModal.toast({ type: 'warning', title: 'Akses Dibatasi', message: 'Silakan login terlebih dahulu untuk mengakses modul ini.' });
             if (urlPath) {

@@ -1,7 +1,6 @@
 <?php
 /**
- * The Alumni — Public Portal (Login / Register / Lengkapi Profil Alumni)
- * Standalone mobile-first portal accessible via link without Admin session.
+ * The Alumni — Public Portal (Register, Email Verification, Login, Biodata & Akun)
  */
 require_once __DIR__ . '/api/schema_helper.php';
 
@@ -16,6 +15,7 @@ $logo_url = $school_logo ? BASE_URL . ltrim(str_replace('\\', '/', $school_logo)
 
 $year_options = alumni_year_options();
 $jenjang_list = ALUMNI_JENJANG_LIST;
+$studi_jenjang_list = ALUMNI_STUDI_JENJANG_LIST;
 $status_list = ALUMNI_STATUS_LIST;
 $skala_list = ALUMNI_SKALA_LIST;
 $privacy_notice = ALUMNI_PRIVACY_NOTICE;
@@ -84,12 +84,7 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     position: relative;
     z-index: 2;
   }
-  .brand-block {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-width: 0;
-  }
+  .brand-block { display: flex; align-items: center; gap: 14px; min-width: 0; }
   .brand-logo {
     width: 50px; height: 50px;
     border-radius: 14px;
@@ -157,12 +152,14 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     border-radius: 12px;
     padding: 13px 15px;
     font-size: 13px;
-    line-height: 1.5;
+    line-height: 1.55;
     display: flex;
     gap: 10px;
     align-items: flex-start;
-    margin-bottom: 20px;
+    margin-bottom: 18px;
   }
+  .info-banner ul { margin: 4px 0 0; padding-left: 18px; }
+  .info-banner li { margin-bottom: 4px; }
   .warn-banner {
     background: #FFFBEB;
     border: 1px solid #FDE68A;
@@ -174,7 +171,7 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     display: flex;
     gap: 10px;
     align-items: flex-start;
-    margin-bottom: 20px;
+    margin-bottom: 18px;
   }
 
   /* Forms */
@@ -196,18 +193,10 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     padding-bottom: 10px;
     border-bottom: 1px dashed var(--border);
   }
-  .grid-2 {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
-  }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   .span-2 { grid-column: 1 / -1; }
   .fg { display: flex; flex-direction: column; gap: 6px; }
-  .fg label {
-    font-size: 12.5px;
-    font-weight: 700;
-    color: #334155;
-  }
+  .fg label { font-size: 12.5px; font-weight: 700; color: #334155; }
   .req { color: var(--danger); margin-left: 2px; }
   .fg input[type="text"],
   .fg input[type="email"],
@@ -235,13 +224,16 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
   }
   .hint { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
 
-  /* Photo upload */
-  .photo-upload-row {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    flex-wrap: wrap;
+  .otp-input {
+    text-align: center;
+    font-size: 26px !important;
+    font-weight: 800 !important;
+    letter-spacing: 10px;
+    padding: 14px 16px !important;
   }
+
+  /* Photo upload */
+  .photo-upload-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .photo-preview {
     width: 82px; height: 82px;
     border-radius: 50%;
@@ -249,9 +241,7 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     background: var(--brand-soft);
     display: flex; align-items: center; justify-content: center;
     overflow: hidden;
-    font-size: 26px;
-    font-weight: 800;
-    color: var(--brand-dark);
+    font-size: 26px; font-weight: 800; color: var(--brand-dark);
     flex-shrink: 0;
   }
   .photo-preview img { width: 100%; height: 100%; object-fit: cover; }
@@ -262,10 +252,10 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    padding: 12px 20px;
+    padding: 11px 18px;
     border-radius: 11px;
     font-family: inherit;
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 700;
     border: none;
     cursor: pointer;
@@ -289,17 +279,14 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     background: rgba(255,255,255,.15);
     color: #fff;
     border: 1px solid rgba(255,255,255,.28);
-    padding: 8px 14px;
-    font-size: 13px;
+    padding: 8px 13px;
+    font-size: 12.5px;
   }
   .btn-ghost-light:hover { background: rgba(255,255,255,.24); }
   .btn-block { width: 100%; }
 
-  /* Agreement Checkbox */
   .agree-box {
-    display: flex;
-    gap: 10px;
-    align-items: flex-start;
+    display: flex; gap: 10px; align-items: flex-start;
     padding: 13px 14px;
     background: #F0FDFA;
     border: 1.5px solid var(--brand-border);
@@ -307,38 +294,25 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     margin-bottom: 18px;
     cursor: pointer;
   }
-  .agree-box input {
-    width: 18px; height: 18px;
-    accent-color: var(--brand);
-    margin-top: 2px;
-    flex-shrink: 0;
-  }
-  .agree-box span {
-    font-size: 13px;
-    color: var(--brand-deep);
-    font-weight: 600;
-    line-height: 1.45;
-  }
+  .agree-box input { width: 18px; height: 18px; accent-color: var(--brand); margin-top: 2px; flex-shrink: 0; }
+  .agree-box span { font-size: 13px; color: var(--brand-deep); font-weight: 600; line-height: 1.45; }
 
   /* Profile Card */
   .profile-hero {
-    display: flex;
-    align-items: center;
-    gap: 18px;
+    display: flex; align-items: center; gap: 18px;
     padding: 24px;
     background: linear-gradient(135deg, #F0FDFA 0%, #FFFFFF 100%);
     border-bottom: 1px solid var(--border);
     flex-wrap: wrap;
   }
   .profile-avatar {
-    width: 88px; height: 88px;
+    width: 86px; height: 86px;
     border-radius: 22px;
     background: linear-gradient(135deg, var(--brand) 0%, var(--brand-deep) 100%);
     color: #fff;
     display: flex; align-items: center; justify-content: center;
-    font-size: 30px; font-weight: 800;
-    overflow: hidden;
-    flex-shrink: 0;
+    font-size: 28px; font-weight: 800;
+    overflow: hidden; flex-shrink: 0;
     box-shadow: 0 8px 20px -6px rgba(13, 148, 136, .45);
   }
   .profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
@@ -346,26 +320,30 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
   .badge-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
   .badge {
     display: inline-flex; align-items: center; gap: 5px;
-    padding: 4px 10px;
-    border-radius: 999px;
+    padding: 4px 10px; border-radius: 999px;
     font-size: 12px; font-weight: 700;
-    background: var(--brand-soft);
-    color: var(--brand-deep);
-    border: 1px solid var(--brand-border);
+    background: var(--brand-soft); color: var(--brand-deep); border: 1px solid var(--brand-border);
   }
   .badge-slate { background: #F1F5F9; color: #334155; border-color: #CBD5E1; }
   .badge-amber { background: #FEF3C7; color: #92400E; border-color: #FDE68A; }
 
-  .detail-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
+  .prof-nav {
+    display: flex; gap: 6px; padding: 10px 18px;
+    background: #F8FAFC; border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
   }
+  .prof-nav-btn {
+    border: 1px solid var(--border); background: #fff; color: var(--muted);
+    padding: 8px 14px; border-radius: 10px;
+    font-family: inherit; font-size: 13px; font-weight: 700;
+    cursor: pointer; transition: all .15s;
+  }
+  .prof-nav-btn.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+
+  .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   .detail-item {
-    background: #F8FAFC;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 12px 14px;
+    background: #F8FAFC; border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 14px;
   }
   .detail-label { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 4px; }
   .detail-value { font-size: 14px; font-weight: 600; color: var(--text); word-break: break-word; }
@@ -374,87 +352,49 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
 
   /* Privacy Dialog Modal */
   .modal-backdrop {
-    position: fixed;
-    inset: 0;
+    position: fixed; inset: 0;
     background: rgba(15, 23, 42, .62);
     backdrop-filter: blur(4px);
-    display: none;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    z-index: 9999;
+    display: none; align-items: center; justify-content: center;
+    padding: 16px; z-index: 9999;
   }
   .modal-backdrop.open { display: flex; }
   .modal-box {
-    background: #fff;
-    border-radius: 20px;
-    max-width: 440px;
-    width: 100%;
+    background: #fff; border-radius: 20px; max-width: 440px; width: 100%;
     padding: 26px 24px 22px;
     box-shadow: 0 24px 48px -12px rgba(15, 23, 42, .35);
     text-align: center;
     animation: popIn .2s ease-out;
   }
-  @keyframes popIn {
-    from { opacity: 0; transform: scale(.94) translateY(8px); }
-    to { opacity: 1; transform: scale(1) translateY(0); }
-  }
+  @keyframes popIn { from { opacity: 0; transform: scale(.94) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
   .modal-icon {
-    width: 58px; height: 58px;
-    border-radius: 16px;
-    background: var(--brand-soft);
-    border: 1.5px solid var(--brand-border);
-    color: var(--brand-dark);
-    font-size: 28px;
-    display: flex; align-items: center; justify-content: center;
-    margin: 0 auto 14px;
+    width: 58px; height: 58px; border-radius: 16px;
+    background: var(--brand-soft); border: 1.5px solid var(--brand-border);
+    color: var(--brand-dark); font-size: 28px;
+    display: flex; align-items: center; justify-content: center; margin: 0 auto 14px;
   }
   .modal-title { font-size: 17px; font-weight: 800; margin: 0 0 10px; color: var(--text); }
   .modal-msg {
-    font-size: 14px;
-    line-height: 1.6;
-    color: #334155;
-    background: #F8FAFC;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 14px 16px;
-    margin: 0 0 18px;
-    font-weight: 600;
+    font-size: 14px; line-height: 1.6; color: #334155;
+    background: #F8FAFC; border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px 16px; margin: 0 0 18px; font-weight: 600;
   }
 
-  /* Toast */
   .toast-wrap {
-    position: fixed;
-    bottom: 20px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 10000;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    width: min(92vw, 440px);
-    pointer-events: none;
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    z-index: 10000; display: flex; flex-direction: column; gap: 8px;
+    width: min(92vw, 460px); pointer-events: none;
   }
   .toast {
-    padding: 13px 16px;
-    border-radius: 12px;
-    font-size: 13.5px;
-    font-weight: 700;
-    color: #fff;
-    box-shadow: 0 12px 28px -8px rgba(15, 23, 42, .35);
-    pointer-events: auto;
-    text-align: center;
+    padding: 13px 16px; border-radius: 12px; font-size: 13.5px; font-weight: 700;
+    color: #fff; box-shadow: 0 12px 28px -8px rgba(15, 23, 42, .35);
+    pointer-events: auto; text-align: center;
   }
   .toast.ok { background: #0F766E; }
   .toast.err { background: #DC2626; }
 
   .hidden { display: none !important; }
-  .footer-note {
-    text-align: center;
-    font-size: 12px;
-    color: var(--muted);
-    margin-top: 20px;
-  }
+  .footer-note { text-align: center; font-size: 12px; color: var(--muted); margin-top: 20px; }
 
   @media (max-width: 640px) {
     .hero-header { padding: 20px 14px 58px; }
@@ -482,43 +422,68 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
         <p class="brand-sub"><?= htmlspecialchars($school_name) ?> &bull; Portal Data &amp; Tracer Alumni</p>
       </div>
     </div>
-    <div id="headerActions" class="hidden">
-      <button type="button" class="btn btn-ghost-light" id="btnLogoutTop">Keluar</button>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <a href="../../#/login" class="btn btn-ghost-light" id="btnAdminLogin" title="Khusus Admin / Operator Sekolah">🔐 Admin</a>
+      <div id="headerActions" class="hidden">
+        <button type="button" class="btn btn-ghost-light" id="btnLogoutTop">Keluar</button>
+      </div>
     </div>
   </div>
 </header>
 
 <main class="main-wrap">
-  <!-- AUTH VIEW (Login & Register) -->
+  <!-- AUTH VIEW (Register, Login & Email Verification) -->
   <section id="authCard" class="card">
     <div class="auth-tabs" role="tablist">
-      <button type="button" class="auth-tab active" id="tabBtnLogin" role="tab" aria-selected="true">
-        🔑 Login Alumni
+      <button type="button" class="auth-tab active" id="tabBtnRegister" role="tab" aria-selected="true">
+        📝 Register Alumni
       </button>
-      <button type="button" class="auth-tab" id="tabBtnRegister" role="tab" aria-selected="false">
-        📝 Register Alumni Baru
+      <button type="button" class="auth-tab" id="tabBtnLogin" role="tab" aria-selected="false">
+        🔑 Login Alumni
       </button>
     </div>
 
-    <!-- LOGIN PANEL -->
-    <div id="panelLogin" class="card-pad">
+    <!-- REGISTER PANEL -->
+    <div id="panelRegister" class="card-pad">
       <div class="info-banner">
         <span style="font-size:18px;">ℹ️</span>
         <div>
-          <strong>Alumni yang datanya sudah disalin dari Portal Admin (Kelulusan):</strong><br>
-          Silakan langsung login menggunakan <strong>NIS</strong> sebagai Username dan <strong>Tanggal Lahir (DDMMYYYY)</strong> sebagai Password, kemudian lengkapi profil alumni Anda.
+          <strong>Informasi Akses The Alumni:</strong>
+          <ul>
+            <li>Alumni mulai tahun pelajaran <strong>2025/2026</strong> login dengan menggunakan <strong>NIS dan tanggal lahir</strong>.</li>
+            <li>Alumni sebelum tahun pelajaran <strong>2025/2026</strong>, <strong>register terlebih dahulu</strong>, lalu login menggunakan <strong>username dan password yang dikirim melalui email aktif</strong>.</li>
+          </ul>
+          <div style="margin-top:6px;font-size:12px;">
+            Sudah punya akun atau alumni mulai TP 2025/2026?
+            <button type="button" id="btnSwitchToLogin" style="border:none;background:none;color:var(--brand-deep);font-weight:800;cursor:pointer;font-family:inherit;font-size:12px;padding:0;text-decoration:underline;">Masuk ke menu Login di sini</button>.
+          </div>
+        </div>
+      </div>
+      <div id="registerFormMount"></div>
+    </div>
+
+    <!-- LOGIN PANEL -->
+    <div id="panelLogin" class="card-pad hidden">
+      <div class="info-banner">
+        <span style="font-size:18px;">ℹ️</span>
+        <div>
+          <strong>Informasi Login Alumni:</strong>
+          <ul>
+            <li>Alumni mulai tahun pelajaran <strong>2025/2026</strong> login awal dengan menggunakan <strong>NIS</strong> dan <strong>tanggal lahir (DDMMYYYY)</strong>, selanjutnya dapat mengganti username &amp; password melalui verifikasi email aktif.</li>
+            <li>Alumni sebelum tahun pelajaran <strong>2025/2026</strong>, register terlebih dahulu lalu login menggunakan <strong>username dan password</strong> setelah konfirmasi &amp; verifikasi email aktif.</li>
+          </ul>
         </div>
       </div>
 
       <form id="loginForm" autocomplete="on">
         <div class="fg" style="margin-bottom:14px;">
-          <label for="loginUsername">NIS / Username / Email <span class="req">*</span></label>
-          <input type="text" id="loginUsername" name="username" required placeholder="Masukkan NIS saat bersekolah atau username">
+          <label for="loginUsername">Username / NIS / Email <span class="req">*</span></label>
+          <input type="text" id="loginUsername" name="username" required placeholder="Masukkan Username atau NIS (mulai TP 2025/2026)">
         </div>
         <div class="fg" style="margin-bottom:18px;">
-          <label for="loginPassword">Tanggal Lahir / Password <span class="req">*</span></label>
-          <input type="password" id="loginPassword" name="password" required placeholder="Format DDMMYYYY (contoh: 17082005)">
-          <span class="hint">Gunakan tanggal lahir Anda format <strong>DDMMYYYY</strong> (misal 17 Agustus 2005 &rarr; <code>17082005</code>).</span>
+          <label for="loginPassword">Password / Tanggal Lahir <span class="req">*</span></label>
+          <input type="password" id="loginPassword" name="password" required placeholder="Password Anda atau Tanggal Lahir format DDMMYYYY">
+          <span class="hint">Untuk login awal alumni mulai TP 2025/2026: gunakan tanggal lahir format <strong>DDMMYYYY</strong> (misal 17 Agustus 2008 &rarr; <code>17082008</code>).</span>
         </div>
         <button type="submit" class="btn btn-primary btn-block" id="btnLoginSubmit">
           Masuk ke Portal Alumni
@@ -526,23 +491,40 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
       </form>
 
       <div style="text-align:center; margin-top:18px; padding-top:16px; border-top:1px solid var(--border); font-size:13px; color:var(--muted);">
-        Belum terdaftar di Portal Admin sekolah?
+        Alumni sebelum TP 2025/2026 &amp; belum punya akun?
         <button type="button" id="btnSwitchToRegister" style="border:none; background:none; color:var(--brand-dark); font-weight:800; cursor:pointer; font-family:inherit; font-size:13px; padding:2px 4px; text-decoration:underline;">
           Register Alumni di sini
         </button>
       </div>
     </div>
 
-    <!-- REGISTER PANEL -->
-    <div id="panelRegister" class="card-pad hidden">
-      <div class="info-banner">
-        <span style="font-size:18px;">🔒</span>
-        <div>
-          <strong>Pemberitahuan Privasi:</strong><br>
-          <?= htmlspecialchars($privacy_notice) ?>.
+    <!-- EMAIL VERIFICATION PANEL (shown right after Register or unverified login) -->
+    <div id="panelVerify" class="card-pad hidden">
+      <div style="text-align:center;max-width:460px;margin:0 auto;">
+        <div class="modal-icon" style="margin-bottom:12px;">📧</div>
+        <h2 style="margin:0 0 8px;font-size:19px;font-weight:800;">Konfirmasi &amp; Verifikasi Email</h2>
+        <p id="verifyDesc" style="margin:0 0 18px;font-size:13.5px;color:#475569;line-height:1.55;">
+          Kami telah mengirimkan kode verifikasi 6 digit beserta tautan konfirmasi ke email aktif Anda. Periksa kotak masuk (Inbox) atau folder Spam.
+        </p>
+        <div id="verifyMailWarn" class="warn-banner hidden" style="text-align:left;"></div>
+        <form id="verifyForm">
+          <div class="fg" style="margin-bottom:14px;text-align:left;">
+            <label for="verifyEmail">Alamat Email Aktif</label>
+            <input type="email" id="verifyEmail" required placeholder="nama@email.com">
+          </div>
+          <div class="fg" style="margin-bottom:18px;text-align:left;">
+            <label for="verifyCode">Kode Verifikasi 6 Digit <span class="req">*</span></label>
+            <input type="text" id="verifyCode" class="otp-input" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" required placeholder="000000">
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="btnVerifySubmit">
+            ✅ Verifikasi &amp; Aktifkan Akun
+          </button>
+        </form>
+        <div style="display:flex;justify-content:center;gap:12px;margin-top:16px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline" id="btnResendVerify">🔄 Kirim Ulang Kode</button>
+          <button type="button" class="btn btn-outline" id="btnBackFromVerify">← Kembali ke Login</button>
         </div>
       </div>
-      <div id="registerFormMount"></div>
     </div>
   </section>
 
@@ -554,9 +536,12 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
         <h2 id="profName">-</h2>
         <div class="badge-row" id="profBadges"></div>
       </div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button type="button" class="btn btn-primary" id="btnToggleEdit">✏️ Edit Data Alumni</button>
-      </div>
+    </div>
+
+    <div class="prof-nav">
+      <button type="button" class="prof-nav-btn active" id="profNavView">👁️ Kartu Profil</button>
+      <button type="button" class="prof-nav-btn" id="profNavEdit">✏️ Edit Biodata Alumni</button>
+      <button type="button" class="prof-nav-btn" id="profNavAccount">🔐 Akun, Password &amp; Verifikasi Email</button>
     </div>
 
     <!-- Profile Summary Mode -->
@@ -564,8 +549,8 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
       <div id="profileIncompleteBanner" class="warn-banner hidden">
         <span style="font-size:18px;">⚠️</span>
         <div>
-          <strong>Profil Alumni Belum Lengkap!</strong><br>
-          Data Anda disalin dari data kelulusan sekolah. Mohon klik <strong>Edit Data Alumni</strong> untuk melengkapi kontak, pendidikan terakhir, pekerjaan/wirausaha, dan foto terbaru.
+          <strong>Lengkapi Profil &amp; Amankan Akun Anda!</strong><br>
+          Data awal Anda disalin dari kelulusan sekolah. Silakan lengkapi biodata di tab <strong>Edit Biodata Alumni</strong>, lalu atur username, password pribadi, dan verifikasi email aktif di tab <strong>Akun, Password &amp; Verifikasi Email</strong>.
         </div>
       </div>
       <div class="detail-grid" id="profileDetailGrid"></div>
@@ -573,7 +558,7 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
 
     <!-- Profile Edit Mode -->
     <div id="profileEditBody" class="card-pad hidden">
-      <div id="profileEditBanner" class="info-banner">
+      <div class="info-banner">
         <span style="font-size:18px;">📝</span>
         <div>
           <strong>Perbarui &amp; Lengkapi Data Alumni Anda</strong><br>
@@ -581,6 +566,57 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
         </div>
       </div>
       <div id="editFormMount"></div>
+    </div>
+
+    <!-- Account Credentials & Email Verification Mode -->
+    <div id="profileAccountBody" class="card-pad hidden">
+      <div class="info-banner">
+        <span style="font-size:18px;">🔐</span>
+        <div>
+          <strong>Ganti Username, Password &amp; Verifikasi Email Aktif</strong><br>
+          Username dan password dapat Anda atur sendiri kapan saja. Setiap perubahan username, password, atau email <strong>wajib dikonfirmasi melalui kode verifikasi 6 digit yang dikirim ke email aktif Anda</strong>.
+        </div>
+      </div>
+
+      <div class="section-box">
+        <h3 class="section-title">⚙️ Ajukan Perubahan Akun / Verifikasi Email</h3>
+        <form id="accountChangeForm">
+          <div class="grid-2">
+            <div class="fg">
+              <label>Username Login <span class="req">*</span></label>
+              <input type="text" id="accUsername" required minlength="4" maxlength="40" placeholder="Minimal 4 karakter (huruf/angka/._-)">
+            </div>
+            <div class="fg">
+              <label>Alamat Email Aktif <span class="req">*</span></label>
+              <input type="email" id="accEmail" required placeholder="nama@email.com">
+              <span class="hint">Kode konfirmasi 6 digit akan dikirim ke email ini.</span>
+            </div>
+            <div class="fg">
+              <label>Password Baru</label>
+              <input type="password" id="accNewPass" minlength="6" placeholder="Kosongkan jika tidak ingin ganti password">
+            </div>
+            <div class="fg">
+              <label>Konfirmasi Password Baru</label>
+              <input type="password" id="accConfirmPass" minlength="6" placeholder="Ulangi password baru">
+            </div>
+          </div>
+          <div style="margin-top:16px;">
+            <button type="submit" class="btn btn-primary" id="btnRequestAccChange">📧 Kirim Kode Konfirmasi ke Email</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="accOtpBox" class="section-box hidden" style="border-color:var(--brand);background:var(--brand-soft);">
+        <h3 class="section-title">✅ Masukkan Kode Konfirmasi dari Email</h3>
+        <p id="accOtpInfo" style="margin:0 0 12px;font-size:13px;color:var(--brand-deep);"></p>
+        <form id="accountConfirmForm" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+          <div class="fg" style="flex:1;min-width:180px;">
+            <label>Kode Verifikasi 6 Digit</label>
+            <input type="text" id="accOtpCode" class="otp-input" maxlength="6" inputmode="numeric" required placeholder="000000">
+          </div>
+          <button type="submit" class="btn btn-primary" id="btnConfirmAccChange">Konfirmasi &amp; Simpan Perubahan</button>
+        </form>
+      </div>
     </div>
   </section>
 
@@ -610,6 +646,7 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
   const TOKEN_KEY = 'the_alumni_token';
   const YEAR_OPTIONS = <?= json_encode($year_options) ?>;
   const JENJANG_LIST = <?= json_encode($jenjang_list) ?>;
+  const STUDI_JENJANG_LIST = <?= json_encode($studi_jenjang_list) ?>;
   const STATUS_LIST = <?= json_encode($status_list) ?>;
   const SKALA_LIST = <?= json_encode($skala_list) ?>;
   const PRIVACY_NOTICE = <?= json_encode($privacy_notice) ?>;
@@ -639,21 +676,13 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
       el.style.transition = 'opacity .25s';
       el.style.opacity = '0';
       setTimeout(() => el.remove(), 260);
-    }, 3600);
+    }, 4200);
   }
 
-  function openPrivacyDialog() {
-    $('privacyModal').classList.add('open');
-  }
-
-  function closePrivacyDialog() {
-    $('privacyModal').classList.remove('open');
-  }
-
+  function openPrivacyDialog() { $('privacyModal').classList.add('open'); }
+  function closePrivacyDialog() { $('privacyModal').classList.remove('open'); }
   $('btnPrivacyAck').addEventListener('click', closePrivacyDialog);
-  $('privacyModal').addEventListener('click', (e) => {
-    if (e.target === $('privacyModal')) closePrivacyDialog();
-  });
+  $('privacyModal').addEventListener('click', (e) => { if (e.target === $('privacyModal')) closePrivacyDialog(); });
 
   function formatDateId(iso) {
     if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '-';
@@ -673,31 +702,58 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     const curYear = new Date().getFullYear();
     const selYear = Number(d.tahun_lulus) || curYear;
 
-    const yearOpts = YEAR_OPTIONS.map((y) =>
-      `<option value="${y}" ${y === selYear ? 'selected' : ''}>${y}</option>`
-    ).join('');
-
+    const yearOpts = YEAR_OPTIONS.map((y) => `<option value="${y}" ${y === selYear ? 'selected' : ''}>${y}</option>`).join('');
     const jenjangOpts = `<option value="">-- Pilih Jenjang --</option>` + JENJANG_LIST.map((j) =>
       `<option value="${esc(j)}" ${d.pendidikan_jenjang === j ? 'selected' : ''}>${esc(j)}</option>`
     ).join('');
-
+    const studiJenjangOpts = `<option value="">-- Pilih Jenjang Studi --</option>` + STUDI_JENJANG_LIST.map((j) =>
+      `<option value="${esc(j)}" ${d.studi_jenjang === j ? 'selected' : ''}>${esc(j)}</option>`
+    ).join('');
     const statusOpts = `<option value="">-- Pilih Status Pekerjaan --</option>` + STATUS_LIST.map((s) =>
       `<option value="${esc(s)}" ${d.status_pekerjaan === s ? 'selected' : ''}>${esc(s)}</option>`
     ).join('');
-
     const skalaOpts = `<option value="">-- Pilih Skala Bisnis --</option>` + SKALA_LIST.map((s) =>
       `<option value="${esc(s)}" ${d.usaha_skala === s ? 'selected' : ''}>${esc(s)}</option>`
     ).join('');
 
     const showBekerja = d.status_pekerjaan === 'Bekerja';
     const showWirausaha = d.status_pekerjaan === 'Wirausaha';
+    const showStudi = d.status_pekerjaan === 'Melanjutkan Studi';
 
     const previewContent = d.foto_url
       ? `<img src="${esc(d.foto_url)}" alt="Foto Alumni">`
       : esc(initials(d.nama_lengkap || 'AL'));
 
+    const accountRegisterSection = isRegister ? `
+        <div class="section-box" style="border-color:var(--brand-border);background:var(--brand-soft);">
+          <h3 class="section-title">🔐 Akun Login &amp; Email Aktif (Wajib Verifikasi Email)</h3>
+          <div class="grid-2">
+            <div class="fg span-2">
+              <label>Alamat Email Pribadi Aktif <span class="req">*</span></label>
+              <input type="email" name="email" required value="${esc(d.email || '')}" placeholder="nama@email.com">
+              <span class="hint">Wajib aktif! Kode verifikasi 6 digit &amp; tautan aktivasi akun akan dikirim ke email ini.</span>
+            </div>
+            <div class="fg span-2">
+              <label>Buat Username Login <span class="req">*</span></label>
+              <input type="text" name="username" required minlength="4" maxlength="40" value="${esc(d.username || '')}" placeholder="Contoh: ahmad.fauzi2020 (min. 4 karakter)">
+              <span class="hint">Hanya huruf, angka, titik (.), garis bawah (_), atau strip (-). Bisa diganti lagi nanti via verifikasi email.</span>
+            </div>
+            <div class="fg">
+              <label>Buat Password <span class="req">*</span></label>
+              <input type="password" name="password" required minlength="6" placeholder="Minimal 6 karakter">
+            </div>
+            <div class="fg">
+              <label>Konfirmasi Password <span class="req">*</span></label>
+              <input type="password" name="password_confirm" required minlength="6" placeholder="Ulangi password">
+            </div>
+          </div>
+        </div>
+    ` : '';
+
     return `
       <form id="alumniDataForm_${mode}" data-mode="${mode}" enctype="multipart/form-data">
+        ${accountRegisterSection}
+
         <div class="section-box">
           <h3 class="section-title">👤 Identitas Alumni</h3>
           <div class="grid-2">
@@ -728,7 +784,6 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
             <div class="fg span-2">
               <label>Tanggal Lahir <span class="req">*</span></label>
               <input type="date" name="tanggal_lahir" required value="${esc(d.tanggal_lahir || '')}">
-              <span class="hint">Tanggal lahir digunakan sebagai password login Anda (format DDMMYYYY).</span>
             </div>
           </div>
         </div>
@@ -736,21 +791,24 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
         <div class="section-box">
           <h3 class="section-title">📱 Kontak, Domisili &amp; Media Sosial</h3>
           <div class="grid-2">
-            <div class="fg">
-              <label>Nomor WhatsApp / Telepon Aktif ${isRegister ? '<span class="req">*</span>' : ''}</label>
-              <input type="tel" name="no_wa" value="${esc(d.no_wa || '')}" placeholder="Contoh: 081234567890">
+            <div class="fg ${isRegister ? 'span-2' : ''}">
+              <label>Nomor WhatsApp / Telepon Aktif <span class="req">*</span></label>
+              <input type="tel" name="no_wa" ${isRegister ? 'required' : ''} value="${esc(d.no_wa || '')}" placeholder="Contoh: 081234567890">
             </div>
+            ${!isRegister ? `
             <div class="fg">
               <label>Alamat Email Pribadi</label>
-              <input type="email" name="email" value="${esc(d.email || '')}" placeholder="nama@email.com">
+              <input type="email" name="email" value="${esc(d.email || '')}" ${d.email_verified ? 'readonly style="background:#f1f5f9;"' : ''} placeholder="nama@email.com">
+              <span class="hint">${d.email_verified ? 'Email terverifikasi. Untuk mengganti email/username/password, gunakan tab Akun & Password.' : 'Untuk verifikasi email aktif, buka tab Akun & Password.'}</span>
             </div>
+            ` : ''}
             <div class="fg span-2">
               <label>Domisili Saat Ini</label>
               <input type="text" name="domisili" value="${esc(d.domisili || '')}" placeholder="Kota / Provinsi / Negara tempat tinggal saat ini">
             </div>
             <div class="fg">
-              <label>Akun LinkedIn (untuk kebutuhan profesional)</label>
-              <input type="text" name="linkedin_url" value="${esc(d.linkedin_url || '')}" placeholder="https://linkedin.com/in/username">
+              <label>Akun TikTok</label>
+              <input type="text" name="tiktok_handle" value="${esc(d.tiktok_handle || '')}" placeholder="@username">
             </div>
             <div class="fg">
               <label>Akun Instagram</label>
@@ -778,10 +836,10 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
         </div>
 
         <div class="section-box">
-          <h3 class="section-title">💼 Status Pekerjaan / Karier</h3>
+          <h3 class="section-title">💼 Status Pekerjaan / Karier / Studi Lanjut</h3>
           <div class="grid-2">
             <div class="fg span-2">
-              <label>Status Pekerjaan</label>
+              <label>Status Saat Ini</label>
               <select name="status_pekerjaan" class="js-status-select">${statusOpts}</select>
             </div>
           </div>
@@ -827,6 +885,31 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
               </div>
             </div>
           </div>
+
+          <div class="js-group-studi ${showStudi ? '' : 'hidden'}" style="margin-top:14px; padding-top:14px; border-top:1px dashed var(--border);">
+            <div class="grid-2">
+              <div class="fg">
+                <label>Jenjang Studi yang Ditempuh</label>
+                <select name="studi_jenjang">${studiJenjangOpts}</select>
+              </div>
+              <div class="fg">
+                <label>Tahun Masuk</label>
+                <input type="text" name="studi_tahun_masuk" maxlength="10" value="${esc(d.studi_tahun_masuk || '')}" placeholder="Contoh: 2026">
+              </div>
+              <div class="fg span-2">
+                <label>Nama Perguruan Tinggi / Kampus / Institusi</label>
+                <input type="text" name="studi_kampus" value="${esc(d.studi_kampus || '')}" placeholder="Contoh: Universitas Airlangga / ITS / UNESA">
+              </div>
+              <div class="fg">
+                <label>Program Studi / Jurusan</label>
+                <input type="text" name="studi_jurusan" value="${esc(d.studi_jurusan || '')}" placeholder="Contoh: Teknik Informatika / Kedokteran">
+              </div>
+              <div class="fg">
+                <label>Lokasi Kampus (Kota / Negara)</label>
+                <input type="text" name="studi_lokasi" value="${esc(d.studi_lokasi || '')}" placeholder="Contoh: Surabaya / Malang / Jepang">
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="section-box">
@@ -848,7 +931,7 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
 
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
           <button type="submit" class="btn btn-primary" style="flex:1; min-width:180px;">
-            💾 ${isRegister ? 'Simpan &amp; Daftar Alumni' : 'Simpan Perubahan Data'}
+            💾 ${isRegister ? 'Daftar &amp; Kirim Kode Verifikasi Email' : 'Simpan Perubahan Biodata'}
           </button>
           ${!isRegister ? `<button type="button" class="btn btn-outline js-cancel-edit">Batal</button>` : ''}
         </div>
@@ -862,6 +945,7 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     const statusSel = form.querySelector('.js-status-select');
     const grpBekerja = form.querySelector('.js-group-bekerja');
     const grpWirausaha = form.querySelector('.js-group-wirausaha');
+    const grpStudi = form.querySelector('.js-group-studi');
     const photoInput = form.querySelector('.js-photo-input');
     const photoPreview = form.querySelector('.js-photo-preview');
 
@@ -869,6 +953,7 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
       const v = statusSel.value;
       grpBekerja.classList.toggle('hidden', v !== 'Bekerja');
       grpWirausaha.classList.toggle('hidden', v !== 'Wirausaha');
+      grpStudi.classList.toggle('hidden', v !== 'Melanjutkan Studi');
     }
     statusSel.addEventListener('change', syncStatusGroups);
 
@@ -881,45 +966,48 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
         return;
       }
       const reader = new FileReader();
-      reader.onload = (ev) => {
-        photoPreview.innerHTML = `<img src="${ev.target.result}" alt="Preview">`;
-      };
+      reader.onload = (ev) => { photoPreview.innerHTML = `<img src="${ev.target.result}" alt="Preview">`; };
       reader.readAsDataURL(f);
     });
 
     const cancelBtn = form.querySelector('.js-cancel-edit');
-    if (cancelBtn && typeof onCancel === 'function') {
-      cancelBtn.addEventListener('click', onCancel);
-    }
+    if (cancelBtn && typeof onCancel === 'function') cancelBtn.addEventListener('click', onCancel);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (mode === 'register') {
+        const pw = form.querySelector('input[name="password"]').value;
+        const pwc = form.querySelector('input[name="password_confirm"]').value;
+        if (pw !== pwc) {
+          showToast('Konfirmasi password tidak cocok.', 'err');
+          return;
+        }
+      }
       const submitBtn = form.querySelector('button[type="submit"]');
       const origText = submitBtn.innerHTML;
       submitBtn.disabled = true;
-      submitBtn.textContent = 'Menyimpan data...';
+      submitBtn.textContent = mode === 'register' ? 'Mendaftar & mengirim email verifikasi...' : 'Menyimpan data...';
 
       try {
         const fd = new FormData(form);
         const action = mode === 'register' ? 'register' : 'update_profile';
         const headers = {};
         if (mode !== 'register') {
-          const tok = localStorage.getItem(TOKEN_KEY) || '';
-          headers['Authorization'] = 'Bearer ' + tok;
+          headers['Authorization'] = 'Bearer ' + (localStorage.getItem(TOKEN_KEY) || '');
         }
-        const res = await fetch(`${API_URL}?action=${action}`, {
-          method: 'POST',
-          headers,
-          body: fd,
-        });
+        const res = await fetch(`${API_URL}?action=${action}`, { method: 'POST', headers, body: fd });
         const json = await res.json();
         if (!res.ok || !json.success) {
           throw new Error(json.message || 'Gagal menyimpan data alumni.');
         }
 
-        if (json.data && json.data.token) {
-          localStorage.setItem(TOKEN_KEY, json.data.token);
+        if (mode === 'register' && json.data && json.data.requires_verification) {
+          showToast(json.message || 'Silakan cek email Anda untuk verifikasi.', json.data.mail_sent ? 'ok' : 'err');
+          showVerifyPanel(json.data.email || '', json.data.mail_sent ? '' : (json.data.mail_error || ''));
+          return;
         }
+
+        if (json.data && json.data.token) localStorage.setItem(TOKEN_KEY, json.data.token);
         currentAlumni = (json.data && json.data.alumni) || currentAlumni;
         showToast(json.message || 'Data alumni berhasil disimpan!', 'ok');
         renderLoggedIn(currentAlumni, false);
@@ -932,13 +1020,26 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     });
   }
 
+  function showVerifyPanel(email, mailError = '') {
+    $('panelRegister').classList.add('hidden');
+    $('panelLogin').classList.add('hidden');
+    $('panelVerify').classList.remove('hidden');
+    $('verifyEmail').value = email || '';
+    $('verifyCode').value = '';
+    const warn = $('verifyMailWarn');
+    if (mailError) {
+      warn.innerHTML = `<span>⚠️</span><div><strong>Info Pengiriman Email:</strong> ${esc(mailError)}</div>`;
+      warn.classList.remove('hidden');
+    } else {
+      warn.classList.add('hidden');
+    }
+    setTimeout(() => $('verifyCode').focus(), 200);
+  }
+
   function renderProfileDetails(a) {
     const avatar = $('profAvatar');
-    if (a.foto_url) {
-      avatar.innerHTML = `<img src="${esc(a.foto_url)}" alt="${esc(a.nama_lengkap)}">`;
-    } else {
-      avatar.textContent = initials(a.nama_lengkap);
-    }
+    if (a.foto_url) avatar.innerHTML = `<img src="${esc(a.foto_url)}" alt="${esc(a.nama_lengkap)}">`;
+    else avatar.textContent = initials(a.nama_lengkap);
 
     $('profName').textContent = a.nama_lengkap || '-';
 
@@ -946,17 +1047,18 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
       `<span class="badge">🎓 Angkatan ${esc(a.tahun_lulus || '-')}</span>`,
       a.nis ? `<span class="badge badge-slate">NIS: ${esc(a.nis)}</span>` : '',
       a.status_pekerjaan ? `<span class="badge badge-slate">💼 ${esc(a.status_pekerjaan)}</span>` : '',
-      !a.profile_completed ? `<span class="badge badge-amber">⏳ Belum Dilengkapi</span>` : `<span class="badge">✅ Data Lengkap</span>`,
+      a.email_verified ? `<span class="badge">✅ Email Terverifikasi</span>` : `<span class="badge badge-amber">⏳ Email Belum Verifikasi</span>`,
     ].filter(Boolean);
     $('profBadges').innerHTML = badges.join('');
 
-    $('profileIncompleteBanner').classList.toggle('hidden', !!a.profile_completed);
+    $('profileIncompleteBanner').classList.toggle('hidden', !!(a.profile_completed && a.email_verified));
 
     const ttl = [a.tempat_lahir, formatDateId(a.tanggal_lahir)].filter((x) => x && x !== '-').join(', ') || '-';
-    const linkedin = a.linkedin_url
-      ? `<a href="${esc(/^https?:\/\//i.test(a.linkedin_url) ? a.linkedin_url : 'https://' + a.linkedin_url)}" target="_blank" rel="noopener">${esc(a.linkedin_url)}</a>`
+    const ttHandle = (a.tiktok_handle || '').replace(/^@+/, '');
+    const tiktok = ttHandle
+      ? `<a href="${/^https?:\/\//i.test(a.tiktok_handle) ? esc(a.tiktok_handle) : 'https://www.tiktok.com/@' + encodeURIComponent(ttHandle)}" target="_blank" rel="noopener">@${esc(ttHandle)}</a>`
       : '-';
-    const igHandle = a.instagram_handle ? a.instagram_handle.replace(/^@+/, '') : '';
+    const igHandle = (a.instagram_handle || '').replace(/^@+/, '');
     const instagram = igHandle
       ? `<a href="https://instagram.com/${encodeURIComponent(igHandle)}" target="_blank" rel="noopener">@${esc(igHandle)}</a>`
       : '-';
@@ -966,9 +1068,9 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
       { label: 'Jenis Kelamin', value: a.jenis_kelamin === 'P' ? 'Perempuan' : 'Laki-laki' },
       { label: 'Tempat & Tanggal Lahir', value: esc(ttl) },
       { label: 'Nomor WhatsApp / Telepon', value: esc(a.no_wa || '-') },
-      { label: 'Email Pribadi', value: esc(a.email || '-') },
+      { label: 'Email Pribadi', value: esc(a.email || '-') + (a.email_verified ? ' <span style="color:#0f766e;font-size:11px;">(Terverifikasi)</span>' : '') },
       { label: 'Domisili Saat Ini', value: esc(a.domisili || '-') },
-      { label: 'LinkedIn', value: linkedin },
+      { label: 'TikTok', value: tiktok },
       { label: 'Instagram', value: instagram },
       {
         label: 'Pendidikan Terakhir',
@@ -990,6 +1092,13 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
         { label: 'Bidang Usaha', value: esc(a.usaha_bidang || '-') },
         { label: 'Skala Bisnis', value: esc(a.usaha_skala || '-') }
       );
+    } else if (a.status_pekerjaan === 'Melanjutkan Studi') {
+      items.push(
+        { label: 'Jenjang Studi', value: esc(a.studi_jenjang || '-') },
+        { label: 'Perguruan Tinggi / Kampus', value: esc(a.studi_kampus || '-') },
+        { label: 'Program Studi / Jurusan', value: esc(a.studi_jurusan || '-') },
+        { label: 'Tahun Masuk & Lokasi Kampus', value: esc([a.studi_tahun_masuk ? `Masuk ${a.studi_tahun_masuk}` : '', a.studi_lokasi].filter(Boolean).join(' • ') || '-') }
+      );
     } else {
       items.push({ label: 'Status Pekerjaan', value: esc(a.status_pekerjaan || '-') });
     }
@@ -1002,12 +1111,28 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     `).join('');
   }
 
-  function showEditMode(show) {
-    $('profileViewBody').classList.toggle('hidden', show);
-    $('profileEditBody').classList.toggle('hidden', !show);
-    $('btnToggleEdit').innerHTML = show ? '👁️ Lihat Profil' : '✏️ Edit Data Alumni';
-    if (show && currentAlumni) {
-      mountAlumniForm($('editFormMount'), 'edit', currentAlumni, () => showEditMode(false));
+  function switchProfileSubTab(tab) {
+    $('profileViewBody').classList.toggle('hidden', tab !== 'view');
+    $('profileEditBody').classList.toggle('hidden', tab !== 'edit');
+    $('profileAccountBody').classList.toggle('hidden', tab !== 'account');
+    $('profNavView').classList.toggle('active', tab === 'view');
+    $('profNavEdit').classList.toggle('active', tab === 'edit');
+    $('profNavAccount').classList.toggle('active', tab === 'account');
+
+    if (tab === 'edit' && currentAlumni) {
+      mountAlumniForm($('editFormMount'), 'edit', currentAlumni, () => switchProfileSubTab('view'));
+    }
+    if (tab === 'account' && currentAlumni) {
+      $('accUsername').value = currentAlumni.username || '';
+      $('accEmail').value = currentAlumni.pending_account_email || currentAlumni.email || '';
+      $('accNewPass').value = '';
+      $('accConfirmPass').value = '';
+      if (currentAlumni.has_pending_account_change) {
+        $('accOtpBox').classList.remove('hidden');
+        $('accOtpInfo').textContent = `Ada pengajuan perubahan yang menunggu konfirmasi. Masukkan kode 6 digit yang dikirim ke ${currentAlumni.pending_account_email || currentAlumni.email || 'email Anda'}.`;
+      } else {
+        $('accOtpBox').classList.add('hidden');
+      }
     }
   }
 
@@ -1016,29 +1141,32 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     $('authCard').classList.add('hidden');
     $('profileCard').classList.remove('hidden');
     $('headerActions').classList.remove('hidden');
+    if ($('btnAdminLogin')) $('btnAdminLogin').classList.add('hidden');
     renderProfileDetails(alumni);
 
     if (autoOpenIncomplete && !alumni.profile_completed) {
-      showEditMode(true);
+      switchProfileSubTab('edit');
       if (!privacyShownForFirstEdit) {
         privacyShownForFirstEdit = true;
         openPrivacyDialog();
       }
     } else {
-      showEditMode(false);
+      switchProfileSubTab('view');
     }
   }
 
-  function renderAuthScreen(tab = 'login') {
+  function renderAuthScreen(tab = 'register') {
     currentAlumni = null;
     $('profileCard').classList.add('hidden');
     $('headerActions').classList.add('hidden');
+    if ($('btnAdminLogin')) $('btnAdminLogin').classList.remove('hidden');
     $('authCard').classList.remove('hidden');
     switchAuthTab(tab);
   }
 
   function switchAuthTab(tab) {
     const isReg = tab === 'register';
+    $('panelVerify').classList.add('hidden');
     $('tabBtnLogin').classList.toggle('active', !isReg);
     $('tabBtnLogin').setAttribute('aria-selected', String(!isReg));
     $('tabBtnRegister').classList.toggle('active', isReg);
@@ -1060,11 +1188,21 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
   $('tabBtnLogin').addEventListener('click', () => switchAuthTab('login'));
   $('tabBtnRegister').addEventListener('click', () => switchAuthTab('register'));
   $('btnSwitchToRegister').addEventListener('click', () => switchAuthTab('register'));
+  if ($('btnSwitchToLogin')) $('btnSwitchToLogin').addEventListener('click', () => switchAuthTab('login'));
+  $('btnBackFromVerify').addEventListener('click', () => switchAuthTab('login'));
 
-  $('btnToggleEdit').addEventListener('click', () => {
-    const isCurrentlyEditing = !$('profileEditBody').classList.contains('hidden');
-    showEditMode(!isCurrentlyEditing);
-  });
+  $('profNavView').addEventListener('click', () => switchProfileSubTab('view'));
+  $('profNavEdit').addEventListener('click', () => switchProfileSubTab('edit'));
+  $('profNavAccount').addEventListener('click', () => switchProfileSubTab('account'));
+
+  if ($('btnAdminLogin')) {
+    $('btnAdminLogin').addEventListener('click', () => {
+      try {
+        sessionStorage.setItem('eportal_intended_module', 'modules/the-alumni/');
+        sessionStorage.setItem('eportal_intended_slug', 'the-alumni');
+      } catch (e) {}
+    });
+  }
 
   $('btnLogoutTop').addEventListener('click', () => {
     localStorage.removeItem(TOKEN_KEY);
@@ -1072,6 +1210,7 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     renderAuthScreen('login');
   });
 
+  // Login submit
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = $('btnLoginSubmit');
@@ -1088,6 +1227,11 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
+        if (json.data && json.data.needs_verification) {
+          showToast(json.message || 'Email belum diverifikasi.', 'err');
+          showVerifyPanel(json.data.email || '');
+          return;
+        }
         throw new Error(json.message || 'Login gagal.');
       }
       localStorage.setItem(TOKEN_KEY, json.data.token);
@@ -1101,10 +1245,155 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
     }
   });
 
-  // Boot: resume session if token exists, or check ?tab=register
+  // Email OTP Verification Submit
+  $('verifyForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('btnVerifySubmit');
+    btn.disabled = true;
+    btn.textContent = 'Memverifikasi...';
+    try {
+      const res = await fetch(`${API_URL}?action=verify_email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: $('verifyEmail').value.trim(),
+          code: $('verifyCode').value.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.message || 'Kode verifikasi salah.');
+      if (json.data && json.data.token) localStorage.setItem(TOKEN_KEY, json.data.token);
+      showToast(json.message || 'Email berhasil diverifikasi!', 'ok');
+      renderLoggedIn(json.data.alumni, false);
+    } catch (err) {
+      showToast(err.message || 'Verifikasi gagal.', 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '✅ Verifikasi & Aktifkan Akun';
+    }
+  });
+
+  // Resend Verification Code
+  $('btnResendVerify').addEventListener('click', async () => {
+    const email = $('verifyEmail').value.trim();
+    if (!email) { showToast('Isi alamat email terlebih dahulu.', 'err'); return; }
+    const btn = $('btnResendVerify');
+    btn.disabled = true;
+    btn.textContent = 'Mengirim ulang...';
+    try {
+      const res = await fetch(`${API_URL}?action=resend_verification`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.message || 'Gagal mengirim ulang kode.');
+      showToast(json.message || 'Kode baru dikirim!', 'ok');
+      $('verifyMailWarn').classList.add('hidden');
+    } catch (err) {
+      showToast(err.message || 'Gagal mengirim ulang kode.', 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🔄 Kirim Ulang Kode';
+    }
+  });
+
+  // Request Account Change (Username / Password / Email -> sends OTP)
+  $('accountChangeForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const newPass = $('accNewPass').value;
+    const confPass = $('accConfirmPass').value;
+    if (newPass && newPass !== confPass) {
+      showToast('Konfirmasi password baru tidak cocok.', 'err');
+      return;
+    }
+    const btn = $('btnRequestAccChange');
+    btn.disabled = true;
+    btn.textContent = 'Mengirim kode ke email...';
+    try {
+      const res = await fetch(`${API_URL}?action=request_account_change`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + (localStorage.getItem(TOKEN_KEY) || ''),
+        },
+        body: JSON.stringify({
+          username: $('accUsername').value.trim(),
+          email: $('accEmail').value.trim(),
+          new_password: newPass,
+          confirm_password: confPass,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.message || 'Gagal mengirim kode konfirmasi.');
+      showToast(json.message || 'Kode konfirmasi terkirim ke email!', 'ok');
+      $('accOtpBox').classList.remove('hidden');
+      $('accOtpInfo').textContent = `Kode 6 digit telah dikirim ke ${json.data?.pending_email || $('accEmail').value.trim()}. Masukkan kode tersebut di bawah ini untuk mengaktifkan perubahan.`;
+      $('accOtpCode').value = '';
+      $('accOtpCode').focus();
+    } catch (err) {
+      showToast(err.message || 'Gagal mengajukan perubahan akun.', 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '📧 Kirim Kode Konfirmasi ke Email';
+    }
+  });
+
+  // Confirm Account Change OTP
+  $('accountConfirmForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('btnConfirmAccChange');
+    btn.disabled = true;
+    btn.textContent = 'Memverifikasi...';
+    try {
+      const res = await fetch(`${API_URL}?action=confirm_account_change`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + (localStorage.getItem(TOKEN_KEY) || ''),
+        },
+        body: JSON.stringify({ code: $('accOtpCode').value.trim() }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.message || 'Kode verifikasi salah.');
+      currentAlumni = json.data.alumni;
+      showToast(json.message || 'Perubahan akun berhasil dikonfirmasi!', 'ok');
+      $('accOtpBox').classList.add('hidden');
+      renderLoggedIn(currentAlumni, false);
+    } catch (err) {
+      showToast(err.message || 'Verifikasi gagal.', 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Konfirmasi & Simpan Perubahan';
+    }
+  });
+
+  // Boot: handle ?verify=TOKEN first, else resume session, else default Register tab
   async function boot() {
     const params = new URLSearchParams(window.location.search);
-    const initialTab = params.get('tab') === 'register' ? 'register' : 'login';
+    const verifyTok = params.get('verify');
+    if (verifyTok) {
+      try {
+        const res = await fetch(`${API_URL}?action=verify_email`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: verifyTok }),
+        });
+        const json = await res.json();
+        if (res.ok && json.success && json.data && json.data.alumni) {
+          if (json.data.token) localStorage.setItem(TOKEN_KEY, json.data.token);
+          try { window.history.replaceState({}, '', window.location.pathname); } catch (e) {}
+          showToast(json.message || 'Email berhasil diverifikasi!', 'ok');
+          renderLoggedIn(json.data.alumni, false);
+          return;
+        }
+        showToast(json.message || 'Tautan verifikasi tidak valid atau kedaluwarsa.', 'err');
+      } catch (_) {
+        showToast('Gagal memproses tautan verifikasi.', 'err');
+      }
+    }
+
+    const initialTab = params.get('tab') === 'login' ? 'login' : 'register';
     const tok = localStorage.getItem(TOKEN_KEY);
     if (!tok) {
       renderAuthScreen(initialTab);

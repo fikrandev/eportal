@@ -195,12 +195,30 @@ const ExamCard = {
                 message: "Apakah Anda yakin ingin keluar dari sistem?",
                 confirmText: "Ya, Keluar",
                 onConfirm: () => {
-                    const logoutUrl = `${this.state.baseUrl}api/auth.php?action=logout&token=${this.state.token}`;
-                    $.get(logoutUrl).always(() => {
-                        // Simpan info modul agar setelah login balik lagi ke sini
-                        sessionStorage.setItem('eportal_intended_module', 'modules/e-xam-card/');
-                        sessionStorage.setItem('eportal_intended_slug', 'e-xam-card');
-                        window.location.href = this.state.baseUrl + '#/dashboard';
+                    const loader = EModal.loading("Logging out...");
+                    const token = this.state.token || (window.localStorage ? localStorage.getItem('eportal_token') : '') || '';
+                    const logoutUrl = `${this.state.baseUrl}api/auth.php?action=logout&token=${encodeURIComponent(token)}`;
+                    $.ajax({
+                        url: logoutUrl,
+                        method: 'POST',
+                        headers: token ? { 'Authorization': 'Bearer ' + token } : {},
+                        complete: () => {
+                            try {
+                                if (window.localStorage) {
+                                    localStorage.removeItem('eportal_token');
+                                    localStorage.removeItem('eportal_user');
+                                    localStorage.removeItem('eportal_school');
+                                    localStorage.removeItem('eportal_academic_year');
+                                    localStorage.removeItem('perf_token');
+                                }
+                                if (window.sessionStorage) {
+                                    sessionStorage.removeItem('eportal_intended_module');
+                                    sessionStorage.removeItem('eportal_intended_slug');
+                                }
+                            } catch (e) {}
+                            EModal.close(loader);
+                            window.location.href = this.state.baseUrl + '#/login';
+                        }
                     });
                 }
             });

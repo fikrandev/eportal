@@ -420,6 +420,7 @@ switch ($action) {
         $tanggalRaw = trim((string)($in['tanggal'] ?? ''));
         $jam = trim((string)($in['jam'] ?? ''));
         $tempat = trim((string)($in['tempat'] ?? ''));
+        $status = isset($in['status']) ? ((int)$in['status'] ? 1 : 0) : 1;
 
         if ($namaAcara === '' || $penyelenggara === '' || $tanggalRaw === '') {
             json_response(400, false, 'Nama Acara, Penyelenggara, dan Tanggal wajib diisi.');
@@ -429,9 +430,9 @@ switch ($action) {
 
         $ins = $pdo->prepare("
             INSERT INTO pe_events (nama_acara, penyelenggara, tanggal, tanggal_iso, jam, tempat, status, created_by)
-            VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ");
-        $ins->execute([$namaAcara, $penyelenggara, $tanggalDisplay, $tanggalIso, $jam, $tempat, (int)$user['user_id']]);
+        $ins->execute([$namaAcara, $penyelenggara, $tanggalDisplay, $tanggalIso, $jam, $tempat, $status, (int)$user['user_id']]);
         json_response(201, true, 'Acara berhasil ditambahkan.', ['id' => (int)$pdo->lastInsertId()]);
         break;
 
@@ -444,6 +445,8 @@ switch ($action) {
         $tanggalRaw = trim((string)($in['tanggal'] ?? ''));
         $jam = trim((string)($in['jam'] ?? ''));
         $tempat = trim((string)($in['tempat'] ?? ''));
+        $hasStatus = array_key_exists('status', $in);
+        $status = $hasStatus ? ((int)$in['status'] ? 1 : 0) : null;
 
         if ($id <= 0 || $namaAcara === '' || $penyelenggara === '' || $tanggalRaw === '') {
             json_response(400, false, 'Data acara tidak lengkap.');
@@ -451,13 +454,32 @@ switch ($action) {
 
         [$tanggalDisplay, $tanggalIso] = pe_format_tanggal_display($tanggalRaw);
 
-        $upd = $pdo->prepare("
-            UPDATE pe_events
-            SET nama_acara = ?, penyelenggara = ?, tanggal = ?, tanggal_iso = ?, jam = ?, tempat = ?
-            WHERE id = ?
-        ");
-        $upd->execute([$namaAcara, $penyelenggara, $tanggalDisplay, $tanggalIso, $jam, $tempat, $id]);
+        if ($hasStatus) {
+            $upd = $pdo->prepare("
+                UPDATE pe_events
+                SET nama_acara = ?, penyelenggara = ?, tanggal = ?, tanggal_iso = ?, jam = ?, tempat = ?, status = ?
+                WHERE id = ?
+            ");
+            $upd->execute([$namaAcara, $penyelenggara, $tanggalDisplay, $tanggalIso, $jam, $tempat, $status, $id]);
+        } else {
+            $upd = $pdo->prepare("
+                UPDATE pe_events
+                SET nama_acara = ?, penyelenggara = ?, tanggal = ?, tanggal_iso = ?, jam = ?, tempat = ?
+                WHERE id = ?
+            ");
+            $upd->execute([$namaAcara, $penyelenggara, $tanggalDisplay, $tanggalIso, $jam, $tempat, $id]);
+        }
         json_response(200, true, 'Data acara berhasil diperbarui.');
+        break;
+
+    case 'event_toggle_status':
+        pe_req_edit($rbac, 'undangan');
+        $in = get_input();
+        $id = (int)($in['id'] ?? 0);
+        $status = !empty($in['status']) ? 1 : 0;
+        if ($id <= 0) json_response(400, false, 'ID acara tidak valid.');
+        $pdo->prepare("UPDATE pe_events SET status = ? WHERE id = ?")->execute([$status, $id]);
+        json_response(200, true, $status ? 'Acara diaktifkan kembali.' : 'Acara dinonaktifkan (data kehadiran & QR tetap tersimpan aman).', ['status' => $status]);
         break;
 
     case 'event_delete':
@@ -603,6 +625,30 @@ switch ($action) {
         if ($id <= 0) json_response(400, false, 'ID undangan tidak valid.');
         $pdo->prepare("DELETE FROM pe_invitations WHERE id = ?")->execute([$id]);
         json_response(200, true, 'Undangan QR berhasil dihapus.');
+        break;
+
+    case 'invitation_delete_bulk':
+        pe_req_edit($rbac, 'undangan');
+        $in = get_input();
+        $ids = array_values(array_unique(array_filter(array_map('intval', is_array($in['ids'] ?? null) ? $in['ids'] : []), function ($v) { return $v > 0; })));
+        $eventId = (int)($in['event_id'] ?? 0);
+        $deleteAll = !empty($in['delete_all']);
+
+        if ($deleteAll && $eventId > 0) {
+            $del = $pdo->prepare("DELETE FROM pe_invitations WHERE event_id = ?");
+            $del->execute([$eventId]);
+            $cnt = $del->rowCount();
+            json_response(200, true, "Berhasil menghapus semua ({$cnt}) QR undangan pada acara ini.", ['deleted' => $cnt]);
+        }
+
+        if (empty($ids)) {
+            json_response(400, false, 'Pilih minimal 1 QR undangan untuk dihapus.');
+        }
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $del = $pdo->prepare("DELETE FROM pe_invitations WHERE id IN ($ph)");
+        $del->execute($ids);
+        $cnt = $del->rowCount();
+        json_response(200, true, "Berhasil menghapus {$cnt} QR undangan terpilih.", ['deleted' => $cnt]);
         break;
 
     case 'invitation_reset_attendance':
