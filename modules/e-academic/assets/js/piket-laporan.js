@@ -250,14 +250,15 @@
         },
 
         _renderAbsentBoardTable(boardData) {
-            const slots = boardData.absent_slots || [];
+            const matrixDays = boardData.matrix_days || [];
             const canEdit = !window.ModuleRBAC || ModuleRBAC.canEdit('piket');
-            const needSlots = slots.filter(s => !s.no_schedule);
+            const totalAbsentRows = matrixDays.reduce((acc, md) => acc + (md.rows || []).length, 0);
+            const totalNeedCells = (boardData.summary && boardData.summary.total_need_slots) || 0;
 
-            if (canEdit && needSlots.length > 0) {
+            if (canEdit && totalNeedCells > 0) {
                 $('#piketBoardActions').html(`
                     <button type="button" class="btn-acad" onclick="Curriculum.autoFillPiketBoard()" style="background:#059669;color:#fff;border:none;font-size:0.8rem;padding:8px 13px;">
-                        ⚡ Isi Otomatis Guru Available
+                        ⚡ Isi Otomatis
                     </button>
                     <label style="display:inline-flex;align-items:center;gap:5px;font-size:0.78rem;font-weight:700;color:#78350f;background:#fff;padding:6px 10px;border-radius:8px;border:1px solid #fcd34d;cursor:pointer;">
                         <input type="checkbox" id="piketBulkSendNotif" checked style="accent-color:#2563eb;">
@@ -271,7 +272,7 @@
                 $('#piketBoardActions').html('');
             }
 
-            if (!slots.length) {
+            if (totalAbsentRows === 0) {
                 $('#piketAbsentBoardWrapper').html(`
                     <div style="text-align:center;padding:24px 12px;color:#64748b;">
                         <div style="font-size:1.8rem;margin-bottom:6px;">✅</div>
@@ -282,229 +283,347 @@
                 return;
             }
 
-            const rowsHtml = slots.map((sl, idx) => {
-                if (sl.no_schedule) {
-                    return `
-                        <tr style="background:#f8fafc;">
-                            <td><div style="font-weight:700;font-size:0.82rem;">${this.escapeHtml(sl.tanggal)}</div><div style="font-size:0.72rem;color:#64748b;">${this.escapeHtml(sl.hari)}</div></td>
-                            <td>
-                                <div style="font-weight:700;color:#991b1b;">${this.escapeHtml(sl.guru_diganti_nama)}</div>
-                                <div style="font-size:0.74rem;color:#dc2626;">${this.escapeHtml(sl.alasan_absen)}</div>
+            // Store initial selected state per cell: _piketMatrixSelections[date][rowIdx][jamStr] = guruId (number)
+            this._piketMatrixSelections = {};
+
+            const dayBlocksHtml = matrixDays.map((md, dayIdx) => {
+                const rows = md.rows || [];
+                if (!rows.length) return '';
+                const jamCols = md.jam_columns || [1,2,3,4,5,6,7,8,9,10];
+                this._piketMatrixSelections[md.tanggal] = {};
+
+                const bodyHtml = rows.map((r, rIdx) => {
+                    this._piketMatrixSelections[md.tanggal][rIdx] = {};
+                    const statusTag = r.status_absen === 'Pending'
+                        ? `<span style="display:inline-block;margin-left:4px;font-size:0.66rem;background:#fef3c7;color:#b45309;padding:1px 6px;border-radius:99px;font-weight:700;">Pending</span>`
+                        : '';
+                    const jamScopeTag = (r.izin_jam_mode === 'selected' && r.izin_jam_list)
+                        ? `<div style="font-size:0.7rem;color:#2563eb;font-weight:700;margin-top:2px;">🕒 Izin Jam ke-${this.escapeHtml(String(r.izin_jam_list).split(',').join(', '))}</div>`
+                        : '';
+
+                    const kelasRowTds = jamCols.map(j => {
+                        const cell = r.cells ? r.cells[String(j)] : null;
+                        if (!cell) {
+                            return `<td style="text-align:center;color:#94a3b8;padding:6px 4px;border:1px solid #cbd5e1;background:#fafafa;">-</td>`;
+                        }
+                        return `<td title="${this.escapeHtml(cell.nama_kelas)} — ${this.escapeHtml(cell.mapel)}" style="text-align:center;font-weight:800;font-size:0.79rem;color:#0f172a;padding:6px 4px;border:1px solid #cbd5e1;background:#f0f9ff;white-space:nowrap;">${this.escapeHtml(cell.nama_kelas)}</td>`;
+                    }).join('');
+
+                    const piketRowTds = jamCols.map(j => {
+                        const cell = r.cells ? r.cells[String(j)] : null;
+                        if (!cell) {
+                            return `<td style="text-align:center;color:#94a3b8;padding:5px 4px;border:1px solid #cbd5e1;background:#fafafa;">-</td>`;
+                        }
+                        const curGid = Number(cell.assigned_guru_id || 0);
+                        this._piketMatrixSelections[md.tanggal][rIdx][String(j)] = curGid;
+                        return `
+                            <td style="text-align:center;padding:4px 3px;border:1px solid #cbd5e1;background:${curGid ? '#ecfdf5' : '#fffbeb'};min-width:74px;">
+                                <select
+                                    class="piket-matrix-select"
+                                    data-day-idx="${dayIdx}"
+                                    data-tgl="${this.escapeHtml(md.tanggal)}"
+                                    data-row-idx="${rIdx}"
+                                    data-jam="${j}"
+                                    data-kelas-id="${cell.kelas_id}"
+                                    data-diganti-id="${r.guru_diganti_id}"
+                                    onchange="Curriculum.onPiketMatrixCellChange(this)"
+                                    ${!canEdit ? 'disabled' : ''}
+                                    style="width:100%;max-width:86px;padding:4px 3px;border:1.5px solid ${curGid ? '#10b981' : '#f59e0b'};border-radius:7px;font-size:0.76rem;font-weight:800;text-align:center;background:#fff;color:${curGid ? '#065f46' : '#b45309'};cursor:pointer;"
+                                ></select>
                             </td>
-                            <td colspan="4" style="color:#64748b;font-style:italic;font-size:0.82rem;">Tidak memiliki jadwal mengajar di kelas pada hari ${this.escapeHtml(sl.hari)}</td>
-                            <td><span style="background:#e2e8f0;color:#475569;padding:3px 8px;border-radius:99px;font-size:0.72rem;font-weight:700;">Bebas Jam</span></td>
+                        `;
+                    }).join('');
+
+                    return `
+                        <tr>
+                            <td rowspan="2" style="text-align:center;vertical-align:middle;font-weight:800;border:1px solid #cbd5e1;background:#fff;">${rIdx + 1}</td>
+                            <td rowspan="2" style="vertical-align:middle;border:1px solid #cbd5e1;background:#fff;min-width:190px;max-width:240px;">
+                                <div style="font-weight:800;color:#0f172a;font-size:0.84rem;line-height:1.3;">${this.escapeHtml(r.guru_diganti_nama)}${statusTag}</div>
+                                <div style="font-size:0.74rem;color:#475569;margin-top:2px;">${this.escapeHtml(r.mapel_summary || '-')} / <strong style="color:#dc2626;">${this.escapeHtml(r.jenis_absen || 'Izin')}</strong></div>
+                                ${jamScopeTag}
+                                ${r.need_count === 0 ? `<div style="font-size:0.7rem;color:#64748b;font-style:italic;margin-top:2px;">(Tidak ada jam mengajar)</div>` : ''}
+                            </td>
+                            ${kelasRowTds}
+                        </tr>
+                        <tr>
+                            ${piketRowTds}
                         </tr>
                     `;
-                }
-
-                const cands = sl.candidates || [];
-                const tier1 = cands.filter(c => c.tier === 1);
-                const tier2 = cands.filter(c => c.tier === 2);
-                const tier3 = cands.filter(c => c.tier === 3);
-                const tier4 = cands.filter(c => c.tier === 4);
-
-                const curVal = sl.assigned_guru_id ? String(sl.assigned_guru_id) : '';
-                const buildOpts = (arr) => arr.map(c => {
-                    const selected = String(c.id) === curVal ? 'selected' : '';
-                    const loadInfo = c.month_piket_jp > 0 ? ` • Piket bln ini: ${c.month_piket_jp} JP` : '';
-                    return `<option value="${c.id}" ${selected}>${this.escapeHtml(c.nama_lengkap)} (${this.escapeHtml(c.badge)}${loadInfo})</option>`;
                 }).join('');
 
-                let optHtml = `<option value="">-- Pilih Guru Piket --</option>`;
-                if (tier1.length) optHtml += `<optgroup label="🌟 Available — Sesuai Kesediaan Guru (${tier1.length})">${buildOpts(tier1)}</optgroup>`;
-                if (tier2.length) optHtml += `<optgroup label="✅ Bebas Jadwal / Tersedia (${tier2.length})">${buildOpts(tier2)}</optgroup>`;
-                if (tier3.length) optHtml += `<optgroup label="🕒 Kosong di Jam Ini (${tier3.length})">${buildOpts(tier3)}</optgroup>`;
-                if (tier4.length) optHtml += `<optgroup label="⚠️ Ada Jadwal / Piket Lain (${tier4.length})">${buildOpts(tier4)}</optgroup>`;
-
-                const isSaved = sl.existing_piket_id > 0;
-                const statusBadge = isSaved
-                    ? `<span style="background:#dcfce7;color:#15803d;padding:3px 8px;border-radius:99px;font-size:0.72rem;font-weight:700;">✓ Tersimpan</span>`
-                    : (sl.auto_guru_id
-                        ? `<span style="background:#fef3c7;color:#92400e;padding:3px 8px;border-radius:99px;font-size:0.72rem;font-weight:700;" title="Saran: ${this.escapeHtml(sl.auto_guru_nama)}">⏳ Belum Disimpan</span>`
-                        : `<span style="background:#fee2e2;color:#b91c1c;padding:3px 8px;border-radius:99px;font-size:0.72rem;font-weight:700;">Belum Diisi</span>`);
-
-                const autoHint = (!isSaved && sl.auto_guru_nama)
-                    ? `<div style="font-size:0.71rem;color:#059669;margin-top:3px;">💡 Rekomendasi: <strong>${this.escapeHtml(sl.auto_guru_nama)}</strong> (${this.escapeHtml(sl.auto_badge)})</div>`
-                    : '';
-
                 return `
-                    <tr data-slot-idx="${idx}" data-slot-tgl="${this.escapeHtml(sl.tanggal)}" data-slot-jam="${this.escapeHtml(sl.jam_ke)}">
-                        <td style="white-space:nowrap;">
-                            <div style="font-weight:700;font-size:0.82rem;">${this.escapeHtml(sl.tanggal)}</div>
-                            <div style="font-size:0.72rem;color:#64748b;">${this.escapeHtml(sl.hari)}</div>
-                        </td>
-                        <td>
-                            <div style="font-weight:700;color:#991b1b;">${this.escapeHtml(sl.guru_diganti_nama)}</div>
-                            <div style="font-size:0.74rem;color:#dc2626;">${this.escapeHtml(sl.alasan_absen)}</div>
-                        </td>
-                        <td>
-                            <div style="font-weight:700;color:#0f172a;">${this.escapeHtml(sl.nama_kelas)}</div>
-                            <div style="font-size:0.74rem;color:#64748b;">${this.escapeHtml(sl.mapel)}</div>
-                        </td>
-                        <td style="white-space:nowrap;">
-                            <span style="background:#fef3c7;color:#92400e;padding:3px 8px;border-radius:8px;font-weight:800;font-size:0.78rem;">Jam ${this.escapeHtml(sl.jam_ke)}</span>
-                        </td>
-                        <td style="min-width:250px;">
-                            <select class="form-select-acad piket-slot-select" data-slot-idx="${idx}" onchange="Curriculum.checkPiketBoardConflicts()" ${!canEdit ? 'disabled' : ''} style="font-size:0.82rem;padding:7px 10px;">
-                                ${optHtml}
-                            </select>
-                            <div class="piket-conflict-msg" data-slot-idx="${idx}" style="display:none;font-size:0.71rem;color:#b45309;font-weight:700;margin-top:3px;"></div>
-                            ${autoHint}
-                        </td>
-                        <td style="min-width:150px;">
-                            <input type="text" class="form-input-acad piket-slot-note" data-slot-idx="${idx}" value="${this.escapeHtml(sl.assigned_catatan || '')}" placeholder="Catatan tugas..." ${!canEdit ? 'disabled' : ''} style="font-size:0.8rem;padding:7px 9px;">
-                        </td>
-                        <td style="white-space:nowrap;">${statusBadge}</td>
-                    </tr>
+                    <div style="margin-bottom:${matrixDays.length > 1 ? '18px' : '4px'};">
+                        ${matrixDays.length > 1 ? `<div style="font-weight:800;color:#0f172a;font-size:0.86rem;margin-bottom:8px;">📅 ${this.escapeHtml(md.tanggal_label || md.tanggal)}</div>` : ''}
+                        <div style="overflow-x:auto;">
+                            <table class="piket-matrix-table" style="width:100%;border-collapse:collapse;font-size:0.8rem;">
+                                <thead>
+                                    <tr>
+                                        <th rowspan="2" style="width:38px;text-align:center;border:1px solid #94a3b8;background:#f1f5f9;padding:7px 4px;">No</th>
+                                        <th rowspan="2" style="min-width:190px;text-align:center;border:1px solid #94a3b8;background:#f1f5f9;padding:7px 8px;">Data Guru TH</th>
+                                        <th colspan="${jamCols.length}" style="text-align:center;border:1px solid #94a3b8;background:#f1f5f9;padding:6px 4px;">Jam Ke- / Kode Guru</th>
+                                    </tr>
+                                    <tr>
+                                        ${jamCols.map(j => `<th style="text-align:center;border:1px solid #94a3b8;background:#f8fafc;padding:5px 4px;min-width:74px;">${j}</th>`).join('')}
+                                    </tr>
+                                </thead>
+                                <tbody>${bodyHtml}</tbody>
+                            </table>
+                        </div>
+                    </div>
                 `;
             }).join('');
 
             $('#piketAbsentBoardWrapper').html(`
-                <div class="data-table-wrapper">
-                    <table class="data-table" id="piketAbsentBoardTable">
-                        <thead>
-                            <tr>
-                                <th>Tanggal</th>
-                                <th>Guru Tidak Hadir</th>
-                                <th>Kelas &amp; Mapel</th>
-                                <th>Jam Ke-</th>
-                                <th>Guru Piket Pengganti (Kesediaan &amp; Jadwal)</th>
-                                <th>Catatan</th>
-                                <th>Status</th>
-                            </tr>
-                        </thead>
-                        <tbody>${rowsHtml}</tbody>
-                    </table>
+                <style>
+                    .piket-matrix-select option { font-weight: 600; color: #0f172a; text-align: left; }
+                </style>
+                ${dayBlocksHtml}
+                <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:12px;font-size:0.74rem;color:#475569;align-items:center;">
+                    <span>💡 <strong>Petunjuk:</strong> Baris atas = <strong>Kelas</strong> ditinggalkan, baris bawah = <strong>Dropdown Kode Guru Piket</strong> (merujuk Kesediaan &amp; Jam Kosong).</span>
+                    <span>🔒 Guru yang sudah dipilih di jam yang sama otomatis hilang dari dropdown guru lainnya.</span>
+                    <span>🛡️ <strong>Guru BK</strong> muncul di urutan paling bawah sebagai opsi terakhir.</span>
                 </div>
             `);
-            this.checkPiketBoardConflicts();
+
+            // Populate all dropdown options cleanly with live anti-double-booking per (date, jam)
+            this._refreshAllMatrixDropdowns();
+        },
+
+        _refreshAllMatrixDropdowns(onlyTanggal = null, onlyJam = null) {
+            const d = this._piketBoardState.boardData;
+            if (!d || !Array.isArray(d.matrix_days)) return;
+            const self = this;
+
+            d.matrix_days.forEach((md, dayIdx) => {
+                if (onlyTanggal && md.tanggal !== onlyTanggal) return;
+                const jamCols = md.jam_columns || [1,2,3,4,5,6,7,8,9,10];
+                const daySel = (self._piketMatrixSelections && self._piketMatrixSelections[md.tanggal]) || {};
+
+                jamCols.forEach(j => {
+                    const jStr = String(j);
+                    if (onlyJam !== null && String(onlyJam) !== jStr) return;
+
+                    // Collect guru IDs already taken at (md.tanggal, jStr) across all rows
+                    const takenByRow = {};
+                    Object.keys(daySel).forEach(rKey => {
+                        const gid = Number(daySel[rKey]?.[jStr] || 0);
+                        if (gid > 0) takenByRow[rKey] = gid;
+                    });
+
+                    const allCands = (md.candidates_by_jam && md.candidates_by_jam[jStr]) || [];
+
+                    $(`.piket-matrix-select[data-day-idx="${dayIdx}"][data-jam="${jStr}"]`).each(function () {
+                        const rIdx = String($(this).attr('data-row-idx'));
+                        const myGid = Number(takenByRow[rIdx] || 0);
+
+                        // Build set of guru IDs used by OTHER rows on this exact (date, jam)
+                        const usedByOthers = new Set();
+                        Object.keys(takenByRow).forEach(otherR => {
+                            if (otherR !== rIdx) usedByOthers.add(takenByRow[otherR]);
+                        });
+
+                        const available = allCands.filter(c => !usedByOthers.has(Number(c.id)) || Number(c.id) === myGid);
+                        const g1 = available.filter(c => c.group === 1);
+                        const g2 = available.filter(c => c.group === 2);
+                        const g3 = available.filter(c => c.group === 3);
+
+                        const fmtOpt = (c) => {
+                            const sel = Number(c.id) === myGid ? 'selected' : '';
+                            const bkTag = c.is_bk ? '[BK] ' : '';
+                            const jpTag = c.month_piket_jp > 0 ? ` (${c.month_piket_jp} JP)` : '';
+                            return `<option value="${c.id}" ${sel} data-kode="${self.escapeHtml(c.kode)}" title="${self.escapeHtml(c.nama)}">${self.escapeHtml(c.kode)} — ${bkTag}${self.escapeHtml(c.nama)}${jpTag}</option>`;
+                        };
+
+                        let html = `<option value="">🔽 Pilih</option>`;
+                        if (g1.length) html += `<optgroup label="⭐ Punya Jam Hari Ini &amp; Kosong Jam ${jStr} (${g1.length})">${g1.map(fmtOpt).join('')}</optgroup>`;
+                        if (g2.length) html += `<optgroup label="✅ Bebas Jadwal Hari Ini (${g2.length})">${g2.map(fmtOpt).join('')}</optgroup>`;
+                        if (g3.length) html += `<optgroup label="🛡️ Opsi Terakhir — Guru BK (${g3.length})">${g3.map(fmtOpt).join('')}</optgroup>`;
+
+                        // If previously saved guru is somehow outside candidates (e.g. manual assignment), preserve it
+                        if (myGid > 0 && !available.some(c => Number(c.id) === myGid)) {
+                            const rowObj = md.rows[Number(rIdx)];
+                            const cellObj = rowObj && rowObj.cells ? rowObj.cells[jStr] : null;
+                            const fallbackKode = (cellObj && cellObj.assigned_kode) || 'PKT';
+                            const fallbackNama = (cellObj && cellObj.assigned_nama) || ('Guru #' + myGid);
+                            html += `<optgroup label="Tersimpan"><option value="${myGid}" selected>${self.escapeHtml(fallbackKode)} — ${self.escapeHtml(fallbackNama)}</option></optgroup>`;
+                        }
+
+                        $(this).html(html).val(myGid > 0 ? String(myGid) : '');
+
+                        // Style cell & tooltip nicely
+                        const selectedCand = allCands.find(c => Number(c.id) === myGid);
+                        $(this).attr('title', selectedCand ? `${selectedCand.kode} — ${selectedCand.nama} (${selectedCand.group_label})` : 'Klik untuk memilih guru piket');
+                        $(this).css({
+                            borderColor: myGid > 0 ? '#10b981' : '#f59e0b',
+                            color: myGid > 0 ? '#065f46' : '#b45309'
+                        });
+                        $(this).closest('td').css('background', myGid > 0 ? '#ecfdf5' : '#fffbeb');
+                    });
+                });
+            });
+        },
+
+        onPiketMatrixCellChange(selectEl) {
+            const $el = $(selectEl);
+            const tgl = $el.attr('data-tgl');
+            const rIdx = String($el.attr('data-row-idx'));
+            const jam = String($el.attr('data-jam'));
+            const gid = parseInt($el.val() || '0', 10) || 0;
+
+            if (!this._piketMatrixSelections) this._piketMatrixSelections = {};
+            if (!this._piketMatrixSelections[tgl]) this._piketMatrixSelections[tgl] = {};
+            if (!this._piketMatrixSelections[tgl][rIdx]) this._piketMatrixSelections[tgl][rIdx] = {};
+            this._piketMatrixSelections[tgl][rIdx][jam] = gid;
+
+            // Immediately remove/restore this teacher across all other rows at the same (tgl, jam)
+            this._refreshAllMatrixDropdowns(tgl, jam);
         },
 
         autoFillPiketBoard() {
             const d = this._piketBoardState.boardData;
-            if (!d || !Array.isArray(d.absent_slots)) return;
+            if (!d || !Array.isArray(d.matrix_days)) return;
 
             let filled = 0;
-            // Track already-picked guru+jams per date so we never double-book
-            const usedPerDate = {};
-            $('#piketAbsentBoardTable tbody tr[data-slot-idx]').each(function () {
-                const idx = parseInt($(this).attr('data-slot-idx'), 10);
-                const sl = d.absent_slots[idx];
-                if (!sl || sl.no_schedule) return;
-                const val = $(this).find('.piket-slot-select').val();
-                if (val) {
-                    const key = sl.tanggal + '_' + val;
-                    if (!usedPerDate[key]) usedPerDate[key] = [];
-                    usedPerDate[key].push(parseJamSet(sl.jam_ke));
-                }
-            });
+            const self = this;
 
-            $('#piketAbsentBoardTable tbody tr[data-slot-idx]').each(function () {
-                const idx = parseInt($(this).attr('data-slot-idx'), 10);
-                const sl = d.absent_slots[idx];
-                if (!sl || sl.no_schedule) return;
-                const $sel = $(this).find('.piket-slot-select');
-                if ($sel.val()) return; // keep existing selection
+            d.matrix_days.forEach(md => {
+                const jamCols = md.jam_columns || [1,2,3,4,5,6,7,8,9,10];
+                const rows = md.rows || [];
+                if (!self._piketMatrixSelections[md.tanggal]) self._piketMatrixSelections[md.tanggal] = {};
 
-                const slotJams = parseJamSet(sl.jam_ke);
-                let chosenId = '';
+                // Track daily load so auto-fill distributes fairly
+                const simLoad = {};
+                rows.forEach((r, rIdx) => {
+                    const rSel = self._piketMatrixSelections[md.tanggal][String(rIdx)] || {};
+                    Object.values(rSel).forEach(gid => {
+                        if (gid > 0) simLoad[gid] = (simLoad[gid] || 0) + 1;
+                    });
+                });
 
-                // Try server's auto suggestion first if not conflicting with already selected rows
-                if (sl.auto_guru_id) {
-                    const k = sl.tanggal + '_' + sl.auto_guru_id;
-                    const clashes = (usedPerDate[k] || []).some(j => jamsOverlap(slotJams, j));
-                    if (!clashes) chosenId = String(sl.auto_guru_id);
-                }
+                jamCols.forEach(j => {
+                    const jStr = String(j);
+                    const cands = (md.candidates_by_jam && md.candidates_by_jam[jStr]) || [];
+                    const usedThisJam = new Set();
+                    rows.forEach((r, rIdx) => {
+                        const gid = Number(self._piketMatrixSelections[md.tanggal]?.[String(rIdx)]?.[jStr] || 0);
+                        if (gid > 0) usedThisJam.add(gid);
+                    });
 
-                // Fallback: walk ranked candidates (tier 1..3)
-                if (!chosenId && Array.isArray(sl.candidates)) {
-                    for (const c of sl.candidates) {
-                        if (c.tier > 3) continue;
-                        const k = sl.tanggal + '_' + c.id;
-                        const clashes = (usedPerDate[k] || []).some(j => jamsOverlap(slotJams, j));
-                        if (!clashes) {
-                            chosenId = String(c.id);
-                            break;
+                    rows.forEach((r, rIdx) => {
+                        const cell = r.cells ? r.cells[jStr] : null;
+                        if (!cell) return;
+                        const rKey = String(rIdx);
+                        if (!self._piketMatrixSelections[md.tanggal][rKey]) self._piketMatrixSelections[md.tanggal][rKey] = {};
+                        if (Number(self._piketMatrixSelections[md.tanggal][rKey][jStr] || 0) > 0) return;
+
+                        // Pick lowest group (1 -> 2 -> 3 Guru BK last!), then lowest total load
+                        const pool = cands
+                            .filter(c => !usedThisJam.has(Number(c.id)))
+                            .sort((a, b) => {
+                                if (a.group !== b.group) return a.group - b.group;
+                                const la = (a.month_piket_jp || 0) + (simLoad[a.id] || 0);
+                                const lb = (b.month_piket_jp || 0) + (simLoad[b.id] || 0);
+                                if (la !== lb) return la - lb;
+                                return String(a.nama).localeCompare(String(b.nama));
+                            });
+
+                        if (pool.length) {
+                            const pick = pool[0];
+                            self._piketMatrixSelections[md.tanggal][rKey][jStr] = Number(pick.id);
+                            usedThisJam.add(Number(pick.id));
+                            simLoad[pick.id] = (simLoad[pick.id] || 0) + 1;
+                            filled++;
                         }
-                    }
-                }
-
-                if (chosenId) {
-                    $sel.val(chosenId).css({ background: '#ecfdf5', borderColor: '#10b981' });
-                    const k = sl.tanggal + '_' + chosenId;
-                    if (!usedPerDate[k]) usedPerDate[k] = [];
-                    usedPerDate[k].push(slotJams);
-                    filled++;
-                }
+                    });
+                });
             });
 
-            this.checkPiketBoardConflicts();
+            this._refreshAllMatrixDropdowns();
             if (filled > 0) {
-                EModal.toast({ type: 'success', title: 'Auto-Fill Selesai', message: `${filled} slot piket terisi otomatis dengan guru available. Klik "Simpan Semua Piket" untuk menyimpan.` });
+                EModal.toast({ type: 'success', title: 'Auto-Fill Selesai', message: `${filled} jam piket terisi otomatis (prioritas jam kosong → Guru BK opsi terakhir). Klik "Simpan Semua Piket" untuk menyimpan.` });
             } else {
-                EModal.toast({ type: 'info', title: 'Informasi', message: 'Semua slot sudah terisi atau tidak ada kandidat guru available tambahan.' });
+                EModal.toast({ type: 'info', title: 'Informasi', message: 'Semua slot sudah terisi atau tidak ada kandidat tambahan.' });
             }
         },
 
         checkPiketBoardConflicts() {
-            const d = this._piketBoardState.boardData;
-            if (!d || !Array.isArray(d.absent_slots)) return;
-            const entries = [];
-            $('#piketAbsentBoardTable tbody tr[data-slot-idx]').each(function () {
-                const idx = parseInt($(this).attr('data-slot-idx'), 10);
-                const sl = d.absent_slots[idx];
-                if (!sl || sl.no_schedule) return;
-                const gid = $(this).find('.piket-slot-select').val();
-                if (gid) {
-                    entries.push({ idx, tanggal: sl.tanggal, gid, jams: parseJamSet(sl.jam_ke) });
-                }
-            });
-
-            $('.piket-conflict-msg').hide().text('');
-            entries.forEach(e => {
-                const dup = entries.find(o => o.idx !== e.idx && o.tanggal === e.tanggal && o.gid === e.gid && jamsOverlap(e.jams, o.jams));
-                if (dup) {
-                    $(`.piket-conflict-msg[data-slot-idx="${e.idx}"]`)
-                        .text('⚠️ Perhatian: Guru ini juga dipilih pada jam yang bentrok di tanggal yang sama.')
-                        .show();
-                }
-            });
+            // Kept for backward compatibility; conflicts are prevented live in _refreshAllMatrixDropdowns
         },
 
         savePiketBoardBulk() {
             const d = this._piketBoardState.boardData;
-            if (!d || !Array.isArray(d.absent_slots)) return;
+            if (!d || !Array.isArray(d.matrix_days)) return;
 
             const items = [];
-            $('#piketAbsentBoardTable tbody tr[data-slot-idx]').each(function () {
-                const idx = parseInt($(this).attr('data-slot-idx'), 10);
-                const sl = d.absent_slots[idx];
-                if (!sl || sl.no_schedule) return;
-                const guruId = parseInt($(this).find('.piket-slot-select').val() || '0', 10);
-                const catatan = $(this).find('.piket-slot-note').val() || '';
-                if (guruId > 0) {
-                    items.push({
-                        id: sl.existing_piket_id || 0,
-                        tanggal: sl.tanggal,
-                        guru_id: guruId,
-                        guru_diganti_id: sl.guru_diganti_id,
-                        kelas_id: sl.kelas_id,
-                        jam_ke: sl.jam_ke,
-                        catatan: catatan,
+            const replaceScope = [];
+
+            d.matrix_days.forEach(md => {
+                const jamCols = md.jam_columns || [1,2,3,4,5,6,7,8,9,10];
+                const rows = md.rows || [];
+
+                rows.forEach((r, rIdx) => {
+                    if (r.need_count > 0) {
+                        replaceScope.push({ tanggal: md.tanggal, guru_diganti_id: r.guru_diganti_id });
+                    }
+                    const rSel = (this._piketMatrixSelections && this._piketMatrixSelections[md.tanggal] && this._piketMatrixSelections[md.tanggal][String(rIdx)]) || {};
+
+                    // Group consecutive jams with same (guru_id, kelas_id) for clean saved records (e.g. Jam 1-2)
+                    let activeBlock = null;
+                    const flushBlock = () => {
+                        if (!activeBlock) return;
+                        const jamStr = activeBlock.jams.length > 1
+                            ? `${activeBlock.jams[0]}-${activeBlock.jams[activeBlock.jams.length - 1]}`
+                            : String(activeBlock.jams[0]);
+                        items.push({
+                            tanggal: md.tanggal,
+                            guru_id: activeBlock.guru_id,
+                            guru_diganti_id: r.guru_diganti_id,
+                            kelas_id: activeBlock.kelas_id,
+                            jam_ke: jamStr,
+                            catatan: activeBlock.catatan || '',
+                        });
+                        activeBlock = null;
+                    };
+
+                    jamCols.forEach(j => {
+                        const jStr = String(j);
+                        const cell = r.cells ? r.cells[jStr] : null;
+                        const gid = Number(rSel[jStr] || 0);
+                        if (!cell || gid <= 0) {
+                            flushBlock();
+                            return;
+                        }
+                        if (
+                            activeBlock &&
+                            activeBlock.guru_id === gid &&
+                            activeBlock.kelas_id === cell.kelas_id &&
+                            activeBlock.jams[activeBlock.jams.length - 1] + 1 === Number(j)
+                        ) {
+                            activeBlock.jams.push(Number(j));
+                        } else {
+                            flushBlock();
+                            activeBlock = {
+                                guru_id: gid,
+                                kelas_id: cell.kelas_id,
+                                jams: [Number(j)],
+                                catatan: cell.catatan || '',
+                            };
+                        }
                     });
-                }
+                    flushBlock();
+                });
             });
 
-            if (!items.length) {
-                EModal.toast({ type: 'warning', title: 'Belum Ada Pilihan', message: 'Pilih minimal satu guru piket (atau klik "Isi Otomatis Guru Available") sebelum menyimpan.' });
+            if (!items.length && !replaceScope.length) {
+                EModal.toast({ type: 'warning', title: 'Belum Ada Pilihan', message: 'Pilih minimal satu guru piket sebelum menyimpan.' });
                 return;
             }
 
             const sendNotif = $('#piketBulkSendNotif').is(':checked') ? 1 : 0;
-            const loader = EModal.loading(`Menyimpan ${items.length} penugasan piket...`);
+            const loader = EModal.loading(`Menyimpan penugasan piket...`);
             this.api('piket.php?action=save_bulk', {
                 method: 'POST',
-                data: { items, send_notif: sendNotif }
+                data: { items, replace_scope: replaceScope, send_notif: sendNotif }
             }).done(res => {
                 EModal.close(loader);
                 EModal.toast({ type: 'success', title: 'Tersimpan', message: res.message || 'Data piket tersimpan.' });
@@ -681,6 +800,7 @@
                     </div>
                     <div class="filter-item" style="display:flex;gap:6px;flex-wrap:wrap;">
                         <button type="button" class="btn-acad btn-acad-primary" onclick="Curriculum.loadRekapPiketMatrix('${prefix}')">📋 Tampilkan</button>
+                        <button type="button" class="btn-acad btn-acad-outline" onclick="Curriculum._setRekapPreset2625('${prefix}')" style="font-size:0.78rem;">📅 Periode 26–25</button>
                         <button type="button" class="btn-acad btn-acad-outline" onclick="Curriculum.printRekapPiketMatrix('${prefix}')">🖨️ Cetak</button>
                         <button type="button" class="btn-acad btn-acad-outline" onclick="Curriculum.downloadRekapPiketExcel('${prefix}')" style="color:#15803d;border-color:#86efac;">📥 Excel</button>
                     </div>
@@ -688,6 +808,24 @@
                 <div id="${prefix}MatrixWrapper"><div class="skeleton-module" style="height:180px;"></div></div>
             `);
 
+            this.loadRekapPiketMatrix(prefix);
+        },
+
+        _setRekapPreset2625(prefix) {
+            const now = new Date();
+            let startY = now.getFullYear(), startM = now.getMonth() - 1;
+            let endY = now.getFullYear(), endM = now.getMonth();
+            if (now.getDate() >= 26) {
+                startM = now.getMonth();
+                endM = now.getMonth() + 1;
+            }
+            const dStart = new Date(startY, startM, 26);
+            const dEnd = new Date(endY, endM, 25);
+            const fmt = dt => dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+            $(`#${prefix}Mode`).val('range');
+            this._onRekapPiketModeChange(prefix);
+            $(`#${prefix}Dari`).val(fmt(dStart));
+            $(`#${prefix}Sampai`).val(fmt(dEnd));
             this.loadRekapPiketMatrix(prefix);
         },
 

@@ -1293,10 +1293,29 @@ function getDashboardStats($user) {
     }
 }
 
+function ensureKetidakhadiranJamColumns() {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    try {
+        $cols = [];
+        foreach (db()->query("SHOW COLUMNS FROM acad_ketidakhadiran")->fetchAll(PDO::FETCH_ASSOC) as $c) {
+            $cols[$c['Field']] = true;
+        }
+        if (empty($cols['izin_jam_mode'])) {
+            db()->exec("ALTER TABLE acad_ketidakhadiran ADD COLUMN izin_jam_mode VARCHAR(20) NOT NULL DEFAULT 'all' AFTER jenis");
+        }
+        if (empty($cols['izin_jam_list'])) {
+            db()->exec("ALTER TABLE acad_ketidakhadiran ADD COLUMN izin_jam_list VARCHAR(255) NULL DEFAULT NULL AFTER izin_jam_mode");
+        }
+    } catch (Exception $e) {}
+}
+
 function listIzin($user) {
+    ensureKetidakhadiranJamColumns();
     try {
         $stmt = db()->prepare("
-            SELECT id, tanggal, jenis, catatan, status, created_at
+            SELECT id, tanggal, jenis, izin_jam_mode, izin_jam_list, catatan, status, created_at
             FROM acad_ketidakhadiran
             WHERE guru_id = ?
             ORDER BY tanggal DESC
@@ -1310,6 +1329,7 @@ function listIzin($user) {
 }
 
 function createIzin($user) {
+    ensureKetidakhadiranJamColumns();
     $input = json_decode(file_get_contents('php://input'), true);
     if (!$input) {
         $input = $_POST;
@@ -1318,11 +1338,33 @@ function createIzin($user) {
     $tanggal = isset($input['tanggal']) ? trim($input['tanggal']) : '';
     $jenis = isset($input['jenis']) ? trim($input['jenis']) : '';
     $catatan = isset($input['catatan']) ? trim($input['catatan']) : '';
+    $jamMode = (isset($input['izin_jam_mode']) && $input['izin_jam_mode'] === 'selected') ? 'selected' : 'all';
+    $jamRaw = $input['izin_jam_list'] ?? [];
+    $jamNums = [];
+    if (is_array($jamRaw)) {
+        foreach ($jamRaw as $jn) {
+            $n = (int)$jn;
+            if ($n > 0 && $n <= 20) $jamNums[$n] = $n;
+        }
+    } elseif (is_string($jamRaw) && trim($jamRaw) !== '') {
+        foreach (preg_split('/[,;\s]+/', $jamRaw) as $p) {
+            $n = (int)$p;
+            if ($n > 0 && $n <= 20) $jamNums[$n] = $n;
+        }
+    }
+    ksort($jamNums, SORT_NUMERIC);
+    $jamListStr = !empty($jamNums) ? implode(',', array_values($jamNums)) : null;
     
     if (empty($tanggal)) json_response(400, false, 'Tanggal wajib diisi.');
     if (empty($jenis)) json_response(400, false, 'Jenis izin wajib dipilih.');
     if (!in_array($jenis, ['Sakit', 'Cuti', 'Tugas', 'Izin', 'Lainnya'])) {
         json_response(400, false, 'Jenis izin tidak valid.');
+    }
+    if ($jamMode === 'selected' && $jamListStr === null) {
+        json_response(400, false, 'Pilih minimal satu Jam Belajar yang akan ditinggalkan.');
+    }
+    if ($jamMode === 'all') {
+        $jamListStr = null;
     }
     
     try {
@@ -1334,16 +1376,17 @@ function createIzin($user) {
         }
         
         $stmt = db()->prepare("
-            INSERT INTO acad_ketidakhadiran (guru_id, tanggal, jenis, catatan, status)
-            VALUES (?, ?, ?, ?, 'Pending')
+            INSERT INTO acad_ketidakhadiran (guru_id, tanggal, jenis, izin_jam_mode, izin_jam_list, catatan, status)
+            VALUES (?, ?, ?, ?, ?, ?, 'Pending')
         ");
-        $stmt->execute([$user['user_id'], $tanggal, $jenis, $catatan]);
+        $stmt->execute([$user['user_id'], $tanggal, $jenis, $jamMode, $jamListStr, $catatan]);
         $admins = notif_resolve_module_managers('e-academic', (int)$user['user_id']);
         if (!empty($admins)) {
             $guruNama = $user['nama_lengkap'] ?? $user['username'] ?? 'Guru';
+            $jamInfo = ($jamMode === 'selected' && $jamListStr) ? ("Jam ke-" . str_replace(',', ', ', $jamListStr)) : 'Seluruh Jam';
             notif_emit_safe([
                 'title' => "📝 Pengajuan {$jenis} Guru",
-                'message' => "{$guruNama} mengajukan {$jenis} untuk tanggal {$tanggal}." . ($catatan ? "\nAlasan: {$catatan}" : ''),
+                'message' => "{$guruNama} mengajukan {$jenis} ({$jamInfo}) untuk tanggal {$tanggal}." . ($catatan ? "\nAlasan: {$catatan}" : ''),
                 'link_url' => 'modules/e-academic/#/ketidakhadiran',
                 'link_label' => 'Proses Pengajuan',
                 'source_module' => 'e-academic',
@@ -1352,7 +1395,7 @@ function createIzin($user) {
             ], $admins, [], (int)$user['user_id']);
         }
         
-        json_response(200, true, 'Pengajuan izin berhasil disimpan.');
+        json_response(200, true, 'Pengajuan izin berhasil disimpan. Menunggu persetujuan Wakakur.');
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
     }

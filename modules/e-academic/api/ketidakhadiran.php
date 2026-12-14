@@ -47,7 +47,26 @@ function getGuruList($user) {
     }
 }
 
+function ensureKetidakhadiranJamCols() {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    try {
+        $cols = [];
+        foreach (db()->query("SHOW COLUMNS FROM acad_ketidakhadiran")->fetchAll(PDO::FETCH_ASSOC) as $c) {
+            $cols[$c['Field']] = true;
+        }
+        if (empty($cols['izin_jam_mode'])) {
+            db()->exec("ALTER TABLE acad_ketidakhadiran ADD COLUMN izin_jam_mode VARCHAR(20) NOT NULL DEFAULT 'all' AFTER jenis");
+        }
+        if (empty($cols['izin_jam_list'])) {
+            db()->exec("ALTER TABLE acad_ketidakhadiran ADD COLUMN izin_jam_list VARCHAR(255) NULL DEFAULT NULL AFTER izin_jam_mode");
+        }
+    } catch (Exception $e) {}
+}
+
 function listKetidakhadiran($user) {
+    ensureKetidakhadiranJamCols();
     try {
         $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-d');
         $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : '';
@@ -85,6 +104,7 @@ function listKetidakhadiran($user) {
 }
 
 function createKetidakhadiran($user) {
+    ensureKetidakhadiranJamCols();
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
 
     $input = get_input();
@@ -96,6 +116,25 @@ function createKetidakhadiran($user) {
     $tanggal = isset($input['tanggal']) ? $input['tanggal'] : date('Y-m-d');
     $jenis = isset($input['jenis']) && in_array($input['jenis'], ['Izin', 'Sakit', 'Cuti', 'Tugas', 'Lainnya']) ? $input['jenis'] : 'Izin';
     $catatan = isset($input['catatan']) ? trim($input['catatan']) : '';
+    $jamMode = (isset($input['izin_jam_mode']) && $input['izin_jam_mode'] === 'selected') ? 'selected' : 'all';
+    $jamRaw = $input['izin_jam_list'] ?? [];
+    $jamNums = [];
+    if (is_array($jamRaw)) {
+        foreach ($jamRaw as $jn) {
+            $n = (int)$jn;
+            if ($n > 0 && $n <= 20) $jamNums[$n] = $n;
+        }
+    } elseif (is_string($jamRaw) && trim($jamRaw) !== '') {
+        foreach (preg_split('/[,;\s]+/', $jamRaw) as $p) {
+            $n = (int)$p;
+            if ($n > 0 && $n <= 20) $jamNums[$n] = $n;
+        }
+    }
+    ksort($jamNums, SORT_NUMERIC);
+    $jamListStr = ($jamMode === 'selected' && !empty($jamNums)) ? implode(',', array_values($jamNums)) : null;
+    if ($jamMode === 'selected' && $jamListStr === null) {
+        json_response(400, false, 'Pilih minimal satu Jam Belajar yang ditinggalkan.');
+    }
 
     $canManage = in_array($user['role'], ['superadmin', 'admin']) || acad_can($user, 'ketidakhadiran_manage') || acad_can($user, 'kurikulum_manage');
     $status = $canManage ? 'Approved' : 'Pending';
@@ -105,11 +144,11 @@ function createKetidakhadiran($user) {
 
     try {
         $stmt = db()->prepare("
-            INSERT INTO acad_ketidakhadiran (guru_id, tanggal, jenis, catatan, status)
-            VALUES (?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE jenis = VALUES(jenis), catatan = VALUES(catatan), status = VALUES(status)
+            INSERT INTO acad_ketidakhadiran (guru_id, tanggal, jenis, izin_jam_mode, izin_jam_list, catatan, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE jenis = VALUES(jenis), izin_jam_mode = VALUES(izin_jam_mode), izin_jam_list = VALUES(izin_jam_list), catatan = VALUES(catatan), status = VALUES(status)
         ");
-        $stmt->execute([$guru_id, $tanggal, $jenis, $catatan, $status]);
+        $stmt->execute([$guru_id, $tanggal, $jenis, $jamMode, $jamListStr, $catatan, $status]);
 
         if ($status === 'Pending') {
             $admins = notif_resolve_module_managers('e-academic', (int)$user['user_id']);

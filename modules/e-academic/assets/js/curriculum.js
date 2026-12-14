@@ -5628,7 +5628,10 @@ const Curriculum = {
                     <div class="filter-bar">
                         <div class="filter-item"><label>Tanggal</label><input type="date" class="form-input-acad" id="ketidakhadiranTgl" value="${today}"></div>
                         <div class="filter-item"><label>Sampai</label><input type="date" class="form-input-acad" id="ketidakhadiranTglEnd" value="${today}"></div>
-                        <div class="filter-item"><button class="btn-acad btn-acad-outline" onclick="Curriculum.loadKetidakhadiranTable()">🔍 Tampilkan</button></div>
+                        <div class="filter-item" style="display:flex;gap:6px;flex-wrap:wrap;">
+                            <button class="btn-acad btn-acad-primary" onclick="Curriculum.loadKetidakhadiranTable()">🔍 Tampilkan</button>
+                            <button class="btn-acad btn-acad-outline" onclick="$('#ketidakhadiranTgl').val('${today}');$('#ketidakhadiranTglEnd').val('${today}');Curriculum.loadKetidakhadiranTable();">Hari Ini</button>
+                        </div>
                     </div>
                     <div id="ketidakhadiranTableWrapper"><div class="skeleton-module" style="height:200px;"></div></div>
                 </div>
@@ -5674,17 +5677,22 @@ const Curriculum = {
                 }
                 actionBtns += `<button class="btn-icon danger" title="Hapus" onclick="Curriculum.deleteKetidakhadiran(${k.id})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>`;
 
+                const jamBadge = (k.izin_jam_mode === 'selected' && k.izin_jam_list)
+                    ? `<span class="badge badge-info">Jam ke-${this.escapeHtml(String(k.izin_jam_list).split(',').join(', '))}</span>`
+                    : `<span class="badge" style="background:#f1f5f9;color:#475569;">Seluruh Jam</span>`;
+
                 return `
                 <tr class="fade-in" style="animation-delay:${idx*0.03}s">
                     <td>${this.escapeHtml(k.tanggal)}</td>
                     <td><strong>${this.escapeHtml(k.guru_nama)}</strong></td>
                     <td><span class="badge ${k.jenis === 'Sakit' ? 'badge-danger' : k.jenis === 'Cuti' ? 'badge-info' : 'badge-warning'}">${this.escapeHtml(k.jenis)}</span></td>
+                    <td>${jamBadge}</td>
                     <td>${this.escapeHtml(k.catatan || '-')}</td>
                     <td>${statusBadge}</td>
                     <td style="white-space:nowrap;">${actionBtns}</td>
                 </tr>`;
             }).join('');
-            $('#ketidakhadiranTableWrapper').html(`<div class="data-table-wrapper"><table class="data-table"><thead><tr><th>Tanggal</th><th>Guru</th><th>Jenis</th><th>Catatan</th><th>Status</th><th style="width:130px;">Aksi</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+            $('#ketidakhadiranTableWrapper').html(`<div class="data-table-wrapper"><table class="data-table"><thead><tr><th>Tanggal</th><th>Guru</th><th>Jenis</th><th>Jam Belajar</th><th>Catatan</th><th>Status</th><th style="width:130px;">Aksi</th></tr></thead><tbody>${rows}</tbody></table></div>`);
         });
     },
 
@@ -5765,6 +5773,25 @@ const Curriculum = {
                             <option value="Tugas">Tugas Dinas / Luar</option>
                             <option value="Lainnya">Lainnya</option>
                         </select>
+                    </div>
+
+                    <!-- Pilihan Jam Belajar -->
+                    <div class="form-group-acad" style="margin-bottom:16px;">
+                        <label class="form-label-acad">Pilihan Jam Belajar</label>
+                        <div style="display:flex;gap:12px;margin-bottom:8px;">
+                            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:0.85rem;font-weight:600;">
+                                <input type="radio" name="fKetJamMode" value="all" checked onchange="$('#fKetJamListWrap').hide()"> Seluruh Jam
+                            </label>
+                            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:0.85rem;font-weight:600;">
+                                <input type="radio" name="fKetJamMode" value="selected" onchange="$('#fKetJamListWrap').show()"> Pilih Jam
+                            </label>
+                        </div>
+                        <div id="fKetJamListWrap" style="display:none;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;">
+                            <div style="font-size:0.76rem;color:#64748b;margin-bottom:6px;">Centang jam belajar yang ditinggalkan:</div>
+                            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                                ${[1,2,3,4,5,6,7,8,9,10].map(n => `<label style="display:inline-flex;align-items:center;gap:4px;padding:4px 9px;background:#fff;border:1px solid #cbd5e1;border-radius:7px;font-size:0.8rem;font-weight:700;cursor:pointer;"><input type="checkbox" class="f-ket-jam-cb" value="${n}"> Jam ${n}</label>`).join('')}
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Catatan / Keterangan -->
@@ -5858,6 +5885,16 @@ const Curriculum = {
                         return false;
                     }
 
+                    const jamMode = $('input[name="fKetJamMode"]:checked').val() || 'all';
+                    const jamList = [];
+                    if (jamMode === 'selected') {
+                        $('.f-ket-jam-cb:checked').each(function() { jamList.push(parseInt($(this).val(), 10)); });
+                        if (!jamList.length) {
+                            EModal.toast({ type: 'warning', title: 'Perhatian', message: 'Pilih minimal satu Jam Belajar.' });
+                            return false;
+                        }
+                    }
+
                     $(document).off('click.ketGuruCs');
                     this.api('ketidakhadiran.php?action=create', {
                         method: 'POST',
@@ -5865,6 +5902,8 @@ const Curriculum = {
                             guru_id: +guruId,
                             tanggal: $('#fKetTgl').val(),
                             jenis: $('#fKetJenis').val(),
+                            izin_jam_mode: jamMode,
+                            izin_jam_list: jamList,
                             catatan: $('#fKetCatatan').val()
                         }
                     }).done(res => {

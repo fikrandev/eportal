@@ -341,6 +341,9 @@
                 case 'izin':
                     Pages.renderIzin();
                     break;
+                case 'piket':
+                    Pages.renderPiket();
+                    break;
                 case 'absen':
                     Pages.renderAbsen();
                     break;
@@ -445,6 +448,7 @@
                 { hash: '#/riwayat', label: 'Riwayat', bg: '#ecfdf5', fg: '#059669', svg: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>' },
                 { hash: '#/dokumen', label: 'Perangkat', bg: '#f5f3ff', fg: '#7c3aed', svg: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>' },
                 { hash: '#/izin', label: 'Izin Guru', bg: '#fef2f2', fg: '#ef4444', svg: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/><line x1="12" y1="12" x2="12" y2="18"/>' },
+                { hash: '#/piket', label: 'Piket', bg: '#fffbeb', fg: '#d97706', badgeId: 'homePiketMenuBadge', svg: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M9 14l2 2 4-4"/>' },
                 { hash: '#/absen', label: 'Rekap Absen', bg: '#ecfeff', fg: '#0891b2', svg: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>' },
                 { hash: '#/ekskur', label: 'Ekskur', bg: '#fffbeb', fg: '#d97706', badgeId: 'homeEkskurPendingBadge', svg: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>' },
                 { hash: '#/karyaku', label: 'Karyaku', bg: '#eef2ff', fg: '#4f46e5', badgeId: 'homeKaryakuPendingBadge', svg: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>' },
@@ -550,6 +554,15 @@
                     const recents = res.data.recent_journals || [];
                     const eperfReminder = res.data.eperformance_reminder || null;
                     GuruApp._piketToday = piketToday;
+                    const piketMenuBadge = $('#homePiketMenuBadge');
+                    if (piketMenuBadge) {
+                        if (piketToday && piketToday.length > 0) {
+                            piketMenuBadge.textContent = String(piketToday.length);
+                            piketMenuBadge.style.display = 'inline-block';
+                        } else {
+                            piketMenuBadge.style.display = 'none';
+                        }
+                    }
                     GuruApp._eperfReminder = eperfReminder;
 
                     // Render Prominent Jatah Piket Hari Ini Banner right at top of Guru Mobile Home
@@ -566,7 +579,7 @@
                                 const gantiTxt = p.guru_diganti_nama ? `Menggantikan <strong>${escapeHtml(p.guru_diganti_nama)}</strong>` : 'Piket Mandiri / Umum';
                                 const noteTxt = p.catatan ? `<div style="font-size:0.73rem;color:#78350f;margin-top:4px;background:rgba(255,255,255,0.7);padding:5px 8px;border-radius:8px;">📝 ${escapeHtml(p.catatan)}</div>` : '';
                                 return `
-                                    <div onclick="location.hash='#/jadwal'" style="background:#ffffff;border:1px solid #fde68a;border-radius:12px;padding:10px 12px;margin-top:8px;cursor:pointer;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;box-shadow:0 2px 6px rgba(180,83,9,0.06);">
+                                    <div onclick="location.hash='#/piket'" style="background:#ffffff;border:1px solid #fde68a;border-radius:12px;padding:10px 12px;margin-top:8px;cursor:pointer;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;box-shadow:0 2px 6px rgba(180,83,9,0.06);">
                                         <div style="min-width:0;flex:1;">
                                             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                                                 <span style="background:#d97706;color:#fff;font-size:0.72rem;font-weight:800;padding:2px 8px;border-radius:8px;">🕒 ${jamTxt}${waktuTxt}</span>
@@ -590,7 +603,7 @@
                                                 <div style="font-size:0.73rem;color:#b45309;font-weight:600;">${formatTanggal(tanggalIni)} • ${piketToday.length} Jadwal Piket</div>
                                             </div>
                                         </div>
-                                        <a href="#/jadwal" style="background:#92400e;color:#fff;font-size:0.7rem;font-weight:800;padding:5px 10px;border-radius:99px;text-decoration:none;white-space:nowrap;">Detail</a>
+                                        <a href="#/piket" style="background:#92400e;color:#fff;font-size:0.7rem;font-weight:800;padding:5px 10px;border-radius:99px;text-decoration:none;white-space:nowrap;">Buka Piket</a>
                                     </div>
                                     ${itemsHtml}
                                 </div>
@@ -3612,15 +3625,22 @@
                         accent = '#ef4444';
                     }
                     
+                    const jamScopeBadge = (item.izin_jam_mode === 'selected' && item.izin_jam_list)
+                        ? `<span style="font-size:0.68rem;font-weight:800;color:#1d4ed8;background:#eff6ff;padding:2px 8px;border-radius:99px;">🕒 Jam ke-${escapeHtml(String(item.izin_jam_list).split(',').join(', '))}</span>`
+                        : `<span style="font-size:0.68rem;font-weight:800;color:#475569;background:#f1f5f9;padding:2px 8px;border-radius:99px;">🕒 Seluruh Jam</span>`;
+
                     html += `
                         <div class="smooth-card" style="border-left:4px solid ${accent}; display:flex; flex-direction:column; gap:7px;">
                             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                                 <span style="font-weight:800; font-family:var(--font-heading); color:#0f172a; font-size:0.95rem;">${escapeHtml(item.jenis)}</span>
                                 <span style="font-size:0.69rem; font-weight:800; color:${badgeColor}; background:${badgeBg}; padding:3px 9px; border-radius:99px;">${badgeLabel}</span>
                             </div>
-                            <div style="font-size:0.75rem; color:#64748b; display:flex; align-items:center; gap:6px;">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                                Tanggal: <strong style="color:#334155;">${formatTanggal(item.tanggal)}</strong>
+                            <div style="font-size:0.75rem; color:#64748b; display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+                                <span style="display:inline-flex;align-items:center;gap:6px;">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                                    Tanggal: <strong style="color:#334155;">${formatTanggal(item.tanggal)}</strong>
+                                </span>
+                                ${jamScopeBadge}
                             </div>
                             ${item.catatan ? `
                                 <div style="font-size:0.77rem; background:#f8fafc; border-radius:10px; padding:8px 10px; color:#334155; border:1px solid #f1f5f9; line-height:1.45;">
@@ -3637,6 +3657,94 @@
             }
         },
 
+        async renderPiket() {
+            const content = $('#appContent');
+            content.innerHTML = `
+                <div class="page-enter">
+                    <div class="subpage-hero" style="background:linear-gradient(135deg,#b45309 0%,#d97706 60%,#f59e0b 100%);">
+                        <div class="subpage-hero-row">
+                            <div class="subpage-hero-left">
+                                <button type="button" class="subpage-back-btn" onclick="location.hash='#/home'" aria-label="Kembali">
+                                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                                </button>
+                                <div style="min-width:0;">
+                                    <h2 class="subpage-hero-title">Tugas Piket Guru</h2>
+                                    <div class="subpage-hero-sub">Penugasan piket harian &amp; riwayat jam piket</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="piketPageBody">
+                        <div class="skeleton skeleton-card" style="height:110px;border-radius:18px;margin-bottom:10px;"></div>
+                        <div class="skeleton skeleton-card" style="height:110px;border-radius:18px;"></div>
+                    </div>
+                </div>
+            `;
+
+            const body = $('#piketPageBody');
+            try {
+                const res = await API.get('api/jadwal.php?action=piket_list');
+                if (!res || !res.success || !res.data) {
+                    body.innerHTML = `<div class="smooth-empty"><div style="font-weight:800;color:#dc2626;">Gagal memuat data piket.</div></div>`;
+                    return;
+                }
+                const d = res.data;
+                const todayList = d.today || [];
+                const upcoming = d.upcoming || [];
+                const history = d.history || [];
+
+                const renderCards = (arr, emptyMsg) => {
+                    if (!arr.length) {
+                        return `<div class="smooth-empty" style="padding:18px 14px;"><div style="font-size:0.8rem;color:#64748b;">${emptyMsg}</div></div>`;
+                    }
+                    return arr.map(p => {
+                        const jamTxt = p.jam_ke ? `Jam ke-${escapeHtml(p.jam_ke)}` : 'Seluruh Jam';
+                        const kelasTxt = p.nama_kelas && p.nama_kelas !== 'Semua Kelas' ? `Kelas ${escapeHtml(p.nama_kelas)}` : 'Semua Kelas';
+                        const gantiTxt = p.guru_diganti_nama ? `Menggantikan <strong>${escapeHtml(p.guru_diganti_nama)}</strong>` : 'Piket Mandiri';
+                        const mapelTxt = p.mapel ? ` • ${escapeHtml(p.mapel)}` : '';
+                        return `
+                            <div class="smooth-card" style="border-left:4px solid #f59e0b;margin-bottom:10px;">
+                                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                                    <span style="background:#d97706;color:#fff;font-size:0.74rem;font-weight:800;padding:3px 9px;border-radius:8px;">🕒 ${jamTxt}${p.jam_waktu ? ' (' + escapeHtml(p.jam_waktu) + ')' : ''}</span>
+                                    <span style="background:#eff6ff;color:#1d4ed8;font-size:0.74rem;font-weight:800;padding:3px 9px;border-radius:8px;">🏫 ${kelasTxt}</span>
+                                </div>
+                                <div style="font-size:0.82rem;color:#0f172a;font-weight:600;">${gantiTxt}${mapelTxt}</div>
+                                <div style="font-size:0.73rem;color:#64748b;margin-top:4px;">📅 ${formatTanggal(p.tanggal)}</div>
+                                ${p.catatan ? `<div style="margin-top:6px;font-size:0.76rem;color:#78350f;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 9px;">📝 ${escapeHtml(p.catatan)}</div>` : ''}
+                            </div>
+                        `;
+                    }).join('');
+                };
+
+                body.innerHTML = `
+                    <div class="smooth-stat-grid" style="margin-bottom:14px;">
+                        <div class="smooth-stat-box" style="background:#fffbeb;border-color:#fde68a;">
+                            <div class="smooth-stat-num" style="color:#d97706;">${todayList.length}</div>
+                            <div class="smooth-stat-lbl" style="color:#b45309;">Piket Hari Ini</div>
+                        </div>
+                        <div class="smooth-stat-box" style="background:#eff6ff;border-color:#bfdbfe;">
+                            <div class="smooth-stat-num" style="color:#1d4ed8;">${upcoming.length}</div>
+                            <div class="smooth-stat-lbl" style="color:#1e40af;">Mendatang</div>
+                        </div>
+                        <div class="smooth-stat-box" style="background:#f0fdf4;border-color:#bbf7d0;">
+                            <div class="smooth-stat-num" style="color:#15803d;">${d.month_jp || 0}</div>
+                            <div class="smooth-stat-lbl" style="color:#166534;">JP Bulan Ini</div>
+                        </div>
+                    </div>
+
+                    <div style="font-size:0.82rem;font-weight:800;color:#92400e;margin:6px 0 8px;">📌 Tugas Piket Hari Ini (${formatTanggal(d.tanggal)})</div>
+                    ${renderCards(todayList, 'Tidak ada tugas piket untuk Anda hari ini.')}
+
+                    ${upcoming.length ? `<div style="font-size:0.82rem;font-weight:800;color:#1e40af;margin:16px 0 8px;">🗓️ Jadwal Piket Mendatang</div>${renderCards(upcoming, '')}` : ''}
+
+                    <div style="font-size:0.82rem;font-weight:800;color:#475569;margin:16px 0 8px;">🕘 Riwayat Piket (60 Hari Terakhir)</div>
+                    ${renderCards(history, 'Belum ada riwayat piket dalam 60 hari terakhir.')}
+                `;
+            } catch (e) {
+                body.innerHTML = `<div class="smooth-empty" style="color:#dc2626;">Gagal memuat data piket.</div>`;
+            }
+        },
+
         openIzinModal() {
             const today = getTanggalIni();
             const existing = document.getElementById('izinModal');
@@ -3647,7 +3755,7 @@
             overlay.id = 'izinModal';
             overlay.addEventListener('click', (e) => { if (e.target === overlay) GuruApp.closeModal('izinModal'); });
             overlay.innerHTML = `
-                <div class="smooth-sheet-card">
+                <div class="smooth-sheet-card" style="max-height:92vh;overflow-y:auto;">
                     <div class="smooth-sheet-handle"></div>
                     <div class="smooth-sheet-head">
                         <div class="smooth-sheet-title">Pengajuan Izin Baru</div>
@@ -3657,7 +3765,26 @@
                         <form id="fIzinForm" onsubmit="return false;" style="display:grid; gap:12px;">
                             <div>
                                 <label class="smooth-field-lbl">Tanggal Izin *</label>
-                                <input type="date" class="smooth-input" id="fIzinTanggal" value="${today}" required>
+                                <input type="date" class="smooth-input" id="fIzinTanggal" value="${today}" required onchange="GuruApp.loadIzinSchedulePreview(this.value)">
+                            </div>
+
+                            <div>
+                                <label class="smooth-field-lbl">Pilihan Jam Belajar *</label>
+                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                                    <label style="display:flex;align-items:center;gap:8px;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:12px;cursor:pointer;font-size:0.82rem;font-weight:700;background:#f8fafc;">
+                                        <input type="radio" name="fIzinJamMode" value="all" checked onchange="GuruApp.onIzinJamModeChange()">
+                                        <span>Seluruh Jam</span>
+                                    </label>
+                                    <label style="display:flex;align-items:center;gap:8px;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:12px;cursor:pointer;font-size:0.82rem;font-weight:700;background:#f8fafc;">
+                                        <input type="radio" name="fIzinJamMode" value="selected" onchange="GuruApp.onIzinJamModeChange()">
+                                        <span>Pilih Jam</span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div id="fIzinScheduleBox" style="background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:14px;padding:12px;">
+                                <div style="font-size:0.78rem;font-weight:800;color:#0369a1;margin-bottom:6px;">📚 Jam Belajar yang Akan Ditinggalkan</div>
+                                <div id="fIzinScheduleList" style="font-size:0.78rem;color:#475569;">Memuat jadwal mengajar...</div>
                             </div>
                             
                             <div>
@@ -3686,22 +3813,113 @@
             `;
             
             document.body.appendChild(overlay);
+            GuruApp._izinDateSlots = [];
+            GuruApp.loadIzinSchedulePreview(today);
+        },
+
+        async loadIzinSchedulePreview(tanggal) {
+            const listEl = $('#fIzinScheduleList');
+            if (!listEl) return;
+            listEl.innerHTML = '<span style="color:#64748b;">Memuat jadwal jam belajar...</span>';
+            try {
+                const res = await API.get(`api/jadwal.php?action=by_date&tanggal=${encodeURIComponent(tanggal)}`);
+                const slots = (res && res.success && res.data && Array.isArray(res.data.slots)) ? res.data.slots : [];
+                GuruApp._izinDateSlots = slots;
+                GuruApp._izinDateHari = (res && res.data && res.data.hari) || '';
+                GuruApp.renderIzinScheduleChoices();
+            } catch (e) {
+                GuruApp._izinDateSlots = [];
+                listEl.innerHTML = '<span style="color:#dc2626;">Gagal memuat jadwal hari tersebut.</span>';
+            }
+        },
+
+        onIzinJamModeChange() {
+            GuruApp.renderIzinScheduleChoices();
+        },
+
+        renderIzinScheduleChoices() {
+            const listEl = $('#fIzinScheduleList');
+            if (!listEl) return;
+            const mode = document.querySelector('input[name="fIzinJamMode"]:checked')?.value || 'all';
+            const slots = GuruApp._izinDateSlots || [];
+            const hari = GuruApp._izinDateHari || '';
+
+            if (!slots.length) {
+                if (mode === 'selected') {
+                    // Fallback checkboxes Jam 1-10 if teacher has no schedule in sch_jadwal
+                    listEl.innerHTML = `
+                        <div style="font-size:0.74rem;color:#64748b;margin-bottom:8px;">Tidak ada jadwal mengajar tercatat pada hari ${escapeHtml(hari)}. Pilih jam manual jika diperlukan:</div>
+                        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                            ${[1,2,3,4,5,6,7,8,9,10].map(n => `
+                                <label style="display:inline-flex;align-items:center;gap:4px;padding:6px 10px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;font-size:0.76rem;font-weight:700;cursor:pointer;">
+                                    <input type="checkbox" class="f-izin-jam-cb" value="${n}"> Jam ${n}
+                                </label>
+                            `).join('')}
+                        </div>
+                    `;
+                } else {
+                    listEl.innerHTML = `<span style="color:#64748b;">Tidak ada jam belajar terjadwal pada hari ${escapeHtml(hari)} (izin berlaku seluruh hari).</span>`;
+                }
+                return;
+            }
+
+            if (mode === 'all') {
+                listEl.innerHTML = `
+                    <div style="font-size:0.74rem;color:#0369a1;margin-bottom:6px;">Semua <strong>${slots.length} jam belajar</strong> hari ${escapeHtml(hari)} akan ditinggalkan:</div>
+                    <div style="display:grid;gap:5px;">
+                        ${slots.map(s => `
+                            <div style="display:flex;align-items:center;justify-content:space-between;background:#fff;border:1px solid #bae6fd;border-radius:9px;padding:7px 10px;font-size:0.78rem;">
+                                <span><strong style="color:#0369a1;">Jam ke-${s.jam_ke}</strong> • <strong>${escapeHtml(s.nama_kelas)}</strong></span>
+                                <span style="color:#475569;font-size:0.73rem;">${escapeHtml(s.nama_mapel)}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            } else {
+                listEl.innerHTML = `
+                    <div style="font-size:0.74rem;color:#0369a1;margin-bottom:6px;">Centang jam belajar yang akan ditinggalkan pada hari ${escapeHtml(hari)}:</div>
+                    <div style="display:grid;gap:6px;">
+                        ${slots.map(s => `
+                            <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff;border:1.5px solid #93c5fd;border-radius:10px;padding:8px 10px;font-size:0.79rem;cursor:pointer;">
+                                <span style="display:inline-flex;align-items:center;gap:8px;">
+                                    <input type="checkbox" class="f-izin-jam-cb" value="${s.jam_ke}" style="width:17px;height:17px;accent-color:#0284c7;">
+                                    <span><strong style="color:#0369a1;">Jam ke-${s.jam_ke}</strong> • <strong>${escapeHtml(s.nama_kelas)}</strong></span>
+                                </span>
+                                <span style="color:#475569;font-size:0.72rem;">${escapeHtml(s.nama_mapel)}</span>
+                            </label>
+                        `).join('')}
+                    </div>
+                `;
+            }
         },
 
         async saveIzin() {
             const tanggal = $('#fIzinTanggal').value;
             const jenis = $('#fIzinJenis').value;
             const catatan = $('#fIzinCatatan').value.trim();
+            const jamMode = document.querySelector('input[name="fIzinJamMode"]:checked')?.value || 'all';
+            const selectedJams = [];
+            if (jamMode === 'selected') {
+                document.querySelectorAll('.f-izin-jam-cb:checked').forEach(cb => {
+                    const n = parseInt(cb.value, 10);
+                    if (n > 0) selectedJams.push(n);
+                });
+            }
             const btn = $('#btnSaveIzin');
             
             if (!tanggal) { Toast.show('Pilih tanggal izin.', 'error'); return; }
+            if (jamMode === 'selected' && !selectedJams.length) { Toast.show('Centang minimal satu Jam Belajar yang akan ditinggalkan.', 'error'); return; }
             if (!jenis) { Toast.show('Pilih jenis izin.', 'error'); return; }
             if (!catatan) { Toast.show('Masukkan keterangan / alasan.', 'error'); return; }
             
             btn.classList.add('loading');
             try {
                 const res = await API.post('api/jurnal.php?action=create_izin', {
-                    tanggal, jenis, catatan
+                    tanggal,
+                    jenis,
+                    catatan,
+                    izin_jam_mode: jamMode,
+                    izin_jam_list: selectedJams
                 });
                 
                 if (res.success) {
@@ -6641,6 +6859,18 @@
 
         openIzinModal() {
             Pages.openIzinModal();
+        },
+
+        loadIzinSchedulePreview(tanggal) {
+            Pages.loadIzinSchedulePreview(tanggal);
+        },
+
+        onIzinJamModeChange() {
+            Pages.onIzinJamModeChange();
+        },
+
+        renderIzinScheduleChoices() {
+            Pages.renderIzinScheduleChoices();
         },
 
         async saveIzin() {
