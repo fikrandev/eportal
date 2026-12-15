@@ -490,11 +490,43 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
         </button>
       </form>
 
-      <div style="text-align:center; margin-top:18px; padding-top:16px; border-top:1px solid var(--border); font-size:13px; color:var(--muted);">
+      <div style="text-align:center; margin-top:14px;">
+        <button type="button" id="btnOpenForgot" style="border:none; background:none; color:var(--brand-dark); font-weight:700; cursor:pointer; font-family:inherit; font-size:13px; padding:4px 8px; text-decoration:underline;">
+          🔑 Lupa Password? Reset Password via Email
+        </button>
+      </div>
+
+      <div style="text-align:center; margin-top:14px; padding-top:16px; border-top:1px solid var(--border); font-size:13px; color:var(--muted);">
         Alumni sebelum TP 2025/2026 &amp; belum punya akun?
         <button type="button" id="btnSwitchToRegister" style="border:none; background:none; color:var(--brand-dark); font-weight:800; cursor:pointer; font-family:inherit; font-size:13px; padding:2px 4px; text-decoration:underline;">
           Register Alumni di sini
         </button>
+      </div>
+    </div>
+
+    <!-- FORGOT / RESET PASSWORD PANEL -->
+    <div id="panelForgot" class="card-pad hidden">
+      <div style="max-width:460px;margin:0 auto;">
+        <div style="text-align:center;margin-bottom:16px;">
+          <div class="modal-icon" style="margin-bottom:10px;">🔑</div>
+          <h2 style="margin:0 0 6px;font-size:19px;font-weight:800;">Reset Password via Email</h2>
+          <p style="margin:0;font-size:13.5px;color:#475569;line-height:1.55;">
+            Masukkan <strong>Email aktif</strong>, <strong>Username</strong>, atau <strong>NIS</strong> Anda. Password baru akan langsung dikirimkan ke email yang terdaftar pada akun Anda.
+          </p>
+        </div>
+        <div id="forgotResultBox" class="info-banner hidden"></div>
+        <form id="forgotForm">
+          <div class="fg" style="margin-bottom:16px;">
+            <label for="forgotIdentifier">Email Aktif / Username / NIS <span class="req">*</span></label>
+            <input type="text" id="forgotIdentifier" required placeholder="Contoh: nama@gmail.com atau username Anda">
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="btnForgotSubmit">
+            📧 Kirim Password Baru ke Email
+          </button>
+        </form>
+        <div style="text-align:center;margin-top:16px;">
+          <button type="button" class="btn btn-outline" id="btnBackFromForgot">← Kembali ke Login</button>
+        </div>
       </div>
     </div>
 
@@ -1199,6 +1231,7 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
   function switchAuthTab(tab) {
     const isReg = tab === 'register';
     $('panelVerify').classList.add('hidden');
+    if ($('panelForgot')) $('panelForgot').classList.add('hidden');
     $('tabBtnLogin').classList.toggle('active', !isReg);
     $('tabBtnLogin').setAttribute('aria-selected', String(!isReg));
     $('tabBtnRegister').classList.toggle('active', isReg);
@@ -1222,6 +1255,60 @@ $privacy_notice = ALUMNI_PRIVACY_NOTICE;
   $('btnSwitchToRegister').addEventListener('click', () => switchAuthTab('register'));
   if ($('btnSwitchToLogin')) $('btnSwitchToLogin').addEventListener('click', () => switchAuthTab('login'));
   $('btnBackFromVerify').addEventListener('click', () => switchAuthTab('login'));
+
+  if ($('btnOpenForgot')) {
+    $('btnOpenForgot').addEventListener('click', () => {
+      $('panelRegister').classList.add('hidden');
+      $('panelLogin').classList.add('hidden');
+      $('panelVerify').classList.add('hidden');
+      $('panelForgot').classList.remove('hidden');
+      $('forgotResultBox').classList.add('hidden');
+      const curUser = $('loginUsername').value.trim();
+      if (curUser && !$('forgotIdentifier').value.trim()) $('forgotIdentifier').value = curUser;
+      setTimeout(() => $('forgotIdentifier').focus(), 150);
+    });
+  }
+  if ($('btnBackFromForgot')) {
+    $('btnBackFromForgot').addEventListener('click', () => switchAuthTab('login'));
+  }
+  if ($('forgotForm')) {
+    $('forgotForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const identifier = $('forgotIdentifier').value.trim();
+      if (!identifier) return;
+      const btn = $('btnForgotSubmit');
+      const box = $('forgotResultBox');
+      btn.disabled = true;
+      btn.textContent = 'Mengirim password baru ke email...';
+      box.classList.add('hidden');
+      try {
+        const res = await fetch(`${API_URL}?action=forgot_password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier }),
+        });
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(json.message || 'Gagal mereset password.');
+        }
+        showToast(json.message || 'Password baru terkirim ke email!', 'ok');
+        box.className = 'info-banner';
+        box.innerHTML = `<span style="font-size:18px;">✅</span><div><strong>Password Baru Terkirim!</strong><br>${esc(json.message || '')}</div>`;
+        box.classList.remove('hidden');
+        if (json.data && json.data.username) {
+          $('loginUsername').value = json.data.username;
+        }
+      } catch (err) {
+        showToast(err.message || 'Gagal mereset password.', 'err');
+        box.className = 'warn-banner';
+        box.innerHTML = `<span style="font-size:18px;">⚠️</span><div>${esc(err.message || 'Gagal mereset password.')}</div>`;
+        box.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '📧 Kirim Password Baru ke Email';
+      }
+    });
+  }
 
   $('profNavView').addEventListener('click', () => switchProfileSubTab('view'));
   $('profNavEdit').addEventListener('click', () => switchProfileSubTab('edit'));

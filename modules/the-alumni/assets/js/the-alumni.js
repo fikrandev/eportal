@@ -484,6 +484,7 @@ const TheAlumni = {
                                     <button type="button" class="btn btn-xs btn-ghost" onclick="TheAlumni.viewAlumniDetail(${r.id})">👁️ Detail</button>
                                     ${canEdit ? `
                                         ${!r.email_verified && r.source_type === 'register' ? `<button type="button" class="btn btn-xs btn-ghost" style="color:#0f766e;" onclick="TheAlumni.verifyManual(${r.id})" title="Verifikasi Email Manual">✅ Verif</button>` : ''}
+                                        ${r.email ? `<button type="button" class="btn btn-xs btn-ghost" style="color:#0284c7;" onclick="TheAlumni.resetAlumniPassword(${r.id})" title="Reset Password &amp; Kirim ke Email Alumni">🔑 Reset</button>` : ''}
                                         <button type="button" class="btn btn-xs btn-ghost" onclick="TheAlumni.openAlumniForm(${r.id})">✏️ Edit</button>
                                         <button type="button" class="btn btn-xs btn-ghost" style="color:#dc2626;" onclick="TheAlumni.deleteAlumni(${r.id})">🗑️</button>
                                     ` : ''}
@@ -820,6 +821,24 @@ const TheAlumni = {
         }
     },
 
+    async resetAlumniPassword(id) {
+        const r = (this.state.items || []).find(x => Number(x.id) === Number(id));
+        if (!r) return;
+        const ok = await this.confirmAction(
+            'Reset Password Alumni',
+            `Buat password baru acak untuk ${r.nama_lengkap} dan langsung kirimkan ke email ${r.email}?`,
+            '🔑 Reset & Kirim Email'
+        );
+        if (!ok) return;
+        const res = await this.api('admin.php?action=reset_password', { method: 'POST', data: { id } });
+        if (res.success) {
+            this.toast(res.message || 'Password baru terkirim ke email alumni!', 'success');
+            this.loadAlumniList();
+        } else {
+            this.toast(res.message || 'Gagal mereset password.', 'error');
+        }
+    },
+
     async openMailSettingsModal() {
         if (!this.canEdit('alumni')) {
             this.toast('Hanya Admin dengan izin edit yang dapat mengatur Email SMTP.', 'error');
@@ -886,8 +905,8 @@ const TheAlumni = {
                                         <option value="none" ${c.smtp_secure === 'none' ? 'selected' : ''}>Tanpa Enkripsi (Port 25)</option>
                                     </select>
                                 </div>
-                                <div class="alm-field"><label>Username SMTP (Email)</label><input type="text" id="almSmtpUser" name="smtp_user" value="${this.esc(c.smtp_user || '')}" placeholder="emailsekolah@gmail.com"></div>
-                                <div class="alm-field" style="grid-column:1/-1;"><label>Password SMTP / Gmail App Password (16 huruf)</label><input type="password" name="smtp_pass" value="${this.esc(c.smtp_pass || '')}" placeholder="${c.smtp_pass_set ? 'Kosongkan / biarkan jika tidak diganti' : 'Masukkan password SMTP / Gmail App Password'}"></div>
+                                <div class="alm-field"><label>Username SMTP (Email)</label><input type="text" id="almSmtpUser" name="smtp_user" autocomplete="off" value="${this.esc(c.smtp_user || '')}" placeholder="emailsekolah@gmail.com"></div>
+                                <div class="alm-field" style="grid-column:1/-1;"><label>Password SMTP / Gmail App Password (16 huruf)</label><input type="password" name="smtp_pass" autocomplete="new-password" value="${this.esc(c.smtp_pass || '')}" placeholder="${c.smtp_pass_set ? 'Kosongkan / biarkan jika tidak diganti' : 'Masukkan password SMTP / Gmail App Password'}"></div>
                             </div>
                         </div>
 

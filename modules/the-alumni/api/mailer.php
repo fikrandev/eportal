@@ -585,3 +585,65 @@ function alumni_build_verification_email(string $schoolName, string $nama, strin
         . 'Data hanya digunakan untuk keperluan data sekolah dan tidak akan disebarluaskan ke pihak lainnya.'
         . '</div></div></body></html>';
 }
+
+function alumni_generate_temp_password(int $length = 8): string
+{
+    $upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    $lower = 'abcdefghjkmnpqrstuvwxyz';
+    $digits = '23456789';
+    $all = $upper . $lower . $digits;
+    $chars = [
+        $upper[random_int(0, strlen($upper) - 1)],
+        $lower[random_int(0, strlen($lower) - 1)],
+        $digits[random_int(0, strlen($digits) - 1)],
+        $digits[random_int(0, strlen($digits) - 1)],
+    ];
+    while (count($chars) < max(8, $length)) {
+        $chars[] = $all[random_int(0, strlen($all) - 1)];
+    }
+    for ($i = count($chars) - 1; $i > 0; $i--) {
+        $j = random_int(0, $i);
+        $tmp = $chars[$i];
+        $chars[$i] = $chars[$j];
+        $chars[$j] = $tmp;
+    }
+    return implode('', $chars);
+}
+
+function alumni_mask_email(string $email): string
+{
+    $parts = explode('@', trim($email));
+    if (count($parts) !== 2) return $email;
+    $name = $parts[0];
+    $keep = min(3, max(1, (int)floor(strlen($name) / 2)));
+    return substr($name, 0, $keep) . str_repeat('*', max(3, strlen($name) - $keep)) . '@' . $parts[1];
+}
+
+function alumni_build_reset_password_email(string $schoolName, string $nama, string $username, string $newPassword, string $loginUrl): string
+{
+    $btnHtml = $loginUrl !== ''
+        ? '<div style="text-align:center;margin:22px 0;"><a href="' . htmlspecialchars($loginUrl) . '" style="display:inline-block;padding:13px 28px;background:#0D9488;color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:14px;">🔑 Login ke Portal Alumni</a></div>'
+        : '';
+
+    return '<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"></head><body style="margin:0;padding:20px;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">'
+        . '<div style="max-width:540px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">'
+        . '<div style="background:linear-gradient(135deg,#115E59,#0D9488);padding:22px 24px;color:#ffffff;">'
+        . '<div style="font-size:18px;font-weight:800;">🎓 The Alumni — ' . htmlspecialchars($schoolName) . '</div>'
+        . '<div style="font-size:13px;opacity:.9;margin-top:4px;">Reset Password Akun Portal Alumni</div>'
+        . '</div>'
+        . '<div style="padding:24px;">'
+        . '<p style="margin:0 0 12px;font-size:14px;">Halo <strong>' . htmlspecialchars($nama) . '</strong>,</p>'
+        . '<p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;">Password akun Portal Alumni Anda telah berhasil direset. Silakan login menggunakan kredensial baru di bawah ini:</p>'
+        . '<div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:12px;padding:16px;text-align:center;margin-bottom:18px;">'
+        . '<div style="font-size:12px;color:#64748b;margin-bottom:4px;">Username Login</div>'
+        . '<div style="font-size:16px;font-weight:800;color:#0f172a;margin-bottom:12px;">' . htmlspecialchars($username) . '</div>'
+        . '<div style="font-size:12px;font-weight:700;color:#0f766e;text-transform:uppercase;letter-spacing:.05em;">Password Baru Anda</div>'
+        . '<div style="font-size:28px;font-weight:800;letter-spacing:4px;color:#115e59;margin:6px 0;font-family:monospace;">' . htmlspecialchars($newPassword) . '</div>'
+        . '</div>'
+        . $btnHtml
+        . '<p style="margin:18px 0 0;font-size:12px;color:#64748b;line-height:1.5;">Setelah berhasil masuk, Anda dapat mengganti password ini kapan saja melalui menu <strong>Akun, Password &amp; Verifikasi Email</strong>. Demi keamanan, jangan bagikan password ini kepada siapa pun.</p>'
+        . '</div>'
+        . '<div style="background:#f8fafc;padding:14px 24px;border-top:1px solid #e2e8f0;font-size:11.5px;color:#64748b;text-align:center;">'
+        . 'Data hanya digunakan untuk keperluan data sekolah dan tidak akan disebarluaskan ke pihak lainnya.'
+        . '</div></div></body></html>';
+}

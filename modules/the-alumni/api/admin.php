@@ -648,6 +648,51 @@ switch ($action) {
         json_response(200, true, 'Email alumni berhasil diverifikasi secara manual.');
         break;
 
+    case 'reset_password':
+        alumni_req_edit($rbac, 'alumni');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        $in = get_input();
+        $id = (int)($in['id'] ?? 0);
+        if ($id <= 0) json_response(400, false, 'ID alumni tidak valid.');
+
+        $cfg = alumni_get_mail_config($pdo);
+        if (!alumni_is_mail_configured($cfg)) {
+            json_response(400, false, 'Aktifkan pengaturan Email SMTP / API terlebih dahulu di menu 📧 Email SMTP.');
+        }
+
+        $st = $pdo->prepare("SELECT * FROM alumni_profiles WHERE id = ? LIMIT 1");
+        $st->execute([$id]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$row) json_response(404, false, 'Data alumni tidak ditemukan.');
+
+        $targetEmail = trim((string)($row['email'] ?? ''));
+        if ($targetEmail === '' || !filter_var($targetEmail, FILTER_VALIDATE_EMAIL)) {
+            json_response(400, false, 'Alumni ini belum memiliki alamat email yang valid. Edit data alumni dan isi email aktif terlebih dahulu.');
+        }
+
+        $newPassword = alumni_generate_temp_password(8);
+        $schoolName = get_setting('nama_sekolah', 'E-Portal');
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+        $dir = rtrim(str_replace('\\', '/', dirname(dirname($_SERVER['SCRIPT_NAME'] ?? '/modules/the-alumni/api/admin.php'))), '/');
+        $loginUrl = $scheme . '://' . $host . $dir . '/portal.php?tab=login';
+
+        $html = alumni_build_reset_password_email($schoolName, (string)$row['nama_lengkap'], (string)$row['username'], $newPassword, $loginUrl);
+        $mailRes = alumni_send_email($pdo, $targetEmail, (string)$row['nama_lengkap'], "Reset Password Alumni — {$schoolName}", $html);
+        if (empty($mailRes['sent'])) {
+            json_response(500, false, 'Gagal mengirim email reset password: ' . ($mailRes['error'] ?? 'SMTP error.'));
+        }
+
+        $pdo->prepare("
+            UPDATE alumni_profiles
+            SET password_hash = ?, password_plain = NULL, email_verified = 1,
+                email_verify_code = NULL, email_verify_token = NULL, email_verify_expires = NULL
+            WHERE id = ?
+        ")->execute([password_hash($newPassword, PASSWORD_BCRYPT), $id]);
+
+        json_response(200, true, "Password baru untuk {$row['nama_lengkap']} berhasil dikirim ke email {$targetEmail}.");
+        break;
+
     case 'mail_settings_get':
         alumni_req_edit($rbac, 'alumni');
         $cfg = alumni_get_mail_config($pdo, true);

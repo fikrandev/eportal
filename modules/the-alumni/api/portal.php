@@ -468,6 +468,64 @@ switch ($action) {
         json_response(200, true, $rMsg, $rData);
         break;
 
+    case 'forgot_password':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        $in = get_input();
+        $identifier = trim((string)($in['identifier'] ?? $in['email'] ?? $in['username'] ?? ''));
+        if ($identifier === '') {
+            json_response(400, false, 'Masukkan Email aktif, Username, atau NIS yang terdaftar.');
+        }
+
+        $cfg = alumni_get_mail_config($pdo);
+        if (!alumni_is_mail_configured($cfg)) {
+            json_response(500, false, 'Pengiriman email sekolah belum aktif. Mohon hubungi Admin The Alumni untuk mengaktifkan pengaturan Email SMTP.');
+        }
+
+        $st = $pdo->prepare("
+            SELECT * FROM alumni_profiles
+            WHERE LOWER(COALESCE(email,'')) = LOWER(?)
+               OR LOWER(username) = LOWER(?)
+               OR LOWER(COALESCE(nis,'')) = LOWER(?)
+            LIMIT 1
+        ");
+        $st->execute([$identifier, $identifier, $identifier]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+
+        if (!$row) {
+            json_response(404, false, 'Akun alumni tidak ditemukan. Pastikan Email, Username, atau NIS yang Anda masukkan benar.');
+        }
+
+        $targetEmail = trim((string)($row['email'] ?? ''));
+        if ($targetEmail === '' || !filter_var($targetEmail, FILTER_VALIDATE_EMAIL)) {
+            json_response(400, false, 'Akun ini belum memiliki alamat email pribadi yang aktif. Silakan hubungi Admin sekolah untuk memperbarui email atau mereset password Anda.');
+        }
+
+        $newPassword = alumni_generate_temp_password(8);
+        $schoolName = get_setting('nama_sekolah', 'E-Portal');
+        $loginUrl = alumni_portal_base_url() . '?tab=login';
+        $html = alumni_build_reset_password_email($schoolName, (string)$row['nama_lengkap'], (string)$row['username'], $newPassword, $loginUrl);
+        $mailRes = alumni_send_email($pdo, $targetEmail, (string)$row['nama_lengkap'], "Reset Password Alumni — {$schoolName}", $html);
+
+        if (empty($mailRes['sent'])) {
+            json_response(500, false, 'Gagal mengirim password baru ke email: ' . ($mailRes['error'] ?? 'Cek pengaturan SMTP sekolah.'));
+        }
+
+        // Only update password after email is confirmed delivered
+        $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
+        $pdo->prepare("
+            UPDATE alumni_profiles
+            SET password_hash = ?, password_plain = NULL,
+                email_verified = 1, email_verify_code = NULL, email_verify_token = NULL, email_verify_expires = NULL
+            WHERE id = ?
+        ")->execute([$newHash, (int)$row['id']]);
+
+        $masked = alumni_mask_email($targetEmail);
+        json_response(200, true, "Password baru berhasil dikirim ke email {$masked}! Silakan cek Inbox atau folder Spam, lalu login menggunakan password baru tersebut.", [
+            'masked_email' => $masked,
+            'username' => (string)$row['username'],
+        ]);
+        break;
+
     case 'me':
         $alumni = alumni_auth_member($pdo);
         json_response(200, true, 'OK', ['alumni' => $alumni]);
