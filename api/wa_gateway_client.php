@@ -10,7 +10,7 @@ if (!function_exists('wa_gateway_base_url')) {
         if ($url === '') {
             $url = 'http://localhost:3000/send';
         }
-        $baseUrl = preg_replace('#/(send|status|groups|logout|clean-memory)/?$#i', '', $url);
+        $baseUrl = preg_replace('#/(send|status|groups|logout|clean-memory|restart)/?$#i', '', $url);
         $baseUrl = rtrim((string)$baseUrl, '/');
         return $baseUrl !== '' ? $baseUrl : 'http://localhost:3000';
     }

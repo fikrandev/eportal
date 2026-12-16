@@ -422,9 +422,10 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
             ];
         } else {
             $msg = isset($resData['message']) ? $resData['message'] : 'Gagal mengirim ke WA Gateway.';
+            $gatewayNotAttempted = is_array($resData) && !empty($resData['not_attempted']);
             return [
                 'success' => false,
-                'not_attempted' => in_array($httpCode, $preSendHttpCodes, true),
+                'not_attempted' => $gatewayNotAttempted || in_array($httpCode, $preSendHttpCodes, true),
                 'http_code' => $httpCode,
                 'message' => $msg
             ];
