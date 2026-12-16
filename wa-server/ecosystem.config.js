@@ -1,7 +1,7 @@
 module.exports = {
     apps: [
         {
-            name: 'wa-gateway',
+            name: 'wa-server',
             script: './server.js',
             cwd: __dirname,
             instances: 1,
