@@ -68,11 +68,15 @@ function ekskur_ensure_schema($pdo = null)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
-    // Auto-add foto_path column for existing databases
+    // Auto-add foto_path / foto_paths columns for existing databases
     try {
         $colChk = $pdo->query("SHOW COLUMNS FROM acad_ekskur_journals LIKE 'foto_path'");
         if ($colChk && !$colChk->fetch()) {
             $pdo->exec("ALTER TABLE acad_ekskur_journals ADD COLUMN foto_path VARCHAR(255) NULL AFTER catatan");
+        }
+        $colChk2 = $pdo->query("SHOW COLUMNS FROM acad_ekskur_journals LIKE 'foto_paths'");
+        if ($colChk2 && !$colChk2->fetch()) {
+            $pdo->exec("ALTER TABLE acad_ekskur_journals ADD COLUMN foto_paths TEXT NULL AFTER foto_path");
         }
     } catch (Exception $e) {}
 
@@ -149,9 +153,54 @@ function ekskur_active_year_label()
 {
     $ay = get_active_academic_year();
     $ta = trim((string)($ay['tahun_ajaran'] ?? ''));
-    $sem = trim((string)($ay['semester'] ?? ''));
-    if ($ta !== '' && $sem !== '') return $ta . ' (' . $sem . ')';
     return $ta !== '' ? $ta : '-';
+}
+
+/**
+ * Decode multi-photo JSON column `foto_paths` with fallback to single `foto_path`.
+ */
+function ekskur_decode_journal_photos(array $j): array
+{
+    $out = [];
+    if (!empty($j['foto_paths'])) {
+        $dec = json_decode((string)$j['foto_paths'], true);
+        if (is_array($dec)) {
+            foreach ($dec as $p) {
+                $p = trim((string)$p);
+                if ($p !== '') $out[] = $p;
+            }
+        }
+    }
+    if (empty($out) && !empty($j['foto_path'])) {
+        $out[] = trim((string)$j['foto_path']);
+    }
+    return array_values(array_unique($out));
+}
+
+/**
+ * Save multiple base64/existing photos for an ekskur activity journal.
+ */
+function ekskur_save_journal_photos($photosInput, $ekskurId, $maxPhotos = 6): array
+{
+    if (empty($photosInput)) return [];
+    if (is_string($photosInput)) {
+        $dec = json_decode($photosInput, true);
+        $photosInput = is_array($dec) ? $dec : [$photosInput];
+    }
+    if (!is_array($photosInput)) return [];
+    $saved = [];
+    foreach ($photosInput as $raw) {
+        if (count($saved) >= $maxPhotos) break;
+        $raw = trim((string)$raw);
+        if ($raw === '') continue;
+        if (strpos($raw, 'uploads/') === 0 || strpos($raw, 'http://') === 0 || strpos($raw, 'https://') === 0) {
+            $saved[] = $raw;
+            continue;
+        }
+        $p = ekskur_save_journal_photo($raw, $ekskurId);
+        if ($p) $saved[] = $p;
+    }
+    return array_values(array_unique($saved));
 }
 
 /**
@@ -468,6 +517,7 @@ function ekskur_build_rekap($pdo, $ekskurId, $dateFrom = '', $dateTo = '', $allo
             'judul_kegiatan' => $j['judul_kegiatan'],
             'catatan' => $j['catatan'] ?? '',
             'foto_path' => $j['foto_path'] ?? '',
+            'foto_paths' => ekskur_decode_journal_photos($j),
             'pencatat_nama' => $j['pencatat_nama'] ?? ($ekskur['pembina_nama'] ?? ''),
             'hadir' => $info['H'],
             'izin' => $info['I'],
@@ -512,7 +562,7 @@ function ekskur_output_excel($rekap)
     $members = $rekap['members'];
     $journals = $rekap['journals'];
     $summary = $rekap['summary'];
-    $schoolName = get_setting('school_name', 'Sekolah');
+    $schoolName = get_setting('nama_sekolah', 'Sekolah');
 
     $slug = preg_replace('/[^a-zA-Z0-9_-]+/', '_', strtolower($ekskur['nama_ekskur'] ?? 'ekskur'));
     $filename = 'Rekap_Ekskur_' . trim($slug, '_') . '_' . date('Ymd') . '.xls';
@@ -797,7 +847,7 @@ function ekskur_get_grades_payload(PDO $pdo, int $ekskurId, string $semester = '
     }
     unset($r);
 
-    $schoolName = get_setting('school_name', 'Sekolah');
+    $schoolName = get_setting('nama_sekolah', 'Sekolah');
     $schoolCity = get_setting('school_city', '');
     if ($schoolCity === '') {
         $addr = get_setting('school_address', '');

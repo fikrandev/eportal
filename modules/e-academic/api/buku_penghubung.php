@@ -45,7 +45,51 @@ switch ($action) {
         json_response(400, false, 'Action tidak valid.');
 }
 
-function ensure_buku_tables() {}
+function ensure_buku_tables() {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    try {
+        $pdo = db();
+        $cols = [];
+        foreach ($pdo->query("SHOW COLUMNS FROM acad_buku_penghubung")->fetchAll(PDO::FETCH_ASSOC) as $c) {
+            $cols[$c['Field']] = true;
+        }
+        if (empty($cols['fotos'])) {
+            $pdo->exec("ALTER TABLE acad_buku_penghubung ADD COLUMN fotos TEXT NULL DEFAULT NULL AFTER foto");
+        }
+        if (empty($cols['nama_ortu'])) {
+            $pdo->exec("ALTER TABLE acad_buku_penghubung ADD COLUMN nama_ortu VARCHAR(150) NULL DEFAULT NULL AFTER catatan");
+        }
+        if (empty($cols['ttd_guru'])) {
+            $pdo->exec("ALTER TABLE acad_buku_penghubung ADD COLUMN ttd_guru TEXT NULL DEFAULT NULL AFTER nama_ortu");
+        }
+        if (empty($cols['ttd_ortu'])) {
+            $pdo->exec("ALTER TABLE acad_buku_penghubung ADD COLUMN ttd_ortu TEXT NULL DEFAULT NULL AFTER ttd_guru");
+        }
+    } catch (Exception $e) {}
+}
+
+function buku_save_multi_photos($photosInput, $strictFour = true): array {
+    if (empty($photosInput)) return [];
+    if (is_string($photosInput)) {
+        $dec = json_decode($photosInput, true);
+        $photosInput = is_array($dec) ? $dec : [trim($photosInput)];
+    }
+    if (!is_array($photosInput)) return [];
+    $cleanRaw = array_values(array_filter(array_map('trim', $photosInput), static fn($v) => $v !== ''));
+    if (empty($cleanRaw)) return [];
+    if ($strictFour && count($cleanRaw) !== 4) {
+        json_response(400, false, 'Dokumentasi foto bersifat opsional, namun jika diisi harus tepat 4 foto (grid 2x2). Saat ini ada ' . count($cleanRaw) . ' foto.');
+    }
+    $saved = [];
+    foreach ($cleanRaw as $raw) {
+        if (count($saved) >= 4) break;
+        $p = helper_save_base64_photo($raw, 'bk');
+        if ($p) $saved[] = $p;
+    }
+    return $saved;
+}
 
 function helper_save_base64_photo($base64Data, $subfolder = 'bk') {
     if (empty($base64Data)) return null;
@@ -93,6 +137,7 @@ function get_buku_input() {
 }
 
 function listBuku($user) {
+    ensure_buku_tables();
     try {
         $kelas_id = isset($_GET['kelas_id']) ? (int)$_GET['kelas_id'] : 0;
         $student_id = isset($_GET['student_id']) ? (int)$_GET['student_id'] : 0;
@@ -148,6 +193,23 @@ function listBuku($user) {
         ");
         $stmt->execute($params);
         $data = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($data as &$row) {
+            $fl = [];
+            if (!empty($row['fotos'])) {
+                $dec = json_decode((string)$row['fotos'], true);
+                if (is_array($dec)) {
+                    foreach ($dec as $fp) {
+                        $fp = trim((string)$fp);
+                        if ($fp !== '') $fl[] = $fp;
+                    }
+                }
+            }
+            if (empty($fl) && !empty($row['foto'])) {
+                $fl[] = trim((string)$row['foto']);
+            }
+            $row['fotos_list'] = array_values(array_unique($fl));
+        }
+        unset($row);
         json_response(200, true, 'Data buku penghubung dimuat.', $data);
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
@@ -155,6 +217,7 @@ function listBuku($user) {
 }
 
 function createBuku($user) {
+    ensure_buku_tables();
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
 
     $input = get_buku_input();
@@ -216,14 +279,18 @@ function createBuku($user) {
     }
 
     $foto_raw = isset($input['foto']) ? trim($input['foto']) : '';
-    $foto_path = helper_save_base64_photo($foto_raw, 'bk');
+    $fotos_input = $input['fotos'] ?? null;
+    $saved_fotos = buku_save_multi_photos($fotos_input, true);
+    $fotos_json = !empty($saved_fotos) ? json_encode($saved_fotos) : null;
+    $foto_path = !empty($saved_fotos) ? $saved_fotos[0] : helper_save_base64_photo($foto_raw, 'bk');
+    $nama_ortu = isset($input['nama_ortu']) ? trim((string)$input['nama_ortu']) : '';
 
     try {
         $stmt = db()->prepare("
-            INSERT INTO acad_buku_penghubung (student_id, kelas_id, academic_year_id, jenis, tanggal, catatan, foto, dicatat_oleh)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO acad_buku_penghubung (student_id, kelas_id, academic_year_id, jenis, tanggal, catatan, nama_ortu, foto, fotos, dicatat_oleh)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
-        $stmt->execute([$student_id, $kelas_id, $year_id, $jenis, $tanggal, $catatan, $foto_path, $user['user_id']]);
+        $stmt->execute([$student_id, $kelas_id, $year_id, $jenis, $tanggal, $catatan, $nama_ortu !== '' ? $nama_ortu : null, $foto_path, $fotos_json, $user['user_id']]);
         $guruNama = $user['nama_lengkap'] ?? $user['username'] ?? 'Guru';
         notif_emit_safe([
             'title' => "📘 Catatan Siswa: {$jenis}",
@@ -242,6 +309,7 @@ function createBuku($user) {
 }
 
 function updateBuku($user) {
+    ensure_buku_tables();
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
 
     $input = get_buku_input();
@@ -249,25 +317,43 @@ function updateBuku($user) {
     $catatan = isset($input['catatan']) ? trim($input['catatan']) : '';
     $jenis = isset($input['jenis']) ? trim($input['jenis']) : '';
     $foto_raw = isset($input['foto']) ? trim($input['foto']) : null;
+    $has_fotos = array_key_exists('fotos', $input);
+    $has_ortu = array_key_exists('nama_ortu', $input);
+    $nama_ortu = $has_ortu ? trim((string)$input['nama_ortu']) : null;
 
     if ($id <= 0) json_response(400, false, 'ID tidak valid.');
     if (empty($catatan)) json_response(400, false, 'Catatan tidak boleh kosong.');
     if (empty($jenis)) $jenis = 'Konsultasi';
 
     try {
-        if ($foto_raw !== null) {
+        $fields = ['catatan = ?', 'jenis = ?'];
+        $params = [$catatan, $jenis];
+
+        if ($has_ortu) {
+            $fields[] = 'nama_ortu = ?';
+            $params[] = $nama_ortu !== '' ? $nama_ortu : null;
+        }
+
+        if ($has_fotos) {
+            $savedFotos = buku_save_multi_photos($input['fotos'], true);
+            $fields[] = 'fotos = ?';
+            $params[] = !empty($savedFotos) ? json_encode($savedFotos) : null;
+            $fields[] = 'foto = ?';
+            $params[] = !empty($savedFotos) ? $savedFotos[0] : null;
+        } elseif ($foto_raw !== null) {
             if ($foto_raw === '' || $foto_raw === 'delete') {
-                $stmt = db()->prepare("UPDATE acad_buku_penghubung SET catatan = ?, jenis = ?, foto = NULL WHERE id = ?");
-                $stmt->execute([$catatan, $jenis, $id]);
+                $fields[] = 'foto = NULL';
+                $fields[] = 'fotos = NULL';
             } else {
                 $foto_path = helper_save_base64_photo($foto_raw, 'bk');
-                $stmt = db()->prepare("UPDATE acad_buku_penghubung SET catatan = ?, jenis = ?, foto = ? WHERE id = ?");
-                $stmt->execute([$catatan, $jenis, $foto_path, $id]);
+                $fields[] = 'foto = ?';
+                $params[] = $foto_path;
             }
-        } else {
-            $stmt = db()->prepare("UPDATE acad_buku_penghubung SET catatan = ?, jenis = ? WHERE id = ?");
-            $stmt->execute([$catatan, $jenis, $id]);
         }
+
+        $params[] = $id;
+        $stmt = db()->prepare("UPDATE acad_buku_penghubung SET " . implode(', ', $fields) . " WHERE id = ?");
+        $stmt->execute($params);
         json_response(200, true, 'Catatan berhasil diperbarui.');
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());

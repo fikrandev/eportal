@@ -863,6 +863,45 @@ if (!function_exists('perfEnsurePerfUserForPtk')) {
     }
 }
 
+if (!function_exists('perf_get_excluded_ptk_niys')) {
+    function perf_get_excluded_ptk_niys(): array {
+        if (!function_exists('get_setting')) return [];
+        $raw = (string)get_setting('perf_excluded_ptk_niys', '[]');
+        $arr = json_decode($raw, true);
+        if (!is_array($arr)) return [];
+        $out = [];
+        foreach ($arr as $v) {
+            $k = strtolower(trim((string)$v));
+            if ($k !== '') $out[$k] = true;
+        }
+        return $out;
+    }
+}
+if (!function_exists('perf_exclude_ptk_niy')) {
+    function perf_exclude_ptk_niy($db, array $niys): void {
+        $map = perf_get_excluded_ptk_niys();
+        foreach ($niys as $n) {
+            $k = strtolower(trim((string)$n));
+            if ($k !== '') $map[$k] = true;
+        }
+        if (function_exists('upsert_setting')) {
+            upsert_setting('perf_excluded_ptk_niys', json_encode(array_keys($map)), 'text', 'Daftar NIY PTK yang dihapus dari E-Performance agar tidak disinkronkan ulang otomatis');
+        }
+    }
+}
+if (!function_exists('perf_unexclude_ptk_niy')) {
+    function perf_unexclude_ptk_niy($db, string $niy): void {
+        $k = strtolower(trim($niy));
+        if ($k === '') return;
+        $map = perf_get_excluded_ptk_niys();
+        if (!isset($map[$k])) return;
+        unset($map[$k]);
+        if (function_exists('upsert_setting')) {
+            upsert_setting('perf_excluded_ptk_niys', json_encode(array_keys($map)), 'text', 'Daftar NIY PTK yang dihapus dari E-Performance agar tidak disinkronkan ulang otomatis');
+        }
+    }
+}
+
 if (!function_exists('perfSyncPtkFromPortalMaster')) {
     /**
      * Automatically keep perf_ptk and perf_users synchronized with portal Data Guru (users)
@@ -954,6 +993,7 @@ if (!function_exists('perfSyncPtkFromPortalMaster')) {
 
         $portalByKode = [];
         $activePortalNiy = [];
+        $excludedNiys = perf_get_excluded_ptk_niys();
         foreach ($portalUsers as $u) {
             $uStatus = (int)($u['status'] ?? 0);
             $niy = trim((string)($u['username'] ?? ''));
@@ -961,6 +1001,10 @@ if (!function_exists('perfSyncPtkFromPortalMaster')) {
             if ($niy === '' || $nama === '') continue;
 
             $niyKey = strtolower($niy);
+            // Respect explicit manual deletion from E-Performance PTK list
+            if (isset($excludedNiys[$niyKey])) {
+                continue;
+            }
             $kodeKey = strtolower(trim((string)($u['kode_guru'] ?? '')));
             $nameKey = perfNormalizePersonName($nama);
             if ($kodeKey !== '' && $uStatus === 1) {

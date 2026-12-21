@@ -10,7 +10,7 @@ require_once __DIR__ . '/mailer.php';
 define('ALUMNI_PRIVACY_NOTICE', 'Data hanya digunakan untuk keperluan data sekolah dan tidak akan disebarluaskan ke pihak lainnya');
 define('ALUMNI_JENJANG_LIST', ['SMA', 'DI', 'DII', 'DIII', 'DIV', 'S1', 'S2', 'S3']);
 define('ALUMNI_STUDI_JENJANG_LIST', ['D1', 'D2', 'D3', 'D4', 'S1', 'S2', 'S3', 'Profesi', 'Kursus / Vokasi']);
-define('ALUMNI_STATUS_LIST', ['Bekerja', 'Wirausaha', 'Melanjutkan Studi', 'Lainnya']);
+define('ALUMNI_STATUS_LIST', ['Bekerja', 'Wirausaha', 'Melanjutkan Studi', 'Ibu Rumah Tangga', 'Tidak Bekerja', 'Lainnya']);
 define('ALUMNI_SKALA_LIST', ['UMKM', 'Nasional', 'Multinasional']);
 
 function alumni_ensure_schema(PDO $pdo): void

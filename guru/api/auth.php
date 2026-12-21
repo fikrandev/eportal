@@ -89,13 +89,21 @@ function handleGuruLogin() {
                 'id'            => $user['id'],
                 'username'      => $user['username'],
                 'nama_lengkap'  => $user['nama_lengkap'],
+                'email'         => $user['email'] ?? '',
+                'email_belajar' => $user['email_belajar'] ?? '',
+                'kategori_ptk'  => $user['kategori_ptk'] ?? '',
                 'role'          => $user['role'],
                 'avatar'        => $user['avatar'],
                 'wali_kelas'    => $meta['wali_kelas'],
                 'has_mapel'     => $meta['has_mapel'],
                 'teacher_type'  => $meta['teacher_type'],
                 'is_waka'       => $meta['is_waka'],
-                'jabatan_waka'  => $meta['jabatan_waka']
+                'jabatan_waka'  => $meta['jabatan_waka'],
+                'is_guru_wali'  => $meta['is_guru_wali'],
+                'is_kepsek'     => $meta['is_kepsek'],
+                'is_bk'         => $meta['is_bk'],
+                'is_tendik'     => $meta['is_tendik'],
+                'jenis_kelamin' => $user['jenis_kelamin'] ?? ''
             ],
             'school' => [
                 'nama' => $namaSekolah,
@@ -119,12 +127,18 @@ function getTeacherMetadata($userId, $username) {
     $waliKelas = $stmtWali->fetch(PDO::FETCH_ASSOC) ?: null;
 
     // 2. Fetch User Tupoksi and Jabatan
-    $stmtUser = db()->prepare("SELECT nama_lengkap, tupoksi, jabatan FROM users WHERE id = ? LIMIT 1");
+    $stmtUser = db()->prepare("SELECT nama_lengkap, tupoksi, jabatan, kategori_ptk FROM users WHERE id = ? LIMIT 1");
     $stmtUser->execute([$userId]);
     $userRow = $stmtUser->fetch(PDO::FETCH_ASSOC);
     
     $tupoksiStr = strtolower($userRow['tupoksi'] ?? '');
     $jabatanStr = strtolower($userRow['jabatan'] ?? '');
+    $kategoriStr = strtolower($userRow['kategori_ptk'] ?? '');
+    $combinedRoleStr = $tupoksiStr . ' ' . $jabatanStr . ' ' . $kategoriStr;
+    $isKepsek = (strpos($combinedRoleStr, 'kepala sekolah') !== false || strpos($combinedRoleStr, 'kepsek') !== false)
+        && strpos($combinedRoleStr, 'wakil') === false && strpos($combinedRoleStr, 'waka') === false;
+    $isBk = (preg_match('/\bbk\b/i', $combinedRoleStr) || strpos($combinedRoleStr, 'bimbingan konseling') !== false || strpos($combinedRoleStr, 'bimbingan dan konseling') !== false);
+    $isTendik = (strpos($kategoriStr, 'kependidikan') !== false || strpos($kategoriStr, 'tendik') !== false);
     
     // 3. Determine if Guru Mata Pelajaran
     $isGuruMapel = (strpos($tupoksiStr, 'guru mata pelajaran') !== false);
@@ -191,7 +205,10 @@ function getTeacherMetadata($userId, $username) {
         'teacher_type' => $teacherType,
         'is_waka' => $isWaka,
         'jabatan_waka' => $jabatanWaka,
-        'is_guru_wali' => $isGuruWali
+        'is_guru_wali' => $isGuruWali,
+        'is_kepsek' => $isKepsek,
+        'is_bk' => $isBk,
+        'is_tendik' => $isTendik
     ];
 }
 
@@ -207,7 +224,7 @@ function handleGuruCheck() {
 
     try {
         $stmt = db()->prepare("
-            SELECT u.id as user_id, u.username, u.nama_lengkap, u.role, u.avatar
+            SELECT u.id as user_id, u.username, u.nama_lengkap, u.email, u.email_belajar, u.kategori_ptk, u.jenis_kelamin, u.role, u.avatar
             FROM sessions s
             JOIN users u ON s.user_id = u.id
             WHERE s.token = ? AND s.expired_at > NOW() AND u.status = 1 AND u.role = 'guru'
@@ -228,6 +245,9 @@ function handleGuruCheck() {
         $user['is_waka'] = $meta['is_waka'];
         $user['jabatan_waka'] = $meta['jabatan_waka'];
         $user['is_guru_wali'] = $meta['is_guru_wali'];
+        $user['is_kepsek'] = $meta['is_kepsek'];
+        $user['is_bk'] = $meta['is_bk'];
+        $user['is_tendik'] = $meta['is_tendik'];
 
         // Get school settings
         $namaSekolah = get_setting('nama_sekolah', 'E-Portal Sekolah');

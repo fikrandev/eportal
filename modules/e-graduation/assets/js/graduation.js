@@ -497,10 +497,13 @@ const Graduation = {
                     </div>
                     <button class="btn btn-outline btn-sm" type="button" onclick="Graduation.openSklSettings()">Pengaturan Format SKL</button>
                 </div>
-                <div class="grad-letter-actions">
+                <div class="grad-letter-actions" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
                     <button class="btn btn-primary" id="saveLetterBtn" onclick="Graduation.saveLetterSetup()">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
                         Simpan & Generate
+                    </button>
+                    <button class="btn btn-outline" id="cancelAllLettersBtn" type="button" style="color:#dc2626;border-color:#fca5a5;background:#fef2f2;" onclick="Graduation.cancelLetterGeneration(0, '')" ${Number(data.generated_total || 0) > 0 ? '' : 'disabled'}>
+                        ✕ Batalkan Generate Semua (${this.formatNumber(data.generated_total || 0)})
                     </button>
                 </div>
             </form>
@@ -552,6 +555,32 @@ const Graduation = {
             this.loadLetterSetup();
             this.loadLetterRows();
         }).fail(xhr => this.showAjaxError(xhr)).always(() => EModal.btnLoading(btn, false));
+    },
+
+    cancelLetterGeneration(studentId = 0, studentName = '') {
+        const isSingle = Number(studentId) > 0;
+        const msg = isSingle
+            ? `<p>Batalkan nomor surat untuk siswa <strong>${this.escapeHtml(studentName)}</strong>?</p><p class="grad-muted" style="margin-top:6px;">Status kelulusan siswa ini juga akan otomatis direset menjadi <strong>Belum Ditetapkan</strong>.</p>`
+            : `<p>Batalkan <strong>SEMUA nomor surat</strong> yang sudah digenerate pada tahun ajaran aktif?</p><p class="grad-muted" style="margin-top:6px;">Seluruh status penetapan kelulusan (LULUS / TIDAK LULUS) juga akan otomatis direset menjadi <strong>Belum Ditetapkan</strong>.</p>`;
+
+        EModal.confirm({
+            title: isSingle ? 'Batalkan Nomor Surat Siswa' : 'Batalkan Generate Nomor Surat',
+            message: msg,
+            type: 'danger',
+            confirmText: isSingle ? 'Ya, Batalkan' : 'Ya, Batalkan Semua',
+            onConfirm: () => {
+                const loader = EModal.loading('Membatalkan nomor surat...');
+                this.api('letters.php?action=cancel-generate', {
+                    method: 'POST',
+                    data: isSingle ? { student_id: Number(studentId) } : {}
+                }).done(res => {
+                    EModal.toast({ type: 'success', title: 'Dibatalkan', message: res.message || 'Nomor surat berhasil dibatalkan.' });
+                    this.loadLetterSetup();
+                    this.loadLetterRows();
+                }).fail(xhr => this.showAjaxError(xhr))
+                .always(() => EModal.close(loader));
+            }
+        });
     },
 
     openSklSettings() {
@@ -648,12 +677,17 @@ const Graduation = {
                 <td>${row.letter_number ? `<strong>${this.escapeHtml(row.letter_number)}</strong>` : '<span class="badge badge-warning">Belum generate</span>'}</td>
                 <td>${row.graduation_date ? this.formatDate(row.graduation_date) : '-'}</td>
                 <td>${row.headmaster_name ? `${this.escapeHtml(row.headmaster_name)}<div class="grad-muted">${this.escapeHtml(row.headmaster_niy || '-')}</div>` : '-'}</td>
+                <td style="text-align:center;">
+                    ${row.letter_number
+                        ? `<button type="button" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fca5a5;padding:3px 8px;font-size:12px;" data-student-name="${this.escapeAttr(row.nama)}" onclick="Graduation.cancelLetterGeneration(${row.student_id}, this.dataset.studentName)">Batalkan</button>`
+                        : '-'}
+                </td>
             </tr>
         `).join('');
 
         $('#letterRowsTable').html(`
             <table class="sp-table">
-                <thead><tr><th>No</th><th>Siswa</th><th>Kelas</th><th>Nomor Surat</th><th>Tgl Kelulusan</th><th>Kepala Sekolah</th></tr></thead>
+                <thead><tr><th>No</th><th>Siswa</th><th>Kelas</th><th>Nomor Surat</th><th>Tgl Kelulusan</th><th>Kepala Sekolah</th><th style="text-align:center;">Aksi</th></tr></thead>
                 <tbody>${html}</tbody>
             </table>
         `);
@@ -2436,6 +2470,7 @@ const Graduation = {
                     <span class="grad-year-pill">${this.activeYearLabel()}</span>
                 </div>
                 <div class="sp-card-body">
+                    <div id="gradStatusLetterNotice" style="display:none;margin-bottom:14px;padding:12px 14px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:0.86rem;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;"></div>
                     <div class="grad-status-toolbar">
                         <div class="grad-status-filters">
                             <select class="form-select" id="gradStatusKelasFilter" style="min-width:165px;">
@@ -2525,6 +2560,27 @@ const Graduation = {
     renderGraduationStatusSummary(s) {
         const kelas = this.state.gradStatusFilter.kelas || '';
         const scopeSuffix = kelas ? ` (${this.escapeHtml(kelas)})` : '';
+        const withLetter = Number(s.with_letter || 0);
+        const withoutLetter = Number(s.without_letter || 0);
+
+        const $notice = $('#gradStatusLetterNotice');
+        if ($notice.length) {
+            if (withoutLetter > 0 && Number(s.total || 0) > 0) {
+                const msg = withLetter === 0
+                    ? `<strong>Nomor Surat belum digenerate!</strong> Penetapan Kelulusan (LULUS / TIDAK LULUS) terkunci hingga Nomor Surat digenerate.`
+                    : `<strong>${this.formatNumber(withoutLetter)} siswa belum memiliki Nomor Surat.</strong> Penetapan LULUS / TIDAK LULUS hanya dapat dilakukan untuk siswa yang sudah memiliki Nomor Surat.`;
+                $notice.html(`<span>⚠️ ${msg}</span><button type="button" class="btn btn-sm btn-primary" onclick="Graduation.navigate('letters')">Buka Input Nomor Surat →</button>`).css('display', 'flex');
+            } else {
+                $notice.hide();
+            }
+        }
+
+        const $btnLulus = $('#btnBulkLulusAll');
+        if ($btnLulus.length) {
+            $btnLulus.prop('disabled', withLetter === 0)
+                .attr('title', withLetter === 0 ? 'Generate Nomor Surat terlebih dahulu' : `Tetapkan LULUS untuk ${withLetter} siswa yang sudah memiliki Nomor Surat`);
+        }
+
         $('#gradStatusStats').html(`
             <div class="sp-stat-card">
                 <div class="sp-stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
@@ -2570,9 +2626,11 @@ const Graduation = {
 
         const rows = students.map((st, idx) => {
             const gs = st.graduation_status || 'belum_ditetapkan';
+            const hasLetter = Boolean((st.letter_number || '').trim());
             const avgText = (st.rata_rata !== null && st.rata_rata !== undefined && st.rata_rata !== '')
                 ? Number(st.rata_rata).toFixed(2).replace('.', ',')
                 : '-';
+            const lockTitle = 'Generate Nomor Surat terlebih dahulu di menu Input Nomor Surat';
             return `
                 <tr data-student-id="${st.student_id}" class="grad-status-row is-${gs}">
                     <td>${idx + 1}</td>
@@ -2581,12 +2639,13 @@ const Graduation = {
                         <div class="grad-muted">NIS: ${this.escapeHtml(st.nis || '-')} • NISN: ${this.escapeHtml(st.nisn || '-')}</div>
                     </td>
                     <td><span class="badge badge-success">${this.escapeHtml(st.kelas || '-')}</span></td>
+                    <td>${hasLetter ? `<span style="font-size:0.8rem;font-weight:700;color:#0f172a;">${this.escapeHtml(st.letter_number)}</span>` : '<span class="badge badge-warning">Belum Generate</span>'}</td>
                     <td style="font-weight:700; color:#0f766e;">${avgText}</td>
                     <td>
                         <div class="grad-status-pills" role="group" aria-label="Status Kelulusan">
                             <button type="button" class="grad-st-pill pill-belum ${gs === 'belum_ditetapkan' ? 'active' : ''}" onclick="Graduation.setStudentGraduationStatus(${st.student_id}, 'belum_ditetapkan', this)">Belum</button>
-                            <button type="button" class="grad-st-pill pill-lulus ${gs === 'lulus' ? 'active' : ''}" onclick="Graduation.setStudentGraduationStatus(${st.student_id}, 'lulus', this)">✓ LULUS</button>
-                            <button type="button" class="grad-st-pill pill-tidak ${gs === 'tidak_lulus' ? 'active' : ''}" onclick="Graduation.setStudentGraduationStatus(${st.student_id}, 'tidak_lulus', this)">✕ TIDAK LULUS</button>
+                            <button type="button" class="grad-st-pill pill-lulus ${gs === 'lulus' ? 'active' : ''}" ${!hasLetter ? `disabled title="${lockTitle}" style="opacity:0.45;cursor:not-allowed;"` : ''} onclick="Graduation.setStudentGraduationStatus(${st.student_id}, 'lulus', this)">✓ LULUS</button>
+                            <button type="button" class="grad-st-pill pill-tidak ${gs === 'tidak_lulus' ? 'active' : ''}" ${!hasLetter ? `disabled title="${lockTitle}" style="opacity:0.45;cursor:not-allowed;"` : ''} onclick="Graduation.setStudentGraduationStatus(${st.student_id}, 'tidak_lulus', this)">✕ TIDAK LULUS</button>
                         </div>
                     </td>
                 </tr>
@@ -2600,6 +2659,7 @@ const Graduation = {
                         <th style="width:48px;">No</th>
                         <th>Siswa</th>
                         <th style="width:95px;">Kelas</th>
+                        <th style="min-width:170px;">Nomor Surat</th>
                         <th style="width:95px;">Rata-rata</th>
                         <th style="min-width:270px;">Status Kelulusan</th>
                     </tr>
@@ -2638,7 +2698,9 @@ const Graduation = {
         }).fail(xhr => {
             this.showAjaxError(xhr);
         }).always(() => {
-            $group.find('button').prop('disabled', false);
+            const hasLetter = $row.find('td:nth-child(4) .badge-warning').length === 0;
+            $group.find('.pill-belum').prop('disabled', false);
+            $group.find('.pill-lulus, .pill-tidak').prop('disabled', !hasLetter);
         });
     },
 

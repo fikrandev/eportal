@@ -56,7 +56,10 @@ function getSettings()
         $headmasterName = $setting['headmaster_user_name'];
     }
 
-    $letterDate = $setting['letter_date'] ?? date('Y-m-d');
+    $masterStartDate = trim((string)($exam['exam_start_date'] ?? ''));
+    $masterEndDate = trim((string)($exam['exam_end_date'] ?? ''));
+    $letterDate = $masterStartDate !== '' ? $masterStartDate : ($setting['letter_date'] ?? date('Y-m-d'));
+    $signDate = $masterStartDate !== '' ? $masterStartDate : ($setting['sign_date'] ?? $letterDate);
     $letterNumber = xam_compose_letter_number(
         $setting['letter_manual_no'] ?? '',
         $setting['letter_code'] ?? 'I04.1/SMA.WH1',
@@ -70,7 +73,9 @@ function getSettings()
             'letter_code' => $setting['letter_code'] ?? 'I04.1/SMA.WH1',
             'letter_number_preview' => $letterNumber,
             'letter_date' => $letterDate,
-            'sign_date' => $setting['sign_date'] ?? date('Y-m-d'),
+            'sign_date' => $signDate,
+            'exam_start_date' => $masterStartDate,
+            'exam_end_date' => $masterEndDate,
             'headmaster_user_id' => isset($setting['headmaster_user_id']) ? (int) $setting['headmaster_user_id'] : 0,
             'headmaster_name' => $headmasterName
         ],
@@ -103,8 +108,10 @@ function saveSettings()
 
     $letterManualNo = sanitize($input['letter_manual_no'] ?? '');
     $letterCode = sanitize($input['letter_code'] ?? 'I04.1/SMA.WH1');
-    $letterDate = sanitize($input['letter_date'] ?? date('Y-m-d'));
-    $signDate = sanitize($input['sign_date'] ?? date('Y-m-d'));
+    // Always sync dates from Master Ujian so Pengaturan Ujian stays consistent
+    $masterStartDate = trim((string)($exam['exam_start_date'] ?? ''));
+    $letterDate = $masterStartDate !== '' ? $masterStartDate : sanitize($input['letter_date'] ?? date('Y-m-d'));
+    $signDate = $masterStartDate !== '' ? $masterStartDate : sanitize($input['sign_date'] ?? $letterDate);
     $headmasterUserId = (int) ($input['headmaster_user_id'] ?? 0);
     $headmasterName = sanitize($input['headmaster_name'] ?? '');
 

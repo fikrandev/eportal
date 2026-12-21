@@ -179,9 +179,89 @@ function activateAcademicYear()
         ");
         $stmtSync->execute([$id]);
 
+        // Otomatis salin siswa aktif dari semester lain di TAHUN AJARAN YANG SAMA (misal Semester 1 -> Semester 2)
+        // agar data siswa (termasuk kelas 12 di E-Graduation) tetap lengkap tanpa menimpa histori
+        $copiedCount = 0;
+        $sourceYear = null;
+        try {
+            $stOther = db()->prepare("
+                SELECT ay.id, ay.tahun_ajaran, ay.semester,
+                       (SELECT COUNT(*) FROM students st WHERE st.academic_year_id = ay.id AND st.status = 1 AND (st.status_siswa = 'Aktif' OR st.status_siswa IS NULL OR st.status_siswa = '')) AS total_aktif
+                FROM academic_years ay
+                WHERE ay.tahun_ajaran = ? AND ay.id <> ?
+                ORDER BY total_aktif DESC, ay.id DESC
+                LIMIT 1
+            ");
+            $stOther->execute([$year['tahun_ajaran'], $id]);
+            $candidate = $stOther->fetch(PDO::FETCH_ASSOC);
+            if ($candidate && (int)($candidate['total_aktif'] ?? 0) > 0) {
+                $sourceYear = $candidate;
+                if (function_exists('mig_ensure_students_email_belajar')) {
+                    mig_ensure_students_email_belajar(db());
+                }
+                $stSrc = db()->prepare("
+                    SELECT * FROM students
+                    WHERE academic_year_id = ?
+                      AND status = 1
+                      AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')
+                ");
+                $stSrc->execute([(int)$candidate['id']]);
+                $srcStudents = $stSrc->fetchAll(PDO::FETCH_ASSOC);
+
+                $chkNis = db()->prepare("SELECT id FROM students WHERE academic_year_id = ? AND nis = ? LIMIT 1");
+                $chkNameCls = db()->prepare("SELECT id FROM students WHERE academic_year_id = ? AND LOWER(TRIM(nama)) = LOWER(TRIM(?)) AND LOWER(TRIM(kelas)) = LOWER(TRIM(?)) LIMIT 1");
+                $insStu = db()->prepare("
+                    INSERT INTO students (
+                        academic_year_id, no_urut, nis, nisn, nama, email, email_belajar,
+                        no_hp_ortu, no_hp_siswa, tempat_lahir, jenis_kelamin, tanggal_lahir,
+                        kelas, guru_wali, foto_path, status, status_siswa
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'Aktif')
+                ");
+
+                foreach ($srcStudents as $stRow) {
+                    $nis = trim((string)($stRow['nis'] ?? ''));
+                    $exists = false;
+                    if ($nis !== '') {
+                        $chkNis->execute([$id, $nis]);
+                        $exists = (bool)$chkNis->fetchColumn();
+                    } else {
+                        $chkNameCls->execute([$id, (string)($stRow['nama'] ?? ''), (string)($stRow['kelas'] ?? '')]);
+                        $exists = (bool)$chkNameCls->fetchColumn();
+                    }
+                    if ($exists) continue;
+
+                    $insStu->execute([
+                        $id,
+                        $stRow['no_urut'] ?? null,
+                        $stRow['nis'] ?? '',
+                        $stRow['nisn'] ?? '',
+                        $stRow['nama'] ?? '',
+                        $stRow['email'] ?? null,
+                        $stRow['email_belajar'] ?? null,
+                        $stRow['no_hp_ortu'] ?? null,
+                        $stRow['no_hp_siswa'] ?? null,
+                        $stRow['tempat_lahir'] ?? null,
+                        $stRow['jenis_kelamin'] ?? null,
+                        $stRow['tanggal_lahir'] ?? null,
+                        $stRow['kelas'] ?? '',
+                        $stRow['guru_wali'] ?? null,
+                        $stRow['foto_path'] ?? null,
+                    ]);
+                    $copiedCount++;
+                }
+            }
+        } catch (Throwable $copyErr) {
+            error_log('activateAcademicYear auto-copy error: ' . $copyErr->getMessage());
+        }
+
         db()->commit();
 
-        json_response(200, true, 'Tahun ajaran aktif berhasil diperbarui.', $year);
+        $msg = 'Tahun ajaran aktif berhasil diperbarui.';
+        if ($copiedCount > 0 && $sourceYear) {
+            $msg .= " {$copiedCount} siswa aktif otomatis disalin dari {$sourceYear['tahun_ajaran']} Semester {$sourceYear['semester']}.";
+        }
+        $year['copied_students'] = $copiedCount;
+        json_response(200, true, $msg, $year);
     } catch (PDOException $e) {
         if (db()->inTransaction()) {
             db()->rollBack();

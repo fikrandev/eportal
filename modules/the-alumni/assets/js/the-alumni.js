@@ -142,8 +142,8 @@ const TheAlumni = {
     renderSidebar() {
         const items = [
             { group: 'Utama', key: 'dashboard', label: 'Dashboard', icon: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>' },
-            { group: 'Kelola Alumni', key: 'alumni', label: 'Data Alumni', icon: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>' },
             { group: 'Kelola Alumni', key: 'salin', label: 'Salin Data Kelulusan', icon: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="m9 14 2 2 4-4"/>' },
+            { group: 'Kelola Alumni', key: 'alumni', label: 'Data Alumni', icon: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>' },
             { group: 'Laporan', key: 'rekap', label: 'Rekapitulasi & Cetak', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>' },
             { group: 'Pengaturan Modul', key: 'access', label: 'Akses Modul', icon: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>' }
         ];
@@ -179,7 +179,7 @@ const TheAlumni = {
 
     getRouteFromHash() {
         const raw = (window.location.hash || '').replace(/^#\/?/, '').trim();
-        const allowed = ['dashboard', 'alumni', 'salin', 'rekap', 'access'];
+        const allowed = ['dashboard', 'salin', 'alumni', 'rekap', 'access'];
         if (allowed.includes(raw) && this.canView(raw)) return raw;
         for (const r of allowed) {
             if (this.canView(r)) return r;
@@ -237,8 +237,28 @@ const TheAlumni = {
         const s = res.data.stats || {};
         const byYear = res.data.by_year || [];
         const byJenjang = res.data.by_jenjang || [];
+        const byStatus = res.data.by_status || [];
         const recent = res.data.recent || [];
         const portalUrl = this.cfg.portalUrl || 'portal.php';
+        const totalNum = Number(s.total || 0);
+        const statusColor = {
+            'Bekerja': '#0284c7',
+            'Wirausaha': '#d97706',
+            'Melanjutkan Studi': '#7c3aed',
+            'Ibu Rumah Tangga': '#db2777',
+            'Tidak Bekerja': '#64748b',
+            'Lainnya': '#0f766e',
+            'Belum Diisi': '#94a3b8'
+        };
+        const statusEmoji = {
+            'Bekerja': '💼',
+            'Wirausaha': '🚀',
+            'Melanjutkan Studi': '🎓',
+            'Ibu Rumah Tangga': '🏡',
+            'Tidak Bekerja': '⏸️',
+            'Lainnya': '✨',
+            'Belum Diisi': '⏳'
+        };
 
         $c.html(`
             <div class="alm-card" style="background:linear-gradient(135deg,#0f766e 0%,#0d9488 60%,#14b8a6 100%);color:#fff;border:none;">
@@ -255,19 +275,52 @@ const TheAlumni = {
                 </div>
             </div>
 
-            <div class="alm-kpi-grid">
+            <div class="alm-kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));">
                 <div class="alm-kpi"><div class="alm-kpi-lbl">Total Alumni</div><div class="alm-kpi-val" style="color:#0f766e;">${s.total || 0}</div><div class="alm-kpi-sub">Portal Admin: ${s.from_portal || 0} • Register: ${s.from_register || 0}</div></div>
                 <div class="alm-kpi"><div class="alm-kpi-lbl">Bekerja</div><div class="alm-kpi-val" style="color:#0284c7;">${s.bekerja || 0}</div><div class="alm-kpi-sub">Karyawan / Profesional</div></div>
                 <div class="alm-kpi"><div class="alm-kpi-lbl">Wirausaha</div><div class="alm-kpi-val" style="color:#d97706;">${s.wirausaha || 0}</div><div class="alm-kpi-sub">Pemilik Usaha / Bisnis</div></div>
+                <div class="alm-kpi"><div class="alm-kpi-lbl">Melanjutkan Studi</div><div class="alm-kpi-val" style="color:#7c3aed;">${s.studi || 0}</div><div class="alm-kpi-sub">Kuliah / Pendidikan Lanjut</div></div>
+                <div class="alm-kpi"><div class="alm-kpi-lbl">Ibu Rumah Tangga</div><div class="alm-kpi-val" style="color:#db2777;">${s.irt || 0}</div><div class="alm-kpi-sub">Mengurus Rumah Tangga</div></div>
+                <div class="alm-kpi"><div class="alm-kpi-lbl">Tidak Bekerja</div><div class="alm-kpi-val" style="color:#64748b;">${s.tidak_bekerja || 0}</div><div class="alm-kpi-sub">Belum / Sedang Mencari Kerja</div></div>
+                <div class="alm-kpi"><div class="alm-kpi-lbl">Lainnya / Belum Diisi</div><div class="alm-kpi-val" style="color:#475569;">${Number(s.lainnya || 0) + Number(s.belum_diisi || 0)}</div><div class="alm-kpi-sub">Lainnya: ${s.lainnya || 0} • Kosong: ${s.belum_diisi || 0}</div></div>
                 <div class="alm-kpi"><div class="alm-kpi-lbl">Profil Lengkap</div><div class="alm-kpi-val" style="color:#16a34a;">${s.completed || 0}</div><div class="alm-kpi-sub">Belum dilengkapi: ${s.pending_profile || 0}</div></div>
+            </div>
+
+            <div class="alm-card">
+                <div class="alm-card-head">
+                    <h3>📊 Sebaran Status / Aktivitas Alumni</h3>
+                    <span style="font-size:0.78rem;color:#64748b;">Klik baris status untuk memfilter Data Alumni</span>
+                </div>
+                <div class="alm-card-body">
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;">
+                        ${byStatus.map(r => {
+                            const cnt = Number(r.total || 0);
+                            const pct = totalNum > 0 ? Math.round((cnt / totalNum) * 1000) / 10 : 0;
+                            const col = statusColor[r.label] || '#0f766e';
+                            const emo = statusEmoji[r.label] || '📌';
+                            const filterVal = r.label === 'Belum Diisi' ? '__EMPTY__' : r.label;
+                            return `
+                                <div onclick="TheAlumni.state.filters.status_pekerjaan='${this.esc(filterVal)}'; TheAlumni.navigate('alumni');" style="cursor:pointer;padding:12px 14px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc;transition:transform .12s;" onmouseover="this.style.borderColor='${col}'" onmouseout="this.style.borderColor='#e2e8f0'">
+                                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;">
+                                        <span style="font-size:0.84rem;font-weight:700;color:#0f172a;">${emo} ${this.esc(r.label)}</span>
+                                        <span style="font-size:0.86rem;font-weight:900;color:${col};">${cnt} <small style="font-weight:600;color:#64748b;">(${pct}%)</small></span>
+                                    </div>
+                                    <div style="width:100%;height:7px;background:#e2e8f0;border-radius:99px;overflow:hidden;">
+                                        <div style="width:${pct}%;height:100%;background:${col};border-radius:99px;"></div>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
             </div>
 
             <div class="alm-grid-2">
                 <div class="alm-card">
                     <div class="alm-card-head"><h3>📅 Sebaran Per Tahun Lulus</h3></div>
                     <div class="alm-table-wrap">
-                        <table class="alm-table">
-                            <thead><tr><th>Tahun Lulus</th><th style="text-align:center;">Total</th><th style="text-align:center;">Bekerja</th><th style="text-align:center;">Wirausaha</th></tr></thead>
+                        <table class="alm-table" style="min-width:560px;">
+                            <thead><tr><th>Tahun Lulus</th><th style="text-align:center;">Total</th><th style="text-align:center;">Bekerja</th><th style="text-align:center;">Wirausaha</th><th style="text-align:center;">Studi</th><th style="text-align:center;">IRT</th><th style="text-align:center;">Tdk Kerja</th><th style="text-align:center;">Lain/Kosong</th></tr></thead>
                             <tbody>
                                 ${byYear.length ? byYear.map(r => `
                                     <tr>
@@ -275,8 +328,12 @@ const TheAlumni = {
                                         <td style="text-align:center;"><strong>${r.total}</strong></td>
                                         <td style="text-align:center;color:#0284c7;font-weight:700;">${r.bekerja || 0}</td>
                                         <td style="text-align:center;color:#d97706;font-weight:700;">${r.wirausaha || 0}</td>
+                                        <td style="text-align:center;color:#7c3aed;font-weight:700;">${r.studi || 0}</td>
+                                        <td style="text-align:center;color:#db2777;font-weight:700;">${r.irt || 0}</td>
+                                        <td style="text-align:center;color:#64748b;font-weight:700;">${r.tidak_bekerja || 0}</td>
+                                        <td style="text-align:center;color:#94a3b8;font-weight:700;">${r.lainnya || 0}</td>
                                     </tr>
-                                `).join('') : '<tr><td colspan="4" style="text-align:center;color:#94a3b8;padding:24px;">Belum ada data alumni.</td></tr>'}
+                                `).join('') : '<tr><td colspan="8" style="text-align:center;color:#94a3b8;padding:24px;">Belum ada data alumni.</td></tr>'}
                             </tbody>
                         </table>
                     </div>
@@ -341,6 +398,12 @@ const TheAlumni = {
         if (st === 'Melanjutkan Studi') {
             return `<span class="alm-badge alm-badge-purple">🎓 Melanjutkan Studi</span>${r.studi_kampus ? `<div style="font-size:0.73rem;color:#475569;margin-top:2px;">${this.esc(r.studi_jenjang ? r.studi_jenjang + ' ' : '')}${this.esc(r.studi_jurusan ? r.studi_jurusan + ' — ' : '')}${this.esc(r.studi_kampus)}</div>` : ''}`;
         }
+        if (st === 'Ibu Rumah Tangga') {
+            return `<span class="alm-badge" style="background:#fce7f3;color:#be185d;">🏡 Ibu Rumah Tangga</span>`;
+        }
+        if (st === 'Tidak Bekerja') {
+            return `<span class="alm-badge alm-badge-slate">⏸️ Tidak Bekerja</span>`;
+        }
         if (st) return `<span class="alm-badge alm-badge-slate">${this.esc(st)}</span>`;
         return `<span class="alm-badge alm-badge-slate">Belum diisi</span>`;
     },
@@ -365,6 +428,7 @@ const TheAlumni = {
                         <select id="almFilterStatus" class="alm-select" onchange="TheAlumni.loadAlumniList()">
                             <option value="">Semua Status Pekerjaan</option>
                             ${(this.cfg.statusList || []).map(st => `<option value="${this.esc(st)}" ${f.status_pekerjaan === st ? 'selected' : ''}>${this.esc(st)}</option>`).join('')}
+                            <option value="__EMPTY__" ${f.status_pekerjaan === '__EMPTY__' ? 'selected' : ''}>Belum Diisi</option>
                         </select>
                         <select id="almFilterJenjang" class="alm-select" onchange="TheAlumni.loadAlumniList()">
                             <option value="">Semua Jenjang</option>
@@ -1068,20 +1132,19 @@ const TheAlumni = {
 
     // ==================== SALIN DATA KELULUSAN ====================
     async renderSalinKelulusan($c) {
-        const yearOpts = (this.cfg.yearOptions || []).map(y => `<option value="${y}" ${y === this.state.salin.tahun_lulus ? 'selected' : ''}>${y}</option>`).join('');
         $c.html(`
             <div class="alm-card">
                 <div class="alm-card-head">
                     <div>
                         <h3>📥 Salin Data Kelulusan dari Portal Admin</h3>
-                        <div style="font-size:0.78rem;color:#64748b;margin-top:2px;">Username tetap memakai <strong>NIS</strong> &amp; password tetap <strong>Tanggal Lahir (DDMMYYYY)</strong>. Saat alumni login, mereka tinggal melengkapi isian data alumni.</div>
+                        <div style="font-size:0.78rem;color:#64748b;margin-top:2px;">Username tetap memakai <strong>NIS</strong> &amp; password tetap <strong>Tanggal Lahir (DDMMYYYY)</strong>. <strong>Tahun lulus otomatis</strong> mengikuti Tahun Pelajaran Kelulusan di Portal Admin (tanpa pilih tahun ulang).</div>
                     </div>
                 </div>
                 <div class="alm-card-body">
                     <div class="alm-filter-bar" style="margin-bottom:14px;">
                         <select id="salinAy" class="alm-select" onchange="TheAlumni.loadSalinCandidates()"></select>
                         <select id="salinMode" class="alm-select" onchange="TheAlumni.loadSalinCandidates()">
-                            <option value="lulus">Siswa Berstatus Lulus</option>
+                            <option value="lulus">Siswa Berstatus Lulus (Kelulusan Portal Admin)</option>
                             <option value="grade12">Kelas 12 / XII &amp; Lulus</option>
                             <option value="all">Semua Siswa</option>
                         </select>
@@ -1094,9 +1157,8 @@ const TheAlumni = {
 
                     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:#f0fdfa;border:1px solid #99f6e4;margin-bottom:14px;">
                         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                            <label style="font-size:0.8rem;font-weight:800;color:#0f766e;">Tahun Lulus Tujuan:</label>
-                            <select id="salinTahunLulus" class="alm-select" style="font-weight:800;">${yearOpts}</select>
-                            <span id="salinSelectedCount" style="font-size:0.8rem;font-weight:700;color:#0f172a;">0 siswa dipilih</span>
+                            <span id="salinAutoYearInfo" style="font-size:0.82rem;font-weight:700;color:#0f766e;">📅 Tahun Lulus otomatis mengikuti Tahun Pelajaran sumber dari Portal Admin</span>
+                            <span id="salinSelectedCount" style="font-size:0.8rem;font-weight:800;color:#0f172a;background:#fff;padding:3px 10px;border-radius:99px;border:1px solid #99f6e4;">0 siswa dipilih</span>
                         </div>
                         <button type="button" id="btnDoSalin" class="btn btn-sm btn-primary" style="background:#0D9488;border:none;color:#fff;font-weight:800;" onclick="TheAlumni.executeSalin()">📥 Salin ke Database Alumni</button>
                     </div>
@@ -1109,12 +1171,12 @@ const TheAlumni = {
     },
 
     async loadSalinCandidates(initial = false) {
-        const ayId = initial ? 0 : Number($('#salinAy').val() || 0);
+        const ayVal = initial ? '' : ($('#salinAy').val() || '');
         const mode = $('#salinMode').val() || 'lulus';
         const kelas = initial ? '' : ($('#salinKelas').val() || '');
         const q = ($('#salinQ').val() || '').trim();
 
-        const qs = new URLSearchParams({ action: 'graduation_candidates', academic_year_id: ayId, mode, kelas, q }).toString();
+        const qs = new URLSearchParams({ action: 'graduation_candidates', academic_year_id: ayVal, mode, kelas, q }).toString();
         const res = await this.api('admin.php?' + qs);
         if (!res.success || !res.data) {
             $('#salinTableContainer').html(`<div style="color:#dc2626;padding:24px;text-align:center;">${this.esc(res.message || 'Gagal memuat kandidat.')}</div>`);
@@ -1124,12 +1186,31 @@ const TheAlumni = {
         this.state.salin.items = d.items || [];
         this.state.salin.selectedIds = new Set();
 
-        if (initial || !$('#salinAy option').length) {
-            $('#salinAy').html((d.academic_years || []).map(y => `<option value="${y.id}" ${Number(y.id) === Number(d.selected_ay_id) ? 'selected' : ''}>TA ${this.esc(y.tahun_ajaran)}${Number(y.is_active) === 1 ? ' (Aktif)' : ''}</option>`).join(''));
+        const selAy = String(d.selected_ay_id ?? '');
+        const ayOpts = [`<option value="all" ${selAy === 'all' ? 'selected' : ''}>Semua Tahun Pelajaran</option>`].concat(
+            (d.academic_years || []).map(y => {
+                const semTxt = y.semester ? ` - ${this.esc(y.semester)}` : '';
+                const lulusTxt = Number(y.total_lulus || 0) > 0 ? ` (${y.total_lulus} Lulus)` : ' (0 Lulus)';
+                const actTxt = Number(y.is_active) === 1 ? ' • Aktif' : '';
+                return `<option value="${y.id}" ${String(y.id) === selAy ? 'selected' : ''}>TA ${this.esc(y.tahun_ajaran)}${semTxt}${actTxt}${lulusTxt}</option>`;
+            })
+        ).join('');
+        $('#salinAy').html(ayOpts);
+
+        const infoEl = document.getElementById('salinAutoYearInfo');
+        if (infoEl) {
+            if (selAy === 'all') {
+                infoEl.innerHTML = '📅 Menampilkan <strong>Semua Tahun Pelajaran</strong> — Tahun Lulus otomatis mengikuti data masing-masing siswa';
+            } else {
+                const chosenAy = (d.academic_years || []).find(y => String(y.id) === selAy);
+                if (chosenAy) {
+                    infoEl.innerHTML = `📅 Sumber: <strong>TA ${this.esc(chosenAy.tahun_ajaran)}</strong> → otomatis disimpan sebagai <strong>Lulus ${this.esc(d.suggested_tahun_lulus)}</strong>`;
+                } else {
+                    infoEl.innerHTML = '📅 Tahun Lulus otomatis mengikuti Tahun Pelajaran sumber dari Portal Admin';
+                }
+            }
         }
-        if (d.suggested_tahun_lulus) {
-            $('#salinTahunLulus').val(String(d.suggested_tahun_lulus));
-        }
+
         $('#salinKelas').html('<option value="">Semua Kelas</option>' + (d.classes || []).map(c => `<option value="${this.esc(c)}" ${kelas === c ? 'selected' : ''}>${this.esc(c)}</option>`).join(''));
 
         const items = this.state.salin.items;
@@ -1138,19 +1219,20 @@ const TheAlumni = {
         this._updateSalinCount();
 
         if (!items.length) {
-            $('#salinTableContainer').html('<div style="text-align:center;padding:36px;color:#94a3b8;">Tidak ada siswa ditemukan pada filter ini. Coba ganti pilihan <strong>Siswa Berstatus Lulus</strong> menjadi <strong>Kelas 12 / XII &amp; Lulus</strong>.</div>');
+            $('#salinTableContainer').html('<div style="text-align:center;padding:36px;color:#94a3b8;">Tidak ada siswa lulus ditemukan pada Tahun Pelajaran ini. Pilih Tahun Pelajaran lain (lihat jumlah <strong>(X Lulus)</strong> di dropdown) atau ganti mode ke <strong>Kelas 12 / XII &amp; Lulus</strong>.</div>');
             return;
         }
 
         $('#salinTableContainer').html(`
             <div class="alm-table-wrap">
-                <table class="alm-table" style="min-width:780px;">
+                <table class="alm-table" style="min-width:860px;">
                     <thead>
                         <tr>
                             <th style="width:40px;text-align:center;"><input type="checkbox" id="salinCheckAll" ${copyable.length > 0 ? 'checked' : ''} onchange="TheAlumni._toggleSalinAll(this.checked)"></th>
                             <th>NIS (Username)</th>
                             <th>Nama Siswa</th>
                             <th style="text-align:center;">Kelas</th>
+                            <th style="text-align:center;">TA / Tahun Lulus (Otomatis)</th>
                             <th>Tgl Lahir (Password)</th>
                             <th style="text-align:center;">Status</th>
                             <th style="text-align:center;">Status Database Alumni</th>
@@ -1167,6 +1249,10 @@ const TheAlumni = {
                                 <td><code>${this.esc(s.nis || '-')}</code></td>
                                 <td><strong>${this.esc(s.nama)}</strong> <small style="color:#64748b;">(${s.jenis_kelamin})</small></td>
                                 <td style="text-align:center;">${this.esc(s.kelas || '-')}</td>
+                                <td style="text-align:center;">
+                                    <span class="alm-badge alm-badge-teal">Lulus ${this.esc(s.tahun_lulus_auto || '-')}</span>
+                                    ${s.ta_kelulusan ? `<div style="font-size:0.7rem;color:#64748b;margin-top:2px;">TA ${this.esc(s.ta_kelulusan)}</div>` : ''}
+                                </td>
                                 <td>${this.esc(s.tanggal_lahir || '-')} ${s.password_preview ? `<code style="margin-left:4px;color:#0f766e;">${this.esc(s.password_preview)}</code>` : ''}</td>
                                 <td style="text-align:center;"><span class="alm-badge ${s.status_lulus === 'Lulus' ? 'alm-badge-green' : 'alm-badge-slate'}">${this.esc(s.status_lulus)}</span></td>
                                 <td style="text-align:center;">${s.already_copied ? '<span class="alm-badge alm-badge-teal">✓ Sudah Disalin</span>' : '<span class="alm-badge alm-badge-amber">Belum Disalin</span>'}</td>
@@ -1200,7 +1286,6 @@ const TheAlumni = {
 
     async executeSalin() {
         const ids = Array.from(this.state.salin.selectedIds);
-        const tahunLulus = Number($('#salinTahunLulus').val() || new Date().getFullYear());
         if (!ids.length) {
             this.toast('Pilih minimal 1 siswa yang belum disalin.', 'warning');
             return;
@@ -1209,7 +1294,7 @@ const TheAlumni = {
         if (btn) { btn.disabled = true; btn.textContent = 'Menyalin...'; }
         const res = await this.api('admin.php?action=copy_from_portal', {
             method: 'POST',
-            data: { student_ids: ids, tahun_lulus: tahunLulus }
+            data: { student_ids: ids }
         });
         if (btn) { btn.disabled = false; btn.textContent = '📥 Salin ke Database Alumni'; }
         if (res.success) {
@@ -1276,7 +1361,7 @@ const TheAlumni = {
         $('#rkContent').html(`
             <div class="alm-table-wrap" style="margin-bottom:18px;">
                 <table class="alm-table">
-                    <thead><tr><th>Tahun Lulus</th><th style="text-align:center;">Total Alumni</th><th style="text-align:center;">Bekerja</th><th style="text-align:center;">Wirausaha</th><th style="text-align:center;">Melanjutkan Studi</th><th style="text-align:center;">Lainnya / Belum Diisi</th></tr></thead>
+                    <thead><tr><th>Tahun Lulus</th><th style="text-align:center;">Total Alumni</th><th style="text-align:center;">Bekerja</th><th style="text-align:center;">Wirausaha</th><th style="text-align:center;">Melanjutkan Studi</th><th style="text-align:center;">Ibu Rumah Tangga</th><th style="text-align:center;">Tidak Bekerja</th><th style="text-align:center;">Lainnya / Kosong</th></tr></thead>
                     <tbody>
                         ${byYear.length ? byYear.map(r => `
                             <tr>
@@ -1285,9 +1370,11 @@ const TheAlumni = {
                                 <td style="text-align:center;color:#0284c7;font-weight:700;">${r.bekerja}</td>
                                 <td style="text-align:center;color:#d97706;font-weight:700;">${r.wirausaha}</td>
                                 <td style="text-align:center;color:#7c3aed;font-weight:700;">${r.studi}</td>
-                                <td style="text-align:center;color:#64748b;">${r.lainnya}</td>
+                                <td style="text-align:center;color:#db2777;font-weight:700;">${r.irt || 0}</td>
+                                <td style="text-align:center;color:#64748b;font-weight:700;">${r.tidak_bekerja || 0}</td>
+                                <td style="text-align:center;color:#94a3b8;">${r.lainnya}</td>
                             </tr>
-                        `).join('') : '<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:20px;">Belum ada data rekap.</td></tr>'}
+                        `).join('') : '<tr><td colspan="8" style="text-align:center;color:#94a3b8;padding:20px;">Belum ada data rekap.</td></tr>'}
                     </tbody>
                 </table>
             </div>
@@ -1381,6 +1468,8 @@ const TheAlumni = {
             'Bekerja': y.bekerja,
             'Wirausaha': y.wirausaha,
             'Melanjutkan Studi': y.studi,
+            'Ibu Rumah Tangga': y.irt || 0,
+            'Tidak Bekerja': y.tidak_bekerja || 0,
             'Lainnya / Belum Diisi': y.lainnya
         }));
 

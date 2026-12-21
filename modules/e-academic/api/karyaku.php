@@ -31,6 +31,7 @@ switch ($action) {
             'jenis' => karyaku_list_jenis($pdo),
             'teachers' => karyaku_list_teachers($pdo),
             'classes' => $scope === 'homeroom' ? $homeroomClasses : karyaku_list_classes($pdo),
+            'available_years' => $pdo->query("SELECT DISTINCT YEAR(COALESCE(NULLIF(tanggal_karya,'0000-00-00'), DATE(created_at))) AS yr FROM acad_karyaku ORDER BY yr DESC")->fetchAll(PDO::FETCH_COLUMN),
             'can_edit' => $canEdit && $scope !== 'homeroom',
             'is_admin' => $isAdminRole,
             'scope' => $scope,
@@ -50,10 +51,26 @@ switch ($action) {
         $status = trim((string)($_GET['status'] ?? 'all'));        // all | pending | approved | rejected
         $jenisId = (int)($_GET['jenis_id'] ?? 0);
         $kelas = trim((string)($_GET['kelas'] ?? ''));
+        $tahun = trim((string)($_GET['tahun'] ?? ''));
+        $tglAwal = trim((string)($_GET['tanggal_awal'] ?? ''));
+        $tglAkhir = trim((string)($_GET['tanggal_akhir'] ?? ''));
         $q = trim((string)($_GET['q'] ?? ''));
 
         $w = ['1=1'];
         $p = [];
+
+        if (preg_match('/^\d{4}$/', $tahun)) {
+            $w[] = 'YEAR(COALESCE(NULLIF(k.tanggal_karya, "0000-00-00"), DATE(k.created_at))) = ?';
+            $p[] = (int)$tahun;
+        }
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $tglAwal)) {
+            $w[] = 'COALESCE(NULLIF(k.tanggal_karya, "0000-00-00"), DATE(k.created_at)) >= ?';
+            $p[] = $tglAwal;
+        }
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $tglAkhir)) {
+            $w[] = 'COALESCE(NULLIF(k.tanggal_karya, "0000-00-00"), DATE(k.created_at)) <= ?';
+            $p[] = $tglAkhir;
+        }
 
         if (in_array($ownerType, ['student', 'guru'], true)) {
             $w[] = 'k.owner_type = ?';

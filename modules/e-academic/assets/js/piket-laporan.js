@@ -55,6 +55,10 @@
            ============================================================ */
         renderPiket($container) {
             const today = Curriculum.getLocalDateStr();
+            if (this.state && this.state._piketInitialTab) {
+                this._piketBoardState.tab = this.state._piketInitialTab;
+                this.state._piketInitialTab = null;
+            }
             if (!this._piketBoardState.tanggal) this._piketBoardState.tanggal = today;
             if (!this._piketBoardState.tanggal_akhir) this._piketBoardState.tanggal_akhir = today;
             const st = this._piketBoardState;
@@ -1272,49 +1276,69 @@
         /* ============================================================
            4. LAPORAN JURNAL MENGAJAR (HARIAN / TANGGAL / RENTANG)
            ============================================================ */
-        renderLaporanJurnal($container) {
+        renderLaporanJurnal($container, embedded = false) {
             const today = Curriculum.getLocalDateStr();
-            $container.html(`
-                <div class="acad-card">
-                    <div class="acad-card-header">
-                        <div>
-                            <h3>📊 Laporan Jurnal Mengajar</h3>
-                            <p class="acad-subtitle">Laporan jurnal mengajar harian, per tanggal, atau rentang tanggal — filter per kelas &amp; guru.</p>
-                        </div>
+            const inner = `
+                <div class="filter-bar" style="align-items:flex-end;gap:10px;flex-wrap:wrap;">
+                    <div class="filter-item">
+                        <label>Mode</label>
+                        <select class="form-select-acad" id="lapJurnalMode" onchange="Curriculum._onLapJurnalModeChange()">
+                            <option value="single" selected>Harian / 1 Tanggal</option>
+                            <option value="range">Rentang Tanggal</option>
+                        </select>
                     </div>
-                    <div class="acad-card-body">
-                        <div class="filter-bar" style="align-items:flex-end;gap:10px;flex-wrap:wrap;">
-                            <div class="filter-item">
-                                <label>Mode</label>
-                                <select class="form-select-acad" id="lapJurnalMode" onchange="Curriculum._onLapJurnalModeChange()">
-                                    <option value="single" selected>Harian / 1 Tanggal</option>
-                                    <option value="range">Rentang Tanggal</option>
-                                </select>
-                            </div>
-                            <div class="filter-item">
-                                <label id="lapJurnalDariLbl">Tanggal</label>
-                                <input type="date" class="form-input-acad" id="lapJurnalDari" value="${today}">
-                            </div>
-                            <div class="filter-item" id="lapJurnalSampaiWrap" style="display:none;">
-                                <label>Sampai Tanggal</label>
-                                <input type="date" class="form-input-acad" id="lapJurnalSampai" value="${today}">
-                            </div>
-                            <div class="filter-item">
-                                <label>Kelas</label>
-                                <select class="form-select-acad" id="lapJurnalKelas"><option value="">Semua Kelas</option></select>
-                            </div>
-                            <div class="filter-item">
-                                <label>Guru</label>
-                                <select class="form-select-acad" id="lapJurnalGuru"><option value="">Semua Guru</option></select>
-                            </div>
-                            <div class="filter-item">
-                                <button class="btn-acad btn-acad-primary" onclick="Curriculum.loadLaporanJurnal()">📋 Tampilkan</button>
-                            </div>
-                        </div>
-                        <div id="lapJurnalWrapper" style="margin-top:14px;"></div>
+                    <div class="filter-item">
+                        <label id="lapJurnalDariLbl">Tanggal</label>
+                        <input type="date" class="form-input-acad" id="lapJurnalDari" value="${today}">
+                    </div>
+                    <div class="filter-item" id="lapJurnalSampaiWrap" style="display:none;">
+                        <label>Sampai Tanggal</label>
+                        <input type="date" class="form-input-acad" id="lapJurnalSampai" value="${today}">
+                    </div>
+                    <div class="filter-item">
+                        <label>Jenis Jurnal</label>
+                        <select class="form-select-acad" id="lapJurnalJenis">
+                            <option value="">Semua Jenis</option>
+                            <option value="kbm">KBM / Mengajar</option>
+                            <option value="kepsek">Kepala Sekolah</option>
+                            <option value="waka">Waka</option>
+                            <option value="tendik">Tendik</option>
+                            <option value="bk">Guru BK</option>
+                            <option value="guru_wali">Guru Wali</option>
+                            <option value="wali_kelas">Wali Kelas</option>
+                            <option value="non_kbm">Non-KBM</option>
+                        </select>
+                    </div>
+                    <div class="filter-item">
+                        <label>Kelas</label>
+                        <select class="form-select-acad" id="lapJurnalKelas"><option value="">Semua Kelas</option></select>
+                    </div>
+                    <div class="filter-item">
+                        <label>Guru</label>
+                        <select class="form-select-acad" id="lapJurnalGuru"><option value="">Semua Guru</option></select>
+                    </div>
+                    <div class="filter-item">
+                        <button class="btn-acad btn-acad-primary" onclick="Curriculum.loadLaporanJurnal()">📋 Tampilkan</button>
                     </div>
                 </div>
-            `);
+                <div id="lapJurnalSummary" style="margin-top:12px;"></div>
+                <div id="lapJurnalWrapper" style="margin-top:12px;"></div>
+            `;
+            if (embedded) {
+                $container.html(inner);
+            } else {
+                $container.html(`
+                    <div class="acad-card">
+                        <div class="acad-card-header">
+                            <div>
+                                <h3>📊 Laporan Jurnal Mengajar</h3>
+                                <p class="acad-subtitle">Laporan jurnal mengajar &amp; kegiatan harian, per tanggal, atau rentang tanggal — filter per jenis, kelas &amp; guru.</p>
+                            </div>
+                        </div>
+                        <div class="acad-card-body">${inner}</div>
+                    </div>
+                `);
+            }
 
             this.api('kelas.php?action=list').done(res => {
                 const { isHomeroom, classes } = this._filterHomeroomClasses('laporan_jurnal', res.data);
@@ -1359,33 +1383,64 @@
             if (mode !== 'range') $('#lapJurnalSampai').val(dari);
             const kelas = $('#lapJurnalKelas').val() || '';
             const guru = $('#lapJurnalGuru').val() || '';
+            const jenis = $('#lapJurnalJenis').val() || '';
 
             let url = `jurnal.php?action=report&type=kelas&tanggal=${encodeURIComponent(dari)}&tanggal_akhir=${encodeURIComponent(sampai)}`;
             if (kelas) url += `&kelas_id=${encodeURIComponent(kelas)}`;
             if (guru) url += `&guru_id=${encodeURIComponent(guru)}`;
+            if (jenis) url += `&jenis_jurnal=${encodeURIComponent(jenis)}`;
 
             $('#lapJurnalWrapper').html('<div class="skeleton-module" style="height:160px;"></div>');
             this.api(url).done(res => {
                 const data = res.data || [];
+                const summary = res.summary || {};
+                this.state.laporanJurnalData = data;
+                this.state.laporanJurnalSummary = summary;
                 if (!data.length) {
+                    $('#lapJurnalSummary').empty();
                     $('#lapJurnalWrapper').html(`<div class="acad-empty"><h3>Tidak Ada Data</h3><p>Belum ada jurnal mengajar pada tanggal/periode ini.</p></div>`);
                     return;
                 }
-                this.state.laporanJurnalData = data;
+                const abs = summary.absensi_total || { H: 0, S: 0, I: 0, A: 0 };
+                const bkTotal = (summary.bk_count || 0) + (summary.guru_wali_count || 0);
+                $('#lapJurnalSummary').html(`
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;">
+                        <div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:10px 12px;">
+                            <div style="font-size:11px;font-weight:700;color:#0369a1;">TOTAL JURNAL</div>
+                            <div style="font-size:20px;font-weight:800;color:#0c4a6e;">${summary.total || data.length}</div>
+                        </div>
+                        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px 12px;">
+                            <div style="font-size:11px;font-weight:700;color:#15803d;">REKAP ABSENSI SISWA</div>
+                            <div style="font-size:13px;font-weight:700;color:#166534;margin-top:4px;">H: ${abs.H || 0} &bull; S: ${abs.S || 0} &bull; I: ${abs.I || 0} &bull; A: ${abs.A || 0}</div>
+                        </div>
+                        <div style="background:#faf5ff;border:1px solid #ddd6fe;border-radius:10px;padding:10px 12px;">
+                            <div style="font-size:11px;font-weight:700;color:#6d28d9;">BK / GURU WALI / PENGHUBUNG</div>
+                            <div style="font-size:13px;font-weight:700;color:#5b21b6;margin-top:4px;">${bkTotal} Entri &bull; ${summary.buku_penghubung_count || 0} Penghubung</div>
+                        </div>
+                    </div>
+                `);
+
                 const uniqKelas = new Set(data.map(x => x.nama_kelas).filter(Boolean)).size;
                 const uniqGuru = new Set(data.map(x => x.guru_nama).filter(Boolean)).size;
 
-                const rows = data.map(j => `
-                    <tr>
-                        <td style="white-space:nowrap;">${this.escapeHtml(j.tanggal)}</td>
-                        <td><strong>${this.escapeHtml(j.nama_kelas || '-')}</strong></td>
-                        <td style="white-space:nowrap;">Jam ${this.escapeHtml(j.jam_ke || '-')}</td>
-                        <td>${this.escapeHtml(j.nama_mapel || '-')}</td>
-                        <td>${this.escapeHtml(j.guru_nama || '-')}</td>
-                        <td style="max-width:220px;">${this.escapeHtml(j.tujuan_pembelajaran || '-')}</td>
-                        <td style="max-width:170px;">${this.escapeHtml(j.catatan || '-')}</td>
-                    </tr>
-                `).join('');
+                const rows = data.map(j => {
+                    const jj = j.jenis_jurnal || 'kbm';
+                    const jl = typeof this._jurnalJenisLabel === 'function' ? this._jurnalJenisLabel(jj) : { label: jj, bg: '#e2e8f0', color: '#334155' };
+                    const badge = `<span style="display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;background:${jl.bg};color:${jl.color};">${jl.label}</span>`;
+                    const absCell = j.abs_rekap ? `<small style="font-weight:700;color:#334155;">H:${j.abs_rekap.H} S:${j.abs_rekap.S} I:${j.abs_rekap.I} A:${j.abs_rekap.A}</small>` : '-';
+                    return `
+                        <tr>
+                            <td style="white-space:nowrap;">${this.escapeHtml(j.tanggal)}</td>
+                            <td>${badge}</td>
+                            <td><strong>${this.escapeHtml(j.nama_kelas || j.student_nama || '-')}</strong></td>
+                            <td style="white-space:nowrap;">${jj === 'kbm' ? 'Jam ' + this.escapeHtml(j.jam_ke || '-') : '-'}</td>
+                            <td>${this.escapeHtml(j.nama_mapel || '-')}</td>
+                            <td>${this.escapeHtml(j.guru_nama || '-')}</td>
+                            <td style="max-width:220px;">${this.escapeHtml(j.tujuan_pembelajaran || j.catatan || '-')}</td>
+                            <td>${absCell}</td>
+                        </tr>
+                    `;
+                }).join('');
 
                 $('#lapJurnalWrapper').html(`
                     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
@@ -1395,13 +1450,13 @@
                             <span style="background:#fef3c7;color:#92400e;padding:4px 10px;border-radius:99px;font-weight:700;">${uniqGuru} Guru</span>
                         </div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                            <button class="btn-acad btn-acad-outline" onclick="Curriculum.printJurnalReport()">🖨️ Cetak</button>
+                            <button class="btn-acad btn-acad-outline" onclick="Curriculum.printJurnalReport()">🖨️ Cetak PDF</button>
                             <button class="btn-acad btn-acad-outline" onclick="Curriculum.downloadJurnalExcel()" style="color:#15803d;border-color:#86efac;">📥 Download Excel</button>
                         </div>
                     </div>
                     <div class="data-table-wrapper">
                         <table class="data-table" id="lapJurnalTable">
-                            <thead><tr><th>Tanggal</th><th>Kelas</th><th>Jam</th><th>Mapel</th><th>Guru</th><th>Tujuan Pembelajaran</th><th>Catatan</th></tr></thead>
+                            <thead><tr><th>Tanggal</th><th>Jenis</th><th>Kelas / Siswa</th><th>Jam</th><th>Mapel</th><th>Guru</th><th>TP / Catatan</th><th>Absensi</th></tr></thead>
                             <tbody>${rows}</tbody>
                         </table>
                     </div>
@@ -1417,19 +1472,24 @@
             const sampai = mode === 'range' ? ($('#lapJurnalSampai').val() || dari) : dari;
             const schoolName = (this.state.school && this.state.school.nama) || 'Sekolah';
 
-            const rowsHtml = data.map((j, i) => `
+            const rowsHtml = data.map((j, i) => {
+                const jj = j.jenis_jurnal || 'kbm';
+                const jl = typeof this._jurnalJenisLabel === 'function' ? this._jurnalJenisLabel(jj) : { label: jj };
+                const absTxt = j.abs_rekap ? `H:${j.abs_rekap.H} S:${j.abs_rekap.S} I:${j.abs_rekap.I} A:${j.abs_rekap.A}` : (j.siswa_tidak_hadir || '-');
+                return `
                 <tr>
                     <td style="text-align:center;">${i + 1}</td>
                     <td>${this.escapeHtml(j.tanggal)}</td>
-                    <td>${this.escapeHtml(j.nama_kelas || '-')}</td>
-                    <td style="text-align:center;">${this.escapeHtml(j.jam_ke || '-')}</td>
+                    <td>${this.escapeHtml(jl.label)}</td>
+                    <td>${this.escapeHtml(j.nama_kelas || j.student_nama || '-')}</td>
+                    <td style="text-align:center;">${jj === 'kbm' ? this.escapeHtml(j.jam_ke || '-') : '-'}</td>
                     <td>${this.escapeHtml(j.nama_mapel || '-')}</td>
                     <td>${this.escapeHtml(j.guru_nama || '-')}</td>
                     <td>${this.escapeHtml(j.tujuan_pembelajaran || '-')}</td>
                     <td>${this.escapeHtml(j.catatan || '-')}</td>
-                    <td>${this.escapeHtml(j.siswa_tidak_hadir || 'Semua Hadir')}</td>
-                </tr>
-            `).join('');
+                    <td>${this.escapeHtml(absTxt)}</td>
+                </tr>`;
+            }).join('');
 
             const html = `\uFEFF<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
                 body{font-family:Arial,sans-serif;font-size:11pt;}
@@ -1437,11 +1497,11 @@
                 th,td{border:1px solid #000;padding:5px 7px;}
                 th{background:#f3f4f6;text-align:center;}
             </style></head><body>
-                <h3 style="text-align:center;margin:0;">LAPORAN JURNAL MENGAJAR</h3>
+                <h3 style="text-align:center;margin:0;">LAPORAN JURNAL MENGAJAR &amp; KEGIATAN</h3>
                 <h4 style="text-align:center;margin:2px 0;">${this.escapeHtml(schoolName)}</h4>
                 <p style="text-align:center;margin:2px 0 12px;">Periode: ${this.escapeHtml(dari === sampai ? fmtDateIndo(dari) : `${fmtDateIndo(dari)} - ${fmtDateIndo(sampai)}`)}</p>
                 <table>
-                    <thead><tr><th>No</th><th>Tanggal</th><th>Kelas</th><th>Jam Ke-</th><th>Mata Pelajaran</th><th>Guru</th><th>Tujuan Pembelajaran</th><th>Catatan</th><th>Siswa Tidak Hadir</th></tr></thead>
+                    <thead><tr><th>No</th><th>Tanggal</th><th>Jenis</th><th>Kelas / Siswa</th><th>Jam Ke-</th><th>Mata Pelajaran</th><th>Guru</th><th>Tujuan Pembelajaran</th><th>Catatan</th><th>Absensi / Tidak Hadir</th></tr></thead>
                     <tbody>${rowsHtml}</tbody>
                 </table>
             </body></html>`;

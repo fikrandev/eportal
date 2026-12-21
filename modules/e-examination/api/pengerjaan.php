@@ -87,7 +87,7 @@ try {
 
                 // Check in xam_exam_students joined with active xam_exams and active students of active academic year
                 $sqlCard = "
-                    SELECT xs.id as card_id, xs.student_id, xs.username, xs.password_plain, xs.password_hash, xs.status as card_status, xs.suspension_note,
+                    SELECT xs.id as card_id, xs.exam_id as xam_exam_id, xs.student_id, xs.username, xs.password_plain, xs.password_hash, xs.status as card_status, xs.suspension_note,
                            s.id, s.nis, s.nama, s.kelas, s.tanggal_lahir, s.status as student_status, s.status_siswa
                     FROM xam_exam_students xs
                     JOIN xam_exams xe ON xe.id = xs.exam_id AND xe.status = 1
@@ -150,7 +150,8 @@ try {
                     'kelas' => $cardRow['kelas'],
                     'login_type' => 'examcard',
                     'card_username' => $username,
-                    'card_id' => $cardRow['card_id']
+                    'card_id' => $cardRow['card_id'],
+                    'xam_exam_id' => (int)($cardRow['xam_exam_id'] ?? 0)
                 ];
             } else {
                 // NIS & Tanggal Lahir (or Password)
@@ -387,6 +388,12 @@ try {
 
             if ($metodeLoginUjian === 'examcard' && $studentLoginType !== 'examcard') {
                 throw new Exception('Ujian ini mewajibkan login menggunakan Kartu Ujian (E-xam Card). Silakan logout dan login kembali menggunakan Kartu Ujian.', 403);
+            }
+            if ($metodeLoginUjian === 'nis_dob' && $studentLoginType === 'examcard') {
+                throw new Exception('Ujian ini menggunakan login NIS & Tanggal Lahir. Silakan logout dan login kembali menggunakan NIS & Tanggal Lahir.', 403);
+            }
+            if ($metodeLoginUjian === 'examcard' && !empty($ujian['xam_exam_id']) && !empty($student['xam_exam_id']) && (int)$ujian['xam_exam_id'] !== (int)$student['xam_exam_id']) {
+                throw new Exception('Kartu ujian yang Anda gunakan tidak sesuai dengan kartu ujian yang diatur untuk ujian ini.', 403);
             }
 
             if ($studentLoginType === 'examcard' && !empty($student['card_id'])) {

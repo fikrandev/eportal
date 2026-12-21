@@ -94,7 +94,7 @@ const ExamCard = {
             settings: ["Pengaturan Ujian", "Set kelas peserta, surat, dan kepala sekolah"],
             status: [this.state.user.is_teacher ? "Wali Kelas" : "Status Kartu", "Kelola akun siswa dan status OKE/DITANGGUHKAN"],
             reports: ["Laporan", "Rekap status dan download kartu ujian"],
-            access: ["Akses Guru", "Pengaturan akses admin dan wali kelas"]
+            access: ["Akses Modul", "Pengaturan akses admin dan wali kelas"]
         };
         return map[route] || map.dashboard;
     },
@@ -128,7 +128,7 @@ const ExamCard = {
             },
             {
                 key: "access",
-                label: "Akses Guru",
+                label: "Akses Modul",
                 icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>'
             }
         ];
@@ -599,8 +599,9 @@ const ExamCard = {
                                 <div class="form-group"><label class="form-label">Preview Nomor Surat</label><input type="text" class="form-input" id="letterPreview" readonly style="background:#f8fafc"></div>
                             </div>
                             <div>
-                                <div class="form-group"><label class="form-label">Tanggal Surat</label><input type="date" class="form-input" id="letterDate"></div>
-                                <div class="form-group"><label class="form-label">Tanggal Tanda Tangan</label><input type="date" class="form-input" id="signDate"></div>
+                                <div class="form-group"><label class="form-label">Tanggal Surat <span style="font-weight:400;color:#64748b;font-size:0.75rem;">(dari Master Ujian)</span></label><input type="date" class="form-input" id="letterDate" disabled style="background:#f1f5f9;color:#475569;cursor:not-allowed;"></div>
+                                <div class="form-group"><label class="form-label">Tanggal Tanda Tangan <span style="font-weight:400;color:#64748b;font-size:0.75rem;">(dari Master Ujian)</span></label><input type="date" class="form-input" id="signDate" disabled style="background:#f1f5f9;color:#475569;cursor:not-allowed;"></div>
+                                <div style="font-size:0.76rem;color:#64748b;margin:-6px 0 12px;line-height:1.4;">Tanggal otomatis mengikuti <strong>Master Ujian</strong>. Untuk mengubah tanggal, silakan ubah melalui menu <strong>Master Ujian</strong>.</div>
                                 <div class="form-group">
                                     <label class="form-label">Kepala Sekolah</label>
                                     <input type="hidden" id="headmasterSelect" value="">
@@ -745,8 +746,8 @@ const ExamCard = {
             const s = data.setting || {};
             $("#letterManualNo").val(s.letter_manual_no || "");
             $("#letterCode").val(s.letter_code || "I04.1/SMA.WH1");
-            $("#letterDate").val(s.letter_date || "");
-            $("#signDate").val(s.sign_date || "");
+            $("#letterDate").val(s.letter_date || (data.exam && data.exam.exam_start_date) || "");
+            $("#signDate").val(s.sign_date || (data.exam && data.exam.exam_start_date) || "");
             
             // Set Custom Dropdown Value
             $("#headmasterSelect").val(s.headmaster_user_id || "");
@@ -1199,7 +1200,7 @@ const ExamCard = {
                 <div class="sp-card full">
                     <div class="sp-card-header" style="display: flex; justify-content: space-between; align-items: center;">
                         <div>
-                            <h3 style="margin:0;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg> Pengaturan Akses Guru</h3>
+                            <h3 style="margin:0;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg> Pengaturan Akses Modul</h3>
                             <div class="grad-muted" style="margin-top:4px;">Hanya guru yang ditambahkan di sini yang bisa akses modul E-Xam Card (sebagai Admin dengan akses penuh atau Guru / Wali Kelas).</div>
                         </div>
                         <button class="btn btn-primary btn-sm" onclick="ExamCard.openAccessForm()" style="border-radius:8px;">Tambah Akses</button>
@@ -1225,7 +1226,7 @@ const ExamCard = {
     renderAccessTable() {
         const accesses = this.state.accessData.accesses || [];
         if (!accesses.length) {
-            $('#accessTable').html('<div class="sp-empty"><h3>Belum Ada Akses Guru</h3><p>Klik "Tambah Akses", cari guru, pilih tipe akses (Admin / Guru), lalu simpan.</p></div>');
+            $('#accessTable').html('<div class="sp-empty"><h3>Belum Ada Akses Modul</h3><p>Klik "Tambah Akses", cari guru, pilih tipe akses (Admin / Guru), lalu simpan.</p></div>');
             return;
         }
 
@@ -1288,7 +1289,7 @@ const ExamCard = {
         `).join('');
 
         EModal.form({
-            title: userId ? 'Edit Akses Guru' : 'Tambah Akses Guru',
+            title: userId ? 'Edit Akses Modul' : 'Tambah Akses Modul',
             size: 'md',
             form: `
                 <style>
@@ -1482,7 +1483,7 @@ const ExamCard = {
 
     deleteAccess(userId, name) {
         EModal.confirm({
-            title: 'Hapus Akses Guru',
+            title: 'Hapus Akses Modul',
             message: `Yakin hapus akses <strong>${this.escapeHtml(name)}</strong>?`,
             type: 'danger',
             confirmText: 'Ya, Hapus',

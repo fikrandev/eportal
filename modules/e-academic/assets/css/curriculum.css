@@ -217,6 +217,15 @@ body {
     display: flex;
     flex-direction: column;
     min-height: 100vh;
+    transition: margin-left 0.25s ease;
+}
+
+/* Desktop Collapsible / Auto-Hide Sidebar */
+.curriculum-app.sidebar-collapsed .acad-sidebar {
+    transform: translateX(-100%);
+}
+.curriculum-app.sidebar-collapsed .acad-main {
+    margin-left: 0;
 }
 
 /* Topbar */
@@ -241,7 +250,7 @@ body {
 }
 
 .acad-menu-toggle {
-    display: none;
+    display: inline-flex;
     width: 40px;
     height: 40px;
     border-radius: 10px;
@@ -255,6 +264,10 @@ body {
     flex-shrink: 0;
     padding: 0;
     -webkit-tap-highlight-color: transparent;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+.acad-menu-toggle:hover {
+    background: #E5E7EB;
 }
 
 .acad-menu-toggle svg {
@@ -588,6 +601,182 @@ body {
     .acad-content {
         padding: 16px;
     }
+}
+
+/* Foto Siswa Grid (E-Academic) */
+.acad-photo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
+    gap: 14px;
+}
+.acad-photo-card {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    display: flex;
+    flex-direction: column;
+}
+.acad-photo-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+    border-color: #93c5fd;
+}
+.acad-photo-img {
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    object-fit: cover;
+    object-position: top center;
+    background: #f1f5f9;
+    display: block;
+}
+.acad-photo-placeholder {
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    background: linear-gradient(135deg, #e0f2fe, #f1f5f9);
+    color: #475569;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 1.5rem;
+    gap: 6px;
+}
+.acad-photo-info {
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.acad-photo-name {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #0f172a;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.acad-photo-meta {
+    font-size: 0.72rem;
+    color: #64748b;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+/* Compact Jam Belajar Table */
+.jam-compact-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+}
+.jam-compact-table th {
+    background: #f8fafc;
+    color: #334155;
+    font-weight: 700;
+    padding: 9px 10px;
+    border: 1px solid #e2e8f0;
+    text-align: center;
+    white-space: nowrap;
+}
+.jam-compact-table td {
+    padding: 6px 8px;
+    border: 1px solid #e2e8f0;
+    vertical-align: middle;
+    text-align: center;
+}
+.jam-compact-cell {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 3px 6px;
+    border-radius: 6px;
+    background: #f8fafc;
+}
+.jam-compact-cell.is-non-kbm {
+    background: #fff7ed;
+    color: #c2410c;
+}
+.jam-compact-time {
+    font-weight: 600;
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+.jam-tipe-dot {
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #e0f2fe;
+    color: #0369a1;
+    white-space: nowrap;
+}
+.jam-compact-cell.is-non-kbm .jam-tipe-dot {
+    background: #ffedd5;
+    color: #c2410c;
+}
+.jam-compact-actions {
+    display: inline-flex;
+    gap: 2px;
+    opacity: 0.55;
+    transition: opacity 0.12s;
+}
+.jam-compact-cell:hover .jam-compact-actions {
+    opacity: 1;
+}
+.jam-compact-actions button {
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 2px 3px;
+    border-radius: 4px;
+    color: #475569;
+    line-height: 1;
+}
+.jam-compact-actions button:hover {
+    background: #e2e8f0;
+}
+.jam-compact-actions button.del:hover {
+    background: #fee2e2;
+    color: #dc2626;
+}
+
+/* Matrix Distribusi & Jam Perhari (hal. 8 PDF) */
+.dist-matrix-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+}
+.dist-matrix-table th,
+.dist-matrix-table td {
+    border: 1px solid #cbd5e1;
+    padding: 6px 8px;
+    vertical-align: middle;
+}
+.dist-matrix-table th {
+    background: #f1f5f9;
+    color: #0f172a;
+    font-weight: 700;
+    text-align: center;
+    white-space: nowrap;
+}
+.dist-matrix-table td.num {
+    text-align: center;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.dist-matrix-table tfoot td {
+    background: #f8fafc;
+    font-weight: 800;
+    color: #0f172a;
 }
 
 /* ======================== */

@@ -78,6 +78,8 @@ $active_academic_year = get_active_academic_year();
             'school' => [
                 'nama' => $school_name,
                 'icon' => $school_icon,
+                'kop_surat' => get_setting('kop_surat', ''),
+                'kepala_sekolah' => get_setting('kepala_sekolah', ''),
             ],
             'academicYear' => $active_academic_year,
         ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE); ?>;

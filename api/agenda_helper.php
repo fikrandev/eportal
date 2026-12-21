@@ -62,6 +62,14 @@ function agenda_ensure_schema(PDO $pdo): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
+    // Auto-add multi-documentation JSON column for existing databases
+    try {
+        $colChk = $pdo->query("SHOW COLUMNS FROM acad_agenda LIKE 'dokumentasi_list'");
+        if ($colChk && $colChk->rowCount() === 0) {
+            $pdo->exec("ALTER TABLE acad_agenda ADD COLUMN dokumentasi_list TEXT NULL DEFAULT NULL AFTER dokumentasi_type");
+        }
+    } catch (Exception $e) {}
+
     // Seed default Jenis Kegiatan once if empty
     try {
         $cnt = (int)$pdo->query("SELECT COUNT(*) FROM acad_agenda_jenis")->fetchColumn();
@@ -285,6 +293,7 @@ function agenda_list_and_recap(PDO $pdo, array $opts = []): array
             'dokumentasi_path' => (string)($r['dokumentasi_path'] ?? ''),
             'dokumentasi_name' => (string)($r['dokumentasi_name'] ?? ''),
             'dokumentasi_type' => (string)($r['dokumentasi_type'] ?? ''),
+            'dokumentasi_list' => agenda_decode_docs($r),
             'catatan_pelaksanaan' => (string)($r['catatan_pelaksanaan'] ?? ''),
             'updated_pelaksanaan_by' => $r['updated_pelaksanaan_by'] ? (int)$r['updated_pelaksanaan_by'] : null,
             'updated_pelaksanaan_by_name' => (string)($r['updated_pelaksanaan_by_name'] ?? ''),
@@ -351,7 +360,55 @@ function agenda_list_and_recap(PDO $pdo, array $opts = []): array
     ];
 }
 
-function agenda_update_pelaksanaan(PDO $pdo, int $agendaId, array $input, ?array $file, int $actorUserId, bool $isAdmin = false): array
+function agenda_decode_docs(array $row): array
+{
+    $list = [];
+    if (!empty($row['dokumentasi_list'])) {
+        $dec = json_decode((string)$row['dokumentasi_list'], true);
+        if (is_array($dec)) {
+            foreach ($dec as $d) {
+                if (is_array($d) && !empty($d['path'])) {
+                    $list[] = [
+                        'path' => (string)$d['path'],
+                        'name' => (string)($d['name'] ?? basename($d['path'])),
+                        'type' => (string)($d['type'] ?? 'image'),
+                    ];
+                }
+            }
+        }
+    }
+    if (empty($list) && !empty($row['dokumentasi_path'])) {
+        $list[] = [
+            'path' => (string)$row['dokumentasi_path'],
+            'name' => (string)($row['dokumentasi_name'] ?: basename($row['dokumentasi_path'])),
+            'type' => (string)($row['dokumentasi_type'] ?: 'image'),
+        ];
+    }
+    return $list;
+}
+
+function agenda_normalize_uploaded_files(?array $fileInput): array
+{
+    if (empty($fileInput) || !isset($fileInput['name'])) return [];
+    if (!is_array($fileInput['name'])) {
+        return !empty($fileInput['tmp_name']) ? [$fileInput] : [];
+    }
+    $out = [];
+    $cnt = count($fileInput['name']);
+    for ($i = 0; $i < $cnt; $i++) {
+        if (empty($fileInput['tmp_name'][$i]) || (int)($fileInput['error'][$i] ?? 0) === UPLOAD_ERR_NO_FILE) continue;
+        $out[] = [
+            'name' => $fileInput['name'][$i],
+            'type' => $fileInput['type'][$i] ?? '',
+            'tmp_name' => $fileInput['tmp_name'][$i],
+            'error' => $fileInput['error'][$i] ?? 0,
+            'size' => $fileInput['size'][$i] ?? 0,
+        ];
+    }
+    return $out;
+}
+
+function agenda_update_pelaksanaan(PDO $pdo, int $agendaId, array $input, ?array $file, int $actorUserId, bool $isAdmin = false, ?array $multiFiles = null): array
 {
     agenda_ensure_schema($pdo);
 
@@ -376,27 +433,39 @@ function agenda_update_pelaksanaan(PDO $pdo, int $agendaId, array $input, ?array
         return ['success' => false, 'code' => 400, 'message' => 'Catatan alasan kenapa kegiatan tidak dilaksanakan wajib diisi.'];
     }
 
+    $existingDocs = agenda_decode_docs($row);
+    $docList = $existingDocs;
     $docPath = $row['dokumentasi_path'];
     $docName = $row['dokumentasi_name'];
     $docType = $row['dokumentasi_type'];
 
     if ($statusPel === 'dilaksanakan') {
-        $up = agenda_handle_doc_upload($file);
-        if (!empty($up['error'])) {
-            return ['success' => false, 'code' => 400, 'message' => $up['error']];
+        $uploads = agenda_normalize_uploaded_files($multiFiles);
+        if (empty($uploads) && !empty($file)) {
+            $uploads = agenda_normalize_uploaded_files($file);
         }
-        if (!empty($up['uploaded'])) {
-            if (!empty($docPath)) {
-                safe_unlink_in_dir($docPath, 'uploads');
+        $newlyUploaded = [];
+        foreach ($uploads as $uf) {
+            if (count($newlyUploaded) >= 10) break;
+            $up = agenda_handle_doc_upload($uf);
+            if (!empty($up['error'])) {
+                foreach ($newlyUploaded as $nu) safe_unlink_in_dir($nu['path'], 'uploads');
+                return ['success' => false, 'code' => 400, 'message' => $up['error']];
             }
-            $docPath = $up['path'];
-            $docName = $up['name'];
-            $docType = $up['type'];
+            if (!empty($up['uploaded'])) {
+                $newlyUploaded[] = ['path' => $up['path'], 'name' => $up['name'], 'type' => $up['type']];
+            }
+        }
+        if (!empty($newlyUploaded)) {
+            $docList = array_merge($existingDocs, $newlyUploaded);
+            $docPath = $docList[0]['path'];
+            $docName = $docList[0]['name'];
+            $docType = $docList[0]['type'];
         }
     } elseif ($statusPel === 'tidak_dilaksanakan') {
-        // Optional: clear old doc only if requested
-        if (!empty($input['clear_dokumentasi']) && !empty($docPath)) {
-            safe_unlink_in_dir($docPath, 'uploads');
+        if (!empty($input['clear_dokumentasi'])) {
+            foreach ($existingDocs as $ed) safe_unlink_in_dir($ed['path'], 'uploads');
+            $docList = [];
             $docPath = null;
             $docName = null;
             $docType = null;
@@ -409,6 +478,7 @@ function agenda_update_pelaksanaan(PDO $pdo, int $agendaId, array $input, ?array
             dokumentasi_path = ?,
             dokumentasi_name = ?,
             dokumentasi_type = ?,
+            dokumentasi_list = ?,
             catatan_pelaksanaan = ?,
             updated_pelaksanaan_by = ?,
             updated_pelaksanaan_at = NOW()
@@ -419,6 +489,7 @@ function agenda_update_pelaksanaan(PDO $pdo, int $agendaId, array $input, ?array
         $docPath,
         $docName,
         $docType,
+        !empty($docList) ? json_encode($docList) : null,
         $catatan !== '' ? $catatan : null,
         $actorUserId,
         $agendaId,

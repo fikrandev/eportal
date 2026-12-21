@@ -64,13 +64,16 @@ const App = {
     /**
      * Verify session token with server
      * Ensures token in localStorage is still valid on the backend
+     * Only clears session on explicit HTTP 401 (never on transient network errors/timeouts)
      */
     verifySession() {
+        const currentToken = this.state.token;
         $.ajax({
             url: this.baseUrl + 'api/auth.php?action=check',
-            headers: { 'Authorization': 'Bearer ' + this.state.token },
+            headers: { 'Authorization': 'Bearer ' + currentToken },
             dataType: 'json',
-            timeout: 10000
+            timeout: 15000,
+            global: false
         }).done((res) => {
             if (res.success && res.data) {
                 // Refresh state with latest server data
@@ -78,19 +81,47 @@ const App = {
                 if (res.data.school) this.state.school = res.data.school;
                 if (res.data.academic_year) this.state.academicYear = res.data.academic_year;
                 localStorage.setItem('eportal_user', JSON.stringify(res.data.user));
-                if (res.data.school) localStorage.setItem('eportal_school', JSON.stringify(res.data.school));
+                if (res.data.school) {
+                    localStorage.setItem('eportal_school', JSON.stringify(res.data.school));
+                    this.applySchoolIcons(res.data.school.icon);
+                }
                 if (res.data.academic_year) localStorage.setItem('eportal_academic_year', JSON.stringify(res.data.academic_year));
             }
             this.handleRoute();
-        }).fail(() => {
-            // Token expired/invalid — clear and redirect to login
-            this.clearState();
-            this.handleRoute();
+        }).fail((xhr) => {
+            if (xhr && xhr.status === 401) {
+                // Truly expired/invalid token — clear and redirect to login
+                this.clearState();
+                this.handleRoute();
+            } else {
+                // Transient network/timeout/5xx error — keep existing session state
+                console.warn('Session check skipped due to transient error:', xhr ? xhr.status : 'unknown');
+                this.handleRoute();
+            }
         }).always(() => {
             setTimeout(() => {
-                document.getElementById('globalLoader').classList.add('hidden');
-            }, 600);
+                const loader = document.getElementById('globalLoader');
+                if (loader) loader.classList.add('hidden');
+            }, 400);
         });
+    },
+
+    /**
+     * Dynamically refresh favicon, apple-touch-icon & manifest URL when school logo changes
+     */
+    applySchoolIcons(iconPath) {
+        if (!iconPath) return;
+        const clean = String(iconPath).replace(/^[\\\/]+/, '').replace(/\\/g, '/');
+        const busted = this.baseUrl + clean + '?v=' + encodeURIComponent(clean.split('/').pop() || Date.now());
+        const fav = document.getElementById('dynamicFavicon');
+        const apple = document.getElementById('dynamicAppleIcon');
+        if (fav && fav.getAttribute('href') !== busted) fav.setAttribute('href', busted);
+        if (apple && apple.getAttribute('href') !== busted) apple.setAttribute('href', busted);
+        const manifest = document.querySelector('link[rel="manifest"]');
+        if (manifest) {
+            const newHref = this.baseUrl + 'manifest.php?v=' + encodeURIComponent(clean.split('/').pop() || '1');
+            if (manifest.getAttribute('href') !== newHref) manifest.setAttribute('href', newHref);
+        }
     },
 
     /**
@@ -143,6 +174,7 @@ const App = {
     /**
      * Setup jQuery AJAX defaults
      */
+    _handling401: false,
     setupAjax() {
         $.ajaxSetup({
             beforeSend: (xhr) => {
@@ -151,10 +183,14 @@ const App = {
                 }
             },
             error: (xhr) => {
-                if (xhr.status === 401) {
+                if (xhr && xhr.status === 401 && this.state.token && !this._handling401 && this.state.currentPage !== 'login') {
+                    this._handling401 = true;
                     this.clearState();
                     this.navigate('login');
-                    EModal.toast({ type: 'warning', title: 'Sesi Berakhir', message: 'Silakan login kembali.' });
+                    if (window.EModal) {
+                        EModal.toast({ type: 'warning', title: 'Sesi Berakhir', message: 'Silakan login kembali.' });
+                    }
+                    setTimeout(() => { this._handling401 = false; }, 1500);
                 }
             }
         });
@@ -203,6 +239,13 @@ const App = {
                 break;
             default:
                 this.navigate('dashboard');
+        }
+
+        // Enforce mandatory password change for accounts flagged as default/reset
+        if (this.state.token && this.state.user && this.state.user.must_change_password && window.Auth && typeof Auth.showForceChangePasswordModal === 'function') {
+            Auth.showForceChangePasswordModal(() => {
+                this.handleRoute();
+            });
         }
     },
 

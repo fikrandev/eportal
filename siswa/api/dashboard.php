@@ -139,11 +139,11 @@ try {
     if (!empty($siswa['kelas'])) {
         try {
             $stmtExams = db()->prepare("
-                SELECT u.id, u.judul, u.jenis_ujian, u.durasi_menit, u.metode_login, u.status, b.judul as nama_bank_soal
+                SELECT u.id, u.judul, u.jenis as jenis_ujian, u.jenis, u.durasi_menit, u.metode_login, u.status, b.judul as nama_bank_soal
                 FROM exam_ujian u
                 JOIN exam_bank_soal b ON u.bank_soal_id = b.id
                 JOIN exam_ujian_kelas uk ON uk.ujian_id = u.id
-                WHERE u.status = 'aktif' AND uk.kelas = ?
+                WHERE u.status = 'aktif' AND TRIM(uk.kelas) = TRIM(?)
                 ORDER BY u.created_at DESC
             ");
             $stmtExams->execute([$siswa['kelas']]);
@@ -187,6 +187,7 @@ try {
             'nama' => $siswa['nama'],
             'nis' => $siswa['nis'],
             'nisn' => $siswa['nisn'] ?? '',
+            'email_belajar' => $siswa['email_belajar'] ?? '',
             'kelas' => $siswa['kelas'] ?? '',
             'jenis_kelamin' => $siswa['jenis_kelamin'] ?? '',
             'foto_path' => $photoInfo['foto_path'],

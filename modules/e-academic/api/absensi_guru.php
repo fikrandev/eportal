@@ -60,7 +60,7 @@ if (!defined('ACAD_LIB_ONLY')) {
 function getGuruScheduledDaysMap() {
     $map = [];
     try {
-        $users = db()->query("SELECT id, username, kode_guru, nama_lengkap FROM users WHERE role = 'guru' AND status = 1")->fetchAll(PDO::FETCH_ASSOC);
+        $users = db()->query("SELECT id, username, kode_guru, nama_lengkap, COALESCE(tupoksi,'') AS tupoksi, COALESCE(jabatan,'') AS jabatan, COALESCE(kategori_ptk,'') AS kategori_ptk FROM users WHERE role = 'guru' AND status = 1")->fetchAll(PDO::FETCH_ASSOC);
         $schGurus = db()->query("SELECT id, kode_guru, singkatan, nama_guru FROM sch_guru")->fetchAll(PDO::FETCH_ASSOC);
 
         $byKode = [];
@@ -113,6 +113,16 @@ function getGuruScheduledDaysMap() {
 
         foreach ($users as $u) {
             $uid = (int)$u['id'];
+            $roleClass = eabsen_classify_ptk_report_role($u);
+            if ($roleClass === 'mandatory') {
+                // Kepsek, Waka, TU, Pustakawan, IT, BK, Tendik: wajib hadir setiap hari efektif, tidak pernah TA
+                $map[$uid] = null;
+                continue;
+            }
+            if ($roleClass === 'excluded') {
+                $map[$uid] = [];
+                continue;
+            }
             $uName = strtolower(trim((string)($u['username'] ?? '')));
             $uKode = strtolower(trim((string)($u['kode_guru'] ?? '')));
             $uNama = strtolower(trim((string)($u['nama_lengkap'] ?? '')));
@@ -166,12 +176,15 @@ function listAbsensiGuru($user) {
         $rbac = $user['rbac'] ?? module_rbac_resolve('e-academic', $user);
         $isSelfScope = (module_rbac_scope($rbac, 'absensi_guru') === 'self');
         if ($isSelfScope) {
-            $stmtG = db()->prepare("SELECT id, kode_guru, nama_lengkap as nama, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi FROM users WHERE id = ? AND status = 1 ORDER BY nama_lengkap");
+            $stmtG = db()->prepare("SELECT id, kode_guru, nama_lengkap as nama, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi, COALESCE(jabatan,'') AS jabatan, COALESCE(kategori_ptk,'') AS kategori_ptk FROM users WHERE id = ? AND status = 1 ORDER BY nama_lengkap");
             $stmtG->execute([(int)($user['user_id'] ?? $user['id'] ?? 0)]);
+            $teachers = $stmtG->fetchAll();
         } else {
-            $stmtG = db()->query("SELECT id, kode_guru, nama_lengkap as nama, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi FROM users WHERE role = 'guru' AND status = 1 ORDER BY nama_lengkap");
+            $stmtG = db()->query("SELECT id, kode_guru, nama_lengkap as nama, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi, COALESCE(jabatan,'') AS jabatan, COALESCE(kategori_ptk,'') AS kategori_ptk FROM users WHERE role = 'guru' AND status = 1 ORDER BY nama_lengkap");
+            $teachers = array_values(array_filter($stmtG->fetchAll(), static function ($t) {
+                return eabsen_classify_ptk_report_role($t) !== 'excluded';
+            }));
         }
-        $teachers = $stmtG->fetchAll();
 
         $scheduledDaysMap = getGuruScheduledDaysMap();
         $dayMap = [1 => 'Senin', 2 => 'Selasa', 3 => 'Rabu', 4 => 'Kamis', 5 => 'Jumat', 6 => 'Sabtu', 7 => 'Minggu'];
@@ -541,12 +554,15 @@ function getRekapAbsensiGuruData($tanggal_awal, $tanggal_akhir, $onlyUserId = 0)
 
     // 1. Get all relevant teachers (or only current user when scope = 'self')
     if ((int)$onlyUserId > 0) {
-        $stmtG = db()->prepare("SELECT id, kode_guru, nama_lengkap as nama, nik, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi FROM users WHERE id = ? AND status = 1 ORDER BY nama_lengkap");
+        $stmtG = db()->prepare("SELECT id, kode_guru, nama_lengkap as nama, nik, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi, COALESCE(jabatan,'') AS jabatan, COALESCE(kategori_ptk,'') AS kategori_ptk FROM users WHERE id = ? AND status = 1 ORDER BY nama_lengkap");
         $stmtG->execute([(int)$onlyUserId]);
+        $teachers = $stmtG->fetchAll(PDO::FETCH_ASSOC);
     } else {
-        $stmtG = db()->query("SELECT id, kode_guru, nama_lengkap as nama, nik, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi FROM users WHERE role = 'guru' AND status = 1 ORDER BY nama_lengkap");
+        $stmtG = db()->query("SELECT id, kode_guru, nama_lengkap as nama, nik, COALESCE(NULLIF(TRIM(tupoksi), ''), '-') as tupoksi, COALESCE(jabatan,'') AS jabatan, COALESCE(kategori_ptk,'') AS kategori_ptk FROM users WHERE role = 'guru' AND status = 1 ORDER BY nama_lengkap");
+        $teachers = array_values(array_filter($stmtG->fetchAll(PDO::FETCH_ASSOC), static function ($t) {
+            return eabsen_classify_ptk_report_role($t) !== 'excluded';
+        }));
     }
-    $teachers = $stmtG->fetchAll(PDO::FETCH_ASSOC);
 
     if (empty($teachers)) {
         return [

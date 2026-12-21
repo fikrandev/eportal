@@ -128,6 +128,9 @@ function createPtk()
         ");
         $stmt->execute([$niy, $hashedPw, $ptkId, $nama, $userRole]);
 
+        // Create PTK manually -> remove from excluded list if previously deleted
+        perf_unexclude_ptk_niy(db(), $niy);
+
         // Auto-sync scheduled classes from sch_jadwal into perf_siswa_guru
         perf_sync_ptk_siswa_from_jadwal(db(), (int)$ptkId);
 
@@ -187,17 +190,27 @@ function deletePtk()
 
     $input = get_input();
     $id = (int) ($input['id'] ?? 0);
+    if ($id <= 0) {
+        json_response(400, false, 'ID PTK tidak valid.');
+    }
 
     try {
+        $stmtNiy = db()->prepare("SELECT niy FROM perf_ptk WHERE id = ? LIMIT 1");
+        $stmtNiy->execute([$id]);
+        $niy = trim((string)($stmtNiy->fetchColumn() ?: ''));
+
+        // Record NIY in exclusion list so portal auto-sync won't re-add it
+        if ($niy !== '') {
+            perf_exclude_ptk_niy(db(), [$niy]);
+        }
+
         // Cleanup stale assignment links for this PTK
         db()->prepare("DELETE FROM perf_siswa_guru WHERE perf_ptk_id = ?")->execute([$id]);
         db()->prepare("DELETE FROM perf_penugasan_sejawat WHERE penilai_ptk_id = ? OR dinilai_ptk_id = ?")->execute([$id, $id]);
         // Delete related perf_user
-        $stmt = db()->prepare("DELETE FROM perf_users WHERE perf_ptk_id = ?");
-        $stmt->execute([$id]);
+        db()->prepare("DELETE FROM perf_users WHERE perf_ptk_id = ?")->execute([$id]);
         // Delete PTK
-        $stmt = db()->prepare("DELETE FROM perf_ptk WHERE id = ?");
-        $stmt->execute([$id]);
+        db()->prepare("DELETE FROM perf_ptk WHERE id = ?")->execute([$id]);
 
         json_response(200, true, 'PTK berhasil dihapus.');
     } catch (PDOException $e) {
@@ -211,13 +224,20 @@ function bulkDeletePtk()
     if ($_SERVER['REQUEST_METHOD'] !== 'POST')
         json_response(405, false, 'Method not allowed.');
     $input = get_input();
-    $ids = $input['ids'] ?? [];
+    $ids = array_values(array_filter(array_map('intval', (array)($input['ids'] ?? [])), fn($v) => $v > 0));
     if (empty($ids))
         json_response(400, false, 'Tidak ada data terpilih.');
 
     try {
         db()->beginTransaction();
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
+
+        $stmtNiys = db()->prepare("SELECT niy FROM perf_ptk WHERE id IN ($placeholders)");
+        $stmtNiys->execute($ids);
+        $niys = array_filter(array_map('trim', $stmtNiys->fetchAll(PDO::FETCH_COLUMN)));
+        if (!empty($niys)) {
+            perf_exclude_ptk_niy(db(), $niys);
+        }
 
         // Cleanup stale assignment links
         db()->prepare("DELETE FROM perf_siswa_guru WHERE perf_ptk_id IN ($placeholders)")->execute($ids);
@@ -301,6 +321,7 @@ function importPtk()
             $stmt2->execute([$niy, $hashedPw, $ptkId, $nama, $userRole]);
 
             $importedIds[] = (int)$ptkId;
+            perf_unexclude_ptk_niy(db(), $niy);
             $inserted++;
         }
 
@@ -414,6 +435,7 @@ function importPortalPtk()
             $stmt2->execute([$t['username'], $hashedPw, $ptkId, $t['nama_lengkap'], $userRole]);
 
             $importedIds[] = (int)$ptkId;
+            perf_unexclude_ptk_niy(db(), $t['username']);
             $inserted++;
         }
         db()->commit();

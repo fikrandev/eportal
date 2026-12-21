@@ -1049,7 +1049,10 @@ const Exam = {
                     <div class="form-group"><label class="form-label">Bobot</label><input type="number" class="form-input" id="fSoalBobot" value="${bobot}" min="0.1" step="0.1"></div>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Pertanyaan * <span style="font-size:0.75rem; font-weight:normal; color:#64748b;">(Format Word: Tebal, Miring, Garis Bawah, Pangkat, Enter, Gambar, Rumus)</span></label>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                        <label class="form-label" style="margin:0;">Pertanyaan * <span style="font-size:0.75rem; font-weight:normal; color:#64748b;">(Format Word: Tebal, Miring, Garis Bawah, Pangkat, Enter, Gambar, Rumus)</span></label>
+                        <button type="button" class="btn btn-ghost btn-sm" style="font-size:11.5px;padding:3px 9px;border:1px solid #cbd5e1;background:#f8fafc;color:#1d4ed8;font-weight:600;" onclick="Exam.openMathHelper(this, '__quill__')" title="Buka editor rumus matematika visual">∑ Rumus Matematika</button>
+                    </div>
                     <div id="fSoalPertanyaanEditor" style="background:#fff;"></div>
                 </div>
                 <div class="ex-form-row">
@@ -1343,13 +1346,19 @@ const Exam = {
         if (['pilihan_satu','pilihan_banyak'].includes(tipe)) {
             const labels = ['A','B','C','D','E'];
             const defaultOpsi = (Array.isArray(opsi) && opsi.length > 0) ? opsi : labels.map(l => ({label:l, text:'', score: 0}));
-            opsiHtml = '<div class="form-group"><label class="form-label">Pilihan Jawaban</label>';
+            opsiHtml = `<div class="form-group">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+                    <label class="form-label" style="margin:0;">Pilihan Jawaban</label>
+                    <span style="font-size:11px;color:#64748b;">Gunakan tombol <strong>📷</strong> untuk unggah gambar atau <strong>∑</strong> untuk rumus matematika di tiap opsi.</span>
+                </div>`;
             defaultOpsi.forEach(o => {
                 const scoreValue = o.score !== undefined ? o.score : (o.nilai !== undefined ? o.nilai : 0);
-                opsiHtml += `<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">
-                    <span style="width:28px;height:28px;background:var(--bg-light);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:0.75rem;font-weight:700;">${o.label}</span>
-                    <input type="text" class="form-input ex-opsi-input" data-label="${o.label}" value="${this.esc(o.text || o.teks || '')}" placeholder="Isi opsi ${o.label}" style="flex:1;">
-                    ${(isPsikologi || tipe === 'pilihan_banyak') ? `<input type="number" class="form-input ex-opsi-score" data-label="${o.label}" value="${scoreValue}" placeholder="Skor" style="width:80px;" step="0.1">` : ''}
+                opsiHtml += `<div class="ex-opsi-row" style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
+                    <span style="width:28px;height:28px;background:var(--bg-light);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:0.75rem;font-weight:700;flex-shrink:0;">${o.label}</span>
+                    <input type="text" class="form-input ex-opsi-input" data-label="${o.label}" value="${this.esc(o.text || o.teks || '')}" placeholder="Isi opsi ${o.label}" style="flex:1;min-width:160px;">
+                    <button type="button" class="btn btn-ghost btn-sm" title="Upload gambar ke opsi ${o.label}" onclick="Exam.uploadOptionImage(this, '.ex-opsi-input')" style="padding:5px 8px;border:1px solid #cbd5e1;background:#fff;flex-shrink:0;">📷</button>
+                    <button type="button" class="btn btn-ghost btn-sm" title="Sisipkan rumus matematika ke opsi ${o.label}" onclick="Exam.openMathHelper(this, '.ex-opsi-input')" style="padding:5px 8px;border:1px solid #cbd5e1;background:#fff;color:#1d4ed8;font-weight:700;flex-shrink:0;">∑</button>
+                    ${(isPsikologi || tipe === 'pilihan_banyak') ? `<input type="number" class="form-input ex-opsi-score" data-label="${o.label}" value="${scoreValue}" placeholder="Skor" style="width:74px;" step="0.1">` : ''}
                 </div>`;
             });
             opsiHtml += '</div>';
@@ -1446,9 +1455,13 @@ const Exam = {
                             const keyVal = st.kunci || (kunci && typeof kunci === 'object' ? (kunci[stId] || cols[0]) : cols[0]);
                             const scoreVal = st.score !== undefined ? st.score : 1;
                             return `
-                                <div class="ex-matrix-row" style="display:grid; grid-template-columns:28px 1fr 130px 76px 32px; gap:8px; align-items:center; margin-bottom:8px;">
+                                <div class="ex-matrix-row" style="display:grid; grid-template-columns:28px 1fr 125px 70px 30px; gap:6px; align-items:center; margin-bottom:8px;">
                                     <span class="ex-matrix-num" style="font-weight:700; color:#475569; text-align:center;">${idx + 1}.</span>
-                                    <input type="text" class="form-input ex-matrix-text" value="${this.esc(st.text || st.teks || '')}" placeholder="Tulis pernyataan ke-${idx + 1}...">
+                                    <div style="display:flex;gap:4px;align-items:center;min-width:0;">
+                                        <input type="text" class="form-input ex-matrix-text" value="${this.esc(st.text || st.teks || '')}" placeholder="Tulis pernyataan ke-${idx + 1}..." style="flex:1;min-width:0;">
+                                        <button type="button" class="btn btn-ghost btn-sm" title="Upload gambar ke pernyataan" onclick="Exam.uploadOptionImage(this, '.ex-matrix-text')" style="padding:4px 6px;border:1px solid #cbd5e1;background:#fff;flex-shrink:0;">📷</button>
+                                        <button type="button" class="btn btn-ghost btn-sm" title="Sisipkan rumus matematika" onclick="Exam.openMathHelper(this, '.ex-matrix-text')" style="padding:4px 6px;border:1px solid #cbd5e1;background:#fff;color:#1d4ed8;font-weight:700;flex-shrink:0;">∑</button>
+                                    </div>
                                     <select class="form-select ex-matrix-kunci">
                                         <option value="${this.esc(cols[0])}" ${String(keyVal).toLowerCase() === String(cols[0]).toLowerCase() ? 'selected' : ''}>${this.esc(cols[0])}</option>
                                         <option value="${this.esc(cols[1])}" ${String(keyVal).toLowerCase() === String(cols[1]).toLowerCase() ? 'selected' : ''}>${this.esc(cols[1])}</option>
@@ -1467,14 +1480,26 @@ const Exam = {
             $('#fSoalBobot').val(sumInit > 0 ? sumInit : 1).prop('disabled', true).attr('title', 'Bobot dihitung otomatis dari total skor pernyataan');
         } else if (tipe === 'menjodohkan') {
             const pairs = (Array.isArray(opsi) && opsi.length > 0) ? opsi : [{left:'',right:'', score:0},{left:'',right:'', score:0},{left:'',right:'', score:0}];
-            opsiHtml = `<div class="form-group"><label class="form-label">Pasangan (Kiri → Kanan)</label><div id="fMenjodohkanPairs">`;
+            opsiHtml = `<div class="form-group">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+                    <label class="form-label" style="margin:0;">Pasangan (Kiri → Kanan)</label>
+                    <span style="font-size:11px;color:#64748b;">Gunakan <strong>📷</strong> (gambar) atau <strong>∑</strong> (rumus) bila diperlukan.</span>
+                </div><div id="fMenjodohkanPairs">`;
             pairs.forEach((p, i) => {
                 const scoreValue = p.score !== undefined ? p.score : 0;
-                opsiHtml += `<div style="display:flex;gap:8px;margin-bottom:8px;" class="ex-pair-row">
-                    <input type="text" class="form-input ex-pair-left" value="${this.esc(p.left || '')}" placeholder="Pernyataan ${i+1}" style="flex:1;">
+                opsiHtml += `<div style="display:flex;gap:6px;margin-bottom:8px;align-items:center;flex-wrap:wrap;" class="ex-pair-row">
+                    <div style="display:flex;gap:3px;flex:1;min-width:150px;align-items:center;">
+                        <input type="text" class="form-input ex-pair-left" value="${this.esc(p.left || '')}" placeholder="Pernyataan ${i+1}" style="flex:1;min-width:0;">
+                        <button type="button" class="btn btn-ghost btn-sm" title="Upload gambar ke pernyataan" onclick="Exam.uploadOptionImage(this, '.ex-pair-left')" style="padding:4px 6px;border:1px solid #cbd5e1;background:#fff;flex-shrink:0;">📷</button>
+                        <button type="button" class="btn btn-ghost btn-sm" title="Sisipkan rumus" onclick="Exam.openMathHelper(this, '.ex-pair-left')" style="padding:4px 6px;border:1px solid #cbd5e1;background:#fff;color:#1d4ed8;font-weight:700;flex-shrink:0;">∑</button>
+                    </div>
                     <span style="display:flex;align-items:center;font-weight:700;color:var(--text-muted);">→</span>
-                    <input type="text" class="form-input ex-pair-right" value="${this.esc(p.right || '')}" placeholder="Jawaban ${i+1}" style="flex:1;">
-                    <input type="number" class="form-input ex-pair-score" value="${scoreValue}" placeholder="Skor" style="width:80px;" step="0.1">
+                    <div style="display:flex;gap:3px;flex:1;min-width:150px;align-items:center;">
+                        <input type="text" class="form-input ex-pair-right" value="${this.esc(p.right || '')}" placeholder="Jawaban ${i+1}" style="flex:1;min-width:0;">
+                        <button type="button" class="btn btn-ghost btn-sm" title="Upload gambar ke jawaban" onclick="Exam.uploadOptionImage(this, '.ex-pair-right')" style="padding:4px 6px;border:1px solid #cbd5e1;background:#fff;flex-shrink:0;">📷</button>
+                        <button type="button" class="btn btn-ghost btn-sm" title="Sisipkan rumus" onclick="Exam.openMathHelper(this, '.ex-pair-right')" style="padding:4px 6px;border:1px solid #cbd5e1;background:#fff;color:#1d4ed8;font-weight:700;flex-shrink:0;">∑</button>
+                    </div>
+                    <input type="number" class="form-input ex-pair-score" value="${scoreValue}" placeholder="Skor" style="width:72px;" step="0.1">
                 </div>`;
             });
             opsiHtml += `</div><button type="button" class="btn btn-ghost btn-sm" onclick="Exam.addPairRow()">+ Tambah pasangan</button></div>`;
@@ -1528,9 +1553,13 @@ const Exam = {
         const c1 = ($('#fMatrixCol1').val() || '').trim() || 'Benar';
         const c2 = ($('#fMatrixCol2').val() || '').trim() || 'Salah';
         $('#fMatrixStatements').append(`
-            <div class="ex-matrix-row" style="display:grid; grid-template-columns:28px 1fr 130px 76px 32px; gap:8px; align-items:center; margin-bottom:8px;">
+            <div class="ex-matrix-row" style="display:grid; grid-template-columns:28px 1fr 125px 70px 30px; gap:6px; align-items:center; margin-bottom:8px;">
                 <span class="ex-matrix-num" style="font-weight:700; color:#475569; text-align:center;">${idx}.</span>
-                <input type="text" class="form-input ex-matrix-text" placeholder="Tulis pernyataan ke-${idx}...">
+                <div style="display:flex;gap:4px;align-items:center;min-width:0;">
+                    <input type="text" class="form-input ex-matrix-text" placeholder="Tulis pernyataan ke-${idx}..." style="flex:1;min-width:0;">
+                    <button type="button" class="btn btn-ghost btn-sm" title="Upload gambar ke pernyataan" onclick="Exam.uploadOptionImage(this, '.ex-matrix-text')" style="padding:4px 6px;border:1px solid #cbd5e1;background:#fff;flex-shrink:0;">📷</button>
+                    <button type="button" class="btn btn-ghost btn-sm" title="Sisipkan rumus matematika" onclick="Exam.openMathHelper(this, '.ex-matrix-text')" style="padding:4px 6px;border:1px solid #cbd5e1;background:#fff;color:#1d4ed8;font-weight:700;flex-shrink:0;">∑</button>
+                </div>
                 <select class="form-select ex-matrix-kunci">
                     <option value="${this.esc(c1)}">${this.esc(c1)}</option>
                     <option value="${this.esc(c2)}">${this.esc(c2)}</option>
@@ -1544,12 +1573,175 @@ const Exam = {
 
     addPairRow() {
         const idx = $('.ex-pair-row').length + 1;
-        $('#fMenjodohkanPairs').append(`<div style="display:flex;gap:8px;margin-bottom:8px;" class="ex-pair-row">
-            <input type="text" class="form-input ex-pair-left" placeholder="Pernyataan ${idx}" style="flex:1;">
+        $('#fMenjodohkanPairs').append(`<div style="display:flex;gap:6px;margin-bottom:8px;align-items:center;flex-wrap:wrap;" class="ex-pair-row">
+            <div style="display:flex;gap:3px;flex:1;min-width:150px;align-items:center;">
+                <input type="text" class="form-input ex-pair-left" placeholder="Pernyataan ${idx}" style="flex:1;min-width:0;">
+                <button type="button" class="btn btn-ghost btn-sm" title="Upload gambar ke pernyataan" onclick="Exam.uploadOptionImage(this, '.ex-pair-left')" style="padding:4px 6px;border:1px solid #cbd5e1;background:#fff;flex-shrink:0;">📷</button>
+                <button type="button" class="btn btn-ghost btn-sm" title="Sisipkan rumus" onclick="Exam.openMathHelper(this, '.ex-pair-left')" style="padding:4px 6px;border:1px solid #cbd5e1;background:#fff;color:#1d4ed8;font-weight:700;flex-shrink:0;">∑</button>
+            </div>
             <span style="display:flex;align-items:center;font-weight:700;color:var(--text-muted);">→</span>
-            <input type="text" class="form-input ex-pair-right" placeholder="Jawaban ${idx}" style="flex:1;">
-            <input type="number" class="form-input ex-pair-score" value="0" placeholder="Skor" style="width:80px;" step="0.1">
+            <div style="display:flex;gap:3px;flex:1;min-width:150px;align-items:center;">
+                <input type="text" class="form-input ex-pair-right" placeholder="Jawaban ${idx}" style="flex:1;min-width:0;">
+                <button type="button" class="btn btn-ghost btn-sm" title="Upload gambar ke jawaban" onclick="Exam.uploadOptionImage(this, '.ex-pair-right')" style="padding:4px 6px;border:1px solid #cbd5e1;background:#fff;flex-shrink:0;">📷</button>
+                <button type="button" class="btn btn-ghost btn-sm" title="Sisipkan rumus" onclick="Exam.openMathHelper(this, '.ex-pair-right')" style="padding:4px 6px;border:1px solid #cbd5e1;background:#fff;color:#1d4ed8;font-weight:700;flex-shrink:0;">∑</button>
+            </div>
+            <input type="number" class="form-input ex-pair-score" value="0" placeholder="Skor" style="width:72px;" step="0.1">
         </div>`);
+    },
+
+    uploadOptionImage(btn, inputSelector) {
+        const $row = $(btn).closest('.ex-opsi-row, .ex-matrix-row, .ex-pair-row');
+        const $input = $row.find(inputSelector).first();
+        if (!$input.length) return;
+
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = 'image/*';
+        fileInput.style.display = 'none';
+        document.body.appendChild(fileInput);
+        fileInput.onchange = () => {
+            const file = fileInput.files && fileInput.files[0];
+            fileInput.remove();
+            if (!file) return;
+            const ldr = EModal.loading('Mengunggah gambar opsi...');
+            this.uploadFile(file, 'image').then(res => {
+                EModal.close(ldr);
+                if (res && res.success && res.data && (res.data.path || res.data.url)) {
+                    const imgUrl = this.formatImageUrl(res.data.path || res.data.url);
+                    const imgTag = `<img src="${imgUrl}" style="max-height:140px;max-width:100%;border-radius:6px;display:block;margin-top:4px;">`;
+                    const prev = ($input.val() || '').trim();
+                    $input.val(prev ? `${prev} ${imgTag}` : imgTag).trigger('change');
+                    EModal.toast({ type: 'success', title: 'Gambar ditambahkan ke opsi' });
+                } else {
+                    EModal.toast({ type: 'error', title: 'Gagal', message: (res && res.message) ? res.message : 'Gagal mengunggah gambar' });
+                }
+            }).catch(err => {
+                EModal.close(ldr);
+                const msg = (err && err.message) ? err.message : 'Gagal mengunggah gambar';
+                EModal.toast({ type: 'error', title: 'Gagal Upload', message: msg });
+            });
+        };
+        fileInput.click();
+    },
+
+    openMathHelper(btn, inputSelector) {
+        const isQuill = (inputSelector === '__quill__');
+        let $targetInput = null;
+        if (!isQuill) {
+            const $row = $(btn).closest('.ex-opsi-row, .ex-matrix-row, .ex-pair-row');
+            $targetInput = $row.find(inputSelector).first();
+            if (!$targetInput.length) return;
+        }
+
+        const chips = [
+            { label: 'a/b', tex: '\\frac{a}{b}' },
+            { label: 'x²', tex: 'x^{2}' },
+            { label: 'xₙ', tex: 'x_{n}' },
+            { label: '√x', tex: '\\sqrt{x}' },
+            { label: 'ⁿ√x', tex: '\\sqrt[n]{x}' },
+            { label: '∫', tex: '\\int_{a}^{b}' },
+            { label: '∑', tex: '\\sum_{i=1}^{n}' },
+            { label: 'lim', tex: '\\lim_{x \\to 0}' },
+            { label: 'π', tex: '\\pi' },
+            { label: 'θ', tex: '\\theta' },
+            { label: 'α', tex: '\\alpha' },
+            { label: 'β', tex: '\\beta' },
+            { label: '≤', tex: '\\leq' },
+            { label: '≥', tex: '\\geq' },
+            { label: '≠', tex: '\\neq' },
+            { label: '±', tex: '\\pm' },
+            { label: '×', tex: '\\times' },
+            { label: '÷', tex: '\\div' },
+            { label: '∞', tex: '\\infty' },
+            { label: '°', tex: '^{\\circ}' }
+        ];
+
+        const chipsHtml = chips.map(c =>
+            `<button type="button" class="btn btn-ghost btn-sm ex-math-chip" data-tex="${this.esc(c.tex)}" style="border:1px solid #cbd5e1;background:#f8fafc;padding:4px 9px;font-size:13px;font-weight:600;border-radius:6px;">${c.label}</button>`
+        ).join('');
+
+        const renderPreview = () => {
+            const val = ($('#fMathLatexInput').val() || '').trim();
+            const el = document.getElementById('fMathLatexPreview');
+            if (!el) return;
+            if (!val) { el.innerHTML = '<span style="color:#94a3b8;font-size:12px;">Preview rumus akan tampil di sini...</span>'; return; }
+            if (window.katex && typeof window.katex.render === 'function') {
+                try {
+                    window.katex.render(val, el, { throwOnError: false, displayMode: false });
+                } catch (e) {
+                    el.textContent = '$' + val + '$';
+                }
+            } else {
+                el.textContent = '$' + val + '$';
+            }
+        };
+
+        EModal.form({
+            title: '∑ Editor Rumus Matematika (LaTeX)',
+            size: 'md',
+            confirmText: 'Sisipkan Rumus',
+            form: `
+                <div style="margin-bottom:10px;">
+                    <div style="font-size:11.5px;color:#475569;margin-bottom:6px;font-weight:600;">Klik simbol cepat:</div>
+                    <div style="display:flex;flex-wrap:wrap;gap:5px;">${chipsHtml}</div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Ekspresi LaTeX</label>
+                    <input type="text" class="form-input" id="fMathLatexInput" placeholder="Contoh: \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}" style="font-family:monospace;">
+                </div>
+                <div style="padding:12px;border:1px dashed #cbd5e1;border-radius:8px;background:#f8fafc;min-height:46px;display:flex;align-items:center;justify-content:center;" id="fMathLatexPreview">
+                    <span style="color:#94a3b8;font-size:12px;">Preview rumus akan tampil di sini...</span>
+                </div>
+            `,
+            onOpen: () => {
+                $('#fMathLatexInput').on('input', renderPreview).focus();
+                $('.ex-math-chip').on('click', function() {
+                    const tex = $(this).data('tex');
+                    const input = document.getElementById('fMathLatexInput');
+                    if (!input) return;
+                    const start = input.selectionStart ?? input.value.length;
+                    const end = input.selectionEnd ?? input.value.length;
+                    input.value = input.value.slice(0, start) + tex + input.value.slice(end);
+                    input.focus();
+                    const pos = start + tex.length;
+                    try { input.setSelectionRange(pos, pos); } catch (e) {}
+                    renderPreview();
+                });
+            },
+            onConfirm: () => {
+                const latex = ($('#fMathLatexInput').val() || '').trim();
+                if (!latex) {
+                    EModal.toast({ type: 'warning', title: 'Masukkan rumus terlebih dahulu' });
+                    return false;
+                }
+                if (isQuill) {
+                    const q = window._examQuillPertanyaan;
+                    if (q) {
+                        const range = q.getSelection(true) || { index: Math.max(0, q.getLength() - 1) };
+                        if (window.katex) {
+                            try {
+                                q.insertEmbed(range.index, 'formula', latex, 'user');
+                                q.setSelection(range.index + 1, 0);
+                            } catch (e) {
+                                q.insertText(range.index, ` $${latex}$ `, 'user');
+                            }
+                        } else {
+                            q.insertText(range.index, ` $${latex}$ `, 'user');
+                        }
+                    } else {
+                        const $ta = $('#fSoalPertanyaan');
+                        $ta.val(($ta.val() || '') + ` $${latex}$ `);
+                    }
+                } else if ($targetInput && $targetInput.length) {
+                    const el = $targetInput[0];
+                    const token = `$${latex}$`;
+                    const start = el.selectionStart ?? el.value.length;
+                    const end = el.selectionEnd ?? el.value.length;
+                    el.value = el.value.slice(0, start) + token + el.value.slice(end);
+                    $(el).trigger('change');
+                }
+            }
+        });
     },
 
     collectSoalFormData() {
@@ -1861,8 +2053,8 @@ const Exam = {
                     : '-';
 
                 const loginBadge = (u.metode_login === 'examcard')
-                    ? `<span class="badge" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;font-size:11.5px;padding:3px 8px;border-radius:6px;font-weight:600;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:3px;vertical-align:-1px;"><rect x="3" y="4" width="18" height="16" rx="2"/></svg>Kartu Ujian</span>`
-                    : `<span class="badge" style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;font-size:11.5px;padding:3px 8px;border-radius:6px;font-weight:600;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:3px;vertical-align:-1px;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/></svg>NIS & Tgl Lahir</span>`;
+                    ? `<span class="badge" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;font-size:11.5px;padding:3px 8px;border-radius:6px;font-weight:600;display:inline-flex;align-items:center;gap:3px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/></svg>Kartu Ujian</span>${u.xam_exam_name ? `<div style="font-size:10.5px;color:#1d4ed8;margin-top:3px;font-weight:500;">${this.esc(u.xam_exam_name)}</div>` : ''}`
+                    : `<span class="badge" style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;font-size:11.5px;padding:3px 8px;border-radius:6px;font-weight:600;display:inline-flex;align-items:center;gap:3px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/></svg>NIS & Tgl Lahir</span>`;
 
                 return `
                 <tr>
@@ -1922,11 +2114,16 @@ const Exam = {
     },
 
     addUjian() {
-        this.api('ujian.php?action=options_bank').then(r => {
+        Promise.all([
+            this.api('ujian.php?action=options_bank'),
+            this.api('ujian.php?action=options_examcard').catch(() => ({ data: [] }))
+        ]).then(([r, rEc]) => {
             const bankList = r.data || [];
+            const examCardList = (rEc && rEc.data) ? rEc.data : [];
             if(bankList.length === 0) { EModal.alert('Perhatian', 'Buat Bank Soal terlebih dahulu.'); return; }
             
             const bankOpts = bankList.map(b => `<option value="${b.id}">${this.esc(b.judul)} (${b.jenis})</option>`).join('');
+            const examCardOpts = examCardList.map(ec => `<option value="${ec.id}">${this.esc(ec.exam_name)}${ec.exam_start_date ? ' (' + this.esc(ec.exam_start_date) + ')' : ''}</option>`).join('');
             const classOpts = this.state.classList.map(c => `<label style="display:inline-flex;align-items:center;gap:6px;width:120px;margin-bottom:8px;"><input type="checkbox" class="ex-ujian-kelas-cb" value="${this.esc(c.kelas)}"> ${this.esc(c.kelas)}</label>`).join('');
 
             EModal.form({
@@ -1946,6 +2143,14 @@ const Exam = {
                         </select>
                         <small style="color:var(--text-muted);display:block;margin-top:4px;">Siswa otomatis langsung login sesuai metode ini tanpa harus memilih opsi login lagi.</small>
                     </div>
+                    <div class="form-group" id="fUjianExamCardWrap" style="display:none;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px;">
+                        <label class="form-label" style="color:#1d4ed8;">Pilih Kartu Ujian Aktif (E-Xam Card)</label>
+                        <select class="form-select" id="fUjianExamCard">
+                            <option value="">-- Semua Kartu Ujian Aktif --</option>
+                            ${examCardOpts}
+                        </select>
+                        <small style="color:#1e40af;display:block;margin-top:4px;">Jika terdapat lebih dari 1 Kartu Ujian aktif, pilih kartu ujian mana yang boleh membuka soal ini.</small>
+                    </div>
                     <div class="form-group"><label class="form-label">Kelas Peserta *</label><div>${classOpts}</div></div>
                     <div class="ex-form-row three" style="margin-top:16px;">
                         <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="fUjianAcakSoal" checked> Acak Urutan Soal</label>
@@ -1953,11 +2158,19 @@ const Exam = {
                         <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="fUjianTampilNilai"> Tampilkan Nilai Siswa</label>
                     </div>
                 `,
+                onOpen: () => {
+                    const toggleEc = () => {
+                        $('#fUjianExamCardWrap').toggle($('#fUjianMetodeLogin').val() === 'examcard');
+                    };
+                    $('#fUjianMetodeLogin').on('change', toggleEc);
+                    toggleEc();
+                },
                 onConfirm: () => {
                     const bank_soal_id = $('#fUjianBank').val();
                     const judul = $('#fUjianJudul').val().trim();
                     const durasi_menit = $('#fUjianDurasi').val();
                     const metode_login = $('#fUjianMetodeLogin').val() || 'nis_dob';
+                    const xam_exam_id = (metode_login === 'examcard') ? ($('#fUjianExamCard').val() || '') : '';
                     let kelas = [];
                     $('.ex-ujian-kelas-cb:checked').each(function(){ kelas.push($(this).val()); });
 
@@ -1966,7 +2179,7 @@ const Exam = {
                     }
 
                     const data = {
-                        judul, bank_soal_id, durasi_menit, metode_login, kelas,
+                        judul, bank_soal_id, durasi_menit, metode_login, xam_exam_id, kelas,
                         acak_soal: $('#fUjianAcakSoal').is(':checked'),
                         acak_opsi: $('#fUjianAcakOpsi').is(':checked'),
                         tampil_nilai: $('#fUjianTampilNilai').is(':checked')
@@ -1984,11 +2197,15 @@ const Exam = {
     editUjian(id) {
         Promise.all([
             this.api('ujian.php?action=get&id=' + id),
-            this.api('ujian.php?action=options_bank')
-        ]).then(([rUjian, rBank]) => {
+            this.api('ujian.php?action=options_bank'),
+            this.api('ujian.php?action=options_examcard').catch(() => ({ data: [] }))
+        ]).then(([rUjian, rBank, rEc]) => {
             if(!rUjian.success) { EModal.alert('Error', rUjian.message); return; }
             const u = rUjian.data;
             const bankList = rBank.data || [];
+            const examCardList = (rEc && rEc.data) ? rEc.data : [];
+            const selectedEc = String(u.xam_exam_id || '');
+            const examCardOpts = examCardList.map(ec => `<option value="${ec.id}" ${String(ec.id) === selectedEc ? 'selected' : ''}>${this.esc(ec.exam_name)}${ec.exam_start_date ? ' (' + this.esc(ec.exam_start_date) + ')' : ''}</option>`).join('');
             
             // Note: Bank Soal cannot be changed after creation to maintain data integrity
             const classOpts = this.state.classList.map(c => {
@@ -2013,6 +2230,14 @@ const Exam = {
                         </select>
                         <small style="color:var(--text-muted);display:block;margin-top:4px;">Siswa otomatis langsung login sesuai metode ini tanpa harus memilih opsi login lagi.</small>
                     </div>
+                    <div class="form-group" id="fUjianExamCardWrap" style="display:${u.metode_login === 'examcard' ? 'block' : 'none'};background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px;">
+                        <label class="form-label" style="color:#1d4ed8;">Pilih Kartu Ujian Aktif (E-Xam Card)</label>
+                        <select class="form-select" id="fUjianExamCard">
+                            <option value="">-- Semua Kartu Ujian Aktif --</option>
+                            ${examCardOpts}
+                        </select>
+                        <small style="color:#1e40af;display:block;margin-top:4px;">Jika terdapat lebih dari 1 Kartu Ujian aktif, pilih kartu ujian mana yang boleh membuka soal ini.</small>
+                    </div>
                     <div class="form-group"><label class="form-label">Kelas Peserta *</label><div>${classOpts}</div></div>
                     <div class="ex-form-row three" style="margin-top:16px;">
                         <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="fUjianAcakSoal" ${u.acak_soal ? 'checked':''}> Acak Urutan Soal</label>
@@ -2020,10 +2245,18 @@ const Exam = {
                         <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="fUjianTampilNilai" ${u.tampil_nilai ? 'checked':''}> Tampilkan Nilai Siswa</label>
                     </div>
                 `,
+                onOpen: () => {
+                    const toggleEc = () => {
+                        $('#fUjianExamCardWrap').toggle($('#fUjianMetodeLogin').val() === 'examcard');
+                    };
+                    $('#fUjianMetodeLogin').on('change', toggleEc);
+                    toggleEc();
+                },
                 onConfirm: () => {
                     const judul = $('#fUjianJudul').val().trim();
                     const durasi_menit = $('#fUjianDurasi').val();
                     const metode_login = $('#fUjianMetodeLogin').val() || 'nis_dob';
+                    const xam_exam_id = (metode_login === 'examcard') ? ($('#fUjianExamCard').val() || '') : '';
                     let kelas = [];
                     $('.ex-ujian-kelas-cb:checked').each(function(){ kelas.push($(this).val()); });
 
@@ -2032,7 +2265,7 @@ const Exam = {
                     }
 
                     const data = {
-                        id, judul, durasi_menit, metode_login, kelas,
+                        id, judul, durasi_menit, metode_login, xam_exam_id, kelas,
                         acak_soal: $('#fUjianAcakSoal').is(':checked'),
                         acak_opsi: $('#fUjianAcakOpsi').is(':checked'),
                         tampil_nilai: $('#fUjianTampilNilai').is(':checked')
@@ -3574,10 +3807,10 @@ const Exam = {
                     </td>
                     <td>
                         <div class="ex-actions">
-                            <button class="ex-action-btn" title="Reset Login Siswa" onclick="Exam.proktorResetLogin(${m.student_id}, '${this.esc(m.nama_siswa)}')" style="color:#2563eb;background:#eff6ff;">
+                            <button class="ex-action-btn" title="Reset Login Siswa" data-student-name="${this.esc(m.nama_siswa)}" onclick="Exam.proktorResetLogin(${m.student_id}, this.dataset.studentName)" style="color:#2563eb;background:#eff6ff;">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
                             </button>
-                            <button class="ex-action-btn danger" title="Selesaikan Paksa Sesi Ini" onclick="Exam.proktorForceFinish(${m.sesi_id}, '${this.esc(m.nama_siswa)}')">
+                            <button class="ex-action-btn danger" title="Selesaikan Paksa Sesi Ini" data-student-name="${this.esc(m.nama_siswa)}" onclick="Exam.proktorForceFinish(${m.sesi_id}, this.dataset.studentName)">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/></svg>
                             </button>
                         </div>
@@ -3634,7 +3867,7 @@ const Exam = {
                     <div style="font-size:11px;color:#64748b;">${t.waktu_terkunci ? t.waktu_terkunci : '-'}</div>
                 </td>
                 <td>
-                    <button class="btn btn-primary btn-sm" onclick="Exam.proktorResetLogin(${t.student_id}, '${this.esc(t.nama_siswa)}')" style="background:#2563EB;display:inline-flex;align-items:center;gap:6px;">
+                    <button class="btn btn-primary btn-sm" data-student-name="${this.esc(t.nama_siswa)}" onclick="Exam.proktorResetLogin(${t.student_id}, this.dataset.studentName)" style="background:#2563EB;display:inline-flex;align-items:center;gap:6px;">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
                         Reset Login
                     </button>
@@ -3687,7 +3920,7 @@ const Exam = {
                     <div style="font-size:11px;color:#64748b;">${t.waktu_selesai ? t.waktu_selesai : '-'}</div>
                 </td>
                 <td>
-                    <button class="btn btn-outline btn-sm" onclick="Exam.proktorResetLogin(${t.student_id}, '${this.esc(t.nama_siswa)}')" style="color:#dc2626; border-color:#fca5a5; display:inline-flex;align-items:center;gap:6px;">
+                    <button class="btn btn-outline btn-sm" data-student-name="${this.esc(t.nama_siswa)}" onclick="Exam.proktorResetLogin(${t.student_id}, this.dataset.studentName)" style="color:#dc2626; border-color:#fca5a5; display:inline-flex;align-items:center;gap:6px;">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
                         Reset & Buka Akses
                     </button>
@@ -3749,7 +3982,7 @@ const Exam = {
                             : '<span class="badge badge-active">✓ Normal</span>'}
                     </td>
                     <td>
-                        <button class="btn btn-outline btn-sm" onclick="Exam.proktorResetLogin(${l.student_id}, '${this.esc(l.nama_siswa)}')" style="font-size:12px;padding:4px 10px;">
+                        <button class="btn btn-outline btn-sm" data-student-name="${this.esc(l.nama_siswa)}" onclick="Exam.proktorResetLogin(${l.student_id}, this.dataset.studentName)" style="font-size:12px;padding:4px 10px;">
                             Reset Login
                         </button>
                     </td>

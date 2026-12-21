@@ -15,13 +15,15 @@ require_once __DIR__ . '/api/config.php';
     <title>E-Portal — Sistem Informasi Sekolah</title>
 
     <!-- PWA Manifest -->
-    <link rel="manifest" href="manifest.json">
+    <link rel="manifest" href="manifest.php?v=<?php echo rawurlencode((string)get_setting('icon_version', '1')); ?>">
     <!-- Dynamic Favicon & Icons -->
     <?php
     $school_icon = get_setting('icon_sekolah', 'assets/icons/icon-192.png');
     $school_name = get_setting('nama_sekolah', 'E-Portal');
     $active_academic_year = get_active_academic_year();
-    $iconHref = BASE_URL . ltrim(str_replace('\\', '/', $school_icon), '/');
+    $cleanIconRel = ltrim(str_replace('\\', '/', $school_icon), '/');
+    $iconVer = asset_ver($cleanIconRel);
+    $iconHref = BASE_URL . $cleanIconRel . '?v=' . rawurlencode((string)$iconVer);
     ?>
     <link rel="icon" id="dynamicFavicon" href="<?php echo htmlspecialchars($iconHref, ENT_QUOTES, 'UTF-8'); ?>">
     <link rel="apple-touch-icon" id="dynamicAppleIcon" href="<?php echo htmlspecialchars($iconHref, ENT_QUOTES, 'UTF-8'); ?>">

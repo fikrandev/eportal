@@ -88,7 +88,7 @@ const Admin = {
                         ${canGurus ? `
                         <button class="sidebar-nav-item ${section==='gurus'?'active':''}" data-section="gurus" onclick="Admin.goTo('gurus')">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                            Data Guru
+                            Data PTK
                         </button>` : ''}
                         ${canReferensi ? `
                         <button class="sidebar-nav-item ${section==='referensi'?'active':''}" data-section="referensi" onclick="Admin.goTo('referensi')">
@@ -229,7 +229,7 @@ const Admin = {
             return;
         }
 
-        const titles = { dashboard:'Dashboard', users:'Kelola User', roles:'Akses Modul & Role', gurus:'Data Guru', students:'Data Siswa', 'siswa-lulus':'Siswa Lulus (Alumni)', 'pengunduran-diri':'Pengunduran Diri Siswa', 'foto-siswa':'Foto Siswa', referensi: 'Data Referensi', modules:'Kelola Modul', 'academic-years':'Tahun Ajaran', notifications:'Pusat Notifikasi', settings:'Pengaturan', 'reset-data':'Reset Data' };
+        const titles = { dashboard:'Dashboard', users:'Kelola User', roles:'Akses Modul & Role', gurus:'Data PTK', students:'Data Siswa', 'siswa-lulus':'Siswa Lulus (Alumni)', 'pengunduran-diri':'Pengunduran Diri Siswa', 'foto-siswa':'Foto Siswa', referensi: 'Data Referensi', modules:'Kelola Modul', 'academic-years':'Tahun Ajaran', notifications:'Pusat Notifikasi', settings:'Pengaturan', 'reset-data':'Reset Data' };
         $('#adminPageTitle').text(titles[section] || 'Dashboard');
         $('.sidebar-nav-item').removeClass('active');
         $(`.sidebar-nav-item[data-section="${section}"]`).addClass('active');
@@ -865,15 +865,24 @@ const Admin = {
 
     renderUsers(type = "users", embedded = false) {
         this.usersType = type;
+        if (type === 'gurus' && !this.ptkKategoriFilter) this.ptkKategoriFilter = 'all';
         const icon = type === 'gurus' 
             ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>' 
             : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>';
+
+        const ptkTabs = type === 'gurus' ? `
+            <div style="display:flex;gap:8px;flex-wrap:wrap;padding:0 20px 14px;border-bottom:1px solid var(--border-color,#e2e8f0);" id="ptkCategoryTabs">
+                <button type="button" class="btn btn-sm ${this.ptkKategoriFilter==='all'?'btn-primary':'btn-ghost'}" data-ptk-kat="all" onclick="Admin.setPtkKategoriFilter('all')">Semua PTK</button>
+                <button type="button" class="btn btn-sm ${this.ptkKategoriFilter==='Pendidik'?'btn-primary':'btn-ghost'}" data-ptk-kat="Pendidik" onclick="Admin.setPtkKategoriFilter('Pendidik')">Guru</button>
+                <button type="button" class="btn btn-sm ${this.ptkKategoriFilter==='Tenaga Kependidikan'?'btn-primary':'btn-ghost'}" data-ptk-kat="Tenaga Kependidikan" onclick="Admin.setPtkKategoriFilter('Tenaga Kependidikan')">Tenaga Kependidikan</button>
+                <button type="button" class="btn btn-sm ${this.ptkKategoriFilter==='Pembina Ekstrakurikuler'?'btn-primary':'btn-ghost'}" data-ptk-kat="Pembina Ekstrakurikuler" onclick="Admin.setPtkKategoriFilter('Pembina Ekstrakurikuler')">Pembina Ekstrakurikuler</button>
+            </div>` : '';
         
         const target = embedded ? '#userTabContent' : '#adminContent';
         $(target).html(`
             <div class="admin-card">
                 <div class="admin-card-header">
-                    <h3>${icon} ${type === 'gurus' ? 'Data Guru' : 'Kelola User'}</h3>
+                    <h3>${icon} ${type === 'gurus' ? 'Data PTK' : 'Kelola User'}</h3>
                     <div class="admin-toolbar">
                         <div class="search-box">
                             <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -893,10 +902,11 @@ const Admin = {
                         </button>
                         <button class="btn btn-primary btn-sm" onclick="Admin.showUserForm(null, '${type}')">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                            Tambah ${type === 'gurus' ? 'Guru' : 'User'}
+                            Tambah ${type === 'gurus' ? 'PTK' : 'User'}
                         </button>
                     </div>
                 </div>
+                ${ptkTabs}
                 <div class="admin-card-body">
                     <div class="data-table-wrapper" id="usersTableWrapper">
                         <div class="skeleton" style="height:300px;border-radius:8px;"></div>
@@ -911,6 +921,17 @@ const Admin = {
             this.loadUsersTable();
         }, 400));
 
+        this.loadUsersTable();
+    },
+
+    setPtkKategoriFilter(kat) {
+        this.ptkKategoriFilter = kat || 'all';
+        this.usersPage = 1;
+        $('#ptkCategoryTabs [data-ptk-kat]').each((_, el) => {
+            const $el = $(el);
+            const active = $el.attr('data-ptk-kat') === this.ptkKategoriFilter;
+            $el.toggleClass('btn-primary', active).toggleClass('btn-ghost', !active);
+        });
         this.loadUsersTable();
     },
 
@@ -935,12 +956,15 @@ const Admin = {
 
     loadUsersTable() {
         const extraRole = this.usersType === 'gurus' ? '&role=guru' : '&exclude_guru=1';
-        const params = `action=list&page=${this.usersPage}&per_page=50&search=${encodeURIComponent(this.usersSearch)}${extraRole}`;
+        const katFilter = (this.usersType === 'gurus' && this.ptkKategoriFilter && this.ptkKategoriFilter !== 'all')
+            ? `&kategori_ptk=${encodeURIComponent(this.ptkKategoriFilter)}`
+            : '';
+        const params = `action=list&page=${this.usersPage}&per_page=50&search=${encodeURIComponent(this.usersSearch)}${extraRole}${katFilter}`;
         App.api(`api/users.php?${params}`).done(res => {
             if (!res.success) return;
             const d = res.data;
             if (!d.data.length) {
-                $('#usersTableWrapper').html(`<div class="empty-state"><h3>Belum Ada ${this.usersType === 'gurus' ? 'Data Guru' : 'User'}</h3><p>Tambahkan ${this.usersType === 'gurus' ? 'guru' : 'user'} baru atau import dari Excel.</p></div>`);
+                $('#usersTableWrapper').html(`<div class="empty-state"><h3>Belum Ada ${this.usersType === 'gurus' ? 'Data PTK' : 'User'}</h3><p>Tambahkan ${this.usersType === 'gurus' ? 'PTK' : 'user'} baru atau import dari Excel.</p></div>`);
                 return;
             }
             let rows = d.data.map(u => {
@@ -948,7 +972,13 @@ const Admin = {
                 const photo = u.avatar ? `<img src="${App.baseUrl}${u.avatar}" class="user-avatar" style="width:32px;height:32px;border-radius:50%;object-fit:cover;">` : `<div class="user-avatar" style="width:32px;height:32px;font-size:11px;border:none;cursor:default;">${App.getInitials(u.nama_lengkap)}</div>`;
                 if (this.usersType === 'gurus') {
                     const ptkKat = u.kategori_ptk_resolved || u.kategori_ptk || 'Belum Dipetakan';
-                    const ptkShort = ptkKat === 'Pendidik' ? '<span class="badge badge-primary" title="Pendidik">P • Pendidik</span>' : (ptkKat === 'Tenaga Kependidikan' ? '<span class="badge badge-warning" title="Tenaga Kependidikan">TK • Tendik</span>' : '<span class="badge badge-danger" style="opacity:.8">Belum Dipetakan</span>');
+                    const ptkShort = ptkKat === 'Pendidik'
+                        ? '<span class="badge badge-primary" title="Pendidik / Guru">Guru</span>'
+                        : (ptkKat === 'Tenaga Kependidikan'
+                            ? '<span class="badge badge-warning" title="Tenaga Kependidikan">Tendik</span>'
+                            : (ptkKat === 'Pembina Ekstrakurikuler'
+                                ? '<span class="badge badge-info" title="Pembina Ekstrakurikuler">Pembina Ekskur</span>'
+                                : '<span class="badge badge-danger" style="opacity:.8">Belum Dipetakan</span>'));
                     const jkBadge = u.jenis_kelamin === 'L' ? '<span class="badge badge-primary">L</span>' : (u.jenis_kelamin === 'P' ? '<span class="badge badge-warning">P</span>' : '<span class="text-muted">-</span>');
                     return `
                     <tr>
@@ -964,7 +994,7 @@ const Admin = {
                                 onkeydown="if(event.key === 'Enter') { clearTimeout(this.timer); Admin.updateKodeGuru(${u.id}, this.value); this.blur(); }"
                                 title="Ketik untuk otomatis menyimpan">
                         </td>
-                        <td><strong>${App.escapeHtml(u.nik || '-')}</strong><br><span class="text-muted" style="font-size:11px">${App.escapeHtml(u.email || '-')}</span></td>
+                        <td><strong>${App.escapeHtml(u.nik || '-')}</strong><br><span class="text-muted" style="font-size:11px">${App.escapeHtml(u.email || '-')}</span>${u.email_belajar ? `<br><span style="font-size:11px;color:#1d4ed8;">Belajar.id: ${App.escapeHtml(u.email_belajar)}</span>` : ''}</td>
                         <td style="font-size:12px">${App.escapeHtml(u.tempat_lahir || '-')}<br><span class="text-muted">${u.tgl_lahir ? App.formatDate(u.tgl_lahir) : '-'}</span></td>
                         <td>${ptkShort}<div style="font-size:11.5px;margin-top:3px;">${App.escapeHtml(u.tupoksi || '-')}</div></td>
                         <td>${App.escapeHtml(u.jabatan || '-')}<div class="text-muted" style="font-size:11px;">Pendidikan: ${App.escapeHtml(u.ijazah_terakhir || '-')}</div></td>
@@ -1109,7 +1139,7 @@ const Admin = {
     showUserForm(id = null, type = 'users') {
         const isEdit = id !== null;
         let title = isEdit ? 'Edit User' : 'Tambah User Baru';
-        if (type === 'gurus' || this.usersType === 'gurus') title = isEdit ? 'Edit Data Guru' : 'Tambah Data Guru';
+        if (type === 'gurus' || this.usersType === 'gurus') title = isEdit ? 'Edit Data PTK' : 'Tambah Data PTK';
 
         const modal = `
         <div class="admin-form-modal show" id="userFormModal" onclick="if(event.target===this)Admin.closeFormModal('userFormModal')">
@@ -1127,6 +1157,7 @@ const Admin = {
                         <div class="form-group"><label class="form-label">Jenis Kelamin (L / P)</label><select class="form-select" id="userJenisKelamin"><option value="">-- Pilih (L / P) --</option><option value="L">L (Laki-laki)</option><option value="P">P (Perempuan)</option></select></div>
                         <div class="form-group"><label class="form-label">NIK</label><input class="form-input" id="userNik" placeholder="NIK guru"></div>
                         <div class="form-group"><label class="form-label">Email</label><input class="form-input" type="email" id="userEmail" placeholder="nama@email.com"></div>
+                        <div class="form-group"><label class="form-label">Email Akun Belajar (belajar.id)</label><input class="form-input" type="email" id="userEmailBelajar" placeholder="nama@guru.sma.belajar.id"></div>
                         <div class="form-group"><label class="form-label">No HP</label><input class="form-input" id="userNoHp" placeholder="08123..."></div>
                     </div>
                     <div class="form-row">
@@ -1135,7 +1166,7 @@ const Admin = {
                     </div>
                     <div class="form-row">
                         <div class="form-group"><label class="form-label">Tupoksi</label><select class="form-select" id="userTupoksi"><option value="">-- Pilih Tupoksi --</option></select></div>
-                        <div class="form-group"><label class="form-label">Kategori PTK</label><select class="form-select" id="userKategoriPtk"><option value="">-- Otomatis dari Tupoksi --</option><option value="Pendidik">P — Pendidik (Guru)</option><option value="Tenaga Kependidikan">TK — Tenaga Kependidikan</option></select></div>
+                        <div class="form-group"><label class="form-label">Kategori PTK</label><select class="form-select" id="userKategoriPtk"><option value="">-- Otomatis dari Tupoksi --</option><option value="Pendidik">Guru (Pendidik)</option><option value="Tenaga Kependidikan">Tenaga Kependidikan</option><option value="Pembina Ekstrakurikuler">Pembina Ekstrakurikuler</option></select></div>
                     </div>
                     <div class="form-row">
                         <div class="form-group"><label class="form-label">Jabatan</label><select class="form-select" id="userJabatan"><option value="">-- Pilih Jabatan --</option></select></div>
@@ -1150,7 +1181,7 @@ const Admin = {
                         <div class="form-group"><label class="form-label">TMT</label><input class="form-input" type="date" id="userTmt"></div>
                         <div class="form-group"><label class="form-label">Foto / Avatar (Opsional)</label><input class="form-input" type="file" id="userAvatar" accept="image/*" style="padding:10px"><div id="userAvatarPreview" class="mt-sm"></div></div>
                     </div>
-                    ` : `<input type="hidden" id="userJenisKelamin" value=""><input type="hidden" id="userNik" value=""><input type="hidden" id="userEmail" value=""><input type="hidden" id="userNoHp" value=""><input type="hidden" id="userTempatLahir" value=""><input type="hidden" id="userTglLahir" value=""><input type="hidden" id="userTupoksi" value=""><input type="hidden" id="userKategoriPtk" value=""><input type="hidden" id="userJabatan" value=""><input type="hidden" id="userMapel" value=""><input type="hidden" id="userStatusGuru" value=""><input type="hidden" id="userIjazah" value=""><input type="hidden" id="userTpg" value="Tidak"><input type="hidden" id="userTmt" value="">`}
+                    ` : `<input type="hidden" id="userJenisKelamin" value=""><input type="hidden" id="userNik" value=""><input type="hidden" id="userEmail" value=""><input type="hidden" id="userEmailBelajar" value=""><input type="hidden" id="userNoHp" value=""><input type="hidden" id="userTempatLahir" value=""><input type="hidden" id="userTglLahir" value=""><input type="hidden" id="userTupoksi" value=""><input type="hidden" id="userKategoriPtk" value=""><input type="hidden" id="userJabatan" value=""><input type="hidden" id="userMapel" value=""><input type="hidden" id="userStatusGuru" value=""><input type="hidden" id="userIjazah" value=""><input type="hidden" id="userTpg" value="Tidak"><input type="hidden" id="userTmt" value="">`}
                     ${this.usersType === 'gurus' ? `<input type="hidden" id="userRole" value="guru">` : `<div class="form-group"><label class="form-label">Role Akses</label><select class="form-select" id="userRole"><option value="user">User Standar</option><option value="superadmin">Superadmin</option></select></div>`}
                     ${isEdit?`<div class="form-group"><label class="form-label">Status Akun</label><select class="form-select" id="userStatus"><option value="1">Aktif</option><option value="0">Nonaktif</option></select></div>`:''}
                 </div>
@@ -1166,7 +1197,9 @@ const Admin = {
             $('#userTupoksi').on('change', function() {
                 const t = ($(this).val() || '').toLowerCase();
                 if (!t) return;
-                if (/\b(tenaga\s+kependidikan|tata\s+usaha|tu|it[\s\-_]*support|teknisi|pustakawan|perpustakaan|tukan[g]?\s*keb[ou]n|kebun|kebon|satpam|security|keamanan|penjaga|tenaga\s+kebersihan|kebersihan|cleaning|office\s+boy|ob|laboran|bendahara|administrasi|operator|staf|staff|sopir|driver)\b/i.test(t) && !t.includes('guru')) {
+                if (/\b(pembina\s+ekstra|pembina\s+ekskur|ekstrakurikuler|ekskur|pelatih)\b/i.test(t) && !t.includes('guru')) {
+                    $('#userKategoriPtk').val('Pembina Ekstrakurikuler');
+                } else if (/\b(tenaga\s+kependidikan|tata\s+usaha|tu|it[\s\-_]*support|teknisi|pustakawan|perpustakaan|tukan[g]?\s*keb[ou]n|kebun|kebon|satpam|security|keamanan|penjaga|tenaga\s+kebersihan|kebersihan|cleaning|office\s+boy|ob|laboran|bendahara|administrasi|operator|staf|staff|sopir|driver)\b/i.test(t) && !t.includes('guru')) {
                     $('#userKategoriPtk').val('Tenaga Kependidikan');
                 } else if (/\b(guru|pendidik|pengajar|wali\s*kelas|kepala\s*sekolah|kepsek|wakil\s*kepala|waka|wakasek|konselor)\b/i.test(t) || t.includes('guru')) {
                     $('#userKategoriPtk').val('Pendidik');
@@ -1191,6 +1224,7 @@ const Admin = {
                             $('#userJenisKelamin').val(u.jenis_kelamin || '');
                             $('#userNik').val(u.nik || '');
                             $('#userEmail').val(u.email || '');
+                            $('#userEmailBelajar').val(u.email_belajar || '');
                             $('#userNoHp').val(u.no_hp || '');
                             $('#userTempatLahir').val(u.tempat_lahir || '');
                             $('#userTglLahir').val(u.tgl_lahir || '');
@@ -1245,6 +1279,7 @@ const Admin = {
         data.append('jenis_kelamin', $('#userJenisKelamin').val() || '');
         data.append('nik', $('#userNik').val().trim());
         data.append('email', $('#userEmail').val().trim());
+        data.append('email_belajar', ($('#userEmailBelajar').val() || '').trim());
         data.append('no_hp', $('#userNoHp').val().trim());
         data.append('tempat_lahir', $('#userTempatLahir').val().trim());
         data.append('tgl_lahir', $('#userTglLahir').val());
@@ -1728,13 +1763,12 @@ const Admin = {
                 return `
                 <tr>
                     <td style="text-align: center;"><input type="checkbox" class="student-checkbox" value="${s.id}" onchange="Admin.checkStudentSelection()"></td>
-                    <td>${s.no_urut || '-'}</td>
                     <td><div class="d-flex gap-sm" style="align-items:center">
                         ${photo}
                         <div><strong style="font-size:13px">${App.escapeHtml(s.nama)}</strong><br><span class="text-muted" style="font-size:11px">${App.escapeHtml(s.nisn || '-')}</span></div>
                     </div></td>
                     <td><strong>${App.escapeHtml(s.nis || '-')}</strong></td>
-                    <td>${App.escapeHtml(s.email || '-')}</td>
+                    <td>${App.escapeHtml(s.email || '-')}${s.email_belajar ? `<br><span style="font-size:11px;color:#1d4ed8;">Belajar.id: ${App.escapeHtml(s.email_belajar)}</span>` : ''}</td>
                     <td><span class="badge ${s.jenis_kelamin === 'L' ? 'badge-primary' : 'badge-warning'}">${s.jenis_kelamin}</span></td>
                     <td>${App.escapeHtml(s.tempat_lahir || '-')}<br><span class="text-muted">${App.escapeHtml(s.tanggal_lahir || '-')}</span></td>
                     <td><strong>${App.escapeHtml(s.kelas || '-')}</strong></td>
@@ -1775,7 +1809,7 @@ const Admin = {
             }
 
             $('#studentsTableWrapper').html(`
-                <table class="data-table no-pagination" data-no-paginate="true"><thead><tr><th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllStudents" onclick="Admin.toggleSelectAllStudents(this)"></th><th>No.</th><th>Siswa</th><th>NIS</th><th>Email</th><th>L/P</th><th>Tempat, Tgl Lahir</th><th>Kelas</th><th>Tahun Ajaran</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>
+                <table class="data-table no-pagination" data-no-paginate="true"><thead><tr><th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllStudents" onclick="Admin.toggleSelectAllStudents(this)"></th><th>Siswa</th><th>NIS</th><th>Email / Belajar.id</th><th>L/P</th><th>Tempat, Tgl Lahir</th><th>Kelas</th><th>Tahun Ajaran</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>
                 ${pagination}
             `);
         }).fail(xhr => {
@@ -1794,23 +1828,24 @@ const Admin = {
                 <div class="panel-body">
                     <input type="hidden" id="studentId" value="${id || ''}">
                     <div class="form-group"><label class="form-label">Tahun Ajaran</label><select class="form-select" id="studentAcademicYear"></select></div>
+                    <input type="hidden" id="studentNo" value="0">
                     <div class="form-row">
-                        <div class="form-group"><label class="form-label">No.</label><input type="number" class="form-input" id="studentNo" min="0"></div>
                         <div class="form-group"><label class="form-label">Kelas</label><input class="form-input" id="studentKelas" placeholder="XII IPA 1"></div>
+                        <div class="form-group"><label class="form-label">Guru Wali</label><input class="form-input" id="studentGuruWali" placeholder="Nama Wali Kelas"></div>
                     </div>
                     <div class="form-row">
                         <div class="form-group"><label class="form-label">NIS</label><input class="form-input" id="studentNis" placeholder="NIS"></div>
                         <div class="form-group"><label class="form-label">NISN</label><input class="form-input" id="studentNisn" placeholder="NISN"></div>
                     </div>
                     <div class="form-row">
-                        <div class="form-group"><label class="form-label">Email</label><input class="form-input" id="studentEmail" type="email" placeholder="nama@email.com"></div>
                         <div class="form-group"><label class="form-label">Nama</label><input class="form-input" id="studentNama" placeholder="Nama lengkap siswa"></div>
+                        <div class="form-group"><label class="form-label">Email</label><input class="form-input" id="studentEmail" type="email" placeholder="nama@email.com"></div>
                     </div>
+                    <div class="form-group"><label class="form-label">Email Akun Belajar (belajar.id)</label><input class="form-input" id="studentEmailBelajar" type="email" placeholder="nama@sma.belajar.id"></div>
                     <div class="form-row">
                         <div class="form-group"><label class="form-label">No HP Orang Tua</label><input class="form-input" id="studentNoHpOrtu" placeholder="0812..."></div>
                         <div class="form-group"><label class="form-label">No HP Siswa</label><input class="form-input" id="studentNoHpSiswa" placeholder="0857..."></div>
                     </div>
-                    <div class="form-group"><label class="form-label">Guru Wali</label><input class="form-input" id="studentGuruWali" placeholder="Nama Wali Kelas"></div>
                     <div class="form-group"><label class="form-label">Tempat Lahir</label><input class="form-input" id="studentBirthPlace" placeholder="Tempat lahir"></div>
                     <div class="form-row">
                         <div class="form-group"><label class="form-label">L/P</label><select class="form-select" id="studentGender"><option value="L">L</option><option value="P">P</option></select></div>
@@ -1836,6 +1871,7 @@ const Admin = {
                     $('#studentNis').val(s.nis);
                     $('#studentNisn').val(s.nisn);
                     $('#studentEmail').val(s.email || '');
+                    $('#studentEmailBelajar').val(s.email_belajar || '');
                     $('#studentNama').val(s.nama);
                     $('#studentNoHpOrtu').val(s.no_hp_ortu || '');
                     $('#studentNoHpSiswa').val(s.no_hp_siswa || '');
@@ -1860,6 +1896,7 @@ const Admin = {
         fd.append('nis', $('#studentNis').val().trim());
         fd.append('nisn', $('#studentNisn').val().trim());
         fd.append('email', $('#studentEmail').val().trim());
+        fd.append('email_belajar', ($('#studentEmailBelajar').val() || '').trim());
         fd.append('nama', $('#studentNama').val().trim());
         fd.append('no_hp_ortu', $('#studentNoHpOrtu').val().trim());
         fd.append('no_hp_siswa', $('#studentNoHpSiswa').val().trim());
@@ -3011,7 +3048,7 @@ const Admin = {
             this.loadSheetJS(() => {
                 const isGuru = type === 'gurus';
                 const headers = isGuru
-                    ? ['Username', 'NIK', 'Email', 'Nama', 'Jenis Kelamin', 'Tempat Lahir', 'Tgl Lahir', 'Tupoksi', 'Kategori PTK', 'Jabatan', 'Mata Pelajaran', 'Jenis Kepegawaian', 'Pendidikan Terakhir', 'Sertifikasi', 'TMT', 'Password']
+                    ? ['Username', 'NIK', 'Email', 'Email Akun Belajar', 'Nama', 'Jenis Kelamin', 'Tempat Lahir', 'Tgl Lahir', 'Tupoksi', 'Kategori PTK', 'Jabatan', 'Mata Pelajaran', 'Jenis Kepegawaian', 'Pendidikan Terakhir', 'Sertifikasi', 'TMT', 'Password']
                     : ['Username', 'Password', 'Nama Lengkap', 'Role'];
                 
                 const data = res.data.data.map(u => {
@@ -3020,6 +3057,7 @@ const Admin = {
                             u.username || '',
                             u.nik || '',
                             u.email || '',
+                            u.email_belajar || '',
                             u.nama_lengkap || '',
                             u.jenis_kelamin || '',
                             u.tempat_lahir || '',
@@ -3046,8 +3084,8 @@ const Admin = {
                 const ws = XLSX.utils.aoa_to_sheet([headers, ...data]);
                 ws['!cols'] = headers.map(() => ({ wch: 20 }));
                 const wb = XLSX.utils.book_new();
-                XLSX.utils.book_append_sheet(wb, ws, isGuru ? 'Data Guru' : 'Data User');
-                XLSX.writeFile(wb, isGuru ? `Data-Guru-${Date.now()}.xlsx` : `Data-User-${Date.now()}.xlsx`);
+                XLSX.utils.book_append_sheet(wb, ws, isGuru ? 'Data PTK' : 'Data User');
+                XLSX.writeFile(wb, isGuru ? `Data-PTK-${Date.now()}.xlsx` : `Data-User-${Date.now()}.xlsx`);
             });
         }).fail(() => {
             EModal.close(loader);
@@ -3071,13 +3109,13 @@ const Admin = {
             }
 
             this.loadSheetJS(() => {
-                const headers = ['No', 'NIS', 'NISN', 'Nama', 'Email', 'Tempat Lahir', 'Jenis Kelamin', 'Tanggal Lahir', 'Kelas'];
+                const headers = ['NIS', 'NISN', 'Nama', 'Email', 'Email Akun Belajar', 'Tempat Lahir', 'Jenis Kelamin', 'Tanggal Lahir', 'Kelas'];
                 const data = res.data.data.map(s => [
-                    s.no_urut || '',
                     s.nis || '',
                     s.nisn || '',
                     s.nama || '',
                     s.email || '',
+                    s.email_belajar || '',
                     s.tempat_lahir || '',
                     s.jenis_kelamin || '',
                     s.tanggal_lahir || '',
@@ -3085,7 +3123,7 @@ const Admin = {
                 ]);
 
                 const ws = XLSX.utils.aoa_to_sheet([headers, ...data]);
-                ws['!cols'] = [{ wch: 6 }, { wch: 14 }, { wch: 16 }, { wch: 28 }, { wch: 28 }, { wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 16 }];
+                ws['!cols'] = [{ wch: 14 }, { wch: 16 }, { wch: 28 }, { wch: 28 }, { wch: 30 }, { wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 16 }];
                 const wb = XLSX.utils.book_new();
                 XLSX.utils.book_append_sheet(wb, ws, 'Data Siswa');
                 XLSX.writeFile(wb, `Data-Siswa-${Date.now()}.xlsx`);
@@ -3272,16 +3310,22 @@ const Admin = {
                 $('#modulesTableWrapper').html('<div class="empty-state"><h3>Belum Ada Modul</h3><p>Tambahkan modul untuk dashboard.</p></div>');
                 return;
             }
-            const rows = res.data.map(m => `
+            const rows = res.data.map(m => {
+                const cleanImg = m.icon_image ? String(m.icon_image).replace(/^[\\\/]+/, '').replace(/\\/g, '/') : '';
+                const iconEl = cleanImg
+                    ? `<img src="${App.baseUrl}${App.escapeHtml(cleanImg)}" alt="${App.escapeHtml(m.nama_modul)}" style="width:24px;height:24px;object-fit:contain;border-radius:4px;">`
+                    : (m.icon_svg || '').replace(/width="\d+"/g,'width="18"').replace(/height="\d+"/g,'height="18"');
+                return `
                 <tr>
-                    <td><div class="d-flex gap-sm" style="align-items:center"><div style="width:36px;height:36px;border-radius:8px;background:${m.color}15;color:${m.color};display:flex;align-items:center;justify-content:center;">${m.icon_svg.replace(/width="\d+"/g,'width="18"').replace(/height="\d+"/g,'height="18"')}</div><strong style="font-size:13px">${App.escapeHtml(m.nama_modul)}</strong></div></td>
+                    <td><div class="d-flex gap-sm" style="align-items:center"><div style="width:36px;height:36px;border-radius:8px;background:${m.color}15;color:${m.color};display:flex;align-items:center;justify-content:center;overflow:hidden;">${iconEl}</div><strong style="font-size:13px">${App.escapeHtml(m.nama_modul)}</strong></div></td>
                     <td style="font-size:12px">${App.escapeHtml(m.slug)}</td>
                     <td><span class="badge ${m.status==1?'badge-success':'badge-danger'}">${m.status==1?'Aktif':'Nonaktif'}</span></td>
                     <td><div class="actions">
                         <button class="btn-icon" title="Edit" onclick='Admin.showModuleForm(${JSON.stringify(m).replace(/'/g,"&#39;")})'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
                         <button class="btn-icon danger" title="Hapus" onclick="Admin.deleteModule(${m.id},'${App.escapeHtml(m.nama_modul)}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
                     </div></td>
-                </tr>`).join('');
+                </tr>`;
+            }).join('');
             $('#modulesTableWrapper').html(`<table class="data-table"><thead><tr><th>Modul</th><th>Slug</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
         });
     },
@@ -3300,8 +3344,16 @@ const Admin = {
                     <div class="form-group"><label class="form-label">URL Path</label><input class="form-input" id="modUrl" value="${App.escapeHtml(m.url_path||'')}"></div>
                     <div class="form-group"><label class="form-label">Warna</label><input type="color" class="form-input" id="modColor" value="${m.color||'#1565C0'}" style="height:50px;padding:8px;cursor:pointer"></div>
                     <div class="form-group">
+                        <label class="form-label">Icon Gambar (PNG / JPG / WEBP — Opsional, diprioritaskan di atas SVG)</label>
+                        ${m.icon_image ? `<div id="modIconImgPreview" style="display:flex;align-items:center;gap:12px;margin-bottom:8px;padding:8px 10px;border:1px solid var(--border-color);border-radius:10px;background:#f8fafc;">
+                            <img src="${App.baseUrl}${App.escapeHtml(String(m.icon_image).replace(/^[\\\/]+/,''))}" style="width:42px;height:42px;object-fit:contain;border-radius:8px;background:#fff;padding:4px;border:1px solid #e2e8f0;" alt="Icon">
+                            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#b91c1c;cursor:pointer;margin:0;"><input type="checkbox" id="modRemoveIconImg" value="1"> Hapus gambar (kembali ke SVG)</label>
+                        </div>` : `<div id="modIconImgPreview"></div>`}
+                        <input type="file" class="form-input" id="modIconImage" accept="image/png,image/jpeg,image/webp" style="padding:10px">
+                    </div>
+                    <div class="form-group">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;">
-                            <label class="form-label" style="margin:0;">Icon SVG</label>
+                            <label class="form-label" style="margin:0;">Icon SVG (Fallback)</label>
                             <select class="form-select" style="width: auto; padding: 4px 8px; font-size: 12px; height: 28px;" onchange="if(this.value)$('#modIcon').val(this.value)">
                                 <option value="">Rekomendasi Icon...</option>
                                 <optgroup label="Pendidikan & Akademik">
@@ -3343,11 +3395,25 @@ const Admin = {
 
     saveModule(id) {
         const btn=document.getElementById('saveModBtn');
-        const data={nama_modul:$('#modNama').val().trim(),slug:$('#modSlug').val().trim(),deskripsi:$('#modDesc').val().trim(),url_path:$('#modUrl').val().trim(),color:$('#modColor').val(),icon_svg:$('#modIcon').val().trim()};
-        if(id){data.id=id;data.status=parseInt($('#modStatus').val());}
-        if(!data.nama_modul||!data.icon_svg){EModal.toast({type:'warning',title:'Perhatian',message:'Nama dan icon SVG wajib diisi.'});return;}
+        const nama=$('#modNama').val().trim();
+        const slug=$('#modSlug').val().trim();
+        const iconSvg=$('#modIcon').val().trim();
+        const iconFile=$('#modIconImage')[0]?.files[0];
+        const removeImg=$('#modRemoveIconImg').is(':checked');
+        const hasExistingImg=Boolean($('#modIconImgPreview img').length && !removeImg);
+        if(!nama||(!iconSvg&&!iconFile&&!hasExistingImg)){EModal.toast({type:'warning',title:'Perhatian',message:'Nama modul dan icon (SVG atau PNG) wajib diisi.'});return;}
+        const fd=new FormData();
+        if(id){fd.append('id',id);fd.append('status',$('#modStatus').val());}
+        fd.append('nama_modul',nama);
+        fd.append('slug',slug);
+        fd.append('deskripsi',$('#modDesc').val().trim());
+        fd.append('url_path',$('#modUrl').val().trim());
+        fd.append('color',$('#modColor').val());
+        fd.append('icon_svg',iconSvg);
+        if(iconFile) fd.append('icon_image',iconFile);
+        if(removeImg) fd.append('remove_icon_image','1');
         EModal.btnLoading(btn,true);
-        App.api(`api/modules.php?action=${id?'update':'create'}`,{method:'POST',data}).done(res=>{
+        App.api(`api/modules.php?action=${id?'update':'create'}`,{method:'POST',data:fd}).done(res=>{
             if(res.success){this.closeFormModal('moduleFormModal');EModal.info({type:'success',title:'Berhasil!',message:res.message});this.loadModulesTable();}
         }).fail(xhr=>EModal.toast({type:'error',title:'Gagal',message:xhr.responseJSON?.message||'Error'})).always(()=>EModal.btnLoading(btn,false));
     },
@@ -4271,12 +4337,15 @@ const Admin = {
         $.ajax({url:App.baseUrl+'api/settings.php?action=upload-icon',method:'POST',data:fd,processData:false,contentType:false,headers:{'Authorization':'Bearer '+App.state.token}}).done(res=>{
             EModal.close(loader);
             if(res.success){
-                $('#iconPreview').html(`<img src="${App.baseUrl}${res.data.path}">`);
-                $('.sidebar-logo').html(`<img src="${App.baseUrl}${res.data.path}">`);
-                $('#dynamicFavicon, #dynamicAppleIcon').attr('href', App.baseUrl + res.data.path + '?v=' + Date.now());
+                const ver = res.data.version || Date.now();
+                const bustedUrl = App.baseUrl + res.data.path + '?v=' + ver;
+                $('#iconPreview').html(`<img src="${bustedUrl}">`);
+                $('.sidebar-logo').html(`<img src="${bustedUrl}">`);
+                $('#dynamicFavicon, #dynamicAppleIcon').attr('href', bustedUrl);
+                $('link[rel="manifest"]').attr('href', App.baseUrl + 'manifest.php?v=' + ver);
                 App.state.school.icon=res.data.path;
                 localStorage.setItem('eportal_school',JSON.stringify(App.state.school));
-                EModal.toast({type:'success',title:'Berhasil',message:'Icon berhasil diupload.'});
+                EModal.toast({type:'success',title:'Berhasil',message:'Icon berhasil diupload & otomatis diperbarui.'});
             }
         }).fail(()=>{EModal.close(loader);EModal.toast({type:'error',title:'Gagal',message:'Gagal upload icon.'});});
     },
@@ -4303,8 +4372,9 @@ const Admin = {
         $.ajax({url:App.baseUrl+'api/settings.php?action=upload-icon-siswa',method:'POST',data:fd,processData:false,contentType:false,headers:{'Authorization':'Bearer '+App.state.token}}).done(res=>{
             EModal.close(loader);
             if(res.success){
-                $('#iconPreviewSiswa').html(`<img src="${App.baseUrl}${res.data.path}">`);
-                EModal.toast({type:'success',title:'Berhasil',message:'Icon Siswa berhasil diupload.'});
+                const ver = res.data.version || Date.now();
+                $('#iconPreviewSiswa').html(`<img src="${App.baseUrl}${res.data.path}?v=${ver}">`);
+                EModal.toast({type:'success',title:'Berhasil',message:'Icon Siswa berhasil diperbarui & otomatis disinkronkan.'});
             }
         }).fail(()=>{EModal.close(loader);EModal.toast({type:'error',title:'Gagal',message:'Gagal upload icon siswa.'});});
     },
@@ -4317,8 +4387,9 @@ const Admin = {
         $.ajax({url:App.baseUrl+'api/settings.php?action=upload-icon-guru',method:'POST',data:fd,processData:false,contentType:false,headers:{'Authorization':'Bearer '+App.state.token}}).done(res=>{
             EModal.close(loader);
             if(res.success){
-                $('#iconPreviewGuru').html(`<img src="${App.baseUrl}${res.data.path}">`);
-                EModal.toast({type:'success',title:'Berhasil',message:'Icon Guru berhasil diupload.'});
+                const ver = res.data.version || Date.now();
+                $('#iconPreviewGuru').html(`<img src="${App.baseUrl}${res.data.path}?v=${ver}">`);
+                EModal.toast({type:'success',title:'Berhasil',message:'Icon Guru berhasil diperbarui & otomatis disinkronkan.'});
             }
         }).fail(()=>{EModal.close(loader);EModal.toast({type:'error',title:'Gagal',message:'Gagal upload icon guru.'});});
     },

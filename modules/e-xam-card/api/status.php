@@ -226,7 +226,7 @@ function saveStudentStatus()
 
     try {
         $stInfo = db()->prepare("
-            SELECT xs.student_id, xe.nama_ujian
+            SELECT xs.student_id, xe.exam_name
             FROM xam_exam_students xs
             JOIN xam_exams xe ON xe.id = xs.exam_id
             WHERE xs.id = ? LIMIT 1
@@ -239,11 +239,12 @@ function saveStudentStatus()
 
         if ($infoRow && !empty($infoRow['student_id'])) {
             $isOk = ($status === 'OKE');
+            $examTitle = (string)($infoRow['exam_name'] ?? 'Ujian');
             notif_emit_safe([
                 'title' => $isOk ? '🎫 Kartu Ujian Disetujui (OKE)' : '⚠️ Kartu Ujian Ditangguhkan',
                 'message' => $isOk
-                    ? "Kartu ujian \"{$infoRow['nama_ujian']}\" berstatus OKE." . ($ruang !== '' ? " Ruang: {$ruang}." : '')
-                    : "Kartu ujian \"{$infoRow['nama_ujian']}\" berstatus DITANGGUHKAN.\nCatatan: {$note}",
+                    ? "Kartu ujian \"{$examTitle}\" berstatus OKE." . ($ruang !== '' ? " Ruang: {$ruang}." : '')
+                    : "Kartu ujian \"{$examTitle}\" berstatus DITANGGUHKAN.\nCatatan: {$note}",
                 'link_url' => 'siswa/',
                 'link_label' => 'Buka Portal Murid',
                 'source_module' => 'e-xam-card',
@@ -375,7 +376,7 @@ function bulkStatus()
         $stmt->execute($params);
 
         if (!empty($targetStudentIds)) {
-            $stEx = db()->prepare("SELECT nama_ujian FROM xam_exams WHERE id = ? LIMIT 1");
+            $stEx = db()->prepare("SELECT exam_name FROM xam_exams WHERE id = ? LIMIT 1");
             $stEx->execute([$examId]);
             $namaUjian = (string)($stEx->fetchColumn() ?: 'Ujian');
             $isOk = ($status === 'OKE');

@@ -36,16 +36,18 @@ switch ($action) {
 /**
  * Auto-register built-in Presence Events module if missing (idempotent).
  */
-function ensurePresenceEventsModule() {
+function ensurePresenceEventsModule()
+{
     static $checked = false;
-    if ($checked) return;
+    if ($checked)
+        return;
     $checked = true;
     try {
         $pdo = db();
         $chk = $pdo->prepare("SELECT id FROM modules WHERE slug = 'presence-events' LIMIT 1");
         $chk->execute();
         if (!$chk->fetch()) {
-            $nextOrder = (int)$pdo->query("SELECT COALESCE(MAX(urutan), 0) + 1 FROM modules")->fetchColumn();
+            $nextOrder = (int) $pdo->query("SELECT COALESCE(MAX(urutan), 0) + 1 FROM modules")->fetchColumn();
             $svg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="m9 16 2 2 4-4"/></svg>';
             $ins = $pdo->prepare("INSERT INTO modules (nama_modul, slug, deskripsi, icon_svg, url_path, color, status, urutan) VALUES (?, ?, ?, ?, ?, ?, 1, ?)");
             $ins->execute([
@@ -63,7 +65,7 @@ function ensurePresenceEventsModule() {
         $chkAl = $pdo->prepare("SELECT id FROM modules WHERE slug = 'the-alumni' LIMIT 1");
         $chkAl->execute();
         if (!$chkAl->fetch()) {
-            $nextOrderAl = (int)$pdo->query("SELECT COALESCE(MAX(urutan), 0) + 1 FROM modules")->fetchColumn();
+            $nextOrderAl = (int) $pdo->query("SELECT COALESCE(MAX(urutan), 0) + 1 FROM modules")->fetchColumn();
             $svgAl = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>';
             $insAl = $pdo->prepare("INSERT INTO modules (nama_modul, slug, deskripsi, icon_svg, url_path, color, status, urutan) VALUES (?, ?, ?, ?, ?, ?, 1, ?)");
             $insAl->execute([
@@ -82,10 +84,35 @@ function ensurePresenceEventsModule() {
 }
 
 /**
+ * Ensure modules.icon_image column exists safely (supports PNG/image module icons)
+ */
+function ensureModuleIconImageColumn(): bool
+{
+    static $checked = null;
+    if ($checked !== null)
+        return $checked;
+    try {
+        $stmt = db()->query("SHOW COLUMNS FROM `modules` LIKE 'icon_image'");
+        if ($stmt && $stmt->fetch()) {
+            $checked = true;
+            return true;
+        }
+        db()->exec("ALTER TABLE `modules` ADD COLUMN `icon_image` VARCHAR(255) NULL DEFAULT NULL AFTER `icon_svg`");
+        $checked = true;
+        return true;
+    } catch (Throwable $e) {
+        $checked = false;
+        return false;
+    }
+}
+
+/**
  * List all active modules (for dashboard)
  */
-function listModules() {
+function listModules()
+{
     ensurePresenceEventsModule();
+    ensureModuleIconImageColumn();
     try {
         $user = auth_get_optional_user();
 
@@ -115,7 +142,8 @@ function listModules() {
                         ");
                         $stmtMod->execute([$modSlug, $uid]);
                         return (bool) $stmtMod->fetchColumn();
-                    } catch (Exception $e) {}
+                    } catch (Exception $e) {
+                    }
                 }
                 return false;
             };
@@ -128,23 +156,27 @@ function listModules() {
                     $stmtXa = db()->prepare("SELECT 1 FROM xam_teacher_access WHERE user_id = ? AND status = 1 LIMIT 1");
                     $stmtXa->execute([$uid]);
                     $hasXamAccess = (bool) $stmtXa->fetchColumn();
-                } catch (Exception $e) {}
+                } catch (Exception $e) {
+                }
 
                 $hasGradAccess = false;
                 try {
                     $stmtGa = db()->prepare("SELECT 1 FROM grad_teacher_access WHERE user_id = ? AND status = 1 LIMIT 1");
                     $stmtGa->execute([$uid]);
                     $hasGradAccess = (bool) $stmtGa->fetchColumn();
-                } catch (Exception $e) {}
+                } catch (Exception $e) {
+                }
 
                 $filtered = [];
                 foreach ($modules as $m) {
                     if ($m['slug'] === 'presence-events') {
-                        if ($hasPresenceAccess) $filtered[] = $m;
+                        if ($hasPresenceAccess)
+                            $filtered[] = $m;
                         continue;
                     }
                     if ($m['slug'] === 'the-alumni') {
-                        if ($hasAlumniAccess) $filtered[] = $m;
+                        if ($hasAlumniAccess)
+                            $filtered[] = $m;
                         continue;
                     }
                     if (
@@ -159,8 +191,10 @@ function listModules() {
             } else {
                 // Even without a custom portal_role_id (e.g., standard Guru), never expose restricted modules unless explicitly granted
                 $modules = array_values(array_filter($modules, function ($m) use ($hasPresenceAccess, $hasAlumniAccess) {
-                    if (($m['slug'] ?? '') === 'presence-events') return $hasPresenceAccess;
-                    if (($m['slug'] ?? '') === 'the-alumni') return $hasAlumniAccess;
+                    if (($m['slug'] ?? '') === 'presence-events')
+                        return $hasPresenceAccess;
+                    if (($m['slug'] ?? '') === 'the-alumni')
+                        return $hasAlumniAccess;
                     return true;
                 }));
             }
@@ -175,9 +209,11 @@ function listModules() {
 /**
  * List ALL modules including inactive ones (for Admin Panel)
  */
-function listAllModules() {
+function listAllModules()
+{
     portal_require_permission('modules_manage');
     ensurePresenceEventsModule();
+    ensureModuleIconImageColumn();
     try {
         $stmt = db()->query("SELECT * FROM modules ORDER BY urutan ASC, nama_modul ASC");
         json_response(200, true, 'Data semua modul berhasil dimuat.', $stmt->fetchAll());
@@ -189,10 +225,11 @@ function listAllModules() {
 /**
  * Get single module
  */
-function getModule() {
+function getModule()
+{
     portal_require_permission('modules_manage');
 
-    $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+    $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
     if ($id <= 0) {
         json_response(400, false, 'ID modul tidak valid.');
     }
@@ -215,14 +252,16 @@ function getModule() {
 /**
  * Create new module
  */
-function createModule() {
+function createModule()
+{
     portal_require_permission('modules_manage');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         json_response(405, false, 'Method not allowed.');
     }
 
-    $input = get_input();
+    $hasIconImgCol = ensureModuleIconImageColumn();
+    $input = $_POST ?: get_input();
     $nama = isset($input['nama_modul']) ? sanitize($input['nama_modul']) : '';
     $slug = isset($input['slug']) ? sanitize($input['slug']) : '';
     $deskripsi = isset($input['deskripsi']) ? sanitize($input['deskripsi']) : '';
@@ -230,8 +269,17 @@ function createModule() {
     $urlPath = isset($input['url_path']) ? sanitize($input['url_path']) : '';
     $color = isset($input['color']) ? sanitize($input['color']) : '#1565C0';
 
-    if (empty($nama) || empty($slug) || empty($iconSvg)) {
-        json_response(400, false, 'Nama modul, slug, dan icon harus diisi.');
+    $iconImagePath = null;
+    if (isset($_FILES['icon_image']) && $_FILES['icon_image']['error'] === UPLOAD_ERR_OK) {
+        $upload = handle_upload($_FILES['icon_image'], 'modules/', ['png', 'jpg', 'jpeg', 'webp']);
+        if (!$upload['success']) {
+            json_response(400, false, $upload['message']);
+        }
+        $iconImagePath = $upload['path'];
+    }
+
+    if (empty($nama) || empty($slug) || (empty($iconSvg) && empty($iconImagePath))) {
+        json_response(400, false, 'Nama modul, slug, dan icon (SVG atau PNG) harus diisi.');
     }
 
     // Auto-slug if not provided
@@ -251,14 +299,23 @@ function createModule() {
         $stmt = db()->query("SELECT COALESCE(MAX(urutan), 0) + 1 as next_order FROM modules");
         $nextOrder = $stmt->fetch()['next_order'];
 
-        $stmt = db()->prepare("
-            INSERT INTO modules (nama_modul, slug, deskripsi, icon_svg, url_path, color, urutan)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        ");
-        $stmt->execute([$nama, $slug, $deskripsi, $iconSvg, $urlPath, $color, $nextOrder]);
+        if ($hasIconImgCol) {
+            $stmt = db()->prepare("
+                INSERT INTO modules (nama_modul, slug, deskripsi, icon_svg, icon_image, url_path, color, urutan)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ");
+            $stmt->execute([$nama, $slug, $deskripsi, $iconSvg, $iconImagePath, $urlPath, $color, $nextOrder]);
+        } else {
+            $stmt = db()->prepare("
+                INSERT INTO modules (nama_modul, slug, deskripsi, icon_svg, url_path, color, urutan)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ");
+            $stmt->execute([$nama, $slug, $deskripsi, $iconSvg, $urlPath, $color, $nextOrder]);
+        }
 
         json_response(201, true, 'Modul berhasil ditambahkan.', [
-            'id' => db()->lastInsertId()
+            'id' => db()->lastInsertId(),
+            'icon_image' => $iconImagePath
         ]);
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
@@ -268,16 +325,18 @@ function createModule() {
 /**
  * Update module
  */
-function updateModule() {
+function updateModule()
+{
     portal_require_permission('modules_manage');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         json_response(405, false, 'Method not allowed.');
     }
 
-    $input = get_input();
-    $id = isset($input['id']) ? (int)$input['id'] : 0;
-    
+    $hasIconImgCol = ensureModuleIconImageColumn();
+    $input = $_POST ?: get_input();
+    $id = isset($input['id']) ? (int) $input['id'] : 0;
+
     if ($id <= 0) {
         json_response(400, false, 'ID modul tidak valid.');
     }
@@ -287,18 +346,62 @@ function updateModule() {
     $iconSvg = isset($input['icon_svg']) ? sanitize_module_svg($input['icon_svg']) : '';
     $urlPath = isset($input['url_path']) ? sanitize($input['url_path']) : '';
     $color = isset($input['color']) ? sanitize($input['color']) : '#1565C0';
-    $status = isset($input['status']) ? (int)$input['status'] : 1;
+    $status = isset($input['status']) ? (int) $input['status'] : 1;
+    $removeIconImage = isset($input['remove_icon_image']) && (string) $input['remove_icon_image'] === '1';
 
     if (empty($nama)) {
         json_response(400, false, 'Nama modul harus diisi.');
     }
 
     try {
-        $stmt = db()->prepare("
-            UPDATE modules SET nama_modul = ?, deskripsi = ?, icon_svg = ?, url_path = ?, color = ?, status = ?
-            WHERE id = ?
-        ");
-        $stmt->execute([$nama, $deskripsi, $iconSvg, $urlPath, $color, $status, $id]);
+        $oldIconImg = '';
+        if ($hasIconImgCol) {
+            $stmtOld = db()->prepare("SELECT icon_image FROM modules WHERE id = ?");
+            $stmtOld->execute([$id]);
+            $oldIconImg = (string) ($stmtOld->fetchColumn() ?: '');
+        }
+
+        $newIconImg = null;
+        if (isset($_FILES['icon_image']) && $_FILES['icon_image']['error'] === UPLOAD_ERR_OK) {
+            $upload = handle_upload($_FILES['icon_image'], 'modules/', ['png', 'jpg', 'jpeg', 'webp']);
+            if (!$upload['success']) {
+                json_response(400, false, $upload['message']);
+            }
+            $newIconImg = $upload['path'];
+            if ($oldIconImg !== '') {
+                safe_unlink_in_dir($oldIconImg, 'uploads');
+            }
+        } elseif ($removeIconImage && $oldIconImg !== '') {
+            safe_unlink_in_dir($oldIconImg, 'uploads');
+        }
+
+        if ($hasIconImgCol) {
+            if ($newIconImg !== null) {
+                $stmt = db()->prepare("
+                    UPDATE modules SET nama_modul = ?, deskripsi = ?, icon_svg = ?, icon_image = ?, url_path = ?, color = ?, status = ?
+                    WHERE id = ?
+                ");
+                $stmt->execute([$nama, $deskripsi, $iconSvg, $newIconImg, $urlPath, $color, $status, $id]);
+            } elseif ($removeIconImage) {
+                $stmt = db()->prepare("
+                    UPDATE modules SET nama_modul = ?, deskripsi = ?, icon_svg = ?, icon_image = NULL, url_path = ?, color = ?, status = ?
+                    WHERE id = ?
+                ");
+                $stmt->execute([$nama, $deskripsi, $iconSvg, $urlPath, $color, $status, $id]);
+            } else {
+                $stmt = db()->prepare("
+                    UPDATE modules SET nama_modul = ?, deskripsi = ?, icon_svg = ?, url_path = ?, color = ?, status = ?
+                    WHERE id = ?
+                ");
+                $stmt->execute([$nama, $deskripsi, $iconSvg, $urlPath, $color, $status, $id]);
+            }
+        } else {
+            $stmt = db()->prepare("
+                UPDATE modules SET nama_modul = ?, deskripsi = ?, icon_svg = ?, url_path = ?, color = ?, status = ?
+                WHERE id = ?
+            ");
+            $stmt->execute([$nama, $deskripsi, $iconSvg, $urlPath, $color, $status, $id]);
+        }
 
         json_response(200, true, 'Modul berhasil diperbarui.');
     } catch (PDOException $e) {
@@ -309,7 +412,8 @@ function updateModule() {
 /**
  * Delete module
  */
-function deleteModule() {
+function deleteModule()
+{
     portal_require_permission('modules_manage');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -317,7 +421,7 @@ function deleteModule() {
     }
 
     $input = get_input();
-    $id = isset($input['id']) ? (int)$input['id'] : 0;
+    $id = isset($input['id']) ? (int) $input['id'] : 0;
 
     if ($id <= 0) {
         json_response(400, false, 'ID modul tidak valid.');
@@ -336,7 +440,8 @@ function deleteModule() {
 /**
  * Reorder modules
  */
-function reorderModules() {
+function reorderModules()
+{
     portal_require_permission('modules_manage');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -353,7 +458,7 @@ function reorderModules() {
     try {
         $stmt = db()->prepare("UPDATE modules SET urutan = ? WHERE id = ?");
         foreach ($orders as $order) {
-            $stmt->execute([(int)$order['urutan'], (int)$order['id']]);
+            $stmt->execute([(int) $order['urutan'], (int) $order['id']]);
         }
 
         json_response(200, true, 'Urutan modul berhasil diperbarui.');
@@ -362,8 +467,9 @@ function reorderModules() {
     }
 }
 
-function sanitize_module_svg($svg) {
-    $svg = (string)$svg;
+function sanitize_module_svg($svg)
+{
+    $svg = (string) $svg;
     $svg = preg_replace('/<script\b[^>]*>.*?<\/script>/is', '', $svg);
     $svg = preg_replace('/\son\w+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $svg);
     $svg = preg_replace('/javascript\s*:/i', '', $svg);

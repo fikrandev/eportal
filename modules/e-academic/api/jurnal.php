@@ -4,9 +4,24 @@
  * Manages teaching journal entries
  */
 require_once __DIR__ . '/auth_helper.php';
+require_once __DIR__ . '/../../../api/module_rbac.php';
 
 $user = acad_auth();
+$rbac = module_rbac_resolve('e-academic', $user);
 $action = isset($_GET['action']) ? $_GET['action'] : '';
+
+$readActions = ['list', 'get', 'report', 'meta', 'teachers', 'teacher_schedules', 'students'];
+if (in_array($action, $readActions, true)) {
+    if ($action === 'report') {
+        if (!module_rbac_can_view($rbac, 'laporan_jurnal') && !module_rbac_can_view($rbac, 'jurnal')) {
+            json_response(403, false, 'Akses ditolak.');
+        }
+    } else {
+        module_rbac_require_view($rbac, 'jurnal');
+    }
+} elseif (in_array($action, ['create', 'update', 'delete'], true)) {
+    module_rbac_require_edit($rbac, 'jurnal');
+}
 
 // Ensure foto_kegiatan column exists
 try {
@@ -18,22 +33,22 @@ try {
 
 switch ($action) {
     case 'list':
-        listJurnal($user);
+        listJurnal($user, $rbac);
         break;
     case 'get':
         getJurnal($user);
         break;
     case 'create':
-        createJurnal($user);
+        createJurnal($user, $rbac);
         break;
     case 'update':
-        updateJurnal($user);
+        updateJurnal($user, $rbac);
         break;
     case 'delete':
         deleteJurnal($user);
         break;
     case 'report':
-        reportJurnal($user);
+        reportJurnal($user, $rbac);
         break;
     case 'meta':
         getJurnalMeta($user);
@@ -50,10 +65,6 @@ switch ($action) {
     default:
         json_response(400, false, 'Action tidak valid.');
 }
-
-try {
-    db()->exec("ALTER TABLE acad_jurnal ADD COLUMN foto_kegiatan text DEFAULT NULL AFTER catatan");
-} catch (Exception $ex) {}
 
 function helper_save_jurnal_photos($photosInput, $maxPhotos = 3) {
     if (empty($photosInput)) return null;
@@ -111,15 +122,16 @@ function helper_save_jurnal_photos($photosInput, $maxPhotos = 3) {
 /**
  * List jurnal entries for a teacher on given date/range
  */
-function listJurnal($user) {
+function listJurnal($user, $rbac = null) {
     try {
         $active_year = get_active_academic_year();
         $year_id = $active_year['id'] ?? 0;
         $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-d');
         $kelas_id = isset($_GET['kelas_id']) ? (int)$_GET['kelas_id'] : 0;
         $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : '';
+        $jenis = isset($_GET['jenis_jurnal']) ? trim((string)$_GET['jenis_jurnal']) : '';
 
-        $isAdmin = $user['role'] === 'superadmin';
+        $isAdmin = ($user['role'] === 'superadmin') || ($rbac && module_rbac_scope($rbac, 'jurnal') === 'all');
         $guru_id = $isAdmin ? (isset($_GET['guru_id']) ? (int)$_GET['guru_id'] : 0) : $user['user_id'];
 
         $where = "j.academic_year_id = ?";
@@ -133,6 +145,10 @@ function listJurnal($user) {
             $where .= " AND j.kelas_id = ?";
             $params[] = $kelas_id;
         }
+        if ($jenis !== '') {
+            $where .= " AND j.jenis_jurnal = ?";
+            $params[] = $jenis;
+        }
         if (!empty($tanggal_akhir)) {
             $where .= " AND j.tanggal BETWEEN ? AND ?";
             $params[] = $tanggal;
@@ -143,13 +159,15 @@ function listJurnal($user) {
         }
 
         $stmt = db()->prepare("
-            SELECT j.*, u.nama_lengkap as guru_nama, k.nama_kelas, m.nama_mapel, m.nama_mapel as kode_mapel
+            SELECT j.*, u.nama_lengkap as guru_nama, k.nama_kelas, m.nama_mapel, m.nama_mapel as kode_mapel,
+                   s.nama as student_nama, s.nis as student_nis, s.kelas as student_kelas
             FROM acad_jurnal j
             JOIN users u ON j.guru_id = u.id
             LEFT JOIN sch_kelas k ON j.kelas_id = k.id
             LEFT JOIN sch_mapel m ON j.mapel_id = m.id
+            LEFT JOIN students s ON j.student_id = s.id
             WHERE $where
-            ORDER BY j.tanggal DESC, j.jam_ke ASC
+            ORDER BY j.tanggal DESC, j.jam_ke ASC, j.created_at DESC
         ");
         $stmt->execute($params);
         $data = $stmt->fetchAll();
@@ -166,11 +184,13 @@ function getJurnal($user) {
 
     try {
         $stmt = db()->prepare("
-            SELECT j.*, u.nama_lengkap as guru_nama, k.nama_kelas, m.nama_mapel
+            SELECT j.*, u.nama_lengkap as guru_nama, k.nama_kelas, m.nama_mapel,
+                   s.nama as student_nama, s.nis as student_nis, s.kelas as student_kelas
             FROM acad_jurnal j
             JOIN users u ON j.guru_id = u.id
             LEFT JOIN sch_kelas k ON j.kelas_id = k.id
             LEFT JOIN sch_mapel m ON j.mapel_id = m.id
+            LEFT JOIN students s ON j.student_id = s.id
             WHERE j.id = ?
         ");
         $stmt->execute([$id]);
@@ -200,13 +220,16 @@ function getJurnal($user) {
     }
 }
 
-function createJurnal($user) {
+function createJurnal($user, $rbac = null) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
 
     $input = get_input();
-    $guru_id = ($user['role'] === 'superadmin' && isset($input['guru_id'])) ? (int)$input['guru_id'] : $user['user_id'];
-    $kelas_id = isset($input['kelas_id']) ? (int)$input['kelas_id'] : 0;
-    $mapel_id = isset($input['mapel_id']) ? (int)$input['mapel_id'] : 0;
+    $allowedJenis = ['kbm', 'kepsek', 'waka', 'tendik', 'bk', 'guru_wali', 'wali_kelas', 'non_kbm'];
+    $jenis_jurnal = (isset($input['jenis_jurnal']) && in_array($input['jenis_jurnal'], $allowedJenis, true)) ? $input['jenis_jurnal'] : 'kbm';
+    $guru_id = ($user['role'] === 'superadmin' && !empty($input['guru_id'])) ? (int)$input['guru_id'] : $user['user_id'];
+    $kelas_id = !empty($input['kelas_id']) ? (int)$input['kelas_id'] : null;
+    $mapel_id = !empty($input['mapel_id']) ? (int)$input['mapel_id'] : null;
+    $student_id = !empty($input['student_id']) ? (int)$input['student_id'] : null;
     $tanggal = isset($input['tanggal']) ? $input['tanggal'] : date('Y-m-d');
     $jam_ke = isset($input['jam_ke']) ? trim($input['jam_ke']) : '';
     $tp = isset($input['tujuan_pembelajaran']) ? trim($input['tujuan_pembelajaran']) : '';
@@ -218,11 +241,23 @@ function createJurnal($user) {
     $active_year = get_active_academic_year();
     $year_id = $active_year['id'] ?? 0;
 
-    if ($kelas_id <= 0 || $mapel_id <= 0 || empty($jam_ke)) {
-        json_response(400, false, 'Kelas, Mata Pelajaran, dan Jam wajib diisi.');
+    if ($jenis_jurnal === 'kbm' && (($kelas_id ?? 0) <= 0 || ($mapel_id ?? 0) <= 0 || empty($jam_ke))) {
+        json_response(400, false, 'Kelas, Mata Pelajaran, dan Jam wajib diisi untuk jurnal KBM.');
+    }
+    if ($jenis_jurnal !== 'kbm' && $catatan === '') {
+        json_response(400, false, 'Catatan kegiatan wajib diisi.');
     }
 
     try {
+        if ($jenis_jurnal !== 'kbm') {
+            $foto_kegiatan = helper_save_jurnal_photos($input['foto_kegiatan'] ?? null);
+            $stmt = db()->prepare("
+                INSERT INTO acad_jurnal (guru_id, kelas_id, student_id, academic_year_id, jenis_jurnal, tanggal, jam_ke, catatan, foto_kegiatan)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ");
+            $stmt->execute([$guru_id, $kelas_id, $student_id, $year_id, $jenis_jurnal, $tanggal, $jam_ke ?: null, $catatan, $foto_kegiatan]);
+            json_response(201, true, 'Jurnal kegiatan berhasil disimpan.', ['id' => db()->lastInsertId()]);
+        }
         // Build absent list if absensi array is provided
         if (is_array($absensi) && count($absensi) > 0) {
             $absent_list = [];
@@ -307,7 +342,7 @@ function createJurnal($user) {
     }
 }
 
-function updateJurnal($user) {
+function updateJurnal($user, $rbac = null) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
 
     $input = get_input();
@@ -350,12 +385,36 @@ function updateJurnal($user) {
 
         db()->beginTransaction();
 
-        // Get original details first to update acad_absensi if needed
-        $stmtJ = db()->prepare("SELECT kelas_id, jam_ke, tanggal FROM acad_jurnal WHERE id = ?");
+        // Get original details first to handle non-KBM vs KBM cleanly
+        $stmtJ = db()->prepare("SELECT jenis_jurnal, kelas_id, jam_ke, tanggal FROM acad_jurnal WHERE id = ?");
         $stmtJ->execute([$id]);
-        $orig = $stmtJ->fetch();
+        $orig = $stmtJ->fetch(PDO::FETCH_ASSOC);
+        if (!$orig) {
+            db()->rollBack();
+            json_response(404, false, 'Jurnal tidak ditemukan.');
+        }
 
+        $origJenis = (string)($orig['jenis_jurnal'] ?: 'kbm');
         $hasFotoInput = array_key_exists('foto_kegiatan', $input);
+
+        if ($origJenis !== 'kbm') {
+            $updFields = ['catatan = ?'];
+            $updParams = [$catatan];
+            if (array_key_exists('student_id', $input)) {
+                $updFields[] = 'student_id = ?';
+                $updParams[] = !empty($input['student_id']) ? (int)$input['student_id'] : null;
+            }
+            if ($hasFotoInput) {
+                $updFields[] = 'foto_kegiatan = ?';
+                $updParams[] = helper_save_jurnal_photos($input['foto_kegiatan'] ?? null);
+            }
+            $updParams[] = $id;
+            $stmt = db()->prepare("UPDATE acad_jurnal SET " . implode(', ', $updFields) . " WHERE id = ?");
+            $stmt->execute($updParams);
+            db()->commit();
+            json_response(200, true, 'Jurnal kegiatan berhasil diperbarui.');
+        }
+
         if ($hasFotoInput) {
             $foto_kegiatan = helper_save_jurnal_photos($input['foto_kegiatan'] ?? null);
             $stmt = db()->prepare("
@@ -449,13 +508,14 @@ function deleteJurnal($user) {
 /**
  * Report: Jurnal Kelas / Pimpinan / Wali
  */
-function reportJurnal($user) {
+function reportJurnal($user, $rbac = null) {
     try {
         $type = isset($_GET['type']) ? $_GET['type'] : 'kelas';
         $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-d');
         $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : $tanggal;
         $kelas_id = isset($_GET['kelas_id']) ? (int)$_GET['kelas_id'] : 0;
         $guru_id = isset($_GET['guru_id']) ? (int)$_GET['guru_id'] : 0;
+        $jenis = isset($_GET['jenis_jurnal']) ? trim((string)$_GET['jenis_jurnal']) : '';
         $active_year = get_active_academic_year();
         $year_id = $active_year['id'] ?? 0;
 
@@ -465,6 +525,10 @@ function reportJurnal($user) {
         if ($kelas_id > 0) {
             $where .= " AND j.kelas_id = ?";
             $params[] = $kelas_id;
+        }
+        if ($jenis !== '') {
+            $where .= " AND j.jenis_jurnal = ?";
+            $params[] = $jenis;
         }
 
         if ($type === 'guru' && $user['role'] !== 'superadmin') {
@@ -476,18 +540,94 @@ function reportJurnal($user) {
         }
 
         $stmt = db()->prepare("
-            SELECT j.*, u.nama_lengkap as guru_nama, k.nama_kelas, m.nama_mapel, m.nama_mapel as kode_mapel
+            SELECT j.*, u.nama_lengkap as guru_nama, k.nama_kelas, m.nama_mapel, m.nama_mapel as kode_mapel,
+                   s.nama as student_nama, s.nis as student_nis, s.kelas as student_kelas
             FROM acad_jurnal j
             JOIN users u ON j.guru_id = u.id
             LEFT JOIN sch_kelas k ON j.kelas_id = k.id
             LEFT JOIN sch_mapel m ON j.mapel_id = m.id
+            LEFT JOIN students s ON j.student_id = s.id
             WHERE $where
-            ORDER BY j.tanggal ASC, k.nama_kelas ASC, j.jam_ke ASC
+            ORDER BY j.tanggal ASC, j.jenis_jurnal ASC, k.nama_kelas ASC, j.jam_ke ASC
         ");
         $stmt->execute($params);
-        $data = $stmt->fetchAll();
+        $data = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        json_response(200, true, 'Laporan jurnal dimuat.', $data);
+        // Compute summary: jenis counts + student attendance recap from acad_absensi + BK/Buku Penghubung recap
+        $jenisCounts = [];
+        $kbmEntries = [];
+        foreach ($data as $row) {
+            $jj = $row['jenis_jurnal'] ?: 'kbm';
+            $jenisCounts[$jj] = ($jenisCounts[$jj] ?? 0) + 1;
+            if ($jj === 'kbm' && !empty($row['kelas_id'])) {
+                $kbmEntries[] = $row;
+            }
+        }
+
+        $absWhere = "academic_year_id = ? AND tanggal BETWEEN ? AND ?";
+        $absParams = [$year_id, $tanggal, $tanggal_akhir];
+        if ($kelas_id > 0) {
+            $absWhere .= " AND kelas_id = ?";
+            $absParams[] = $kelas_id;
+        }
+        $absTotal = ['H' => 0, 'S' => 0, 'I' => 0, 'A' => 0];
+        $absByKey = [];
+        try {
+            $stAbs = db()->prepare("SELECT tanggal, kelas_id, jam_ke, status, COUNT(*) AS cnt FROM acad_absensi WHERE $absWhere GROUP BY tanggal, kelas_id, jam_ke, status");
+            $stAbs->execute($absParams);
+            while ($ar = $stAbs->fetch(PDO::FETCH_ASSOC)) {
+                $stCode = strtoupper((string)$ar['status']);
+                $cnt = (int)$ar['cnt'];
+                if (isset($absTotal[$stCode])) $absTotal[$stCode] += $cnt;
+                $key = $ar['tanggal'] . '|' . (int)$ar['kelas_id'] . '|' . (int)$ar['jam_ke'];
+                if (!isset($absByKey[$key])) $absByKey[$key] = ['H' => 0, 'S' => 0, 'I' => 0, 'A' => 0];
+                if (isset($absByKey[$key][$stCode])) $absByKey[$key][$stCode] += $cnt;
+            }
+        } catch (Throwable $e) {}
+
+        // Attach per-row attendance mini-recap for KBM rows
+        foreach ($data as &$row) {
+            $row['abs_rekap'] = null;
+            if (($row['jenis_jurnal'] ?: 'kbm') === 'kbm' && !empty($row['kelas_id'])) {
+                $jamInt = 0;
+                if (preg_match('/(\d+)/', (string)$row['jam_ke'], $mm)) $jamInt = (int)$mm[1];
+                $key = $row['tanggal'] . '|' . (int)$row['kelas_id'] . '|' . $jamInt;
+                if (isset($absByKey[$key])) $row['abs_rekap'] = $absByKey[$key];
+            }
+        }
+        unset($row);
+
+        $bukuCount = 0;
+        try {
+            $bpWhere = "tanggal BETWEEN ? AND ?";
+            $bpParams = [$tanggal, $tanggal_akhir];
+            if ($guru_id > 0) {
+                $bpWhere .= " AND dicatat_oleh = ?";
+                $bpParams[] = $guru_id;
+            }
+            $stBp = db()->prepare("SELECT COUNT(*) FROM acad_buku_penghubung WHERE $bpWhere");
+            $stBp->execute($bpParams);
+            $bukuCount = (int)$stBp->fetchColumn();
+        } catch (Throwable $e) {}
+
+        $summary = [
+            'total' => count($data),
+            'jenis_counts' => $jenisCounts,
+            'absensi_total' => $absTotal,
+            'bk_count' => (int)($jenisCounts['bk'] ?? 0),
+            'guru_wali_count' => (int)($jenisCounts['guru_wali'] ?? 0),
+            'buku_penghubung_count' => $bukuCount,
+        ];
+
+        header('Content-Type: application/json; charset=UTF-8');
+        http_response_code(200);
+        echo json_encode([
+            'success' => true,
+            'message' => 'Laporan jurnal dimuat.',
+            'data' => $data,
+            'summary' => $summary,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
     } catch (PDOException $e) {
         json_response(500, false, 'Server error: ' . $e->getMessage());
     }
@@ -505,28 +645,32 @@ function getJurnalMeta($user) {
             $stmt = db()->query("SELECT id, nama_kelas, rombel as tingkat FROM sch_kelas ORDER BY rombel, nama_kelas");
         } else {
             $stmt = db()->prepare("
-                SELECT DISTINCT k.id, k.nama_kelas, k.tingkat
+                SELECT DISTINCT k.id, k.nama_kelas, k.rombel as tingkat
                 FROM sch_distribusi m
                 JOIN sch_kelas k ON m.kelas_id = k.id
-                WHERE m.guru_id = ? AND m.academic_year_id = ?
-                ORDER BY k.tingkat, k.nama_kelas
+                JOIN sch_guru g ON m.guru_id = g.id
+                JOIN users u ON (u.username = g.kode_guru OR (g.singkatan IS NOT NULL AND g.singkatan <> '' AND u.kode_guru = g.singkatan))
+                WHERE u.id = ?
+                ORDER BY k.rombel, k.nama_kelas
             ");
-            $stmt->execute([$guru_id, $year_id]);
+            $stmt->execute([$guru_id]);
         }
         $classes = $stmt->fetchAll();
 
         // Get subjects this teacher teaches (or all for admin)
         if ($isAdmin) {
-            $stmt = db()->query("SELECT id, nama_mapel as kode_mapel, nama_mapel FROM sch_mapel WHERE status = 1 ORDER BY nama_mapel");
+            $stmt = db()->query("SELECT id, nama_mapel as kode_mapel, nama_mapel FROM sch_mapel ORDER BY nama_mapel");
         } else {
             $stmt = db()->prepare("
-                SELECT DISTINCT mp.id, mp.kode_mapel, mp.nama_mapel
+                SELECT DISTINCT mp.id, mp.nama_mapel as kode_mapel, mp.nama_mapel
                 FROM sch_distribusi m
                 JOIN sch_mapel mp ON m.mapel_id = mp.id
-                WHERE m.guru_id = ? AND m.academic_year_id = ?
+                JOIN sch_guru g ON m.guru_id = g.id
+                JOIN users u ON (u.username = g.kode_guru OR (g.singkatan IS NOT NULL AND g.singkatan <> '' AND u.kode_guru = g.singkatan))
+                WHERE u.id = ?
                 ORDER BY mp.nama_mapel
             ");
-            $stmt->execute([$guru_id, $year_id]);
+            $stmt->execute([$guru_id]);
         }
         $subjects = $stmt->fetchAll();
 

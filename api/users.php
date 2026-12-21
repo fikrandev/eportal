@@ -75,6 +75,7 @@ function listUsers() {
     $search = isset($_GET['search']) ? sanitize($_GET['search']) : '';
     $role = isset($_GET['role']) ? sanitize($_GET['role']) : '';
     $excludeGuru = isset($_GET['exclude_guru']) ? (int)$_GET['exclude_guru'] : 0;
+    $kategoriPtkFilter = isset($_GET['kategori_ptk']) ? sanitize($_GET['kategori_ptk']) : '';
 
     try {
         mig_ensure_users_ptk_columns(db());
@@ -82,7 +83,8 @@ function listUsers() {
         $params = [];
 
         if (!empty($search)) {
-            $where .= " AND (username LIKE ? OR nama_lengkap LIKE ? OR nik LIKE ? OR email LIKE ?)";
+            $where .= " AND (username LIKE ? OR nama_lengkap LIKE ? OR nik LIKE ? OR email LIKE ? OR email_belajar LIKE ?)";
+            $params[] = "%{$search}%";
             $params[] = "%{$search}%";
             $params[] = "%{$search}%";
             $params[] = "%{$search}%";
@@ -96,13 +98,38 @@ function listUsers() {
             $where .= " AND role != 'guru'";
         }
 
-        $query = "SELECT id, username, kode_guru, nama_lengkap, jenis_kelamin, nik, email, no_hp, tempat_lahir, tgl_lahir, tupoksi, kategori_ptk, jabatan, mapel, status_guru, ijazah_terakhir, tpg, tmt, role, avatar, status, last_login, created_at FROM users {$where} ORDER BY created_at DESC";
-        $result = paginate($query, $params, $page, $perPage, 5000);
-        if (!empty($result['data']) && is_array($result['data'])) {
-            foreach ($result['data'] as &$row) {
-                $row['kategori_ptk_resolved'] = ptk_classify_kategori($row['kategori_ptk'] ?? null, $row['tupoksi'] ?? '', $row['jabatan'] ?? '');
+        $query = "SELECT id, username, kode_guru, nama_lengkap, jenis_kelamin, nik, email, email_belajar, no_hp, tempat_lahir, tgl_lahir, tupoksi, kategori_ptk, jabatan, mapel, status_guru, ijazah_terakhir, tpg, tmt, role, avatar, status, last_login, created_at FROM users {$where} ORDER BY created_at DESC";
+        if ($kategoriPtkFilter !== '' && $kategoriPtkFilter !== 'all') {
+            $stmtAll = db()->prepare($query);
+            $stmtAll->execute($params);
+            $allRows = $stmtAll->fetchAll(PDO::FETCH_ASSOC);
+            $filtered = [];
+            foreach ($allRows as $row) {
+                $resolved = ptk_classify_kategori($row['kategori_ptk'] ?? null, $row['tupoksi'] ?? '', $row['jabatan'] ?? '');
+                $row['kategori_ptk_resolved'] = $resolved;
+                if ($resolved === $kategoriPtkFilter) {
+                    $filtered[] = $row;
+                }
             }
-            unset($row);
+            $total = count($filtered);
+            $page = max(1, $page);
+            $perPage = max(1, min(5000, $perPage));
+            $offset = ($page - 1) * $perPage;
+            $result = [
+                'data' => array_slice($filtered, $offset, $perPage),
+                'total' => $total,
+                'page' => $page,
+                'per_page' => $perPage,
+                'total_pages' => (int)ceil($total / $perPage)
+            ];
+        } else {
+            $result = paginate($query, $params, $page, $perPage, 5000);
+            if (!empty($result['data']) && is_array($result['data'])) {
+                foreach ($result['data'] as &$row) {
+                    $row['kategori_ptk_resolved'] = ptk_classify_kategori($row['kategori_ptk'] ?? null, $row['tupoksi'] ?? '', $row['jabatan'] ?? '');
+                }
+                unset($row);
+            }
         }
 
         json_response(200, true, 'Data user berhasil dimuat.', $result);
@@ -148,7 +175,7 @@ function getUser() {
 
     try {
         mig_ensure_users_ptk_columns(db());
-        $stmt = db()->prepare("SELECT id, username, kode_guru, nama_lengkap, jenis_kelamin, nik, email, no_hp, tempat_lahir, tgl_lahir, tupoksi, kategori_ptk, jabatan, mapel, status_guru, ijazah_terakhir, tpg, tmt, role, avatar, status, last_login, created_at FROM users WHERE id = ?");
+        $stmt = db()->prepare("SELECT id, username, kode_guru, nama_lengkap, jenis_kelamin, nik, email, email_belajar, no_hp, tempat_lahir, tgl_lahir, tupoksi, kategori_ptk, jabatan, mapel, status_guru, ijazah_terakhir, tpg, tmt, role, avatar, status, last_login, created_at FROM users WHERE id = ?");
         $stmt->execute([$id]);
         $user = $stmt->fetch();
 
@@ -181,6 +208,7 @@ function createUser() {
     $jenisKelamin = normalize_user_gender($input['jenis_kelamin'] ?? null);
     $nik = isset($input['nik']) ? sanitize($input['nik']) : '';
     $email = isset($input['email']) ? strtolower(sanitize($input['email'])) : '';
+    $emailBelajar = isset($input['email_belajar']) ? strtolower(sanitize($input['email_belajar'])) : '';
     $no_hp = isset($input['no_hp']) ? sanitize($input['no_hp']) : '';
     $tempatLahir = isset($input['tempat_lahir']) ? sanitize($input['tempat_lahir']) : '';
     $tglLahir = normalize_user_date($input['tgl_lahir'] ?? null);
@@ -253,11 +281,18 @@ function createUser() {
         }
 
         $stmt = db()->prepare("
-            INSERT INTO users (username, kode_guru, password, nama_lengkap, jenis_kelamin, nik, email, no_hp, tempat_lahir, tgl_lahir, tupoksi, kategori_ptk, jabatan, mapel, status_guru, ijazah_terakhir, tpg, tmt, role, avatar)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO users (username, kode_guru, password, nama_lengkap, jenis_kelamin, nik, email, email_belajar, no_hp, tempat_lahir, tgl_lahir, tupoksi, kategori_ptk, jabatan, mapel, status_guru, ijazah_terakhir, tpg, tmt, role, avatar)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
-        $stmt->execute([$username, $kode_guru, $hashedPassword, $namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $avatarPath]);
+        $stmt->execute([$username, $kode_guru, $hashedPassword, $namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $emailBelajar ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $avatarPath]);
         $newId = db()->lastInsertId();
+        if ($password === '1234567') {
+            try {
+                if (db()->query("SHOW COLUMNS FROM `users` LIKE 'must_change_password'")->fetch()) {
+                    db()->prepare("UPDATE users SET must_change_password = 1 WHERE id = ?")->execute([$newId]);
+                }
+            } catch (Throwable $eMc) {}
+        }
         if ($role === 'guru') {
             portal_users_sync_downstream();
         }
@@ -299,6 +334,7 @@ function updateUser() {
     $jenisKelamin = normalize_user_gender($input['jenis_kelamin'] ?? null);
     $nik = isset($input['nik']) ? sanitize($input['nik']) : '';
     $email = isset($input['email']) ? strtolower(sanitize($input['email'])) : '';
+    $emailBelajar = isset($input['email_belajar']) ? strtolower(sanitize($input['email_belajar'])) : '';
     $no_hp = isset($input['no_hp']) ? sanitize($input['no_hp']) : '';
     $tempatLahir = isset($input['tempat_lahir']) ? sanitize($input['tempat_lahir']) : '';
     $tglLahir = normalize_user_date($input['tgl_lahir'] ?? null);
@@ -352,30 +388,30 @@ function updateUser() {
         if (!empty($input['password'])) {
             if ($avatarPath !== null) {
                 $stmt = db()->prepare("
-                    UPDATE users SET nama_lengkap = ?, jenis_kelamin = ?, nik = ?, email = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, kategori_ptk = ?, jabatan = ?, mapel = ?, status_guru = ?, ijazah_terakhir = ?, tpg = ?, tmt = ?, role = ?, status = ?, password = ?, avatar = ?
+                    UPDATE users SET nama_lengkap = ?, jenis_kelamin = ?, nik = ?, email = ?, email_belajar = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, kategori_ptk = ?, jabatan = ?, mapel = ?, status_guru = ?, ijazah_terakhir = ?, tpg = ?, tmt = ?, role = ?, status = ?, password = ?, avatar = ?
                     WHERE id = ?
                 ");
-                $stmt->execute([$namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $status, $hashedPassword, $avatarPath, $id]);
+                $stmt->execute([$namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $emailBelajar ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $status, $hashedPassword, $avatarPath, $id]);
             } else {
                 $stmt = db()->prepare("
-                    UPDATE users SET nama_lengkap = ?, jenis_kelamin = ?, nik = ?, email = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, kategori_ptk = ?, jabatan = ?, mapel = ?, status_guru = ?, ijazah_terakhir = ?, tpg = ?, tmt = ?, role = ?, status = ?, password = ?
+                    UPDATE users SET nama_lengkap = ?, jenis_kelamin = ?, nik = ?, email = ?, email_belajar = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, kategori_ptk = ?, jabatan = ?, mapel = ?, status_guru = ?, ijazah_terakhir = ?, tpg = ?, tmt = ?, role = ?, status = ?, password = ?
                     WHERE id = ?
                 ");
-                $stmt->execute([$namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $status, $hashedPassword, $id]);
+                $stmt->execute([$namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $emailBelajar ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $status, $hashedPassword, $id]);
             }
         } else {
             if ($avatarPath !== null) {
                 $stmt = db()->prepare("
-                    UPDATE users SET nama_lengkap = ?, jenis_kelamin = ?, nik = ?, email = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, kategori_ptk = ?, jabatan = ?, mapel = ?, status_guru = ?, ijazah_terakhir = ?, tpg = ?, tmt = ?, role = ?, status = ?, avatar = ?
+                    UPDATE users SET nama_lengkap = ?, jenis_kelamin = ?, nik = ?, email = ?, email_belajar = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, kategori_ptk = ?, jabatan = ?, mapel = ?, status_guru = ?, ijazah_terakhir = ?, tpg = ?, tmt = ?, role = ?, status = ?, avatar = ?
                     WHERE id = ?
                 ");
-                $stmt->execute([$namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $status, $avatarPath, $id]);
+                $stmt->execute([$namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $emailBelajar ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $status, $avatarPath, $id]);
             } else {
                 $stmt = db()->prepare("
-                    UPDATE users SET nama_lengkap = ?, jenis_kelamin = ?, nik = ?, email = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, kategori_ptk = ?, jabatan = ?, mapel = ?, status_guru = ?, ijazah_terakhir = ?, tpg = ?, tmt = ?, role = ?, status = ?
+                    UPDATE users SET nama_lengkap = ?, jenis_kelamin = ?, nik = ?, email = ?, email_belajar = ?, no_hp = ?, tempat_lahir = ?, tgl_lahir = ?, tupoksi = ?, kategori_ptk = ?, jabatan = ?, mapel = ?, status_guru = ?, ijazah_terakhir = ?, tpg = ?, tmt = ?, role = ?, status = ?
                     WHERE id = ?
                 ");
-                $stmt->execute([$namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $status, $id]);
+                $stmt->execute([$namaLengkap, $jenisKelamin, $nik ?: null, $email ?: null, $emailBelajar ?: null, $no_hp ?: null, $tempatLahir, $tglLahir, $tupoksi, $kategoriPtk, $jabatan, $mapel, $statusGuru, $ijazahTerakhir, $tpg, $tmt, $role, $status, $id]);
             }
         }
 
@@ -424,7 +460,7 @@ function normalize_user_gender($value) {
 
 function normalize_user_kategori_ptk($value, $tupoksi = '', $jabatan = '') {
     $kat = ptk_classify_kategori($value !== null ? (string)$value : null, (string)$tupoksi, (string)$jabatan);
-    return in_array($kat, ['Pendidik', 'Tenaga Kependidikan'], true) ? $kat : null;
+    return in_array($kat, ['Pendidik', 'Tenaga Kependidikan', 'Pembina Ekstrakurikuler'], true) ? $kat : null;
 }
 
 function normalize_user_ijazah($value) {
@@ -576,7 +612,15 @@ function resetPassword() {
         }
 
         $hashedPassword = password_hash($newPassword, PASSWORD_DEFAULT);
-        $stmt = db()->prepare("UPDATE users SET password = ? WHERE id = ?");
+        $hasMustChangeCol = false;
+        try {
+            $hasMustChangeCol = (bool)db()->query("SHOW COLUMNS FROM `users` LIKE 'must_change_password'")->fetch();
+        } catch (Throwable $eMc) {}
+        if ($hasMustChangeCol) {
+            $stmt = db()->prepare("UPDATE users SET password = ?, must_change_password = 1 WHERE id = ?");
+        } else {
+            $stmt = db()->prepare("UPDATE users SET password = ? WHERE id = ?");
+        }
         $stmt->execute([$hashedPassword, $id]);
 
         json_response(200, true, 'Password berhasil direset.');
@@ -860,7 +904,15 @@ function updateSuperadminPassword() {
         }
         
         $hash = password_hash($newPass, PASSWORD_DEFAULT);
-        $stmtUpd = db()->prepare("UPDATE users SET password = ? WHERE id = ?");
+        $hasMustChangeCol = false;
+        try {
+            $hasMustChangeCol = (bool)db()->query("SHOW COLUMNS FROM `users` LIKE 'must_change_password'")->fetch();
+        } catch (Throwable $eMc) {}
+        if ($hasMustChangeCol) {
+            $stmtUpd = db()->prepare("UPDATE users SET password = ?, must_change_password = 0 WHERE id = ?");
+        } else {
+            $stmtUpd = db()->prepare("UPDATE users SET password = ? WHERE id = ?");
+        }
         $stmtUpd->execute([$hash, $user['user_id']]);
         
         json_response(200, true, 'Password superadmin berhasil diperbarui.');
@@ -901,7 +953,15 @@ function updateGuruPassword() {
         }
 
         $newHash = password_hash($newPass, PASSWORD_DEFAULT);
-        $updateStmt = db()->prepare("UPDATE users SET password = ? WHERE id = ?");
+        $hasMustChangeCol = false;
+        try {
+            $hasMustChangeCol = (bool)db()->query("SHOW COLUMNS FROM `users` LIKE 'must_change_password'")->fetch();
+        } catch (Throwable $eMc) {}
+        if ($hasMustChangeCol) {
+            $updateStmt = db()->prepare("UPDATE users SET password = ?, must_change_password = 0 WHERE id = ?");
+        } else {
+            $updateStmt = db()->prepare("UPDATE users SET password = ? WHERE id = ?");
+        }
         $updateStmt->execute([$newHash, $auth['user_id']]);
 
         json_response(200, true, 'Password berhasil diperbarui.');

@@ -14,16 +14,56 @@ $student = $_SESSION['exam_student'];
 $school_name = get_setting('nama_sekolah', 'E-Portal');
 $school_icon = get_setting('icon_sekolah', '');
 
-// Get active exams for student's class
-$stmt = db()->prepare("
-    SELECT u.*, b.judul as nama_bank_soal, b.jenis
-    FROM exam_ujian u
-    JOIN exam_bank_soal b ON u.bank_soal_id = b.id
-    JOIN exam_ujian_kelas uk ON uk.ujian_id = u.id
-    WHERE u.status = 'aktif' AND TRIM(uk.kelas) = TRIM(?)
-    ORDER BY u.created_at DESC
-");
-$stmt->execute([$student['kelas']]);
+// Get active exams strictly filtered by student's login method (NIS vs Kartu Ujian)
+$studentLoginType = $student['login_type'] ?? 'nis_dob';
+$studentXamExamId = (int)($student['xam_exam_id'] ?? 0);
+
+// Safely check optional xam_exam_id column
+$hasXamCol = false;
+try {
+    $hasXamCol = (bool)db()->query("SHOW COLUMNS FROM `exam_ujian` LIKE 'xam_exam_id'")->fetch();
+} catch (Throwable $e) {}
+
+if ($studentLoginType === 'examcard') {
+    if ($hasXamCol && $studentXamExamId > 0) {
+        $stmt = db()->prepare("
+            SELECT u.*, b.judul as nama_bank_soal, b.jenis
+            FROM exam_ujian u
+            JOIN exam_bank_soal b ON u.bank_soal_id = b.id
+            JOIN exam_ujian_kelas uk ON uk.ujian_id = u.id
+            WHERE u.status = 'aktif'
+              AND TRIM(uk.kelas) = TRIM(?)
+              AND u.metode_login = 'examcard'
+              AND (u.xam_exam_id IS NULL OR u.xam_exam_id = 0 OR u.xam_exam_id = ?)
+            ORDER BY u.created_at DESC
+        ");
+        $stmt->execute([$student['kelas'], $studentXamExamId]);
+    } else {
+        $stmt = db()->prepare("
+            SELECT u.*, b.judul as nama_bank_soal, b.jenis
+            FROM exam_ujian u
+            JOIN exam_bank_soal b ON u.bank_soal_id = b.id
+            JOIN exam_ujian_kelas uk ON uk.ujian_id = u.id
+            WHERE u.status = 'aktif'
+              AND TRIM(uk.kelas) = TRIM(?)
+              AND u.metode_login = 'examcard'
+            ORDER BY u.created_at DESC
+        ");
+        $stmt->execute([$student['kelas']]);
+    }
+} else {
+    $stmt = db()->prepare("
+        SELECT u.*, b.judul as nama_bank_soal, b.jenis
+        FROM exam_ujian u
+        JOIN exam_bank_soal b ON u.bank_soal_id = b.id
+        JOIN exam_ujian_kelas uk ON uk.ujian_id = u.id
+        WHERE u.status = 'aktif'
+          AND TRIM(uk.kelas) = TRIM(?)
+          AND (u.metode_login = 'nis_dob' OR u.metode_login IS NULL OR u.metode_login = '')
+        ORDER BY u.created_at DESC
+    ");
+    $stmt->execute([$student['kelas']]);
+}
 $activeExams = $stmt->fetchAll();
 
 // Get past/finished exams
@@ -275,7 +315,16 @@ $pastExams = $stmtPast->fetchAll();
             });
         }
 
+        let _isStartingExam = false;
+        function closeAllLoaders() {
+            document.querySelectorAll('.emodal-loading-overlay').forEach(el => {
+                try { el.remove(); } catch (e) {}
+            });
+        }
+
         function startExamRequest(ujianId, token, loader) {
+            if (_isStartingExam) return;
+            _isStartingExam = true;
             $.ajax({
                 url: '../api/pengerjaan.php?action=start',
                 method: 'POST',
@@ -284,9 +333,11 @@ $pastExams = $stmtPast->fetchAll();
                     token: token
                 }),
                 contentType: 'application/json',
+                timeout: 20000,
                 success: function(r) {
+                    closeAllLoaders();
                     if (loader && window.EModal) EModal.close(loader);
-                    if (r && r.success) {
+                    if (r && r.success && r.data && r.data.session_id) {
                         window.location.href = 'exam.php?session_id=' + r.data.session_id;
                     } else {
                         const errMsg = (r && r.message) ? r.message : 'Gagal memulai ujian';
@@ -295,11 +346,16 @@ $pastExams = $stmtPast->fetchAll();
                     }
                 },
                 error: function(xhr) {
+                    closeAllLoaders();
                     if (loader && window.EModal) EModal.close(loader);
                     let msg = 'Terjadi kesalahan pada server';
-                    try { msg = xhr.responseJSON.message || msg; } catch(e){}
+                    try { msg = (xhr.responseJSON && xhr.responseJSON.message) || msg; } catch(e){}
                     if (window.EModal) EModal.alert('Gagal Memulai Ujian', msg);
                     else window.alert(msg);
+                },
+                complete: function() {
+                    _isStartingExam = false;
+                    closeAllLoaders();
                 }
             });
         }
@@ -330,13 +386,15 @@ $pastExams = $stmtPast->fetchAll();
                     </div>
                 `,
                 confirmText: '🚀 Mulai Kerjakan',
-                onConfirm: () => {
+                onConfirm: (overlay) => {
                     const token = $('#fToken').val().trim().toUpperCase();
-                    
                     if (!token) { EModal.toast({type:'error', title:'Token ujian wajib diisi'}); return false; }
-                    
+                    if (_isStartingExam) return false;
+                    closeAllLoaders();
+                    if (overlay && window.EModal) EModal.close(overlay);
                     const loader = EModal.loading('Memverifikasi token & menyiapkan ujian...');
                     startExamRequest(ujianId, token, loader);
+                    return false;
                 }
             });
         }

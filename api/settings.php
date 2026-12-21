@@ -33,19 +33,20 @@ switch ($action) {
 /**
  * Get all settings
  */
-function getSettings() {
+function getSettings()
+{
     portal_require_permission('settings_manage');
 
     try {
         $defaults = [
-            'nama_sekolah'    => ['value' => 'E-Portal Sekolah', 'type' => 'text', 'keterangan' => 'Nama sekolah yang ditampilkan'],
-            'icon_sekolah'    => ['value' => '', 'type' => 'file', 'keterangan' => 'Path icon/logo sekolah'],
-            'kepala_sekolah'  => ['value' => get_setting('sarpras_kepala_sekolah', ''), 'type' => 'text', 'keterangan' => 'Nama kepala sekolah untuk surat'],
-            'kop_surat'       => ['value' => '', 'type' => 'file', 'keterangan' => 'Path kop surat global untuk semua modul'],
-            'app_name_siswa'  => ['value' => 'Portal Murid E-Portal', 'type' => 'text', 'keterangan' => 'Nama Aplikasi Portal Siswa'],
-            'app_name_guru'   => ['value' => 'Portal Guru E-Portal', 'type' => 'text', 'keterangan' => 'Nama Aplikasi Portal Guru'],
-            'app_icon_siswa'  => ['value' => '', 'type' => 'file', 'keterangan' => 'Icon/Logo Portal Siswa'],
-            'app_icon_guru'   => ['value' => '', 'type' => 'file', 'keterangan' => 'Icon/Logo Portal Guru'],
+            'nama_sekolah' => ['value' => 'E-Portal Sekolah', 'type' => 'text', 'keterangan' => 'Nama sekolah yang ditampilkan'],
+            'icon_sekolah' => ['value' => '', 'type' => 'file', 'keterangan' => 'Path icon/logo sekolah'],
+            'kepala_sekolah' => ['value' => get_setting('sarpras_kepala_sekolah', ''), 'type' => 'text', 'keterangan' => 'Nama kepala sekolah untuk surat'],
+            'kop_surat' => ['value' => '', 'type' => 'file', 'keterangan' => 'Path kop surat global untuk semua modul'],
+            'app_name_siswa' => ['value' => 'Portal Murid E-Portal', 'type' => 'text', 'keterangan' => 'Nama Aplikasi Portal Siswa'],
+            'app_name_guru' => ['value' => 'Portal Guru E-Portal', 'type' => 'text', 'keterangan' => 'Nama Aplikasi Portal Guru'],
+            'app_icon_siswa' => ['value' => '', 'type' => 'file', 'keterangan' => 'Icon/Logo Portal Siswa'],
+            'app_icon_guru' => ['value' => '', 'type' => 'file', 'keterangan' => 'Icon/Logo Portal Guru'],
         ];
 
         $stmt = db()->query("SELECT * FROM settings ORDER BY id ASC");
@@ -70,7 +71,8 @@ function getSettings() {
 /**
  * Update settings
  */
-function updateSettings() {
+function updateSettings()
+{
     portal_require_permission('settings_manage');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -89,10 +91,14 @@ function updateSettings() {
                 continue;
             }
             $ket = 'Pengaturan';
-            if ($key === 'kepala_sekolah') $ket = 'Nama kepala sekolah untuk surat';
-            if ($key === 'nama_sekolah') $ket = 'Nama sekolah yang ditampilkan';
-            if ($key === 'app_name_siswa') $ket = 'Nama Aplikasi Portal Siswa';
-            if ($key === 'app_name_guru') $ket = 'Nama Aplikasi Portal Guru';
+            if ($key === 'kepala_sekolah')
+                $ket = 'Nama kepala sekolah untuk surat';
+            if ($key === 'nama_sekolah')
+                $ket = 'Nama sekolah yang ditampilkan';
+            if ($key === 'app_name_siswa')
+                $ket = 'Nama Aplikasi Portal Siswa';
+            if ($key === 'app_name_guru')
+                $ket = 'Nama Aplikasi Portal Guru';
             upsert_setting($key, sanitize($value), 'text', $ket);
         }
 
@@ -105,7 +111,8 @@ function updateSettings() {
 /**
  * Upload global letterhead.
  */
-function uploadLetterhead() {
+function uploadLetterhead()
+{
     portal_require_permission('settings_manage');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -140,7 +147,8 @@ function uploadLetterhead() {
 /**
  * Upload school icon
  */
-function uploadSchoolIcon() {
+function uploadSchoolIcon()
+{
     portal_require_permission('settings_manage');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -167,24 +175,29 @@ function uploadSchoolIcon() {
         safe_unlink_in_dir($oldIcon, 'uploads');
     }
 
-    // Update setting
+    // Update setting & icon cache-buster version
+    $iconVer = (string) time();
     update_setting('icon_sekolah', $upload['path']);
+    upsert_setting('icon_version', $iconVer, 'text', 'Versi cache-buster logo/icon portal');
 
     // Regenerate notification badge silhouette from updated school logo
     try {
         require_once __DIR__ . '/webpush_helper.php';
         webpush_get_or_create_badge_icon($upload['path']);
-    } catch (Exception $e) {}
+    } catch (Exception $e) {
+    }
 
     json_response(200, true, 'Icon sekolah berhasil diperbarui.', [
-        'path' => $upload['path']
+        'path' => $upload['path'],
+        'version' => $iconVer
     ]);
 }
 
 /**
  * Upload portal siswa icon
  */
-function uploadIconSiswa() {
+function uploadIconSiswa()
+{
     portal_require_permission('settings_manage');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -209,17 +222,21 @@ function uploadIconSiswa() {
         safe_unlink_in_dir($oldIcon, 'uploads');
     }
 
+    $iconVer = (string) time();
     upsert_setting('app_icon_siswa', $upload['path'], 'file', 'Icon/Logo Portal Siswa');
+    upsert_setting('icon_version', $iconVer, 'text', 'Versi cache-buster logo/icon portal');
 
     json_response(200, true, 'Icon Portal Siswa berhasil diperbarui.', [
-        'path' => $upload['path']
+        'path' => $upload['path'],
+        'version' => $iconVer
     ]);
 }
 
 /**
  * Upload portal guru icon
  */
-function uploadIconGuru() {
+function uploadIconGuru()
+{
     portal_require_permission('settings_manage');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -244,9 +261,12 @@ function uploadIconGuru() {
         safe_unlink_in_dir($oldIcon, 'uploads');
     }
 
+    $iconVer = (string) time();
     upsert_setting('app_icon_guru', $upload['path'], 'file', 'Icon/Logo Portal Guru');
+    upsert_setting('icon_version', $iconVer, 'text', 'Versi cache-buster logo/icon portal');
 
     json_response(200, true, 'Icon Portal Guru berhasil diperbarui.', [
-        'path' => $upload['path']
+        'path' => $upload['path'],
+        'version' => $iconVer
     ]);
 }

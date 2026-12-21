@@ -791,7 +791,116 @@ $school_icon_url = $school_icon ? BASE_URL . ltrim(str_replace('\\', '/', $schoo
             color: #cbd5e1;
         }
 
-        /* Responsive */
+        /* Responsive & Auto-Fit Fullscreen TV Display */
+        @media (min-width: 1121px) {
+            html, body {
+                height: 100vh;
+                overflow: hidden;
+            }
+            .app-shell {
+                height: 100vh;
+                max-height: 100vh;
+                overflow: hidden;
+            }
+            .topbar { padding: 11px 22px; gap: 12px; flex-shrink: 0; }
+            .school-logo-box { width: 44px; height: 44px; border-radius: 13px; }
+            .event-title { font-size: clamp(1.15rem, 1.9vw, 1.75rem); }
+            .kpi-strip { padding: 11px 22px 4px; gap: 12px; flex-shrink: 0; }
+            .kpi-card { padding: 11px 16px; border-radius: 16px; }
+            .kpi-val { font-size: clamp(1.55rem, 2.25vw, 2.2rem); }
+            .kpi-icon { width: 42px; height: 42px; border-radius: 12px; font-size: 1.15rem; }
+            .donut-wrap, .donut-svg { width: 58px; height: 58px; }
+            .stage-main {
+                flex: 1;
+                min-height: 0;
+                overflow: hidden;
+                padding: 10px 22px 12px;
+                gap: 16px;
+                align-items: stretch;
+                grid-template-columns: minmax(0, 1fr) 340px;
+            }
+            .units-section {
+                display: flex;
+                flex-direction: column;
+                min-height: 0;
+                height: 100%;
+                overflow: hidden;
+            }
+            .unit-grid {
+                flex: 1;
+                min-height: 0;
+                height: 100%;
+                overflow: hidden;
+                gap: 10px;
+                align-content: stretch;
+            }
+            .unit-card {
+                display: flex;
+                flex-direction: column;
+                justify-content: space-between;
+                min-height: 0;
+                padding: 12px 14px;
+                border-radius: 16px;
+            }
+            .unit-grid.density-compact { gap: 9px; }
+            .unit-grid.density-compact .unit-card { padding: 10px 12px; border-radius: 14px; }
+            .unit-grid.density-compact .unit-top { margin-bottom: 6px; }
+            .unit-grid.density-compact .unit-name { font-size: 0.84rem; line-height: 1.18; }
+            .unit-grid.density-compact .unit-metrics { padding: 4px 0 6px; }
+            .unit-grid.density-compact .metric-num { font-size: clamp(1.4rem, 1.9vw, 2rem); }
+            .unit-grid.density-compact .unit-divider { height: 32px; }
+            .unit-grid.density-compact .unit-foot { margin-top: 5px; font-size: 0.66rem; }
+
+            .unit-grid.density-dense { gap: 7px; }
+            .unit-grid.density-dense .unit-card { padding: 8px 10px; border-radius: 12px; }
+            .unit-grid.density-dense .unit-top { margin-bottom: 3px; gap: 6px; }
+            .unit-grid.density-dense .unit-name { font-size: 0.72rem; line-height: 1.12; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+            .unit-grid.density-dense .unit-pct-pill { font-size: 0.62rem; padding: 2px 6px; }
+            .unit-grid.density-dense .unit-metrics { padding: 2px 0 4px; gap: 6px; }
+            .unit-grid.density-dense .metric-lbl { font-size: 0.56rem; }
+            .unit-grid.density-dense .metric-num { font-size: clamp(1.1rem, 1.45vw, 1.55rem); }
+            .unit-grid.density-dense .unit-divider { height: 24px; }
+            .unit-grid.density-dense .unit-progress-track { height: 5px; }
+            .unit-grid.density-dense .unit-foot { margin-top: 3px; font-size: 0.6rem; }
+
+            .unit-grid.density-ultra { gap: 6px; }
+            .unit-grid.density-ultra .unit-card { padding: 6px 8px; border-radius: 10px; }
+            .unit-grid.density-ultra .unit-top { margin-bottom: 2px; gap: 4px; }
+            .unit-grid.density-ultra .unit-name { font-size: 0.64rem; line-height: 1.08; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            .unit-grid.density-ultra .unit-pct-pill { font-size: 0.56rem; padding: 1px 5px; }
+            .unit-grid.density-ultra .unit-metrics { padding: 1px 0 2px; gap: 4px; }
+            .unit-grid.density-ultra .metric-lbl { font-size: 0.5rem; letter-spacing: 0.04em; }
+            .unit-grid.density-ultra .metric-num { font-size: clamp(0.95rem, 1.15vw, 1.25rem); margin-top: 0; }
+            .unit-grid.density-ultra .unit-divider { height: 18px; }
+            .unit-grid.density-ultra .unit-progress-track { height: 4px; }
+            .unit-grid.density-ultra .unit-foot { display: none; }
+
+            .feed-column {
+                position: static;
+                height: 100%;
+                min-height: 0;
+                overflow: hidden;
+                gap: 10px;
+            }
+            .spotlight-card { padding: 14px 16px; border-radius: 18px; flex-shrink: 0; }
+            .feed-card {
+                flex: 1;
+                min-height: 0;
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+                padding: 12px 14px;
+                border-radius: 18px;
+            }
+            .feed-list {
+                flex: 1;
+                min-height: 0;
+                overflow-y: auto;
+                gap: 6px;
+            }
+            .feed-item { padding: 8px 10px; }
+            .statusbar { padding: 7px 22px; flex-shrink: 0; }
+        }
         @media (max-width: 1120px) {
             .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .stage-main { grid-template-columns: 1fr; }
@@ -901,7 +1010,7 @@ $school_icon_url = $school_icon ? BASE_URL . ltrim(str_replace('\\', '/', $schoo
         <!-- MAIN STAGE -->
         <main class="stage-main">
             <!-- Left: Unit Cards -->
-            <section>
+            <section class="units-section">
                 <div class="panel-header">
                     <div class="panel-title"><span class="bar"></span>Rekapitulasi Kehadiran Per Unit</div>
                     <div class="panel-badge" id="unitCountBadge">0 Unit</div>
@@ -1001,7 +1110,57 @@ $school_icon_url = $school_icon ? BASE_URL . ltrim(str_replace('\\', '/', $schoo
                 document.addEventListener('fullscreenchange', () => {
                     const btn = document.getElementById('btnFullscreen');
                     if (btn) btn.textContent = document.fullscreenElement ? '🗗 Keluar Fullscreen' : '⛶ Fullscreen';
+                    setTimeout(() => this.fitUnitGrid(), 80);
                 });
+                window.addEventListener('resize', () => this.fitUnitGrid());
+            },
+
+            fitUnitGrid() {
+                const grid = document.getElementById('unitGrid');
+                if (!grid) return;
+                const cards = grid.querySelectorAll('.unit-card');
+                const n = cards.length;
+                grid.classList.remove('density-compact', 'density-dense', 'density-ultra');
+                if (window.innerWidth <= 1120 || n === 0) {
+                    grid.style.gridTemplateColumns = '';
+                    grid.style.gridTemplateRows = '';
+                    return;
+                }
+
+                const rect = grid.getBoundingClientRect();
+                const availW = Math.max(320, rect.width || (window.innerWidth - 400));
+                const availH = Math.max(240, rect.height || (window.innerHeight - 250));
+                const targetAspect = 1.65; // card width / height sweet spot
+
+                let bestCols = 1;
+                let bestScore = Infinity;
+                const maxCols = Math.min(n, 8);
+                for (let c = 1; c <= maxCols; c++) {
+                    const r = Math.ceil(n / c);
+                    const cardW = availW / c;
+                    const cardH = availH / r;
+                    const aspect = cardW / Math.max(1, cardH);
+                    const emptyPenalty = ((c * r) - n) * 0.14;
+                    const minWidthPenalty = cardW < 150 ? 2.5 : 0;
+                    const minHeightPenalty = cardH < 72 ? 2.5 : 0;
+                    const score = Math.abs(Math.log(aspect / targetAspect)) + emptyPenalty + minWidthPenalty + minHeightPenalty;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestCols = c;
+                    }
+                }
+                const bestRows = Math.ceil(n / bestCols);
+                grid.style.gridTemplateColumns = `repeat(${bestCols}, minmax(0, 1fr))`;
+                grid.style.gridTemplateRows = `repeat(${bestRows}, minmax(0, 1fr))`;
+
+                const estCardH = availH / bestRows;
+                if (estCardH < 95 || n > 24) {
+                    grid.classList.add('density-ultra');
+                } else if (estCardH < 135 || n > 12) {
+                    grid.classList.add('density-dense');
+                } else if (estCardH < 185 || n > 6) {
+                    grid.classList.add('density-compact');
+                }
             },
 
             tickClock() {
@@ -1155,6 +1314,8 @@ $school_icon_url = $school_icon ? BASE_URL . ltrim(str_replace('\\', '/', $schoo
                 grid.querySelectorAll('.unit-card').forEach(el => {
                     if (!existingKeys.has(el.dataset.unitKey)) el.remove();
                 });
+
+                this.fitUnitGrid();
             },
 
             renderRecent(recent) {

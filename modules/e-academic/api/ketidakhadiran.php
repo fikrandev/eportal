@@ -3,25 +3,38 @@
  * E-Curriculum Ketidakhadiran Guru API
  */
 require_once __DIR__ . '/auth_helper.php';
+require_once __DIR__ . '/../../../api/module_rbac.php';
 if (!defined('NOTIF_LIB_ONLY')) define('NOTIF_LIB_ONLY', true);
 require_once __DIR__ . '/../../../api/notifications.php';
 
 $user = acad_auth();
+$rbac = module_rbac_resolve('e-academic', $user);
 $action = isset($_GET['action']) ? $_GET['action'] : '';
+
+if (in_array($action, ['list', 'guru_list', 'teachers', 'rekap', 'guru_schedule_by_date'], true)) {
+    module_rbac_require_view($rbac, 'ketidakhadiran');
+} elseif (in_array($action, ['create', 'delete'], true)) {
+    module_rbac_require_edit($rbac, 'ketidakhadiran');
+} elseif ($action === 'update_status') {
+    acad_require_admin($user);
+}
 
 switch ($action) {
     case 'list':
-        listKetidakhadiran($user);
+        listKetidakhadiran($user, $rbac);
         break;
     case 'create':
-        createKetidakhadiran($user);
+        createKetidakhadiran($user, $rbac);
         break;
     case 'guru_list':
     case 'teachers':
         getGuruList($user);
         break;
+    case 'guru_schedule_by_date':
+        getGuruScheduleByDate($user);
+        break;
     case 'delete':
-        deleteKetidakhadiran($user);
+        deleteKetidakhadiran($user, $rbac);
         break;
     case 'rekap':
         rekapKetidakhadiran($user);
@@ -31,6 +44,47 @@ switch ($action) {
         break;
     default:
         json_response(400, false, 'Action tidak valid.');
+}
+
+function getGuruScheduleByDate($user) {
+    $guruId = isset($_GET['guru_id']) ? (int)$_GET['guru_id'] : (int)$user['user_id'];
+    $tanggal = isset($_GET['tanggal']) ? trim((string)$_GET['tanggal']) : date('Y-m-d');
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) $tanggal = date('Y-m-d');
+
+    $dayMap = ['Monday' => 'Senin', 'Tuesday' => 'Selasa', 'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu', 'Sunday' => 'Minggu'];
+    $hari = $dayMap[date('l', strtotime($tanggal))] ?? 'Senin';
+
+    try {
+        $stU = db()->prepare("SELECT username, kode_guru, nama_lengkap FROM users WHERE id = ? LIMIT 1");
+        $stU->execute([$guruId]);
+        $uRow = $stU->fetch(PDO::FETCH_ASSOC);
+        $slots = [];
+        if ($uRow) {
+            $stJ = db()->prepare("
+                SELECT DISTINCT jb.jam_ke, jb.nama_jam, k.nama_kelas, m.nama_mapel
+                FROM sch_jadwal j
+                JOIN sch_distribusi d ON j.distribusi_id = d.id
+                JOIN sch_guru sg ON d.guru_id = sg.id
+                JOIN sch_jam_belajar jb ON j.jam_belajar_id = jb.id
+                LEFT JOIN sch_kelas k ON d.kelas_id = k.id
+                LEFT JOIN sch_mapel m ON d.mapel_id = m.id
+                WHERE jb.hari = ?
+                  AND (sg.kode_guru = ? OR (sg.singkatan IS NOT NULL AND sg.singkatan <> '' AND sg.singkatan = ?))
+                ORDER BY jb.jam_ke ASC
+            ");
+            $stJ->execute([$hari, (string)($uRow['username'] ?? ''), (string)($uRow['kode_guru'] ?? '')]);
+            $slots = $stJ->fetchAll(PDO::FETCH_ASSOC);
+        }
+        $allDaySlots = db()->prepare("SELECT jam_ke, nama_jam, tipe FROM sch_jam_belajar WHERE hari = ? AND tipe = 'Pembelajaran' ORDER BY jam_ke ASC");
+        $allDaySlots->execute([$hari]);
+        json_response(200, true, 'OK', [
+            'hari' => $hari,
+            'teacher_slots' => $slots,
+            'all_slots' => $allDaySlots->fetchAll(PDO::FETCH_ASSOC),
+        ]);
+    } catch (PDOException $e) {
+        json_response(500, false, 'Server error: ' . $e->getMessage());
+    }
 }
 
 function getGuruList($user) {
@@ -65,12 +119,13 @@ function ensureKetidakhadiranJamCols() {
     } catch (Exception $e) {}
 }
 
-function listKetidakhadiran($user) {
+function listKetidakhadiran($user, $rbac = null) {
     ensureKetidakhadiranJamCols();
     try {
         $tanggal = isset($_GET['tanggal']) ? $_GET['tanggal'] : date('Y-m-d');
         $tanggal_akhir = isset($_GET['tanggal_akhir']) ? $_GET['tanggal_akhir'] : '';
-        $canManage = in_array($user['role'], ['superadmin', 'admin']) || acad_can($user, 'ketidakhadiran_manage') || acad_can($user, 'kurikulum_manage');
+        $scope = $rbac ? module_rbac_scope($rbac, 'ketidakhadiran') : 'all';
+        $canManage = ($scope === 'all') || in_array($user['role'], ['superadmin', 'admin']) || acad_can($user, 'ketidakhadiran_manage') || acad_can($user, 'kurikulum_manage');
 
         $where = "1=1";
         $params = [];
@@ -103,12 +158,13 @@ function listKetidakhadiran($user) {
     }
 }
 
-function createKetidakhadiran($user) {
+function createKetidakhadiran($user, $rbac = null) {
     ensureKetidakhadiranJamCols();
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
 
     $input = get_input();
-    $guru_id = !empty($input['guru_id']) ? (int)$input['guru_id'] : $user['user_id'];
+    $canManage = in_array($user['role'], ['superadmin', 'admin']) || ($rbac && module_rbac_scope($rbac, 'ketidakhadiran') === 'all') || acad_can($user, 'ketidakhadiran_manage') || acad_can($user, 'kurikulum_manage');
+    $guru_id = ($canManage && !empty($input['guru_id'])) ? (int)$input['guru_id'] : (int)$user['user_id'];
     if ($guru_id <= 0) {
         json_response(400, false, 'Guru wajib dipilih.');
     }
@@ -136,9 +192,8 @@ function createKetidakhadiran($user) {
         json_response(400, false, 'Pilih minimal satu Jam Belajar yang ditinggalkan.');
     }
 
-    $canManage = in_array($user['role'], ['superadmin', 'admin']) || acad_can($user, 'ketidakhadiran_manage') || acad_can($user, 'kurikulum_manage');
     $status = $canManage ? 'Approved' : 'Pending';
-    if (!empty($input['status']) && in_array($input['status'], ['Approved', 'Pending', 'Rejected'])) {
+    if ($canManage && !empty($input['status']) && in_array($input['status'], ['Approved', 'Pending', 'Rejected'], true)) {
         $status = $input['status'];
     }
 
@@ -181,13 +236,23 @@ function createKetidakhadiran($user) {
     }
 }
 
-function deleteKetidakhadiran($user) {
+function deleteKetidakhadiran($user, $rbac = null) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
     $input = get_input();
     $id = isset($input['id']) ? (int)$input['id'] : 0;
     if ($id <= 0) json_response(400, false, 'ID tidak valid.');
 
+    $canManage = in_array($user['role'], ['superadmin', 'admin']) || ($rbac && module_rbac_scope($rbac, 'ketidakhadiran') === 'all') || acad_can($user, 'ketidakhadiran_manage') || acad_can($user, 'kurikulum_manage');
     try {
+        $st = db()->prepare("SELECT guru_id, status FROM acad_ketidakhadiran WHERE id = ? LIMIT 1");
+        $st->execute([$id]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            json_response(404, false, 'Data tidak ditemukan.');
+        }
+        if (!$canManage && ((int)$row['guru_id'] !== (int)$user['user_id'] || ($row['status'] ?? '') !== 'Pending')) {
+            json_response(403, false, 'Anda hanya dapat menghapus pengajuan milik sendiri yang masih Pending.');
+        }
         $stmt = db()->prepare("DELETE FROM acad_ketidakhadiran WHERE id = ?");
         $stmt->execute([$id]);
         json_response(200, true, 'Data berhasil dihapus.');
@@ -205,10 +270,14 @@ function rekapKetidakhadiran($user) {
             SELECT u.nama_lengkap as guru_nama, u.username as nik,
                    SUM(CASE WHEN k.jenis = 'Izin' THEN 1 ELSE 0 END) as izin,
                    SUM(CASE WHEN k.jenis = 'Sakit' THEN 1 ELSE 0 END) as sakit,
+                   SUM(CASE WHEN k.jenis = 'Cuti' THEN 1 ELSE 0 END) as cuti,
+                   SUM(CASE WHEN k.jenis = 'Tugas' THEN 1 ELSE 0 END) as tugas,
+                   SUM(CASE WHEN k.jenis = 'Lainnya' THEN 1 ELSE 0 END) as lainnya,
                    COUNT(*) as total
             FROM acad_ketidakhadiran k
             JOIN users u ON k.guru_id = u.id
             WHERE k.tanggal BETWEEN ? AND ?
+              AND COALESCE(k.status, 'Approved') <> 'Rejected'
             GROUP BY u.id, u.nama_lengkap, u.username
             ORDER BY u.nama_lengkap
         ");

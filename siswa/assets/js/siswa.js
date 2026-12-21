@@ -750,6 +750,10 @@ const App = {
                         <div style="display: flex; gap: 8px; flex-wrap: wrap; opacity: 0.9; font-size: 0.85rem; margin-bottom: 8px;">
                             <span>NISN: <strong>${student.nisn || '-'}</strong></span>
                         </div>
+                        ${student.email_belajar ? `
+                        <div style="display: flex; gap: 6px; align-items: center; opacity: 0.92; font-size: 0.8rem; margin-bottom: 8px; word-break: break-all;">
+                            <span>📧 Belajar.id: <strong>${String(student.email_belajar).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}</strong></span>
+                        </div>` : ''}
                         <div style="background: rgba(0,0,0,0.15); padding: 8px 12px; border-radius: 10px; font-size: 0.75rem; display: flex; flex-direction: column; gap: 4px;">
                             <div style="display: flex; justify-content: space-between;">
                                 <span style="opacity: 0.8;">Wali Kelas:</span>
@@ -1494,16 +1498,74 @@ const App = {
                     return;
                 }
 
-                if (d.status === 'DITANGGUHKAN') {
-                    this._showExamCardModalSuspended(d);
+                const exams = Array.isArray(d.exams) && d.exams.length > 0 ? d.exams : [d];
+                this._lastExamCards = exams;
+                if (exams.length > 1) {
+                    this._showExamCardModalList(exams);
                     return;
                 }
 
-                this._showExamCardModalSuccess(d);
+                this._openSingleExamCardItem(exams[0]);
             })
-            .catch(err => {
+            .catch(() => {
                 this.showToast('Gagal terhubung ke server. Periksa koneksi Anda.', 'error');
             });
+    },
+
+    _openSingleExamCardItem(item) {
+        if (!item) return;
+        if (item.status === 'DITANGGUHKAN') {
+            this._showExamCardModalSuspended(item);
+        } else {
+            this._showExamCardModalSuccess(item);
+        }
+    },
+
+    _showExamCardModalList(exams) {
+        const esc = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        const listHtml = exams.map((ex, idx) => {
+            const isOk = ex.status === 'OKE';
+            const badgeStyle = isOk
+                ? 'background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;'
+                : 'background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;';
+            const dateText = (ex.exam_start_date && ex.exam_end_date)
+                ? `${esc(ex.exam_start_date)} s/d ${esc(ex.exam_end_date)}`
+                : (ex.exam_start_date ? esc(ex.exam_start_date) : '');
+            return `
+                <button type="button" onclick="App._openSingleExamCardItem(App._lastExamCards[${idx}])" style="width:100%;text-align:left;background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:14px;padding:14px 16px;margin-bottom:10px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                    <div style="min-width:0;flex:1;">
+                        <div style="font-size:0.95rem;font-weight:800;color:#0f172a;margin-bottom:3px;">${esc(ex.exam_name)}</div>
+                        ${dateText ? `<div style="font-size:0.75rem;color:#64748b;margin-bottom:6px;">📅 ${dateText}</div>` : ''}
+                        <span style="display:inline-block;font-size:0.7rem;font-weight:700;padding:2px 9px;border-radius:999px;${badgeStyle}">${isOk ? 'OKE — Siap Unduh' : 'DITANGGUHKAN'}</span>
+                    </div>
+                    <span style="font-size:1.1rem;color:#64748b;flex-shrink:0;">&rarr;</span>
+                </button>`;
+        }).join('');
+
+        const modalHtml = `
+            <div class="modal-overlay" id="examCardModalOverlay">
+                <div class="modal-sheet">
+                    <div class="modal-sheet-header">
+                        <h3 class="modal-sheet-title">Pilih Kartu Ujian (${exams.length} Aktif)</h3>
+                        <button type="button" class="modal-sheet-close" onclick="App.closeActiveModal()" title="Tutup">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </div>
+                    <div style="padding: 8px 0 12px; max-height: 60vh; overflow-y: auto;">
+                        <p style="font-size:0.82rem;color:#64748b;margin:0 0 12px;">Terdapat beberapa kartu ujian aktif untuk kelas Anda. Pilih kartu yang ingin dibuka:</p>
+                        ${listHtml}
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-block" onclick="App.closeActiveModal()">Tutup</button>
+                </div>
+            </div>
+        `;
+        const container = document.getElementById('modalContainer');
+        if (container) {
+            container.innerHTML = modalHtml;
+            document.getElementById('examCardModalOverlay')?.addEventListener('click', (e) => {
+                if (e.target.id === 'examCardModalOverlay') App.closeActiveModal();
+            });
+        }
     },
 
     _showExamCardModalEmpty(message) {
@@ -1959,54 +2021,20 @@ const App = {
         let barHtml = '';
         let cardHtml = '';
 
-        if (st.iosNeedsHomeScreen) {
-            const iosMsg = 'Untuk iPhone/iPad, tekan <b>Share &rarr; Tambah ke Layar Utama</b> agar pengingat absen tetap muncul saat aplikasi ditutup.';
-            barHtml = `<div style="font-size:0.74rem; color:#1e40af; line-height:1.4;">📱 ${iosMsg}</div>`;
-            cardHtml = `
-                <div class="card" style="padding:14px 16px; border-radius:16px; background:#eff6ff; border:1px solid #bfdbfe;">
-                    <div style="font-size:0.82rem; font-weight:700; color:#1e40af; margin-bottom:2px;">📱 Pasang di Layar Utama (iOS)</div>
-                    <div style="font-size:0.75rem; color:#1e3a8a; line-height:1.4;">${iosMsg}</div>
-                </div>`;
-        } else if (!st.supported) {
-            barHtml = `<div style="font-size:0.74rem; color:#64748b;">Browser ini belum mendukung background Web Push.</div>`;
-            cardHtml = '';
-        } else if (st.permission === 'denied') {
-            const blockedMsg = 'Izin notifikasi diblokir browser. Buka pengaturan situs browser Anda lalu izinkan Notifikasi.';
+        if (st.permission === 'denied') {
+            const blockedMsg = 'Notifikasi diblokir pada pengaturan perangkat. Aktifkan kembali melalui Setting HP.';
             barHtml = `<div style="font-size:0.74rem; color:#dc2626;">🔕 ${blockedMsg}</div>`;
-            cardHtml = `
-                <div class="card" style="padding:12px 16px; border-radius:16px; background:#fef2f2; border:1px solid #fecaca; font-size:0.78rem; color:#b91c1c;">
-                    🔕 ${blockedMsg}
-                </div>`;
+            cardHtml = '';
         } else if (st.subscribed) {
             barHtml = `
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                    <div style="font-size:0.73rem; color:#15803d; font-weight:700;">✅ Aktif (suara default perangkat)</div>
+                    <div style="font-size:0.73rem; color:#15803d; font-weight:700;">✅ Notifikasi wajib aktif</div>
                     <button type="button" onclick="App.testPushNotification()" style="border:none; background:#1d4ed8; color:#fff; font-size:0.7rem; font-weight:700; padding:5px 10px; border-radius:8px; cursor:pointer;">Tes Push</button>
                 </div>`;
-            cardHtml = `
-                <div class="card" style="padding:12px 16px; border-radius:16px; background:#f0fdf4; border:1px solid #bbf7d0; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-                    <div style="min-width:0; flex:1;">
-                        <div style="font-size:0.83rem; font-weight:700; color:#166534;">🔔 Pengingat Absen Background Aktif</div>
-                        <div style="font-size:0.72rem; color:#15803d;">Muncul walau app ditutup • Suara default perangkat • Wajib aktif</div>
-                    </div>
-                    <div style="display:flex; gap:6px;">
-                        <button type="button" onclick="App.testPushNotification()" class="btn btn-sm" style="background:#15803d; color:#fff; border:none; border-radius:10px; padding:6px 11px; font-size:0.75rem; font-weight:700; cursor:pointer;">Tes</button>
-                    </div>
-                </div>`;
+            cardHtml = '';
         } else {
-            barHtml = `
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                    <div style="font-size:0.73rem; color:#334155;">Aktifkan popup pengingat absen</div>
-                    <button type="button" onclick="App.enablePushNotification()" style="border:none; background:#1d4ed8; color:#fff; font-size:0.7rem; font-weight:700; padding:5px 10px; border-radius:8px; cursor:pointer;">Aktifkan</button>
-                </div>`;
-            cardHtml = `
-                <div class="card" style="padding:14px 16px; border-radius:16px; background:#eff6ff; border:1px solid #bfdbfe; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
-                    <div style="min-width:0; flex:1;">
-                        <div style="font-size:0.85rem; font-weight:700; color:#1e3a8a;">🔔 Pengingat Absen Background</div>
-                        <div style="font-size:0.74rem; color:#475569;">Popup tetap muncul walau aplikasi ditutup (nada default HP/PC).</div>
-                    </div>
-                    <button type="button" onclick="App.enablePushNotification()" class="btn btn-primary btn-sm" style="border-radius:10px; padding:7px 14px; font-size:0.78rem; font-weight:700; white-space:nowrap;">Aktifkan</button>
-                </div>`;
+            barHtml = `<div style="font-size:0.73rem; color:#475569;">🔔 Notifikasi wajib aktif (diatur melalui Setting HP)</div>`;
+            cardHtml = '';
         }
 
         if (bar) bar.innerHTML = barHtml;
@@ -2500,8 +2528,31 @@ const App = {
                     </div>
                 </div>
 
+                ${isFemale ? `
+                <!-- Mode Annisa' (Khusus Perempuan) -->
+                <div style="background:${f.is_haid ? '#fdf2f8' : '#fff'}; border:1.5px solid ${f.is_haid ? '#ec4899' : '#fbcfe8'}; border-radius:16px; padding:12px 14px; margin-bottom:12px;">
+                    <div onclick="App.toggleIbadahHaid()" style="display:flex; align-items:center; justify-content:space-between; gap:10px; cursor:pointer;">
+                        <div style="display:flex; align-items:center; gap:10px;">
+                            <div style="width:36px; height:36px; border-radius:10px; background:${f.is_haid ? '#ec4899' : '#fce7f3'}; color:${f.is_haid ? '#fff' : '#be185d'}; display:flex; align-items:center; justify-content:center; font-size:1.15rem; flex-shrink:0;">🌸</div>
+                            <div>
+                                <div style="font-weight:800; font-size:0.86rem; color:#9d174d;">Mode Annisa' (Haid / Uzur Syar'i)</div>
+                                <div style="font-size:0.7rem; color:#be185d;">${f.is_haid ? 'Aktif — Sholat & Tilawah diliburkan, fokus Dzikir & Tadabbur (skor /2)' : 'Ketuk jika sedang berhalangan (haid / uzur syar\'i)'}</div>
+                            </div>
+                        </div>
+                        <div style="width:44px; height:24px; border-radius:99px; background:${f.is_haid ? '#ec4899' : '#e2e8f0'}; position:relative; transition:all 0.2s; flex-shrink:0;">
+                            <div style="width:20px; height:20px; border-radius:50%; background:#fff; position:absolute; top:2px; left:${f.is_haid ? '22px' : '2px'}; transition:all 0.2s; box-shadow:0 1px 3px rgba(0,0,0,0.2);"></div>
+                        </div>
+                    </div>
+                    ${f.is_haid ? `
+                        <div style="margin-top:10px; padding-top:8px; border-top:1px dashed #f9a8d4;">
+                            <input type="text" id="siswaAnnisaCatatan" value="${esc(f.annisa_catatan || '')}" oninput="App.onAnnisaCatatanInput(this.value)" onblur="App.saveIbadah(true, true)" placeholder="Catatan opsional (mis. hari ke-3)..." maxlength="255" style="width:100%; padding:8px 10px; border:1px solid #f472b6; border-radius:9px; font-size:0.8rem; background:#fff; box-sizing:border-box;">
+                        </div>
+                    ` : ''}
+                </div>
+                ` : ''}
+
                 <!-- Header Progress Card -->
-                <div style="background:linear-gradient(135deg,#065f46 0%,#059669 60%,#10b981 100%); color:#fff; border-radius:20px; padding:16px; margin-bottom:14px; box-shadow:0 10px 24px rgba(5,150,105,0.22);">
+                <div style="background:${(isFemale && f.is_haid) ? 'linear-gradient(135deg,#9d174d 0%,#db2777 60%,#ec4899 100%)' : 'linear-gradient(135deg,#065f46 0%,#059669 60%,#10b981 100%)'}; color:#fff; border-radius:20px; padding:16px; margin-bottom:14px; box-shadow:0 10px 24px rgba(5,150,105,0.22);">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
                         <div style="display:flex; align-items:center; gap:6px;">
                             <button type="button" onclick="App.shiftIbadahDate(-1)" style="width:32px; height:32px; border-radius:10px; border:1px solid rgba(255,255,255,0.28); background:rgba(255,255,255,0.14); color:#fff; font-weight:800; cursor:pointer;">‹</button>
@@ -2509,25 +2560,23 @@ const App = {
                             <button type="button" onclick="App.shiftIbadahDate(1)" ${f.tanggal >= today ? 'disabled style="opacity:0.4; width:32px; height:32px; border-radius:10px; border:1px solid rgba(255,255,255,0.2); background:rgba(255,255,255,0.08); color:#fff; font-weight:800;"' : 'style="width:32px; height:32px; border-radius:10px; border:1px solid rgba(255,255,255,0.28); background:rgba(255,255,255,0.14); color:#fff; font-weight:800; cursor:pointer;"'}>›</button>
                         </div>
                         <span style="font-size:0.7rem; font-weight:700; padding:4px 10px; border-radius:99px; background:rgba(255,255,255,0.18); border:1px solid rgba(255,255,255,0.25);">
-                            ${isFemale ? '👩 Default Rumah' : '👨 Default Masjid'}
+                            ${(isFemale && f.is_haid) ? '🌸 Mode Annisa\'' : (isFemale ? '👩 Default Rumah' : '👨 Default Masjid')}
                         </span>
                     </div>
                     <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
                         <div>
                             <div style="font-size:0.74rem; opacity:0.88;">${esc(this._ibadahFormatDate(f.tanggal))}</div>
-                            <div style="font-size:1.38rem; font-weight:900; line-height:1.15; margin-top:2px;">${totalDone}/8 Ibadah <span style="font-size:0.85rem; font-weight:700; opacity:0.9;">(${pct}%)</span></div>
+                            <div style="font-size:1.38rem; font-weight:900; line-height:1.15; margin-top:2px;">${(isFemale && f.is_haid) ? (((f.dzikir ? 1 : 0) + (f.tadabbur ? 1 : 0)) + '/2 Amalan') : (totalDone + '/8 Ibadah')} <span style="font-size:0.85rem; font-weight:700; opacity:0.9;">(${(isFemale && f.is_haid) ? Math.round((((f.dzikir ? 1 : 0) + (f.tadabbur ? 1 : 0)) / 2) * 100) : pct}%)</span></div>
                         </div>
-                        <div style="font-size:0.71rem; text-align:right; opacity:0.95;">
-                            🕌 <strong>${masjidDone}</strong> • 🏛️ GSG: <strong>${gsgDone}</strong> • 🏠 <strong>${rumahDone}</strong>
-                        </div>
+                        ${(isFemale && f.is_haid) ? `<div style="font-size:0.71rem;opacity:0.95;">Uzur Syar'i • Sholat diliburkan</div>` : `<div style="font-size:0.71rem; text-align:right; opacity:0.95;">🕌 <strong>${masjidDone}</strong> • 🏛️ GSG: <strong>${gsgDone}</strong> • 🏠 <strong>${rumahDone}</strong></div>`}
                     </div>
                     <div style="height:8px; border-radius:99px; background:rgba(255,255,255,0.22); overflow:hidden;">
-                        <div style="height:100%; width:${pct}%; background:#fde68a; border-radius:99px; transition:width 0.3s ease;"></div>
+                        <div style="height:100%; width:${(isFemale && f.is_haid) ? Math.round((((f.dzikir ? 1 : 0) + (f.tadabbur ? 1 : 0)) / 2) * 100) : pct}%; background:#fde68a; border-radius:99px; transition:width 0.3s ease;"></div>
                     </div>
                 </div>
 
                 <!-- Sholat 5 Waktu -->
-                <div class="card" style="padding:16px; border-radius:18px; border:1px solid #e2e8f0; margin-bottom:14px;">
+                <div class="card" style="${(isFemale && f.is_haid) ? 'display:none;' : ''}padding:16px; border-radius:18px; border:1px solid #e2e8f0; margin-bottom:14px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
                         <div>
                             <div style="font-weight:800; font-size:0.95rem; color:#0f172a;">🕌 Sholat Lima Waktu</div>
@@ -2569,7 +2618,7 @@ const App = {
                     <div style="font-weight:800; font-size:0.95rem; color:#0f172a; margin-bottom:4px;">✨ Amalan Harian</div>
                     <div style="font-size:0.72rem; color:#64748b; margin-bottom:12px;">Centang amalan harian &amp; isi QS/Surah untuk Tilawah</div>
                     <div style="display:flex; flex-direction:column; gap:10px;">
-                        ${amalans.map(a => {
+                        ${amalans.filter(a => !(isFemale && f.is_haid && a.key === 'tilawah')).map(a => {
                             const checked = !!f[a.key];
                             const isTilawah = a.key === 'tilawah';
                             return `
@@ -2671,6 +2720,25 @@ const App = {
         const today = (this.state.ibadahData && this.state.ibadahData.today) || nextStr;
         if (nextStr > today) return;
         this.loadIbadahDate(nextStr);
+    },
+
+    toggleIbadahHaid() {
+        if (!this.state.ibadahForm || !this.state.ibadahData) return;
+        const next = this.state.ibadahForm.is_haid ? 0 : 1;
+        this.state.ibadahForm.is_haid = next;
+        if (next === 1) {
+            ['subuh','dzuhur','ashar','maghrib','isya'].forEach(k => { this.state.ibadahForm[k] = 0; this.state.ibadahForm[k + '_loc'] = null; });
+            this.state.ibadahForm.tilawah = 0;
+            this.state.ibadahForm.tilawah_surah = '';
+        }
+        this._ibadahSaveStatus = 'saving';
+        this.renderIbadahPage();
+        this.saveIbadah(true);
+    },
+
+    onAnnisaCatatanInput(val) {
+        if (!this.state.ibadahForm) return;
+        this.state.ibadahForm.annisa_catatan = val;
     },
 
     toggleIbadahSholat(key) {

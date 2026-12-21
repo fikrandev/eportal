@@ -670,38 +670,73 @@ try {
             $chk1->execute([$to_id]);
             if ($chk1->fetchColumn() > 0) throw new Exception('Periode tujuan sudah memiliki data instrumen. Kosongkan dulu untuk menyalin.', 400);
             
-            // Copy penilai
-            $stmt1 = $db->prepare("INSERT INTO perf_jenis_penilai (periode_id, jenis_penilai, target_dinilai) SELECT ?, jenis_penilai, target_dinilai FROM perf_jenis_penilai WHERE periode_id = ?");
-            $stmt1->execute([$to_id, $from_id]);
-            
-            // Copy instrumen
-            // We give them new codes just in case
-            $stmt2 = $db->prepare("SELECT * FROM perf_instrumen WHERE periode_id = ?");
-            $stmt2->execute([$from_id]);
-            $questions = $stmt2->fetchAll(PDO::FETCH_ASSOC);
-            
-            $ins = $db->prepare("INSERT INTO perf_instrumen (periode_id, kode, kategori, target_jabatan, target_dinilai, pertanyaan, urutan, bobot, is_manual, tipe_jawaban, skor_ya, skor_tidak, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-            $c = 0;
-            foreach ($questions as $q) {
-                $ins->execute([
-                    $to_id,
-                    'P'.time().$c,
-                    $q['kategori'],
-                    $q['target_jabatan'],
-                    $q['target_dinilai'] ?? 'Semua',
-                    $q['pertanyaan'],
-                    $q['urutan'],
-                    $q['bobot'],
-                    (int)($q['is_manual'] ?? 0),
-                    $q['tipe_jawaban'] ?? 'angka',
-                    (float)($q['skor_ya'] ?? 100),
-                    (float)($q['skor_tidak'] ?? 0),
-                    $q['status']
-                ]);
-                $c++;
+            // Transaction so copy is complete and atomic (penilai, semua soal termasuk manual, dan aturan sejawat)
+            $db->beginTransaction();
+            try {
+                // 1. Copy penilai (skip duplicates)
+                $stmtSrcPen = $db->prepare("SELECT jenis_penilai, target_dinilai FROM perf_jenis_penilai WHERE periode_id = ? ORDER BY id ASC");
+                $stmtSrcPen->execute([$from_id]);
+                $chkPen = $db->prepare("SELECT id FROM perf_jenis_penilai WHERE periode_id = ? AND jenis_penilai = ? LIMIT 1");
+                $insPen = $db->prepare("INSERT INTO perf_jenis_penilai (periode_id, jenis_penilai, target_dinilai) VALUES (?, ?, ?)");
+                $cPen = 0;
+                foreach ($stmtSrcPen->fetchAll(PDO::FETCH_ASSOC) as $jp) {
+                    $chkPen->execute([$to_id, $jp['jenis_penilai']]);
+                    if (!$chkPen->fetch()) {
+                        $insPen->execute([$to_id, $jp['jenis_penilai'], $jp['target_dinilai'] ?: 'Semua PTK']);
+                        $cPen++;
+                    }
+                }
+
+                // 2. Copy ALL instrumen (both is_manual = 0 and is_manual = 1)
+                $stmt2 = $db->prepare("SELECT * FROM perf_instrumen WHERE periode_id = ? ORDER BY is_manual ASC, urutan ASC, id ASC");
+                $stmt2->execute([$from_id]);
+                $questions = $stmt2->fetchAll(PDO::FETCH_ASSOC);
+
+                $ins = $db->prepare("INSERT INTO perf_instrumen (periode_id, kode, kategori, target_jabatan, target_dinilai, pertanyaan, urutan, bobot, is_manual, tipe_jawaban, skor_ya, skor_tidak, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                $c = 0;
+                $cManual = 0;
+                foreach ($questions as $q) {
+                    $isMan = (int)($q['is_manual'] ?? 0);
+                    $ins->execute([
+                        $to_id,
+                        'P' . time() . '_' . $c,
+                        $q['kategori'] ?? '',
+                        $q['target_jabatan'] ?? '',
+                        $q['target_dinilai'] ?? 'Semua',
+                        $q['pertanyaan'] ?? '',
+                        (int)($q['urutan'] ?? ($c + 1)),
+                        (float)($q['bobot'] ?? 0),
+                        $isMan,
+                        $q['tipe_jawaban'] ?? 'angka',
+                        (float)($q['skor_ya'] ?? 100),
+                        (float)($q['skor_tidak'] ?? 0),
+                        isset($q['status']) ? (int)$q['status'] : 1
+                    ]);
+                    if ($isMan === 1) $cManual++;
+                    $c++;
+                }
+
+                // 3. Copy aturan sejawat (who evaluates whom)
+                $cAturan = 0;
+                $stmtSrcAt = $db->prepare("SELECT penilai_jenis, dinilai_jenis FROM perf_aturan_sejawat WHERE periode_id = ? ORDER BY id ASC");
+                $stmtSrcAt->execute([$from_id]);
+                $chkAt = $db->prepare("SELECT id FROM perf_aturan_sejawat WHERE periode_id = ? AND penilai_jenis = ? AND dinilai_jenis = ? LIMIT 1");
+                $insAt = $db->prepare("INSERT INTO perf_aturan_sejawat (periode_id, penilai_jenis, dinilai_jenis) VALUES (?, ?, ?)");
+                foreach ($stmtSrcAt->fetchAll(PDO::FETCH_ASSOC) as $at) {
+                    $chkAt->execute([$to_id, $at['penilai_jenis'], $at['dinilai_jenis']]);
+                    if (!$chkAt->fetch()) {
+                        $insAt->execute([$to_id, $at['penilai_jenis'], $at['dinilai_jenis']]);
+                        $cAturan++;
+                    }
+                }
+
+                $db->commit();
+                $cReguler = $c - $cManual;
+                json_response(200, true, "Berhasil menyalin lengkap: {$cReguler} pertanyaan utama, {$cManual} soal penilaian lainnya, {$cPen} penilai, dan {$cAturan} aturan sejawat.");
+            } catch (Exception $eCopy) {
+                if ($db->inTransaction()) $db->rollBack();
+                throw $eCopy;
             }
-            
-            json_response(200, true, "Berhasil menyalin $c pertanyaan dan pengaturan penilai.");
             break;
 
         case 'list_aturan_sejawat':

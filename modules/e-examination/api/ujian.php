@@ -12,8 +12,40 @@ header('Content-Type: application/json; charset=UTF-8');
 $action = $_GET['action'] ?? '';
 $method = $_SERVER['REQUEST_METHOD'];
 
+function exam_ensure_xam_exam_id_column(): bool {
+    static $checked = null;
+    if ($checked !== null) return $checked;
+    try {
+        $stmt = db()->query("SHOW COLUMNS FROM `exam_ujian` LIKE 'xam_exam_id'");
+        if ($stmt && $stmt->fetch()) {
+            $checked = true;
+            return true;
+        }
+        db()->exec("ALTER TABLE `exam_ujian` ADD COLUMN `xam_exam_id` INT NULL DEFAULT NULL AFTER `metode_login`");
+        $checked = true;
+        return true;
+    } catch (Throwable $e) {
+        $checked = false;
+        return false;
+    }
+}
+
 try {
+    exam_ensure_xam_exam_id_column();
     switch ($action) {
+
+        case 'options_examcard':
+            exam_require_admin_or_guru();
+            $activeYear = get_active_academic_year();
+            $ayId = (int)($activeYear['id'] ?? 0);
+            if ($ayId > 0) {
+                $stmtEc = db()->prepare("SELECT id, exam_name, exam_start_date, exam_end_date FROM xam_exams WHERE status = 1 AND academic_year_id = ? ORDER BY exam_start_date DESC, id DESC");
+                $stmtEc->execute([$ayId]);
+            } else {
+                $stmtEc = db()->query("SELECT id, exam_name, exam_start_date, exam_end_date FROM xam_exams WHERE status = 1 ORDER BY exam_start_date DESC, id DESC");
+            }
+            json_response(200, true, '', $stmtEc->fetchAll(PDO::FETCH_ASSOC));
+            break;
 
         // ==========================================
         // DAFTAR UJIAN
@@ -35,6 +67,7 @@ try {
 
             $sql = "
                 SELECT u.*, b.judul as nama_bank_soal, b.jenis as jenis_bank,
+                       (SELECT exam_name FROM xam_exams WHERE id = u.xam_exam_id LIMIT 1) as xam_exam_name,
                        (SELECT GROUP_CONCAT(kelas SEPARATOR ', ') FROM exam_ujian_kelas WHERE ujian_id = u.id) as kelas_peserta,
                        (SELECT COUNT(*) FROM exam_sesi WHERE ujian_id = u.id) as total_peserta
                 FROM exam_ujian u
@@ -93,6 +126,7 @@ try {
             }
 
             $metode_login = in_array(($data['metode_login'] ?? ''), ['nis_dob', 'examcard']) ? $data['metode_login'] : 'nis_dob';
+            $xam_exam_id = ($metode_login === 'examcard' && !empty($data['xam_exam_id'])) ? (int)$data['xam_exam_id'] : null;
             exam_require_bank_access($bank_id, $user);
 
             // Get bank jenis
@@ -105,14 +139,15 @@ try {
                 db()->beginTransaction();
 
                 $stmt = db()->prepare("
-                    INSERT INTO exam_ujian (judul, bank_soal_id, jenis, metode_login, durasi_menit, acak_soal, acak_opsi, tampil_nilai, status, created_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)
+                    INSERT INTO exam_ujian (judul, bank_soal_id, jenis, metode_login, xam_exam_id, durasi_menit, acak_soal, acak_opsi, tampil_nilai, status, created_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)
                 ");
                 $stmt->execute([
                     $judul,
                     $bank_id,
                     $jenis,
                     $metode_login,
+                    $xam_exam_id,
                     $durasi,
                     isset($data['acak_soal']) && $data['acak_soal'] ? 1 : 0,
                     isset($data['acak_opsi']) && $data['acak_opsi'] ? 1 : 0,
@@ -145,6 +180,7 @@ try {
             $judul = trim($data['judul'] ?? '');
             $durasi = (int)($data['durasi_menit'] ?? 60);
             $metode_login = in_array(($data['metode_login'] ?? ''), ['nis_dob', 'examcard']) ? $data['metode_login'] : 'nis_dob';
+            $xam_exam_id = ($metode_login === 'examcard' && !empty($data['xam_exam_id'])) ? (int)$data['xam_exam_id'] : null;
             $kelasArr = $data['kelas'] ?? [];
 
             if (!$id || empty($judul)) throw new Exception('Data tidak valid', 400);
@@ -166,12 +202,13 @@ try {
 
                 $stmt = db()->prepare("
                     UPDATE exam_ujian SET 
-                        judul = ?, metode_login = ?, durasi_menit = ?, acak_soal = ?, acak_opsi = ?, tampil_nilai = ?
+                        judul = ?, metode_login = ?, xam_exam_id = ?, durasi_menit = ?, acak_soal = ?, acak_opsi = ?, tampil_nilai = ?
                     WHERE id = ?
                 ");
                 $stmt->execute([
                     $judul,
                     $metode_login,
+                    $xam_exam_id,
                     $durasi,
                     isset($data['acak_soal']) && $data['acak_soal'] ? 1 : 0,
                     isset($data['acak_opsi']) && $data['acak_opsi'] ? 1 : 0,

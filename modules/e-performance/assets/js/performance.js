@@ -1828,6 +1828,10 @@ const Perf = {
                 </div>
                 <div class="pf-card-body">
                     <div id="siswaLockedBanner" style="display:none;"></div>
+                    <div style="display:flex;flex-wrap:wrap;gap:10px;padding:10px 14px;margin-bottom:14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:0.78rem;color:#475569;line-height:1.45;">
+                        <div><strong>🔵 Sinkronkan Siswa dari Portal:</strong> Menarik &amp; memperbarui <em>daftar akun siswa aktif</em> dari Portal Admin.</div>
+                        <div><strong>🟢 Sinkronkan dari Jadwal Portal:</strong> Memetakan otomatis <em>guru mana yang dinilai setiap siswa</em> berdasarkan jadwal mengajar aktif (<code>E-Schedule</code>).</div>
+                    </div>
                     <div class="pf-table-wrapper" id="siswaTable"><div class="pf-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><h3>Memuat data...</h3></div></div>
                 </div>
             </div>
@@ -2559,17 +2563,21 @@ const Perf = {
                     
                     <div id="tabContent-pertanyaan" class="pf-tab-content">
                         <div class="pf-toolbar" style="margin-top: 16px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
-                            <div style="flex: 1; min-width: 200px; max-width: 300px;">
-                                <input type="text" class="form-input" placeholder="Cari pertanyaan..." id="searchPertanyaan" style="width: 100%; padding: 8px 12px; font-size: 0.85rem;">
+                            <div style="display:flex; gap:8px; flex: 1; min-width: 240px; flex-wrap:wrap;">
+                                <input type="text" class="form-input" placeholder="Cari pertanyaan atau kategori..." id="searchPertanyaan" style="flex:1; min-width: 180px; max-width: 260px; padding: 8px 12px; font-size: 0.85rem;">
+                                <select class="form-input" id="filterGroupPertanyaan" style="min-width: 200px; max-width: 300px; padding: 8px 12px; font-size: 0.85rem;">
+                                    <option value="">Semua Kelompok Penilai &rarr; Dinilai</option>
+                                </select>
                             </div>
-                            <div class="pf-instrumen-write-actions" style="display: flex; gap: 8px;">
+                            <div class="pf-instrumen-write-actions" style="display: flex; gap: 8px; flex-wrap:wrap;">
                                 <button class="btn btn-outline btn-sm" onclick="Perf.bulkHapusPertanyaan()" id="btnBulkHapusPertanyaan" style="color:var(--danger); border-color:var(--danger); display:none;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> Hapus Terpilih</button>
+                                <button class="btn btn-outline btn-sm" onclick="Perf.modalCopyInstrumen()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Salin Periode Lain</button>
                                 <button class="btn btn-outline btn-sm" onclick="Perf.modalTambahPertanyaan()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah Pertanyaan</button>
                                 <button class="btn btn-primary btn-sm" onclick="Perf.modalImportPertanyaan()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Import Pertanyaan</button>
                             </div>
                         </div>
 
-                        <div class="pf-table-wrapper" id="instrumenTable">
+                        <div id="instrumenTable">
                             <div class="pf-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                             <h3>Belum Ada Pertanyaan</h3><p>Silakan klik Import atau Tambah Pertanyaan untuk memulai.</p></div>
                         </div>
@@ -2658,11 +2666,11 @@ const Perf = {
             $('#tabContent-' + target).show();
         });
 
-        $('#searchPertanyaan').on('input', function() {
-            const val = $(this).val().toLowerCase();
-            $('#instrumenTable tbody tr').filter(function() {
-                $(this).toggle($(this).text().toLowerCase().indexOf(val) > -1);
-            });
+        $('#searchPertanyaan').on('input', () => {
+            this.renderPertanyaanGroups();
+        });
+        $('#filterGroupPertanyaan').on('change', () => {
+            this.renderPertanyaanGroups();
         });
         
         $('#searchManualPertanyaan').on('input', function() {
@@ -2680,7 +2688,10 @@ const Perf = {
         const isLocked = this.isPeriodeLocked(this.state.selectedPeriodeId);
         this.api(`instrumen.php?action=list_pertanyaan&is_manual=0&periode_id=${this.state.selectedPeriodeId}`).done(res => {
             const data = res.data || [];
+            this._pertanyaanList = data;
+            this._pertanyaanLocked = isLocked;
             if (!data.length) {
+                $('#filterGroupPertanyaan').html('<option value="">Semua Kelompok Penilai &rarr; Dinilai</option>');
                 $('#instrumenTable').html(`
                     <div class="pf-empty">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
@@ -2691,34 +2702,102 @@ const Perf = {
                 `);
                 return;
             }
-            let html = `<table class="pf-table"><thead><tr>${!isLocked ? '<th width="40"><input type="checkbox" id="chkAllPertanyaan"></th>' : ''}<th width="40">No</th><th width="150">Kategori</th><th>Pertanyaan</th><th width="150">Penilai</th><th width="150">Dinilai</th><th width="80">Aksi</th></tr></thead><tbody>`;
-            data.forEach((r, i) => {
-                const penilaiBadges = (r.target_jabatan || '').split(',').map(p => `<span class="pf-badge pf-badge-blue" style="margin-right:4px; margin-bottom:4px; display:inline-block">${p.trim()}</span>`).join('');
-                const dinilaiBadges = (r.target_dinilai || '').split(',').map(p => `<span class="pf-badge pf-badge-purple" style="margin-right:4px; margin-bottom:4px; display:inline-block">${p.trim()}</span>`).join('');
-                html += `<tr>
-                    ${!isLocked ? `<td><input type="checkbox" class="chk-pertanyaan" value="${r.id}"></td>` : ''}
-                    <td>${i+1}</td>
-                    <td><span class="pf-badge pf-badge-gray">${r.kategori}</span></td>
-                    <td>${r.pertanyaan}</td>
-                    <td>${penilaiBadges}</td>
-                    <td>${dinilaiBadges}</td>
-                    <td>${!isLocked ? `<button class="btn btn-outline btn-sm" onclick="Perf.hapusPertanyaan(${r.id})" style="color:var(--danger); border-color:var(--danger);">Hapus</button>` : '<span class="pf-badge pf-badge-gray">Terkunci</span>'}</td>
-                </tr>`;
+
+            // Populate group filter dropdown (Penilai -> Dinilai)
+            const prevFilter = $('#filterGroupPertanyaan').val() || '';
+            const groupKeys = Array.from(new Set(data.map(r => `${(r.target_jabatan || 'Umum').trim()}|||${(r.target_dinilai || 'Semua').trim()}`))).sort();
+            let fOpts = '<option value="">Semua Kelompok Penilai &rarr; Dinilai (' + groupKeys.length + ')</option>';
+            groupKeys.forEach(gk => {
+                const [pn, dn] = gk.split('|||');
+                fOpts += `<option value="${this.escapeHtml(gk)}" ${prevFilter===gk?'selected':''}>${this.escapeHtml(pn)} &rarr; ${this.escapeHtml(dn)}</option>`;
             });
-            html += '</tbody></table>';
-            $('#instrumenTable').html(html);
-            $('#chkAllPertanyaan').on('change', function() {
-                $('.chk-pertanyaan').prop('checked', $(this).prop('checked'));
-                Perf.toggleBulkDeleteBtn();
-            });
-            $('.chk-pertanyaan').on('change', function() {
-                const total = $('.chk-pertanyaan').length;
-                const checked = $('.chk-pertanyaan:checked').length;
-                $('#chkAllPertanyaan').prop('checked', total === checked);
-                Perf.toggleBulkDeleteBtn();
-            });
+            $('#filterGroupPertanyaan').html(fOpts);
+            this.renderPertanyaanGroups();
+        });
+    },
+
+    renderPertanyaanGroups() {
+        const data = this._pertanyaanList || [];
+        const isLocked = !!this._pertanyaanLocked;
+        const q = ($('#searchPertanyaan').val() || '').trim().toLowerCase();
+        const groupFilter = $('#filterGroupPertanyaan').val() || '';
+
+        const filtered = data.filter(r => {
+            const gk = `${(r.target_jabatan || 'Umum').trim()}|||${(r.target_dinilai || 'Semua').trim()}`;
+            if (groupFilter && gk !== groupFilter) return false;
+            if (!q) return true;
+            return `${r.kategori || ''} ${r.pertanyaan || ''} ${r.target_jabatan || ''} ${r.target_dinilai || ''}`.toLowerCase().includes(q);
+        });
+
+        if (!filtered.length) {
+            $('#instrumenTable').html('<div class="pf-empty">Tidak ada pertanyaan yang cocok dengan filter/pencarian.</div>');
+            return;
+        }
+
+        const groups = {};
+        filtered.forEach(r => {
+            const gk = `${(r.target_jabatan || 'Umum').trim()}|||${(r.target_dinilai || 'Semua').trim()}`;
+            if (!groups[gk]) groups[gk] = [];
+            groups[gk].push(r);
+        });
+
+        let html = '';
+        Object.keys(groups).sort().forEach((gk, gIdx) => {
+            const [penilaiStr, dinilaiStr] = gk.split('|||');
+            const rows = groups[gk];
+            const penilaiBadges = penilaiStr.split(',').map(p => `<span class="pf-badge pf-badge-blue" style="margin-right:4px;">${this.escapeHtml(p.trim())}</span>`).join('');
+            const dinilaiBadges = dinilaiStr.split(',').map(p => `<span class="pf-badge pf-badge-purple" style="margin-right:4px;">${this.escapeHtml(p.trim())}</span>`).join('');
+
+            html += `
+                <details open style="border:1px solid #e2e8f0; border-radius:12px; margin-bottom:14px; background:#ffffff; overflow:hidden; box-shadow:0 2px 6px rgba(15,23,42,0.03);">
+                    <summary style="cursor:pointer; list-style:none; padding:12px 16px; background:linear-gradient(90deg,#f8fafc 0%,#eff6ff 100%); border-bottom:1px solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <span style="font-size:0.75rem; font-weight:700; color:#64748b; text-transform:uppercase;">Penilai:</span>
+                            ${penilaiBadges}
+                            <span style="font-weight:800; color:#1d4ed8;">&rarr;</span>
+                            <span style="font-size:0.75rem; font-weight:700; color:#64748b; text-transform:uppercase;">Menilai:</span>
+                            ${dinilaiBadges}
+                        </div>
+                        <span class="pf-badge pf-badge-gray" style="font-weight:700;">${rows.length} Soal</span>
+                    </summary>
+                    <div class="pf-table-wrapper">
+                        <table class="pf-table" style="margin:0;">
+                            <thead>
+                                <tr>
+                                    ${!isLocked ? `<th width="40"><input type="checkbox" class="chk-group-all" data-group="${gIdx}"></th>` : ''}
+                                    <th width="46">No</th>
+                                    <th width="180">Kategori</th>
+                                    <th>Pertanyaan</th>
+                                    <th width="90" style="text-align:right;">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${rows.map((r, i) => `
+                                    <tr>
+                                        ${!isLocked ? `<td><input type="checkbox" class="chk-pertanyaan chk-grp-${gIdx}" value="${r.id}"></td>` : ''}
+                                        <td>${i + 1}</td>
+                                        <td><span class="pf-badge pf-badge-gray">${this.escapeHtml(r.kategori)}</span></td>
+                                        <td style="line-height:1.5;">${this.escapeHtml(r.pertanyaan)}</td>
+                                        <td style="text-align:right;">${!isLocked ? `<button class="btn btn-outline btn-sm" onclick="Perf.hapusPertanyaan(${r.id})" style="color:var(--danger); border-color:var(--danger);">Hapus</button>` : '<span class="pf-badge pf-badge-gray">Terkunci</span>'}</td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            `;
+        });
+
+        $('#instrumenTable').html(html);
+        $('.chk-group-all').on('change', function() {
+            const gIdx = $(this).data('group');
+            $(`.chk-grp-${gIdx}`).prop('checked', $(this).prop('checked'));
             Perf.toggleBulkDeleteBtn(0);
         });
+        $('.chk-pertanyaan').on('change', function() {
+            Perf.toggleBulkDeleteBtn(0);
+        });
+        Perf.toggleBulkDeleteBtn(0);
     },
 
     loadManualPertanyaan() {
@@ -3118,9 +3197,19 @@ const Perf = {
                         </div>
                     </div>
                     <div class="pf-card-body">
-                        <div id="laporanSearchBar" class="pf-filter-bar" style="display:none; justify-content:space-between; margin-bottom:14px;">
-                            <div style="position:relative; flex:1 1 240px; max-width:360px;">
-                                <input type="text" id="laporanSearchInput" class="form-input" placeholder="🔍 Cari nama PTK atau tupoksi..." style="width:100%; padding-left:14px;">
+                        <div id="laporanSummaryGrid" style="display:none; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:12px; margin-bottom:16px;"></div>
+                        <div id="laporanSearchBar" class="pf-filter-bar" style="display:none; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+                            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; flex:1; min-width:220px;">
+                                <input type="text" id="laporanSearchInput" class="form-input" placeholder="🔍 Cari nama PTK atau tupoksi..." style="flex:1 1 200px; max-width:280px; padding-left:14px;">
+                                <select id="laporanTupoksiFilter" class="form-input" style="max-width:210px;">
+                                    <option value="">Semua Tupoksi</option>
+                                </select>
+                                <div id="laporanStatusChips" style="display:inline-flex; gap:6px; flex-wrap:wrap;">
+                                    <button type="button" class="btn btn-primary btn-sm" data-lap-st="all">Semua</button>
+                                    <button type="button" class="btn btn-outline btn-sm" data-lap-st="done">Selesai</button>
+                                    <button type="button" class="btn btn-outline btn-sm" data-lap-st="progress">Proses</button>
+                                    <button type="button" class="btn btn-outline btn-sm" data-lap-st="empty">Belum</button>
+                                </div>
                             </div>
                             <div id="laporanSearchCount" style="font-size:0.8rem; color:#64748B;"></div>
                         </div>
@@ -3131,8 +3220,18 @@ const Perf = {
                 </div>
             `);
 
+            this._laporanStatusFilter = 'all';
             $('#laporanSearchInput').on('input', function() {
                 Perf.renderLaporanTableRows($(this).val());
+            });
+            $('#laporanTupoksiFilter').on('change', function() {
+                Perf.renderLaporanTableRows($('#laporanSearchInput').val() || '');
+            });
+            $('#laporanStatusChips [data-lap-st]').on('click', function() {
+                Perf._laporanStatusFilter = $(this).data('lap-st');
+                $('#laporanStatusChips [data-lap-st]').removeClass('btn-primary').addClass('btn-outline');
+                $(this).removeClass('btn-outline').addClass('btn-primary');
+                Perf.renderLaporanTableRows($('#laporanSearchInput').val() || '');
             });
 
             $('#laporanPeriodeSelector').on('change', function() {
@@ -3186,6 +3285,19 @@ const Perf = {
             }
 
             this.state.laporanData = res.data;
+            const totalPtk = res.data.length;
+            const doneCount = res.data.filter(x => Number(x.percentage) >= 100).length;
+            const progCount = res.data.filter(x => Number(x.percentage) > 0 && Number(x.percentage) < 100).length;
+            const emptyCount = res.data.filter(x => Number(x.percentage) <= 0).length;
+            $('#laporanSummaryGrid').html(`
+                <div style="padding:12px 14px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;"><div style="font-size:0.75rem;color:#64748b;font-weight:600;">Total PTK</div><div style="font-size:1.4rem;font-weight:800;color:#0f172a;">${totalPtk}</div></div>
+                <div style="padding:12px 14px;border-radius:12px;background:#f0fdf4;border:1px solid #bbf7d0;"><div style="font-size:0.75rem;color:#15803d;font-weight:600;">Selesai (100%)</div><div style="font-size:1.4rem;font-weight:800;color:#15803d;">${doneCount}</div></div>
+                <div style="padding:12px 14px;border-radius:12px;background:#fffbeb;border:1px solid #fde68a;"><div style="font-size:0.75rem;color:#b45309;font-weight:600;">Dalam Proses</div><div style="font-size:1.4rem;font-weight:800;color:#b45309;">${progCount}</div></div>
+                <div style="padding:12px 14px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca;"><div style="font-size:0.75rem;color:#b91c1c;font-weight:600;">Belum Dinilai</div><div style="font-size:1.4rem;font-weight:800;color:#b91c1c;">${emptyCount}</div></div>
+            `).css('display', 'grid');
+
+            const tupoksiList = Array.from(new Set(res.data.map(x => String(x.jenis_ptk || '').trim()).filter(Boolean))).sort();
+            $('#laporanTupoksiFilter').html('<option value="">Semua Tupoksi</option>' + tupoksiList.map(t => `<option value="${this.escapeHtml(t)}">${this.escapeHtml(t)}</option>`).join(''));
             $('#laporanSearchBar').css('display', 'flex');
             this.renderLaporanTableRows($('#laporanSearchInput').val() || '');
         });
@@ -3194,12 +3306,17 @@ const Perf = {
     renderLaporanTableRows(query = '') {
         const allRows = this.state.laporanData || [];
         const q = String(query || '').trim().toLowerCase();
-        const filtered = q
-            ? allRows.filter(u =>
-                String(u.nama || '').toLowerCase().includes(q) ||
-                String(u.jenis_ptk || '').toLowerCase().includes(q)
-            )
-            : allRows;
+        const tupFilter = ($('#laporanTupoksiFilter').val() || '').trim();
+        const stFilter = this._laporanStatusFilter || 'all';
+        const filtered = allRows.filter(u => {
+            if (q && !String(u.nama || '').toLowerCase().includes(q) && !String(u.jenis_ptk || '').toLowerCase().includes(q)) return false;
+            if (tupFilter && String(u.jenis_ptk || '').trim() !== tupFilter) return false;
+            const pct = Number(u.percentage || 0);
+            if (stFilter === 'done' && pct < 100) return false;
+            if (stFilter === 'progress' && (pct <= 0 || pct >= 100)) return false;
+            if (stFilter === 'empty' && pct > 0) return false;
+            return true;
+        });
 
         $('#laporanSearchCount').text(
             q
@@ -4346,7 +4463,9 @@ const Perf = {
                     this.api('instrumen.php?action=copy_from_period', {method:'POST', data}).done(res => {
                         EModal.closeAll();
                         this.loadPertanyaan();
+                        this.loadManualPertanyaan();
                         this.loadPenilai();
+                        this.loadAturanSejawat();
                         EModal.toast({type: 'success', message: res.message});
                     }).fail(xhr => EModal.toast({type:'error', message: xhr.responseJSON?.message}));
                     return false;
@@ -5401,6 +5520,9 @@ const Perf = {
                     </button>
                 </div>
                 <div class="pf-card-body">
+                    <div style="padding:12px 15px;margin-bottom:14px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;font-size:0.82rem;color:#1e3a8a;line-height:1.5;">
+                        <strong>Fungsi Menu Ini:</strong> Menentukan <strong>Predikat</strong> dan <strong>Narasi Deskripsi Otomatis</strong> berdasarkan rentang nilai akhir kinerja untuk tiap Tupoksi (misalnya nilai 90–100 = Predikat A + kalimat evaluasi). Deskripsi ini akan muncul otomatis saat mencetak / melihat laporan Hasil Penilaian PTK.
+                    </div>
                     <div class="pf-table-wrapper" id="deskripsiTableContainer">
                         <div class="pf-empty">Memuat data...</div>
                     </div>

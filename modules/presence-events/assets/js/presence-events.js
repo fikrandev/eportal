@@ -527,6 +527,12 @@ const PresenceEvents = {
                             <select id="pesertaUnitFilter" class="pe-select" onchange="PresenceEvents.loadPesertaTable()">
                                 <option value="">Semua Unit</option>
                             </select>
+                            <select id="pesertaJkFilter" class="pe-select" onchange="PresenceEvents.loadPesertaTable()">
+                                <option value="">Semua JK</option>
+                                <option value="L">Laki-laki (L)</option>
+                                <option value="P">Perempuan (P)</option>
+                                <option value="EMPTY">Belum Diisi</option>
+                            </select>
                             <input id="pesertaSearch" class="pe-input" placeholder="Cari nama / jabatan / unit / username..." oninput="PresenceEvents._debouncedPesertaLoad()">
                         </div>
                         <div class="pe-toolbar-group">
@@ -550,9 +556,11 @@ const PresenceEvents = {
 
     async loadPesertaTable(refreshUnits = false) {
         const unit = ($('#pesertaUnitFilter').val() || '').trim();
+        const jk = ($('#pesertaJkFilter').val() || '').trim();
         const q = ($('#pesertaSearch').val() || '').trim();
         const qs = new URLSearchParams({ action: 'peserta_list' });
         if (unit) qs.set('unit', unit);
+        if (jk) qs.set('jk', jk);
         if (q) qs.set('q', q);
 
         const res = await this.api('admin.php?' + qs.toString());
@@ -579,6 +587,7 @@ const PresenceEvents = {
                 ${canEdit ? `<td style="width:36px;text-align:center;"><input type="checkbox" class="pe-chk-part" value="${p.id}" onchange="PresenceEvents._toggleParticipantChk(${p.id}, this.checked)"></td>` : ''}
                 <td>${idx + 1}</td>
                 <td style="font-weight:700;color:#0f172a;">${this.esc(p.nama)}</td>
+                <td style="text-align:center;">${p.jenis_kelamin === 'L' ? '<span class="pe-badge pe-badge-info">L</span>' : (p.jenis_kelamin === 'P' ? '<span class="pe-badge" style="background:#fce7f3;color:#be185d;">P</span>' : '<span style="color:#94a3b8;">-</span>')}</td>
                 <td>${this.esc(p.jabatan || '-')}</td>
                 <td>${this.esc(p.asal_unit || '-')}</td>
                 <td><span class="pe-badge pe-badge-info">${this.esc(p.kode_unit)}</span></td>
@@ -592,7 +601,7 @@ const PresenceEvents = {
                     ` : '-'}
                 </td>
             </tr>
-        `).join('') : `<tr><td colspan="${canEdit ? 10 : 9}" style="text-align:center;padding:30px;color:#64748b;">Belum ada data peserta. Gunakan <strong>Import Excel (.xlsx)</strong> atau <strong>+ Tambah Peserta</strong>.</td></tr>`;
+        `).join('') : `<tr><td colspan="${canEdit ? 11 : 10}" style="text-align:center;padding:30px;color:#64748b;">Belum ada data peserta. Gunakan <strong>Import Excel (.xlsx)</strong> atau <strong>+ Tambah Peserta</strong>.</td></tr>`;
 
         $('#pesertaTableWrap').html(`
             <table class="pe-table">
@@ -601,6 +610,7 @@ const PresenceEvents = {
                         ${canEdit ? `<th style="width:36px;text-align:center;"><input type="checkbox" id="chkAllPeserta" onchange="PresenceEvents._toggleAllParticipants(this.checked)"></th>` : ''}
                         <th>No</th>
                         <th>Nama</th>
+                        <th style="text-align:center;">L/P</th>
                         <th>Jabatan</th>
                         <th>Asal Unit</th>
                         <th>Kode Unit</th>
@@ -655,9 +665,19 @@ const PresenceEvents = {
             isEdit ? 'Edit Data Peserta' : 'Tambah Peserta Kegiatan',
             `
                 <div style="display:grid;gap:12px;">
-                    <div>
-                        <label style="display:block;font-size:0.8rem;font-weight:700;margin-bottom:4px;">Nama Peserta *</label>
-                        <input id="psNama" class="pe-input" style="width:100%;box-sizing:border-box;" value="${this.esc(item?.nama || '')}" placeholder="Contoh: SHOBAHUL HOIR, S.Pd., M.Pd.">
+                    <div style="display:grid;grid-template-columns:1.6fr 1fr;gap:10px;">
+                        <div>
+                            <label style="display:block;font-size:0.8rem;font-weight:700;margin-bottom:4px;">Nama Peserta *</label>
+                            <input id="psNama" class="pe-input" style="width:100%;box-sizing:border-box;" value="${this.esc(item?.nama || '')}" placeholder="Contoh: SHOBAHUL HOIR, S.Pd., M.Pd.">
+                        </div>
+                        <div>
+                            <label style="display:block;font-size:0.8rem;font-weight:700;margin-bottom:4px;">Jenis Kelamin</label>
+                            <select id="psJk" class="pe-select" style="width:100%;box-sizing:border-box;">
+                                <option value="" ${!item?.jenis_kelamin ? 'selected' : ''}>- Pilih -</option>
+                                <option value="L" ${item?.jenis_kelamin === 'L' ? 'selected' : ''}>Laki-laki (L)</option>
+                                <option value="P" ${item?.jenis_kelamin === 'P' ? 'selected' : ''}>Perempuan (P)</option>
+                            </select>
+                        </div>
                     </div>
                     <div>
                         <label style="display:block;font-size:0.8rem;font-weight:700;margin-bottom:4px;">Jabatan</label>
@@ -700,6 +720,7 @@ const PresenceEvents = {
         const payload = {
             id: id || undefined,
             nama: ($('#psNama').val() || '').trim(),
+            jenis_kelamin: ($('#psJk').val() || '').trim(),
             jabatan: ($('#psJabatan').val() || '').trim(),
             asal_unit: ($('#psUnit').val() || '').trim(),
             kode_unit: ($('#psKode').val() || '').trim(),
@@ -736,14 +757,14 @@ const PresenceEvents = {
             return;
         }
         const rows = [
-            ['Nama', 'Jabatan', 'Asal Unit', 'Kode Unit', 'Berlaku Untuk'],
-            ['H. Ahmad Fauzi', 'Ketua Pengurus', 'PENGURUS YAYASAN', 'YYS', '1 Undangan'],
-            ['SHOBAHUL HOIR, S.Pd., M.Pd.', 'Wakil Kepala Sekolah Sarana dan Prasarana', 'SMA Wachid Hasyim 1 Surabaya', 'SMA', '1 Undangan'],
-            ['Budi Santoso', 'Guru', 'SMP Wachid Hasyim 1 Surabaya', 'SMP', '1 Undangan'],
-            ['Siti Aminah', 'Ketua RT 02', 'RT / RW / WARGA', 'RT-RW', '2 Orang']
+            ['Nama', 'Jenis Kelamin', 'Jabatan', 'Asal Unit', 'Kode Unit', 'Berlaku Untuk'],
+            ['H. Ahmad Fauzi', 'L', 'Ketua Pengurus', 'PENGURUS YAYASAN', 'YYS', '1 Undangan'],
+            ['SHOBAHUL HOIR, S.Pd., M.Pd.', 'L', 'Wakil Kepala Sekolah Sarana dan Prasarana', 'SMA Wachid Hasyim 1 Surabaya', 'SMA', '1 Undangan'],
+            ['Budi Santoso', 'L', 'Guru', 'SMP Wachid Hasyim 1 Surabaya', 'SMP', '1 Undangan'],
+            ['Siti Aminah', 'P', 'Ketua RT 02', 'RT / RW / WARGA', 'RT-RW', '2 Orang']
         ];
         const ws = XLSX.utils.aoa_to_sheet(rows);
-        ws['!cols'] = [{ wch: 30 }, { wch: 34 }, { wch: 32 }, { wch: 14 }, { wch: 18 }];
+        ws['!cols'] = [{ wch: 30 }, { wch: 15 }, { wch: 34 }, { wch: 32 }, { wch: 14 }, { wch: 18 }];
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Template_Peserta');
         XLSX.writeFile(wb, 'Template_Import_Peserta_Events.xlsx');
@@ -757,7 +778,7 @@ const PresenceEvents = {
                 <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:12px 14px;font-size:0.8rem;color:#1e3a8a;margin-bottom:14px;">
                     <strong>Ketentuan Import Excel (BUKAN CSV):</strong><br>
                     • Format file wajib <strong>.xlsx</strong> atau <strong>.xls</strong> (file .csv ditolak).<br>
-                    • Kolom header: <code>Nama</code>, <code>Jabatan</code>, <code>Asal Unit</code>, <code>Kode Unit</code>, <code>Berlaku Untuk</code>.<br>
+                    • Kolom header: <code>Nama</code>, <code>Jenis Kelamin</code> (L/P), <code>Jabatan</code>, <code>Asal Unit</code>, <code>Kode Unit</code>, <code>Berlaku Untuk</code>.<br>
                     • <strong>Username &amp; Password</strong> otomatis dibuat sama sesuai <code>Kode Unit</code> (contoh: <code>YYS01</code>, <code>SMA01</code>).
                 </div>
                 <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
@@ -803,26 +824,27 @@ const PresenceEvents = {
                     });
                     const nama = norm['nama'] || norm['nama peserta'] || norm['nama lengkap'] || '';
                     if (!nama) return;
+                    const jenisKelamin = norm['jenis kelamin'] || norm['jk'] || norm['l/p'] || norm['gender'] || norm['sex'] || '';
                     const jabatan = norm['jabatan'] || norm['posisi'] || '';
                     const asalUnit = norm['asal unit'] || norm['unit'] || norm['nama unit'] || '';
                     const kodeUnit = norm['kode unit'] || norm['kode'] || asalUnit.replace(/[^A-Za-z0-9]/g, '').substring(0, 6).toUpperCase() || 'USR';
                     const berlaku = norm['berlaku untuk'] || norm['berlaku'] || norm['berlaku untuk (orang)'] || norm['kuota'] || norm['jumlah orang'] || norm['jumlah undangan'] || norm['jumlah'] || '1 Undangan';
-                    mapped.push({ nama, jabatan, asal_unit: asalUnit || kodeUnit, kode_unit: kodeUnit, berlaku_untuk: berlaku });
+                    mapped.push({ nama, jenis_kelamin: jenisKelamin, jabatan, asal_unit: asalUnit || kodeUnit, kode_unit: kodeUnit, berlaku_untuk: berlaku });
                 });
 
                 this._importParsedRows = mapped;
                 if (!mapped.length) {
-                    $('#peImportPreview').html('<div style="color:#d97706;font-weight:700;">Tidak ditemukan baris data peserta yang valid. Pastikan kolom header bernama "Nama", "Jabatan", "Asal Unit", "Kode Unit", "Berlaku Untuk".</div>');
+                    $('#peImportPreview').html('<div style="color:#d97706;font-weight:700;">Tidak ditemukan baris data peserta yang valid. Pastikan kolom header bernama "Nama", "Jenis Kelamin", "Jabatan", "Asal Unit", "Kode Unit", "Berlaku Untuk".</div>');
                     return;
                 }
 
                 $('#btnDoImportExcel').prop('disabled', false);
                 const previewRows = mapped.slice(0, 8).map((m, i) => `
-                    <tr><td>${i + 1}</td><td>${this.esc(m.nama)}</td><td>${this.esc(m.jabatan)}</td><td>${this.esc(m.asal_unit)}</td><td><strong>${this.esc(m.kode_unit)}</strong></td><td>${this.esc(m.berlaku_untuk)}</td></tr>
+                    <tr><td>${i + 1}</td><td>${this.esc(m.nama)}</td><td>${this.esc(m.jenis_kelamin || '-')}</td><td>${this.esc(m.jabatan)}</td><td>${this.esc(m.asal_unit)}</td><td><strong>${this.esc(m.kode_unit)}</strong></td><td>${this.esc(m.berlaku_untuk)}</td></tr>
                 `).join('');
                 $('#peImportPreview').html(`
                     <div style="margin-bottom:8px;font-weight:700;color:#15803d;">Ditemukan ${mapped.length} baris peserta siap diimport:</div>
-                    <div class="pe-table-wrap"><table class="pe-table"><thead><tr><th>#</th><th>Nama</th><th>Jabatan</th><th>Asal Unit</th><th>Kode Unit</th><th>Berlaku</th></tr></thead><tbody>${previewRows}</tbody></table></div>
+                    <div class="pe-table-wrap"><table class="pe-table"><thead><tr><th>#</th><th>Nama</th><th>JK</th><th>Jabatan</th><th>Asal Unit</th><th>Kode Unit</th><th>Berlaku</th></tr></thead><tbody>${previewRows}</tbody></table></div>
                     ${mapped.length > 8 ? `<div style="margin-top:6px;font-size:0.76rem;color:#64748b;">... dan ${mapped.length - 8} peserta lainnya.</div>` : ''}
                 `);
             } catch (err) {
@@ -873,13 +895,13 @@ const PresenceEvents = {
 
         Object.entries(grouped).forEach(([unitName, rows]) => {
             const aoa = [
-                ['No', 'Nama', 'Jabatan', 'Asal Unit', 'Kode Unit', 'Berlaku Untuk', 'Username', 'Password']
+                ['No', 'Nama', 'Jenis Kelamin', 'Jabatan', 'Asal Unit', 'Kode Unit', 'Berlaku Untuk', 'Username', 'Password']
             ];
             rows.forEach((p, i) => {
-                aoa.push([i + 1, p.nama, p.jabatan, p.asal_unit, p.kode_unit, p.berlaku_untuk, p.username, p.password_plain]);
+                aoa.push([i + 1, p.nama, p.jenis_kelamin || '', p.jabatan, p.asal_unit, p.kode_unit, p.berlaku_untuk, p.username, p.password_plain]);
             });
             const ws = XLSX.utils.aoa_to_sheet(aoa);
-            ws['!cols'] = [{ wch: 5 }, { wch: 28 }, { wch: 28 }, { wch: 26 }, { wch: 12 }, { wch: 16 }, { wch: 14 }, { wch: 14 }];
+            ws['!cols'] = [{ wch: 5 }, { wch: 28 }, { wch: 14 }, { wch: 28 }, { wch: 26 }, { wch: 12 }, { wch: 16 }, { wch: 14 }, { wch: 14 }];
             const safeSheet = unitName.replace(/[\\/*?:[\]]/g, '').substring(0, 28) || 'Unit';
             XLSX.utils.book_append_sheet(wb, ws, safeSheet);
         });
@@ -2041,6 +2063,11 @@ const PresenceEvents = {
                                 <option value="hadir">Hadir Saja</option>
                                 <option value="tidak_hadir">Tidak Hadir Saja</option>
                             </select>
+                            <select id="repJkSel" class="pe-select" onchange="PresenceEvents.loadReport()">
+                                <option value="">Semua JK</option>
+                                <option value="L">Laki-laki (L)</option>
+                                <option value="P">Perempuan (P)</option>
+                            </select>
                         </div>
                         <div class="pe-toolbar-group">
                             <button type="button" class="btn btn-sm" style="background:#16a34a;color:#fff;border:none;" onclick="PresenceEvents.downloadReportExcel('unit')">📥 Excel Rekap Unit</button>
@@ -2058,8 +2085,10 @@ const PresenceEvents = {
     async loadReport() {
         const eid = Number($('#repEventSel').val() || this.state.selectedEventId || 0);
         const status = ($('#repStatusSel').val() || '').trim();
+        const jk = ($('#repJkSel').val() || '').trim();
         const qs = new URLSearchParams({ action: 'report', event_id: String(eid) });
         if (status) qs.set('status', status);
+        if (jk) qs.set('jk', jk);
 
         const res = await this.api('admin.php?' + qs.toString());
         if (!res.success || !res.data || !res.data.event) {
@@ -2119,6 +2148,11 @@ const PresenceEvents = {
             <div class="pe-card">
                 <div class="pe-card-header">
                     <h3>2. Rekapitulasi Hadir &amp; Tidak Hadir per Orang (${people.length})</h3>
+                    <div style="font-size:0.78rem;color:#475569;font-weight:700;">
+                        Total Hadir: <span style="color:#0284c7;">L: ${tot.hadir_l || 0}</span> • <span style="color:#be185d;">P: ${tot.hadir_p || 0}</span>
+                        <span style="color:#94a3b8;margin:0 6px;">|</span>
+                        Undangan: L: ${tot.undangan_l || 0} • P: ${tot.undangan_p || 0}
+                    </div>
                 </div>
                 <div class="pe-table-wrap">
                     <table class="pe-table">
@@ -2127,6 +2161,7 @@ const PresenceEvents = {
                                 <th style="text-align:center;width:54px;">No</th>
                                 <th>Timestamp</th>
                                 <th>Nama</th>
+                                <th style="text-align:center;">L/P</th>
                                 <th>Jabatan</th>
                                 <th>Unit</th>
                                 <th>Ket.</th>
@@ -2138,11 +2173,12 @@ const PresenceEvents = {
                                     <td style="text-align:center;">${i + 1}</td>
                                     <td style="white-space:nowrap;font-weight:700;">${this.esc(p.timestamp || '')}</td>
                                     <td style="font-weight:700;">${this.esc(p.nama)}</td>
+                                    <td style="text-align:center;">${p.jenis_kelamin === 'L' ? '<span class="pe-badge pe-badge-info">L</span>' : (p.jenis_kelamin === 'P' ? '<span class="pe-badge" style="background:#fce7f3;color:#be185d;">P</span>' : '<span style="color:#94a3b8;">-</span>')}</td>
                                     <td>${this.esc(p.jabatan || '-')}</td>
                                     <td>${this.esc(p.unit || '-')}</td>
                                     <td><span class="pe-badge ${p.attended ? 'pe-badge-success' : 'pe-badge-danger'}">${this.esc(p.keterangan)}</span></td>
                                 </tr>
-                            `).join('') : '<tr><td colspan="6" style="text-align:center;padding:24px;color:#64748b;">Belum ada data peserta.</td></tr>'}
+                            `).join('') : '<tr><td colspan="7" style="text-align:center;padding:24px;color:#64748b;">Belum ada data peserta.</td></tr>'}
                         </tbody>
                     </table>
                 </div>
@@ -2162,12 +2198,12 @@ const PresenceEvents = {
                 [d.event.nama_acara + ' — ' + d.event.penyelenggara],
                 [d.event.tempat + ', ' + d.event.tanggal],
                 [],
-                ['No', 'Nama Unit', 'Undangan', 'Hadir', 'Tidak Hadir']
+                ['No', 'Nama Unit', 'Undangan', 'Hadir', 'Tidak Hadir', 'Undangan L', 'Undangan P', 'Hadir L', 'Hadir P']
             ];
-            (d.units || []).forEach((u, i) => aoa.push([i + 1, u.nama_unit, u.undangan, u.hadir, u.tidak_hadir]));
-            aoa.push(['', 'TOTAL', d.totals.undangan, d.totals.hadir, d.totals.tidak_hadir]);
+            (d.units || []).forEach((u, i) => aoa.push([i + 1, u.nama_unit, u.undangan, u.hadir, u.tidak_hadir, u.undangan_l || 0, u.undangan_p || 0, u.hadir_l || 0, u.hadir_p || 0]));
+            aoa.push(['', 'TOTAL', d.totals.undangan, d.totals.hadir, d.totals.tidak_hadir, d.totals.undangan_l || 0, d.totals.undangan_p || 0, d.totals.hadir_l || 0, d.totals.hadir_p || 0]);
             const ws = XLSX.utils.aoa_to_sheet(aoa);
-            ws['!cols'] = [{ wch: 6 }, { wch: 30 }, { wch: 12 }, { wch: 12 }, { wch: 14 }];
+            ws['!cols'] = [{ wch: 6 }, { wch: 30 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 10 }];
             XLSX.utils.book_append_sheet(wb, ws, 'Rekap_Unit');
             XLSX.writeFile(wb, `Rekap_Undangan_Unit_${slug}.xlsx`);
         } else {
@@ -2176,11 +2212,11 @@ const PresenceEvents = {
                 [d.event.nama_acara + ' — ' + d.event.penyelenggara],
                 [d.event.tempat + ', ' + d.event.tanggal],
                 [],
-                ['No', 'Timestamp', 'Nama', 'Jabatan', 'Unit', 'Ket.']
+                ['No', 'Timestamp', 'Nama', 'Jenis Kelamin', 'Jabatan', 'Unit', 'Ket.']
             ];
-            (d.people || []).forEach((p, i) => aoa.push([i + 1, p.timestamp || '', p.nama, p.jabatan, p.unit, p.keterangan]));
+            (d.people || []).forEach((p, i) => aoa.push([i + 1, p.timestamp || '', p.nama, p.jenis_kelamin || '', p.jabatan, p.unit, p.keterangan]));
             const ws = XLSX.utils.aoa_to_sheet(aoa);
-            ws['!cols'] = [{ wch: 6 }, { wch: 14 }, { wch: 28 }, { wch: 26 }, { wch: 24 }, { wch: 14 }];
+            ws['!cols'] = [{ wch: 6 }, { wch: 14 }, { wch: 28 }, { wch: 14 }, { wch: 26 }, { wch: 24 }, { wch: 14 }];
             XLSX.utils.book_append_sheet(wb, ws, 'Rekap_Peserta');
             XLSX.writeFile(wb, `Rekap_Kehadiran_Peserta_${slug}.xlsx`);
         }
@@ -2206,8 +2242,8 @@ const PresenceEvents = {
 
     // ==================== 8. AKSES MODUL (SHARED RBAC) ====================
     renderAccess($main) {
-        if (window.ModuleRBAC) {
-            ModuleRBAC.renderRoleMatrix($main);
+        if (window.ModuleRBAC && typeof ModuleRBAC.renderAccessPage === 'function') {
+            ModuleRBAC.renderAccessPage($main);
         } else {
             $main.html('<div class="pe-card"><div class="pe-card-body">RBAC helper tidak tersedia.</div></div>');
         }

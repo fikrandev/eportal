@@ -209,19 +209,37 @@ function piket_get_all_active_teachers(): array {
             SELECT id, nama_lengkap, username,
                    COALESCE(kode_guru, '') AS kode_guru,
                    COALESCE(jabatan, '') AS jabatan,
-                   COALESCE(tupoksi, '') AS tupoksi
+                   COALESCE(tupoksi, '') AS tupoksi,
+                   COALESCE(kategori_ptk, '') AS kategori_ptk
             FROM users
             WHERE role = 'guru' AND status = 1
             ORDER BY nama_lengkap ASC
         ")->fetchAll(PDO::FETCH_ASSOC);
     } catch (Exception $e) {
         $rows = db()->query("
-            SELECT id, nama_lengkap, username, '' AS kode_guru, '' AS jabatan, '' AS tupoksi
+            SELECT id, nama_lengkap, username, '' AS kode_guru, '' AS jabatan, '' AS tupoksi, '' AS kategori_ptk
             FROM users
             WHERE role = 'guru' AND status = 1
             ORDER BY nama_lengkap ASC
         ")->fetchAll(PDO::FETCH_ASSOC);
     }
+
+    // Exclude Tendik, Kepala Sekolah, Pembina Ekskur, Kebersihan, Satpam from Piket pool
+    // so Guru BK truly acts as the last fallback option behind active subject teachers.
+    $rows = array_values(array_filter($rows, static function ($r) {
+        $kat = strtolower(trim((string)($r['kategori_ptk'] ?? '')));
+        $txt = strtolower(trim((string)($r['jabatan'] ?? '') . ' ' . (string)($r['tupoksi'] ?? '') . ' ' . $kat));
+        if (strpos($kat, 'kependidikan') !== false || strpos($kat, 'tendik') !== false || strpos($kat, 'ekskur') !== false || strpos($kat, 'ekstrakurikuler') !== false) {
+            return false;
+        }
+        $isKepsek = (strpos($txt, 'kepala sekolah') !== false || strpos($txt, 'kepsek') !== false)
+            && strpos($txt, 'wakil') === false && strpos($txt, 'waka') === false;
+        if ($isKepsek) return false;
+        foreach (['pembina ekskur', 'pembina ekstrakurikuler', 'kebersihan', 'satpam', 'keamanan', 'tata usaha', 'kepala tu', 'pustakawan', 'perpustakaan', 'it-support', 'it support'] as $ex) {
+            if (strpos($txt, $ex) !== false) return false;
+        }
+        return true;
+    }));
 
     // Detect Guru BK from jabatan/tupoksi or sch_distribusi/sch_mapel
     $bkBySchMatch = [];
@@ -1296,15 +1314,25 @@ function piket_build_matrix_data(string $tanggal, string $tanggal_akhir): array 
         $end = (clone $cur)->modify('+61 days');
         $tanggal_akhir = $end->format('Y-m-d');
     }
+    $holidayDates = [];
+    try {
+        $stLib = db()->prepare("SELECT tanggal FROM acad_hari_libur WHERE tanggal BETWEEN ? AND ?");
+        $stLib->execute([$tanggal, $tanggal_akhir]);
+        $holidayDates = array_flip($stLib->fetchAll(PDO::FETCH_COLUMN));
+    } catch (Exception $e) {}
+
     $monthsShort = [1=>'Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
     while ($cur <= $end) {
         $ymd = $cur->format('Y-m-d');
-        $dates[] = [
-            'ymd' => $ymd,
-            'day' => (int)$cur->format('j'),
-            'month_short' => $monthsShort[(int)$cur->format('n')] ?? '',
-            'hari' => piket_day_name($ymd),
-        ];
+        $dow = (int)$cur->format('N'); // 6=Sat, 7=Sun
+        if ($dow < 6 && !isset($holidayDates[$ymd])) {
+            $dates[] = [
+                'ymd' => $ymd,
+                'day' => (int)$cur->format('j'),
+                'month_short' => $monthsShort[(int)$cur->format('n')] ?? '',
+                'hari' => piket_day_name($ymd),
+            ];
+        }
         $cur->modify('+1 day');
     }
 

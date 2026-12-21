@@ -536,7 +536,7 @@ if (!$session_id) {
 
             /* Main question container */
             .question-container {
-                padding: 12px 10px;
+                padding: 12px 10px 120px;
             }
             .question-card {
                 padding: 16px 12px;
@@ -569,11 +569,17 @@ if (!$session_id) {
 
             /* Action bar buttons on mobile */
             .action-bar {
-                padding: 12px 10px calc(38px + env(safe-area-inset-bottom));
+                position: fixed;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                z-index: 100;
+                padding: 10px 10px max(14px, env(safe-area-inset-bottom));
                 gap: 6px;
                 background: rgba(255,255,255,0.98);
                 backdrop-filter: blur(8px);
-                box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
+                box-shadow: 0 -2px 12px rgba(15,23,42,0.10);
+                border-top: 1px solid #e2e8f0;
             }
             .btn-exam {
                 padding: 10px 8px;
@@ -592,6 +598,7 @@ if (!$session_id) {
             .btn-prev { flex: 0.9; }
             .btn-doubt { flex: 1.1; font-size: 11.5px; padding: 10px 4px; }
             .btn-next { flex: 1; }
+            .btn-finish { flex: 1.25; z-index: 101; }
 
             .input-essay {
                 padding: 12px;

@@ -13,7 +13,7 @@
         swPath: './sw.js',
         swScope: null,
         getToken: null,
-        promptMode: 'banner',
+        promptMode: 'none',
         onStateChange: null,
         config: null,
         registration: null,
@@ -253,7 +253,7 @@
         if (isIosDevice() && !isStandaloneMode() && !('PushManager' in window)) {
             return {
                 ok: false,
-                message: 'Di iPhone/iPad, tekan tombol Bagikan (Share) lalu pilih "Tambah ke Layar Utama" (Add to Home Screen), kemudian buka aplikasi dari ikon tersebut untuk mengaktifkan notifikasi.'
+                message: 'Notifikasi wajib aktif. Pada perangkat iOS, pastikan izin notifikasi aktif melalui Setting HP.'
             };
         }
         if (!isSupported()) {
@@ -397,71 +397,9 @@
     }
 
     function renderBannerIfNeeded(status) {
-        if (STATE.promptMode === 'none') return;
-        const shouldPromptDefault = status.supported && status.isSecure && status.permission === 'default' && !status.subscribed;
-        const shouldPromptIos = status.iosNeedsHomeScreen;
-
-        if (!shouldPromptDefault && !shouldPromptIos) {
-            removeBanner(false);
-            return;
-        }
-        if (wasBannerDismissedRecently()) return;
-        if (STATE.bannerEl && document.body.contains(STATE.bannerEl)) return;
-
-        const wrap = document.createElement('div');
-        wrap.id = 'eportalPushPromptBanner';
-        wrap.style.cssText = [
-            'position:fixed', 'right:16px', 'bottom:16px', 'left:16px', 'max-width:410px', 'margin-left:auto',
-            'z-index:9998', 'background:#ffffff', 'color:#0f172a', 'border:1px solid #cbd5e1',
-            'border-radius:14px', 'box-shadow:0 12px 32px rgba(15,23,42,0.16)', 'padding:14px 16px',
-            'display:flex', 'align-items:flex-start', 'gap:12px', 'font-family:inherit'
-        ].join(';');
-
-        const title = shouldPromptIos
-            ? 'Pasang ke Layar Utama (iOS)'
-            : 'Aktifkan Pengingat Absen';
-        const desc = shouldPromptIos
-            ? 'Tekan ikon Bagikan di Safari lalu pilih "Tambah ke Layar Utama" agar notifikasi pengingat absen tetap muncul saat aplikasi ditutup.'
-            : 'Dapatkan popup pengingat absen otomatis dengan suara default HP/PC Anda walau aplikasi sedang ditutup.';
-
-        const bannerIconUrl = (STATE.config && STATE.config.icon) ? STATE.config.icon : '';
-        const bannerIconHtml = bannerIconUrl
-            ? '<img src="' + escapeHtml(bannerIconUrl) + '" alt="Logo" style="width:26px;height:26px;object-fit:contain;" onerror="this.style.display=\'none\';">'
-            : '🔔';
-
-        wrap.innerHTML =
-            '<div style="width:38px;height:38px;border-radius:10px;background:#dbeafe;color:#1d4ed8;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:18px;overflow:hidden;">' + bannerIconHtml + '</div>' +
-            '<div style="flex:1;min-width:0;">' +
-                '<div style="font-size:13.5px;font-weight:700;margin-bottom:2px;color:#0f172a;">' + title + '</div>' +
-                '<div style="font-size:12px;line-height:1.45;color:#475569;margin-bottom:10px;">' + desc + '</div>' +
-                '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-                    (shouldPromptIos
-                        ? '<button type="button" data-push-action="dismiss" style="border:none;background:#1d4ed8;color:#fff;font-size:12px;font-weight:600;padding:7px 14px;border-radius:8px;cursor:pointer;">Mengerti</button>'
-                        : '<button type="button" data-push-action="enable" style="border:none;background:#1d4ed8;color:#fff;font-size:12px;font-weight:600;padding:7px 14px;border-radius:8px;cursor:pointer;">Aktifkan Notifikasi</button>' +
-                          '<button type="button" data-push-action="dismiss" style="border:1px solid #cbd5e1;background:#f8fafc;color:#475569;font-size:12px;font-weight:500;padding:6px 12px;border-radius:8px;cursor:pointer;">Nanti</button>') +
-                '</div>' +
-            '</div>';
-
-        wrap.addEventListener('click', async function (ev) {
-            const btn = ev.target.closest('[data-push-action]');
-            if (!btn) return;
-            const act = btn.getAttribute('data-push-action');
-            if (act === 'dismiss') {
-                removeBanner(true);
-            } else if (act === 'enable') {
-                btn.disabled = true;
-                btn.textContent = 'Mengaktifkan...';
-                const res = await enable();
-                if (!res.ok) {
-                    btn.disabled = false;
-                    btn.textContent = 'Aktifkan Notifikasi';
-                    if (window.alert) window.alert(res.message);
-                }
-            }
-        });
-
-        document.body.appendChild(wrap);
-        STATE.bannerEl = wrap;
+        // Notifikasi bersifat wajib — jangan tampilkan popup pilihan "Aktifkan / Nanti" atau instruksi Share iOS
+        removeBanner(false);
+        return;
     }
 
     function escapeHtml(str) {
@@ -668,7 +606,7 @@
         STATE.swPath = opts.swPath || (STATE.apiBase + 'sw.js');
         STATE.swScope = opts.swScope || null;
         STATE.getToken = opts.getToken || null;
-        STATE.promptMode = opts.promptMode || 'banner';
+        STATE.promptMode = opts.promptMode || 'none';
         STATE.onStateChange = opts.onStateChange || null;
         STATE.initialized = true;
 

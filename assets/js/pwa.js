@@ -18,15 +18,10 @@ const PWA = {
                     .then((reg) => {
                         console.log('SW registered:', reg.scope);
                         reg.update();
-                        reg.addEventListener('updatefound', () => {
-                            const newWorker = reg.installing;
-                            newWorker.addEventListener('statechange', () => {
-                                if (newWorker.state === 'activated') {
-                                    if (navigator.serviceWorker.controller) {
-                                        window.location.reload();
-                                    }
-                                }
-                            });
+                        document.addEventListener('visibilitychange', () => {
+                            if (document.visibilityState === 'visible') {
+                                reg.update().catch(() => {});
+                            }
                         });
                     })
                     .catch((err) => console.log('SW registration failed:', err));

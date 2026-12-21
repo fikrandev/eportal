@@ -9,7 +9,7 @@ $user = auth_check();
 $rbac = module_rbac_resolve('e-academic', $user);
 $action = isset($_GET['action']) ? $_GET['action'] : 'list';
 
-if ($action === 'list') {
+if (in_array($action, ['list', 'rekap_matrix'], true)) {
     module_rbac_require_view($rbac, 'sch_distribusi');
 } else {
     module_rbac_require_edit($rbac, 'sch_distribusi');
@@ -51,6 +51,146 @@ switch ($action) {
         $stmt = db()->prepare($query);
         $stmt->execute($params);
         json_response(200, true, 'Sukses', $stmt->fetchAll());
+        break;
+
+    case 'rekap_matrix':
+        $scope = module_rbac_scope($rbac, 'sch_distribusi');
+        $selfWhere = '';
+        $params = [];
+        if ($scope === 'self') {
+            $uRow = db()->prepare("SELECT username, kode_guru, nama_lengkap FROM users WHERE id = ? LIMIT 1");
+            $uRow->execute([(int)($user['user_id'] ?? $user['id'] ?? 0)]);
+            $uInfo = $uRow->fetch(PDO::FETCH_ASSOC) ?: [];
+            $uName = trim((string)($uInfo['username'] ?? $user['username'] ?? ''));
+            $uKode = trim((string)($uInfo['kode_guru'] ?? ''));
+            $uFull = trim((string)($uInfo['nama_lengkap'] ?? $user['nama_lengkap'] ?? ''));
+            $selfWhere = " AND (g.kode_guru COLLATE utf8mb4_unicode_ci = ? OR (? <> '' AND g.kode_guru COLLATE utf8mb4_unicode_ci = ?) OR LOWER(TRIM(g.nama_guru)) = LOWER(TRIM(?)))";
+            $params = [$uName, $uKode, $uKode, $uFull];
+        }
+
+        // Ordered classes
+        $classes = db()->query("
+            SELECT id, rombel, nama_kelas
+            FROM sch_kelas
+            ORDER BY CAST(SUBSTRING_INDEX(nama_kelas, '.', 1) AS UNSIGNED) ASC,
+                     CAST(SUBSTRING_INDEX(nama_kelas, '.', -1) AS UNSIGNED) ASC,
+                     nama_kelas ASC
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
+        // Distribusi rows (by teacher x mapel x class)
+        $sqlDist = "
+            SELECT d.id, d.guru_id, d.kelas_id, d.mapel_id, d.jp,
+                   g.nama_guru, g.kode_guru, g.singkatan,
+                   m.kode_mapel, m.nama_mapel
+            FROM sch_distribusi d
+            JOIN sch_guru g ON d.guru_id = g.id
+            JOIN sch_mapel m ON d.mapel_id = m.id
+            WHERE NOT EXISTS (
+                SELECT 1 FROM users ux
+                WHERE ux.status = 0
+                  AND (ux.username COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci
+                       OR (ux.kode_guru IS NOT NULL AND ux.kode_guru <> '' AND ux.kode_guru COLLATE utf8mb4_unicode_ci = g.kode_guru COLLATE utf8mb4_unicode_ci))
+            )
+            {$selfWhere}
+            ORDER BY g.nama_guru ASC, m.kode_mapel ASC, m.nama_mapel ASC
+        ";
+        $stD = db()->prepare($sqlDist);
+        $stD->execute($params);
+        $distRows = $stD->fetchAll(PDO::FETCH_ASSOC);
+
+        // Scheduled JP per day (Senin - Sabtu)
+        $sqlDay = "
+            SELECT d.guru_id, d.mapel_id, jb.hari, COUNT(j.id) AS jp_day
+            FROM sch_jadwal j
+            JOIN sch_jam_belajar jb ON j.jam_belajar_id = jb.id
+            JOIN sch_distribusi d ON j.distribusi_id = d.id
+            JOIN sch_guru g ON d.guru_id = g.id
+            WHERE 1=1 {$selfWhere}
+            GROUP BY d.guru_id, d.mapel_id, jb.hari
+        ";
+        $stDay = db()->prepare($sqlDay);
+        $stDay->execute($params);
+        $dayAgg = [];
+        $hasSabtu = false;
+        foreach ($stDay->fetchAll(PDO::FETCH_ASSOC) as $dr) {
+            $gid = (int)$dr['guru_id'];
+            $mid = (int)$dr['mapel_id'];
+            $hari = trim((string)$dr['hari']);
+            if ($hari === 'Sabtu') $hasSabtu = true;
+            $dayAgg[$gid][$mid][$hari] = (int)$dr['jp_day'];
+        }
+        $days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+        if ($hasSabtu) $days[] = 'Sabtu';
+
+        $groups = [];
+        $classTotals = [];
+        $dayTotals = array_fill_keys($days, 0);
+        $grandClassJp = 0;
+        $grandDayJp = 0;
+
+        foreach ($distRows as $row) {
+            $gid = (int)$row['guru_id'];
+            $mid = (int)$row['mapel_id'];
+            $kid = (int)$row['kelas_id'];
+            $jp = (int)$row['jp'];
+
+            if (!isset($groups[$gid])) {
+                $groups[$gid] = [
+                    'guru_id' => $gid,
+                    'nama_guru' => (string)$row['nama_guru'],
+                    'kode_guru' => (string)$row['kode_guru'],
+                    'singkatan' => (string)($row['singkatan'] ?? ''),
+                    'total_class_jp' => 0,
+                    'total_day_jp' => 0,
+                    'mapels' => [],
+                ];
+            }
+            if (!isset($groups[$gid]['mapels'][$mid])) {
+                $byDay = array_fill_keys($days, 0);
+                $rowDayTotal = 0;
+                foreach ($days as $dy) {
+                    $v = (int)($dayAgg[$gid][$mid][$dy] ?? 0);
+                    $byDay[$dy] = $v;
+                    $rowDayTotal += $v;
+                    $dayTotals[$dy] += $v;
+                }
+                $groups[$gid]['mapels'][$mid] = [
+                    'mapel_id' => $mid,
+                    'kode_mapel' => (string)($row['kode_mapel'] ?? ''),
+                    'nama_mapel' => (string)($row['nama_mapel'] ?? ''),
+                    'by_class' => [],
+                    'by_day' => $byDay,
+                    'total_class_jp' => 0,
+                    'total_day_jp' => $rowDayTotal,
+                ];
+                $groups[$gid]['total_day_jp'] += $rowDayTotal;
+                $grandDayJp += $rowDayTotal;
+            }
+            $groups[$gid]['mapels'][$mid]['by_class'][$kid] = ($groups[$gid]['mapels'][$mid]['by_class'][$kid] ?? 0) + $jp;
+            $groups[$gid]['mapels'][$mid]['total_class_jp'] += $jp;
+            $groups[$gid]['total_class_jp'] += $jp;
+            $classTotals[$kid] = ($classTotals[$kid] ?? 0) + $jp;
+            $grandClassJp += $jp;
+        }
+
+        $groupList = [];
+        foreach ($groups as $g) {
+            $g['mapels'] = array_values($g['mapels']);
+            $groupList[] = $g;
+        }
+        usort($groupList, static function ($a, $b) {
+            return strcasecmp($a['nama_guru'], $b['nama_guru']);
+        });
+
+        json_response(200, true, 'OK', [
+            'classes' => $classes,
+            'days' => $days,
+            'groups' => $groupList,
+            'class_totals' => $classTotals,
+            'day_totals' => $dayTotals,
+            'grand_total_class_jp' => $grandClassJp,
+            'grand_total_day_jp' => $grandDayJp,
+        ]);
         break;
 
     case 'create':

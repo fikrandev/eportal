@@ -10,36 +10,13 @@ require_once __DIR__ . '/../../e-absen/api/absen_helper.php';
 /**
  * Roles/tupoksi that are required to attend every working day regardless of KBM schedule (sch_kesediaan).
  */
-function wa_is_wajib_masuk_setiap_hari($tupoksi, $jabatan = '')
+function wa_is_wajib_masuk_setiap_hari($tupoksi, $jabatan = '', $kategori = '')
 {
-    $combined = strtolower(trim((string) $tupoksi . ' ' . (string) $jabatan));
-    if ($combined === '') {
-        return false;
-    }
-    $keywords = [
-        'wakil kepala',
-        'waka',
-        'kepala tu',
-        'ka. tu',
-        'tenaga administrasi',
-        'tata usaha',
-        'it-support',
-        'it support',
-        'pustakawan',
-        'perpustakaan',
-        'tenaga kebersihan',
-        'kebersihan',
-        'tenaga keamanan',
-        'satpam',
-        'keamanan'
-    ];
-    foreach ($keywords as $kw) {
-        if (strpos($combined, $kw) !== false) {
-            return true;
-        }
-    }
-    $tLower = strtolower(trim((string) $tupoksi));
-    return in_array($tLower, ['tu', 'it'], true);
+    return eabsen_classify_ptk_report_role([
+        'tupoksi' => $tupoksi,
+        'jabatan' => $jabatan,
+        'kategori_ptk' => $kategori,
+    ]) === 'mandatory';
 }
 
 /**
@@ -136,6 +113,16 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
         return ['success' => false, 'message' => 'Grup WA Tujuan Notifikasi Guru belum dipilih/dikonfigurasi di menu WA Gateway.'];
     }
 
+    // Skip broadcast on school holidays (acad_hari_libur)
+    try {
+        $stLibur = db()->prepare("SELECT nama_libur FROM acad_hari_libur WHERE tanggal = ? LIMIT 1");
+        $stLibur->execute([$tanggal]);
+        $liburNama = $stLibur->fetchColumn();
+        if ($liburNama) {
+            return ['success' => false, 'message' => "Tanggal {$tanggal} merupakan hari libur ({$liburNama}), broadcast WA dilewati."];
+        }
+    } catch (Exception $e) {}
+
     // Indonesian Day and Month Names
     $days = [
         'Sunday' => 'Minggu',
@@ -179,7 +166,10 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
 
     // Fetch teachers with mapped PINs ordered by PIN numerical value ASC
     $stmtG = db()->query("
-        SELECT u.id, u.kode_guru, u.nama_lengkap as nama, 
+        SELECT u.id, u.kode_guru, u.nama_lengkap as nama,
+               COALESCE(u.tupoksi, '') as tupoksi,
+               COALESCE(u.jabatan, '') as jabatan,
+               COALESCE(u.kategori_ptk, '') as kategori_ptk,
                TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) as clean_pin,
                CAST(TRIM(LEADING '0' FROM TRIM(m.mesin_pin)) AS UNSIGNED) as pin_num
         FROM users u
@@ -191,6 +181,11 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
             u.id ASC
     ");
     $teachers = $stmtG->fetchAll();
+
+    // Filter out excluded roles (Pembina Ekskur, Kebersihan, Satpam)
+    $teachers = array_values(array_filter($teachers, static function ($t) {
+        return eabsen_classify_ptk_report_role($t) !== 'excluded';
+    }));
 
     // Partisi log absen guru sesuai batas sesi (jam_masuk < istirahat, istirahat, pulang >= jamMulaiPulang),
     // menghormati peruntukan mesin & batas $maxScanTime (mis. 06:31:59 untuk siaran pagi otomatis).
@@ -209,6 +204,24 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
     while ($row = $stmtA->fetch()) {
         $manualMap[$row['guru_id']] = $row;
     }
+
+    // Integrate approved acad_ketidakhadiran when no explicit manual override exists
+    try {
+        $stKet = db()->prepare("SELECT guru_id, jenis, catatan FROM acad_ketidakhadiran WHERE tanggal = ? AND status = 'Approved'");
+        $stKet->execute([$tanggal]);
+        while ($kr = $stKet->fetch(PDO::FETCH_ASSOC)) {
+            $gid = (int)$kr['guru_id'];
+            if (!isset($manualMap[$gid]) || eabsen_is_passive_machine_override($manualMap[$gid]['keterangan'] ?? '')) {
+                $jLow = strtolower(trim((string)$kr['jenis']));
+                $stCode = ($jLow === 'sakit') ? 'S' : (($jLow === 'tugas') ? 'DNS' : 'I');
+                $manualMap[$gid] = [
+                    'guru_id' => $gid,
+                    'status' => $stCode,
+                    'keterangan' => trim((string)($kr['jenis'] . ($kr['catatan'] ? ': ' . $kr['catatan'] : ''))),
+                ];
+            }
+        }
+    } catch (Exception $e) {}
 
     $kesediaanMap = wa_get_guru_kesediaan_days_map();
     $lines = [];
@@ -250,13 +263,13 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
                 continue;
             }
         } else {
-            if ((!$hasJamHariIni || $manualStatus === 'TA') && !$jamMasuk && !$jamIstirahat && !$jamPulang && $manualStatus !== 'S' && $manualStatus !== 'I') {
+            if ((!$hasJamHariIni || $manualStatus === 'TA') && !$jamMasuk && !$jamIstirahat && !$jamPulang && $manualStatus !== 'S' && $manualStatus !== 'I' && $manualStatus !== 'DNS' && $manualStatus !== 'D') {
                 continue;
             }
         }
 
         if ($tipe === 'masuk') {
-            if ($jamMasuk && ($isPassiveEmptyAlpha || ($manualStatus !== 'A' && $manualStatus !== 'S' && $manualStatus !== 'I'))) {
+            if ($jamMasuk && ($isPassiveEmptyAlpha || !in_array($manualStatus, ['A', 'S', 'I', 'DNS', 'D'], true))) {
                 $countHadir++;
                 $timeVal = strtotime($tanggal . ' ' . $jamMasuk);
                 $t0500 = strtotime($tanggal . ' 05:00:00');
@@ -287,12 +300,15 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
             } elseif ($manualStatus === 'I') {
                 $countIzin++;
                 $lines[] = "*{$numPadded}* *{$nama}*\n      📝 *IZIN (I)*";
+            } elseif ($manualStatus === 'DNS' || $manualStatus === 'D') {
+                $countHadir++;
+                $lines[] = "*{$numPadded}* *{$nama}*\n      🏢 *DINAS LUAR (DNS)*";
             } else {
                 $countAlpha++;
                 $lines[] = "*{$numPadded}* *{$nama}*\n      ❌ *NN / TH / TA / BA*";
             }
         } elseif ($tipe === 'istirahat') {
-            if ($jamIstirahat && ($isPassiveEmptyAlpha || ($manualStatus !== 'A' && $manualStatus !== 'S' && $manualStatus !== 'I'))) {
+            if ($jamIstirahat && ($isPassiveEmptyAlpha || !in_array($manualStatus, ['A', 'S', 'I', 'DNS', 'D'], true))) {
                 $countIstirahat++;
                 $lines[] = "*{$numPadded}* *{$nama}*\n      ☕ *{$jamIstirahat}* WIB  •  *HADIR ISTIRAHAT*";
             } elseif ($manualStatus === 'S') {
@@ -301,6 +317,9 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
             } elseif ($manualStatus === 'I') {
                 $countIzin++;
                 $lines[] = "*{$numPadded}* *{$nama}*\n      📝 *IZIN (I)*";
+            } elseif ($manualStatus === 'DNS' || $manualStatus === 'D') {
+                $countHadir++;
+                $lines[] = "*{$numPadded}* *{$nama}*\n      🏢 *DINAS LUAR (DNS)*";
             } else {
                 $countAlpha++;
                 $lines[] = "*{$numPadded}* *{$nama}*\n      ❌ *BELUM SCAN ISTIRAHAT*";
@@ -311,7 +330,8 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
                 $countPulang++;
                 $countHadir++;
                 $inNote = $jamMasuk ? " (Masuk: {$jamMasuk})" : "";
-                $lines[] = "*{$numPadded}* *{$nama}*\n      🏠 *{$jamPulang}* WIB{$inNote}";
+                $earlyNote = !empty($eAbsenLogs[$cleanPin]['is_early_checkout']) ? " *(Pulang Awal)*" : "";
+                $lines[] = "*{$numPadded}* *{$nama}*\n      🏠 *{$jamPulang}* WIB{$inNote}{$earlyNote}";
             } elseif ($jamMasuk) {
                 $countHadir++;
                 $lines[] = "*{$numPadded}* *{$nama}*\n      ⏳ *BELUM PULANG* (Masuk: {$jamMasuk})";
@@ -321,6 +341,9 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
             } elseif ($manualStatus === 'I') {
                 $countIzin++;
                 $lines[] = "*{$numPadded}* *{$nama}*\n      📝 *IZIN (I)*";
+            } elseif ($manualStatus === 'DNS' || $manualStatus === 'D') {
+                $countHadir++;
+                $lines[] = "*{$numPadded}* *{$nama}*\n      🏢 *DINAS LUAR (DNS)*";
             } else {
                 $countAlpha++;
                 $lines[] = "*{$numPadded}* *{$nama}*\n      ❌ *NN / TH / TA / BA*";

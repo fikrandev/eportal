@@ -788,10 +788,34 @@
                                     cardSubtitle = `${formatTanggal(r.tanggal)} — Tenaga Pendidik`;
                                     noteSnippet = escapeHtml(r.catatan || 'Tidak ada catatan.');
                                 } else if (r.jenis_jurnal === 'wali_kelas') {
+                                    cardTitle = 'Jurnal Wali Kelas';
+                                    cardBadge = 'Wali Kelas';
+                                    cardBadgeClass = 'badge-warning';
+                                    cardSubtitle = `${formatTanggal(r.tanggal)} — Kelas ${escapeHtml(r.nama_kelas || '')}`;
+                                    noteSnippet = escapeHtml(r.catatan || 'Tidak ada catatan.');
+                                } else if (r.jenis_jurnal === 'guru_wali') {
                                     cardTitle = 'Jurnal Guru Wali';
                                     cardBadge = 'Guru Wali';
                                     cardBadgeClass = 'badge-warning';
-                                    cardSubtitle = `${formatTanggal(r.tanggal)} — Kelas ${escapeHtml(r.nama_kelas || '')}`;
+                                    cardSubtitle = `${formatTanggal(r.tanggal)}${r.student_nama ? ' — ' + escapeHtml(r.student_nama) : ' — Bimbingan Umum'}`;
+                                    noteSnippet = escapeHtml(r.catatan || 'Tidak ada catatan.');
+                                } else if (r.jenis_jurnal === 'bk') {
+                                    cardTitle = 'Jurnal Guru BK';
+                                    cardBadge = 'BK';
+                                    cardBadgeClass = 'badge-info';
+                                    cardSubtitle = `${formatTanggal(r.tanggal)}${r.student_nama ? ' — ' + escapeHtml(r.student_nama) : ' — Layanan Konseling'}`;
+                                    noteSnippet = escapeHtml(r.catatan || 'Tidak ada catatan.');
+                                } else if (r.jenis_jurnal === 'kepsek') {
+                                    cardTitle = 'Jurnal Kepala Sekolah';
+                                    cardBadge = 'Kepsek';
+                                    cardBadgeClass = 'badge-primary';
+                                    cardSubtitle = `${formatTanggal(r.tanggal)} — Tugas Pimpinan`;
+                                    noteSnippet = escapeHtml(r.catatan || 'Tidak ada catatan.');
+                                } else if (r.jenis_jurnal === 'tendik') {
+                                    cardTitle = 'Jurnal Tenaga Kependidikan';
+                                    cardBadge = 'Tendik';
+                                    cardBadgeClass = 'badge-info';
+                                    cardSubtitle = `${formatTanggal(r.tanggal)} — Tenaga Kependidikan`;
                                     noteSnippet = escapeHtml(r.catatan || 'Tidak ada catatan.');
                                 } else if (r.jenis_jurnal === 'waka') {
                                     cardTitle = 'Jurnal Waka';
@@ -2336,10 +2360,34 @@
                                 subtitle = 'Tenaga Pendidik / Non-Mapel';
                                 snippet = escapeHtml(j.catatan || 'Tidak ada catatan.');
                             } else if (j.jenis_jurnal === 'wali_kelas') {
+                                title = 'Jurnal Wali Kelas';
+                                badgeText = 'Wali Kelas';
+                                badgeClass = 'badge-warning';
+                                subtitle = `Kelas ${escapeHtml(j.nama_kelas || '')}`;
+                                snippet = escapeHtml(j.catatan || 'Tidak ada catatan.');
+                            } else if (j.jenis_jurnal === 'guru_wali') {
                                 title = 'Jurnal Guru Wali';
                                 badgeText = 'Guru Wali';
                                 badgeClass = 'badge-warning';
-                                subtitle = `Kelas ${escapeHtml(j.nama_kelas || '')}`;
+                                subtitle = j.student_nama ? `Siswa: ${escapeHtml(j.student_nama)}` : 'Bimbingan Akademik Umum';
+                                snippet = escapeHtml(j.catatan || 'Tidak ada catatan.');
+                            } else if (j.jenis_jurnal === 'bk') {
+                                title = 'Jurnal Guru BK';
+                                badgeText = 'BK';
+                                badgeClass = 'badge-info';
+                                subtitle = j.student_nama ? `Siswa: ${escapeHtml(j.student_nama)}` : 'Layanan Bimbingan Konseling';
+                                snippet = escapeHtml(j.catatan || 'Tidak ada catatan.');
+                            } else if (j.jenis_jurnal === 'kepsek') {
+                                title = 'Jurnal Kepala Sekolah';
+                                badgeText = 'Kepsek';
+                                badgeClass = 'badge-primary';
+                                subtitle = 'Tugas Manajerial / Pimpinan';
+                                snippet = escapeHtml(j.catatan || 'Tidak ada catatan.');
+                            } else if (j.jenis_jurnal === 'tendik') {
+                                title = 'Jurnal Tendik';
+                                badgeText = 'Tendik';
+                                badgeClass = 'badge-info';
+                                subtitle = 'Tenaga Kependidikan';
                                 snippet = escapeHtml(j.catatan || 'Tidak ada catatan.');
                             } else if (j.jenis_jurnal === 'waka') {
                                 title = 'Jurnal Waka';
@@ -2492,6 +2540,13 @@
                                     </div>
                                 </div>
                                 <div class="profile-info-item">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                                    <div style="min-width:0;">
+                                        <div class="info-label">Email Akun Belajar</div>
+                                        <div class="info-value" style="word-break:break-all;">${escapeHtml(user.email_belajar || '-')}</div>
+                                    </div>
+                                </div>
+                                <div class="profile-info-item">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
                                     <div>
                                         <div class="info-label">Sekolah</div>
@@ -2568,12 +2623,19 @@
                 let bodyContentHtml = '';
                 let modalTitle = 'Detail Jurnal Mengajar';
 
-                if (j.jenis_jurnal === 'non_kbm') {
-                    modalTitle = 'Detail Jurnal Kegiatan';
+                if (['non_kbm', 'waka', 'kepsek', 'tendik'].includes(j.jenis_jurnal)) {
+                    const metaMap = {
+                        non_kbm: { modal: 'Detail Jurnal Kegiatan', label: 'Jurnal Kegiatan Guru' },
+                        waka: { modal: 'Detail Jurnal Waka', label: 'Jurnal Tugas Tambahan Waka' },
+                        kepsek: { modal: 'Detail Jurnal Kepala Sekolah', label: 'Jurnal Kepala Sekolah' },
+                        tendik: { modal: 'Detail Jurnal Tenaga Kependidikan', label: 'Jurnal Tenaga Kependidikan' }
+                    };
+                    const mm = metaMap[j.jenis_jurnal] || metaMap.non_kbm;
+                    modalTitle = mm.modal;
                     headerMetaHtml = `
                         <div class="form-info-row">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                            <span><strong>${formatTanggal(j.tanggal)}</strong> — Jurnal Kegiatan Guru</span>
+                            <span><strong>${formatTanggal(j.tanggal)}</strong> — ${mm.label}</span>
                         </div>
                     `;
                     bodyContentHtml = `
@@ -2582,10 +2644,11 @@
                             <div style="padding:12px 14px;background:var(--bg-light);border-radius:var(--radius-md);font-size:0.875rem;line-height:1.6;white-space:pre-wrap;">${escapeHtml(j.catatan || '-')}</div>
                         </div>
                     `;
-                } else if (j.jenis_jurnal === 'wali_kelas' || j.jenis_jurnal === 'guru_wali') {
+                } else if (j.jenis_jurnal === 'wali_kelas' || j.jenis_jurnal === 'guru_wali' || j.jenis_jurnal === 'bk') {
                     const isGw = j.jenis_jurnal === 'guru_wali';
-                    modalTitle = isGw ? 'Detail Jurnal Guru Wali' : 'Detail Jurnal Wali Kelas';
-                    const labelTitle = isGw ? 'Jurnal Guru Wali' : 'Jurnal Wali Kelas';
+                    const isBk = j.jenis_jurnal === 'bk';
+                    modalTitle = isBk ? 'Detail Jurnal Guru BK' : (isGw ? 'Detail Jurnal Guru Wali' : 'Detail Jurnal Wali Kelas');
+                    const labelTitle = isBk ? 'Jurnal Guru BK' : (isGw ? 'Jurnal Guru Wali' : 'Jurnal Wali Kelas');
                     headerMetaHtml = `
                         <div class="form-info-row">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
@@ -2597,10 +2660,10 @@
                                 <span>Kelas: <strong>${escapeHtml(j.nama_kelas)}</strong></span>
                             </div>
                         ` : ''}
-                        ${isGw ? `
+                        ${(isGw || isBk) ? `
                             <div class="form-info-row">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                                <span>Siswa Bimbingan: <strong>${j.student_nama ? `${escapeHtml(j.student_nama)} (Kelas ${escapeHtml(j.student_kelas || '')} - NIS: ${escapeHtml(j.student_nis || '')})` : 'Bimbingan Umum (Semua Siswa Perwalian)'}</strong></span>
+                                <span>Siswa: <strong>${j.student_nama ? `${escapeHtml(j.student_nama)} (Kelas ${escapeHtml(j.student_kelas || '')} - NIS: ${escapeHtml(j.student_nis || '')})` : (isBk ? 'Layanan Konseling Umum' : 'Bimbingan Umum (Semua Siswa Perwalian)')}</strong></span>
                             </div>
                         ` : ''}
                     `;
@@ -5426,14 +5489,11 @@
                                     <input type="file" id="ekJournalPhotoCam" accept="image/*" capture="environment" style="display:none;" onchange="Pages._handleEkskurPhotoSelect(this)">
                                 </label>
                                 <label style="flex:1; min-width:130px; display:inline-flex; align-items:center; justify-content:center; gap:6px; background:#f8fafc; color:#334155; border:1px solid #cbd5e1; border-radius:10px; padding:9px 12px; font-size:0.8rem; font-weight:700; cursor:pointer;">
-                                    🖼️ Pilih Galeri
-                                    <input type="file" id="ekJournalPhotoFile" accept="image/*" style="display:none;" onchange="Pages._handleEkskurPhotoSelect(this)">
+                                    🖼️ Pilih Galeri (Maks 6)
+                                    <input type="file" id="ekJournalPhotoFile" accept="image/*" multiple style="display:none;" onchange="Pages._handleEkskurPhotoSelect(this)">
                                 </label>
                             </div>
-                            <div id="ekJournalPhotoPreviewWrap" style="${existing?.foto_path ? '' : 'display:none;'} position:relative; border:1px solid #e2e8f0; border-radius:12px; overflow:hidden; background:#f8fafc;">
-                                <img id="ekJournalPhotoPreview" src="${existing?.foto_path ? '../' + escapeHtml(String(existing.foto_path).replace(/^\/+/, '')) : ''}" alt="Preview Foto Kegiatan" style="width:100%; max-height:200px; object-fit:cover; display:block;">
-                                <button type="button" onclick="Pages._clearEkskurPhoto()" style="position:absolute; top:8px; right:8px; background:rgba(15,23,42,0.75); color:#fff; border:none; border-radius:8px; padding:4px 9px; font-size:0.72rem; font-weight:700; cursor:pointer;">✕ Hapus Foto</button>
-                            </div>
+                            <div id="ekJournalPhotoPreviewWrap" style="display:none;"></div>
                         </div>
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
                             <div style="font-weight:800; font-size:0.86rem; color:#0f172a;">Daftar Hadir &amp; Catatan Peserta (${members.length})</div>
@@ -5448,53 +5508,93 @@
                 </div>
             `;
             document.body.appendChild(overlay);
+            this._ekskurPhotosList = [];
+            if (existing) {
+                if (Array.isArray(existing.foto_paths) && existing.foto_paths.length) {
+                    this._ekskurPhotosList = existing.foto_paths.slice();
+                } else if (existing.foto_path) {
+                    this._ekskurPhotosList = [String(existing.foto_path)];
+                }
+            }
             this._ekskurPhotoBase64 = '';
             this._ekskurRemovePhoto = false;
+            this._renderEkskurPhotoPreviews();
             overlay.addEventListener('click', (e) => {
                 if (e.target === overlay) GuruApp.closeModal('ekskurJournalModal');
             });
         },
 
+        _renderEkskurPhotoPreviews() {
+            const wrap = document.getElementById('ekJournalPhotoPreviewWrap');
+            if (!wrap) return;
+            const list = this._ekskurPhotosList || [];
+            if (!list.length) {
+                wrap.style.display = 'none';
+                wrap.innerHTML = '';
+                return;
+            }
+            wrap.style.display = 'block';
+            wrap.innerHTML = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px;">` + list.map((p, i) => {
+                const src = String(p).startsWith('data:') || /^https?:\/\//i.test(p) ? p : '../' + String(p).replace(/^\/+/, '');
+                return `<div style="position:relative;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">
+                    <img src="${src}" style="width:100%;height:78px;object-fit:cover;display:block;">
+                    <button type="button" onclick="Pages._removeEkskurPhotoAt(${i})" style="position:absolute;top:4px;right:4px;background:rgba(15,23,42,0.8);color:#fff;border:none;border-radius:50%;width:20px;height:20px;font-size:11px;cursor:pointer;line-height:1;">×</button>
+                </div>`;
+            }).join('') + `</div>`;
+        },
+
+        _removeEkskurPhotoAt(idx) {
+            if (!Array.isArray(this._ekskurPhotosList)) this._ekskurPhotosList = [];
+            this._ekskurPhotosList.splice(idx, 1);
+            this._ekskurRemovePhoto = this._ekskurPhotosList.length === 0;
+            this._renderEkskurPhotoPreviews();
+        },
+
         _handleEkskurPhotoSelect(input) {
-            const file = input && input.files && input.files[0];
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = (ev) => {
-                const img = new Image();
-                img.onload = () => {
-                    const maxDim = 1280;
-                    let w = img.width;
-                    let h = img.height;
-                    if (w > maxDim || h > maxDim) {
-                        if (w >= h) { h = Math.round(h * (maxDim / w)); w = maxDim; }
-                        else { w = Math.round(w * (maxDim / h)); h = maxDim; }
-                    }
-                    const canvas = document.createElement('canvas');
-                    canvas.width = w;
-                    canvas.height = h;
-                    const ctx = canvas.getContext('2d');
-                    ctx.drawImage(img, 0, 0, w, h);
-                    const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-                    this._ekskurPhotoBase64 = dataUrl;
-                    this._ekskurRemovePhoto = false;
-                    const prev = document.getElementById('ekJournalPhotoPreview');
-                    const wrap = document.getElementById('ekJournalPhotoPreviewWrap');
-                    if (prev) prev.src = dataUrl;
-                    if (wrap) wrap.style.display = 'block';
+            const files = Array.from((input && input.files) || []);
+            if (!files.length) return;
+            if (!Array.isArray(this._ekskurPhotosList)) this._ekskurPhotosList = [];
+            const remaining = Math.max(0, 6 - this._ekskurPhotosList.length);
+            if (remaining <= 0) {
+                Toast.show('Maksimal 6 foto per kegiatan.', 'warning');
+                input.value = '';
+                return;
+            }
+            files.slice(0, remaining).forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const maxDim = 1280;
+                        let w = img.width;
+                        let h = img.height;
+                        if (w > maxDim || h > maxDim) {
+                            if (w >= h) { h = Math.round(h * (maxDim / w)); w = maxDim; }
+                            else { w = Math.round(w * (maxDim / h)); h = maxDim; }
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = w;
+                        canvas.height = h;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, w, h);
+                        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+                        this._ekskurPhotosList.push(dataUrl);
+                        this._ekskurPhotoBase64 = dataUrl;
+                        this._ekskurRemovePhoto = false;
+                        this._renderEkskurPhotoPreviews();
+                    };
+                    img.src = ev.target.result;
                 };
-                img.src = ev.target.result;
-            };
-            reader.readAsDataURL(file);
+                reader.readAsDataURL(file);
+            });
             input.value = '';
         },
 
         _clearEkskurPhoto() {
+            this._ekskurPhotosList = [];
             this._ekskurPhotoBase64 = '';
             this._ekskurRemovePhoto = true;
-            const prev = document.getElementById('ekJournalPhotoPreview');
-            const wrap = document.getElementById('ekJournalPhotoPreviewWrap');
-            if (prev) prev.src = '';
-            if (wrap) wrap.style.display = 'none';
+            this._renderEkskurPhotoPreviews();
         },
 
         _syncEkskurAttPill(radio) {
@@ -5557,6 +5657,7 @@
                     judul_kegiatan: judul,
                     catatan,
                     foto_base64: this._ekskurPhotoBase64 || '',
+                    fotos_base64: Array.isArray(this._ekskurPhotosList) ? this._ekskurPhotosList : [],
                     remove_foto: !!this._ekskurRemovePhoto,
                     attendance
                 });
@@ -6268,15 +6369,44 @@
                     else rumahDone++;
                 }
             });
-            const amalanDone = (f.tilawah ? 1 : 0) + (f.dzikir ? 1 : 0) + (f.tadabbur ? 1 : 0);
+            let amalanDone = (f.tilawah ? 1 : 0) + (f.dzikir ? 1 : 0) + (f.tadabbur ? 1 : 0);
+            const isHaid = isFemale && !!f.is_haid;
+            if (isHaid) {
+                sholatDone = 0;
+                amalanDone = (f.dzikir ? 1 : 0) + (f.tadabbur ? 1 : 0);
+            }
+            const maxScore = isHaid ? 2 : 8;
             const totalDone = sholatDone + amalanDone;
-            const pct = Math.round((totalDone / 8) * 100);
+            const pct = Math.round((totalDone / maxScore) * 100);
             const sm = d.summary || {};
             const history = d.history || [];
 
             wrap.innerHTML = `
+                ${isFemale ? `
+                <!-- Mode Annisa' (Khusus Perempuan) -->
+                <div style="background:${isHaid ? '#fdf2f8' : '#fff'}; border:1.5px solid ${isHaid ? '#ec4899' : '#fbcfe8'}; border-radius:16px; padding:12px 14px; margin-bottom:12px;">
+                    <div onclick="Pages.toggleIbadahHaid()" style="display:flex; align-items:center; justify-content:space-between; gap:10px; cursor:pointer;">
+                        <div style="display:flex; align-items:center; gap:10px;">
+                            <div style="width:36px; height:36px; border-radius:10px; background:${isHaid ? '#ec4899' : '#fce7f3'}; color:${isHaid ? '#fff' : '#be185d'}; display:flex; align-items:center; justify-content:center; font-size:1.15rem; flex-shrink:0;">🌸</div>
+                            <div>
+                                <div style="font-weight:800; font-size:0.86rem; color:#9d174d;">Mode Annisa' (Haid / Uzur Syar'i)</div>
+                                <div style="font-size:0.7rem; color:#be185d;">${isHaid ? 'Aktif — Sholat & Tilawah diliburkan, fokus Dzikir & Tadabbur (skor /2)' : 'Ketuk jika sedang berhalangan (haid / uzur syar\'i)'}</div>
+                            </div>
+                        </div>
+                        <div style="width:44px; height:24px; border-radius:99px; background:${isHaid ? '#ec4899' : '#e2e8f0'}; position:relative; transition:all 0.2s; flex-shrink:0;">
+                            <div style="width:20px; height:20px; border-radius:50%; background:#fff; position:absolute; top:2px; left:${isHaid ? '22px' : '2px'}; transition:all 0.2s; box-shadow:0 1px 3px rgba(0,0,0,0.2);"></div>
+                        </div>
+                    </div>
+                    ${isHaid ? `
+                        <div style="margin-top:10px; padding-top:8px; border-top:1px dashed #f9a8d4;">
+                            <input type="text" id="guruAnnisaCatatan" value="${escapeHtml(f.annisa_catatan || '')}" oninput="Pages.onAnnisaCatatanInput(this.value)" onblur="Pages.saveIbadah(true, true)" placeholder="Catatan opsional (mis. hari ke-3)..." maxlength="255" style="width:100%; padding:8px 10px; border:1px solid #f472b6; border-radius:9px; font-size:0.8rem; background:#fff; box-sizing:border-box;">
+                        </div>
+                    ` : ''}
+                </div>
+                ` : ''}
+
                 <!-- Date & Gender Default Banner -->
-                <div style="background:linear-gradient(135deg,#065f46 0%,#059669 60%,#10b981 100%); color:#fff; border-radius:18px; padding:16px; margin-bottom:14px; box-shadow:0 8px 22px rgba(5,150,105,0.22);">
+                <div style="background:${isHaid ? 'linear-gradient(135deg,#9d174d 0%,#db2777 60%,#ec4899 100%)' : 'linear-gradient(135deg,#065f46 0%,#059669 60%,#10b981 100%)'}; color:#fff; border-radius:18px; padding:16px; margin-bottom:14px; box-shadow:0 8px 22px rgba(5,150,105,0.22);">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
                         <div style="display:flex; align-items:center; gap:6px;">
                             <button type="button" onclick="Pages.shiftIbadahDate(-1)" style="width:32px; height:32px; border-radius:10px; border:1px solid rgba(255,255,255,0.28); background:rgba(255,255,255,0.14); color:#fff; font-weight:800; cursor:pointer;">‹</button>
@@ -6284,17 +6414,15 @@
                             <button type="button" onclick="Pages.shiftIbadahDate(1)" ${f.tanggal >= today ? 'disabled style="opacity:0.4; width:32px; height:32px; border-radius:10px; border:1px solid rgba(255,255,255,0.2); background:rgba(255,255,255,0.08); color:#fff; font-weight:800;"' : 'style="width:32px; height:32px; border-radius:10px; border:1px solid rgba(255,255,255,0.28); background:rgba(255,255,255,0.14); color:#fff; font-weight:800; cursor:pointer;"'}>›</button>
                         </div>
                         <span style="font-size:0.7rem; font-weight:700; padding:4px 10px; border-radius:99px; background:rgba(255,255,255,0.18); border:1px solid rgba(255,255,255,0.25);">
-                            ${isFemale ? '👩 Default Rumah' : '👨 Default Masjid'}
+                            ${isHaid ? '🌸 Mode Annisa\'' : (isFemale ? '👩 Default Rumah' : '👨 Default Masjid')}
                         </span>
                     </div>
                     <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
                         <div>
                             <div style="font-size:0.74rem; opacity:0.88;">Capaian Ibadah • ${escapeHtml(formatTanggal(f.tanggal))}</div>
-                            <div style="font-size:1.35rem; font-weight:900; line-height:1.15; margin-top:2px;">${totalDone}/8 Ibadah <span style="font-size:0.85rem; font-weight:700; opacity:0.9;">(${pct}%)</span></div>
+                            <div style="font-size:1.35rem; font-weight:900; line-height:1.15; margin-top:2px;">${totalDone}/${maxScore} ${isHaid ? 'Amalan' : 'Ibadah'} <span style="font-size:0.85rem; font-weight:700; opacity:0.9;">(${pct}%)</span></div>
                         </div>
-                        <div style="font-size:0.71rem; text-align:right; opacity:0.95;">
-                            🕌 <strong>${masjidDone}</strong> • 🏛️ GSG: <strong>${gsgDone}</strong> • 🏠 <strong>${rumahDone}</strong>
-                        </div>
+                        ${isHaid ? `<div style="font-size:0.71rem;opacity:0.95;">Uzur Syar'i • Sholat diliburkan</div>` : `<div style="font-size:0.71rem; text-align:right; opacity:0.95;">🕌 <strong>${masjidDone}</strong> • 🏛️ GSG: <strong>${gsgDone}</strong> • 🏠 <strong>${rumahDone}</strong></div>`}
                     </div>
                     <div style="height:8px; border-radius:99px; background:rgba(255,255,255,0.22); overflow:hidden;">
                         <div style="height:100%; width:${pct}%; background:#fde68a; border-radius:99px; transition:width 0.3s ease;"></div>
@@ -6302,7 +6430,7 @@
                 </div>
 
                 <!-- Sholat 5 Waktu -->
-                <div style="background:#fff; border:1px solid #e2e8f0; border-radius:18px; padding:16px; margin-bottom:14px; box-shadow:var(--shadow-sm);">
+                <div style="${isHaid ? 'display:none;' : ''}background:#fff; border:1px solid #e2e8f0; border-radius:18px; padding:16px; margin-bottom:14px; box-shadow:var(--shadow-sm);">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
                         <div>
                             <div style="font-weight:800; font-size:0.95rem; color:#0f172a;">🕌 Sholat Lima Waktu</div>
@@ -6344,7 +6472,7 @@
                     <div style="font-weight:800; font-size:0.95rem; color:#0f172a; margin-bottom:4px;">✨ Amalan Harian</div>
                     <div style="font-size:0.72rem; color:#64748b; margin-bottom:12px;">Centang amalan harian &amp; isi QS/Surah untuk Tilawah</div>
                     <div style="display:flex; flex-direction:column; gap:10px;">
-                        ${amalans.map(a => {
+                        ${amalans.filter(a => !(isHaid && a.key === 'tilawah')).map(a => {
                             const checked = !!f[a.key];
                             const isTilawah = a.key === 'tilawah';
                             return `
@@ -6442,6 +6570,25 @@
             const today = (this._ibadahData && this._ibadahData.today) || getTanggalIni();
             if (nextStr > today) return;
             this.renderIbadah(nextStr);
+        },
+
+        toggleIbadahHaid() {
+            if (!this._ibadahForm || !this._ibadahData) return;
+            const next = this._ibadahForm.is_haid ? 0 : 1;
+            this._ibadahForm.is_haid = next;
+            if (next === 1) {
+                ['subuh','dzuhur','ashar','maghrib','isya'].forEach(k => { this._ibadahForm[k] = 0; this._ibadahForm[k + '_loc'] = null; });
+                this._ibadahForm.tilawah = 0;
+                this._ibadahForm.tilawah_surah = '';
+            }
+            this._ibadahSaveStatus = 'saving';
+            this._paintIbadahUI();
+            this.saveIbadah(true);
+        },
+
+        onAnnisaCatatanInput(val) {
+            if (!this._ibadahForm) return;
+            this._ibadahForm.annisa_catatan = val;
         },
 
         toggleIbadahSholat(key) {
@@ -7182,38 +7329,25 @@
             let barHtml = '';
             let profHtml = '';
 
-            if (st.iosNeedsHomeScreen) {
-                const iosMsg = 'Untuk iPhone/iPad, tekan <b>Share &rarr; Tambah ke Layar Utama</b> lalu buka aplikasi dari ikon tersebut agar popup absen muncul saat aplikasi ditutup.';
-                barHtml = `<div style="font-size:0.74rem; color:#1e40af; line-height:1.4;">📱 ${iosMsg}</div>`;
-                profHtml = `<div style="font-size:0.82rem; color:#1e40af; background:#eff6ff; padding:10px 12px; border-radius:10px; line-height:1.45;">📱 ${iosMsg}</div>`;
-            } else if (!st.supported) {
-                barHtml = `<div style="font-size:0.74rem; color:#64748b;">Browser ini belum mendukung background Web Push.</div>`;
-                profHtml = `<div style="font-size:0.82rem; color:#64748b;">Browser ini belum mendukung background Web Push.</div>`;
-            } else if (st.permission === 'denied') {
-                const blockedMsg = 'Izin notifikasi diblokir browser. Buka pengaturan situs browser dan izinkan Notifikasi.';
+            if (st.permission === 'denied') {
+                const blockedMsg = 'Notifikasi diblokir pada pengaturan perangkat. Aktifkan kembali melalui Setting HP.';
                 barHtml = `<div style="font-size:0.74rem; color:#dc2626;">🔕 ${blockedMsg}</div>`;
                 profHtml = `<div style="font-size:0.82rem; color:#dc2626;">🔕 ${blockedMsg}</div>`;
             } else if (st.subscribed) {
                 barHtml = `
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                        <div style="font-size:0.73rem; color:#15803d; font-weight:700;">✅ Aktif di latar belakang (suara default HP/PC)</div>
+                        <div style="font-size:0.73rem; color:#15803d; font-weight:700;">✅ Notifikasi wajib aktif</div>
                         <button type="button" onclick="GuruApp.testPushNotification()" style="border:none; background:#1d4ed8; color:#fff; font-size:0.7rem; font-weight:700; padding:5px 10px; border-radius:8px; cursor:pointer; white-space:nowrap;">Tes Push</button>
                     </div>`;
                 profHtml = `
-                    <div style="font-size:0.82rem; color:#15803d; font-weight:700; margin-bottom:6px;">✅ Notifikasi Background Aktif</div>
-                    <div style="font-size:0.78rem; color:#64748b; line-height:1.45; margin-bottom:12px;">Pengingat absen akan muncul sebagai popup sistem walau aplikasi ditutup, memakai nada notifikasi default perangkat Anda. Notifikasi ini wajib aktif dan hanya dapat diatur melalui Setting HP.</div>
+                    <div style="font-size:0.82rem; color:#15803d; font-weight:700; margin-bottom:6px;">✅ Notifikasi Wajib Aktif</div>
+                    <div style="font-size:0.78rem; color:#64748b; line-height:1.45; margin-bottom:12px;">Notifikasi sistem wajib menyala dan hanya dapat dinonaktifkan melalui Setting HP.</div>
                     <div style="display:flex; gap:8px; flex-wrap:wrap;">
                         <button type="button" class="btn btn-primary btn-sm" onclick="GuruApp.testPushNotification()">Tes Kirim Push</button>
                     </div>`;
             } else {
-                barHtml = `
-                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                        <div style="font-size:0.73rem; color:#334155;">Aktifkan popup pengingat absen saat app ditutup</div>
-                        <button type="button" onclick="GuruApp.enablePushNotification()" style="border:none; background:#1d4ed8; color:#fff; font-size:0.7rem; font-weight:700; padding:5px 10px; border-radius:8px; cursor:pointer; white-space:nowrap;">Aktifkan</button>
-                    </div>`;
-                profHtml = `
-                    <div style="font-size:0.8rem; color:#475569; line-height:1.45; margin-bottom:12px;">Aktifkan agar pengingat absen otomatis muncul walau aplikasi ditutup, menggunakan nada notifikasi default perangkat Anda.</div>
-                    <button type="button" class="btn btn-primary btn-block" onclick="GuruApp.enablePushNotification()">🔔 Aktifkan Notifikasi Background</button>`;
+                barHtml = `<div style="font-size:0.73rem; color:#475569;">🔔 Notifikasi wajib aktif (diatur melalui Setting HP)</div>`;
+                profHtml = `<div style="font-size:0.8rem; color:#475569; line-height:1.45;">🔔 Notifikasi bersifat wajib aktif dan mengikuti izin perangkat pada Setting HP Anda.</div>`;
             }
 
             if (bar) bar.innerHTML = barHtml;

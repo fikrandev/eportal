@@ -181,6 +181,7 @@ switch ($action) {
         $judul = trim((string)($in['judul_kegiatan'] ?? ''));
         $catatan = trim((string)($in['catatan'] ?? ''));
         $fotoBase64 = trim((string)($in['foto_base64'] ?? ''));
+        $fotosInput = $in['fotos_base64'] ?? $in['foto_paths'] ?? null;
         $removeFoto = !empty($in['remove_foto']);
         $attendance = is_array($in['attendance'] ?? null) ? $in['attendance'] : [];
 
@@ -190,46 +191,60 @@ switch ($action) {
 
         $ekskur = guru_require_owned_ekskur($pdo, $ekskurId, $userId);
 
-        $newFotoPath = null;
-        if ($fotoBase64 !== '') {
-            $newFotoPath = ekskur_save_journal_photo($fotoBase64, $ekskurId);
+        $newFotos = [];
+        if (is_array($fotosInput) && !empty($fotosInput)) {
+            $newFotos = ekskur_save_journal_photos($fotosInput, $ekskurId, 6);
+        } elseif ($fotoBase64 !== '') {
+            $pOne = ekskur_save_journal_photo($fotoBase64, $ekskurId);
+            if ($pOne) $newFotos = [$pOne];
         }
+        $newFotoPath = !empty($newFotos) ? $newFotos[0] : null;
 
         $pdo->beginTransaction();
         try {
-            $oldFotoToDelete = null;
+            $oldFotosToDelete = [];
+            $savedFotos = $newFotos;
             $savedFotoPath = $newFotoPath;
 
             if ($journalId > 0) {
-                $chk = $pdo->prepare("SELECT id, foto_path FROM acad_ekskur_journals WHERE id = ? AND ekskur_id = ? LIMIT 1");
+                $chk = $pdo->prepare("SELECT id, foto_path, foto_paths FROM acad_ekskur_journals WHERE id = ? AND ekskur_id = ? LIMIT 1");
                 $chk->execute([$journalId, $ekskurId]);
-                $existingJ = $chk->fetch();
+                $existingJ = $chk->fetch(PDO::FETCH_ASSOC);
                 if (!$existingJ) {
                     $pdo->rollBack();
-                    if ($newFotoPath) ekskur_delete_journal_photo($newFotoPath);
+                    foreach ($newFotos as $nf) ekskur_delete_journal_photo($nf);
                     json_response(404, false, 'Jurnal kegiatan tidak ditemukan.');
                 }
-                $existingFoto = trim((string)($existingJ['foto_path'] ?? ''));
-                if ($newFotoPath !== null) {
+                $existingFotos = ekskur_decode_journal_photos($existingJ);
+                if (is_array($fotosInput)) {
+                    $savedFotos = $newFotos;
+                    $savedFotoPath = !empty($savedFotos) ? $savedFotos[0] : null;
+                    foreach ($existingFotos as $ef) {
+                        if (!in_array($ef, $savedFotos, true)) $oldFotosToDelete[] = $ef;
+                    }
+                } elseif ($newFotoPath !== null) {
+                    $savedFotos = [$newFotoPath];
                     $savedFotoPath = $newFotoPath;
-                    if ($existingFoto !== '') $oldFotoToDelete = $existingFoto;
+                    $oldFotosToDelete = $existingFotos;
                 } elseif ($removeFoto) {
+                    $savedFotos = [];
                     $savedFotoPath = null;
-                    if ($existingFoto !== '') $oldFotoToDelete = $existingFoto;
+                    $oldFotosToDelete = $existingFotos;
                 } else {
-                    $savedFotoPath = $existingFoto !== '' ? $existingFoto : null;
+                    $savedFotos = $existingFotos;
+                    $savedFotoPath = !empty($savedFotos) ? $savedFotos[0] : null;
                 }
 
                 $upd = $pdo->prepare("
                     UPDATE acad_ekskur_journals
-                    SET tanggal = ?, judul_kegiatan = ?, catatan = ?, foto_path = ?
+                    SET tanggal = ?, judul_kegiatan = ?, catatan = ?, foto_path = ?, foto_paths = ?
                     WHERE id = ?
                 ");
-                $upd->execute([$tanggal, $judul, $catatan !== '' ? $catatan : null, $savedFotoPath, $journalId]);
+                $upd->execute([$tanggal, $judul, $catatan !== '' ? $catatan : null, $savedFotoPath, !empty($savedFotos) ? json_encode($savedFotos) : null, $journalId]);
             } else {
                 $ins = $pdo->prepare("
-                    INSERT INTO acad_ekskur_journals (academic_year_id, ekskur_id, tanggal, judul_kegiatan, catatan, foto_path, created_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO acad_ekskur_journals (academic_year_id, ekskur_id, tanggal, judul_kegiatan, catatan, foto_path, foto_paths, created_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ");
                 $ins->execute([
                     (int)($ekskur['academic_year_id'] ?: $ayId),
@@ -238,6 +253,7 @@ switch ($action) {
                     $judul,
                     $catatan !== '' ? $catatan : null,
                     $savedFotoPath,
+                    !empty($savedFotos) ? json_encode($savedFotos) : null,
                     $userId
                 ]);
                 $journalId = (int)$pdo->lastInsertId();
@@ -265,16 +281,17 @@ switch ($action) {
             }
 
             $pdo->commit();
-            if ($oldFotoToDelete) {
-                ekskur_delete_journal_photo($oldFotoToDelete);
+            foreach ($oldFotosToDelete as $of) {
+                ekskur_delete_journal_photo($of);
             }
             json_response(200, true, 'Jurnal kegiatan & daftar hadir berhasil disimpan.', [
                 'id' => $journalId,
-                'foto_path' => $savedFotoPath
+                'foto_path' => $savedFotoPath,
+                'foto_paths' => $savedFotos
             ]);
         } catch (Exception $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
-            if ($newFotoPath) ekskur_delete_journal_photo($newFotoPath);
+            foreach ($newFotos as $nf) ekskur_delete_journal_photo($nf);
             json_response(500, false, 'Gagal menyimpan jurnal kegiatan: ' . $e->getMessage());
         }
         break;
@@ -296,8 +313,8 @@ switch ($action) {
             $pdo->prepare("DELETE FROM acad_ekskur_attendance WHERE journal_id = ?")->execute([$journalId]);
             $pdo->prepare("DELETE FROM acad_ekskur_journals WHERE id = ?")->execute([$journalId]);
             $pdo->commit();
-            if (!empty($j['foto_path'])) {
-                ekskur_delete_journal_photo($j['foto_path']);
+            foreach (ekskur_decode_journal_photos($j) as $dp) {
+                ekskur_delete_journal_photo($dp);
             }
         } catch (Exception $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();

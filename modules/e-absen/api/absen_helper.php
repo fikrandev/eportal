@@ -467,6 +467,95 @@ function eabsen_record_student_machine_checkin(
  * Partition all valid absen_logs on a date by trimmed PIN into jam_masuk, jam_istirahat, jam_pulang, and first_tap.
  * Supports role isolation ('all' | 'guru' | 'siswa') and optional upper time cap ($maxScanTime).
  */
+/**
+ * Classify PTK role for attendance reporting:
+ * - 'excluded': Pembina Ekskur, Kebersihan, Satpam/Keamanan
+ * - 'mandatory': Kepsek, Waka, TU, IT, Pustakawan, Guru BK, Tendik (wajib hadir tiap hari efektif, tidak pernah TA)
+ * - 'teaching': Guru Mapel biasa (mengikuti jadwal mengajar / kesediaan)
+ */
+function eabsen_classify_ptk_report_role(array $u): string
+{
+    $tupoksi = strtolower(trim((string)($u['tupoksi'] ?? '')));
+    $jabatan = strtolower(trim((string)($u['jabatan'] ?? '')));
+    $kategori = strtolower(trim((string)($u['kategori_ptk'] ?? '')));
+    $combined = trim($tupoksi . ' ' . $jabatan . ' ' . $kategori);
+    if ($combined === '') {
+        return 'teaching';
+    }
+
+    // Excluded roles from E-Academic PTK attendance & WA broadcast
+    $excludedKw = [
+        'pembina ekskur',
+        'pembina ekstrakurikuler',
+        'ekstrakurikuler',
+        'ekskur',
+        'tenaga kebersihan',
+        'kebersihan',
+        'tenaga keamanan',
+        'satpam',
+        'keamanan',
+        'cleaning',
+        'security',
+        'penjaga sekolah',
+    ];
+    foreach ($excludedKw as $kw) {
+        if (strpos($combined, $kw) !== false) {
+            return 'excluded';
+        }
+    }
+
+    // Mandatory daily attendance roles
+    $mandatoryKw = [
+        'kepala sekolah',
+        'kepsek',
+        'wakil kepala',
+        'waka',
+        'kepala tu',
+        'ka. tu',
+        'tenaga administrasi',
+        'tata usaha',
+        'it-support',
+        'it support',
+        'pustakawan',
+        'perpustakaan',
+        'guru bk',
+        'bimbingan konseling',
+        'bimbingan dan konseling',
+        'tenaga kependidikan',
+        'tendik',
+    ];
+    foreach ($mandatoryKw as $kw) {
+        if (strpos($combined, $kw) !== false) {
+            return 'mandatory';
+        }
+    }
+    if (preg_match('/\b(bk|tu|it)\b/i', $tupoksi . ' ' . $jabatan)) {
+        return 'mandatory';
+    }
+    return 'teaching';
+}
+
+/**
+ * Resolve early-checkout flags for guru logs (when status_absen=1 or multi-tap with >=60min gap before pulang cutoff).
+ */
+function eabsen_apply_guru_early_checkout(array &$row): void
+{
+    $row['is_early_checkout'] = 0;
+    if (!empty($row['jam_pulang'])) {
+        return;
+    }
+    $first = trim((string)($row['first_tap'] ?? ''));
+    $last = trim((string)($row['last_tap'] ?? ''));
+    $cnt = (int)($row['tap_count'] ?? 0);
+    if ($cnt >= 2 && $first !== '' && $last !== '' && $first !== $last) {
+        $gapSec = strtotime('2000-01-01 ' . $last) - strtotime('2000-01-01 ' . $first);
+        if ($gapSec >= 3600) {
+            $row['jam_pulang'] = $last;
+            $row['is_early_checkout'] = 1;
+        }
+    }
+}
+
 function eabsen_partition_daily_logs(
     string $tanggal,
     string $waktuIstirahatMulai,
@@ -525,6 +614,9 @@ function eabsen_partition_daily_logs(
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $pinKey = (string)$row['clean_pin'];
         if ($pinKey === '') continue;
+        if ($role === 'guru') {
+            eabsen_apply_guru_early_checkout($row);
+        }
         $byPin[$pinKey] = $row;
     }
     return $byPin;
@@ -587,6 +679,9 @@ function eabsen_partition_range_logs(
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $k = (string)$row['clean_pin'];
         if ($k === '') continue;
+        if ($role === 'guru') {
+            eabsen_apply_guru_early_checkout($row);
+        }
         $map[$k][$row['tgl']] = $row;
     }
     return $map;

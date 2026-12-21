@@ -18,10 +18,10 @@
         // =========================================================================
         _karyakuState: {
             tab: 'list', // list | jenis
-            meta: { jenis: [], teachers: [], classes: [], can_edit: true, is_admin: true, scope: 'all' },
+            meta: { jenis: [], teachers: [], classes: [], available_years: [], can_edit: true, is_admin: true, scope: 'all' },
             items: [],
             summary: {},
-            filters: { owner_type: 'all', status: 'all', jenis_id: '', kelas: '', q: '' }
+            filters: { owner_type: 'all', status: 'all', jenis_id: '', kelas: '', tahun: '', tanggal_awal: '', tanggal_akhir: '', q: '' }
         },
 
         _karyakuFileUrl(relPath) {
@@ -65,6 +65,9 @@
                 status: f.status || 'all',
                 jenis_id: f.jenis_id || '',
                 kelas: f.kelas || '',
+                tahun: f.tahun || '',
+                tanggal_awal: f.tanggal_awal || '',
+                tanggal_akhir: f.tanggal_akhir || '',
                 q: f.q || ''
             }).toString();
 
@@ -95,6 +98,9 @@
                 status: f.status || 'all',
                 jenis_id: f.jenis_id || '',
                 kelas: f.kelas || '',
+                tahun: f.tahun || '',
+                tanggal_awal: f.tanggal_awal || '',
+                tanggal_akhir: f.tanggal_akhir || '',
                 q: f.q || ''
             }).toString();
             this.api('karyaku.php?' + qs).done(res => {
@@ -137,6 +143,10 @@
             ).join('');
             const kelasOpts = ['<option value="">Semua Kelas</option>'].concat(
                 classes.map(c => `<option value="${this.escapeHtml(c)}" ${f.kelas === c ? 'selected' : ''}>${this.escapeHtml(c)}</option>`)
+            ).join('');
+            const years = Array.isArray(st.meta.available_years) ? st.meta.available_years : [];
+            const yearOpts = ['<option value="">Semua Tahun</option>'].concat(
+                years.filter(Boolean).map(y => `<option value="${this.escapeHtml(y)}" ${String(f.tahun) === String(y) ? 'selected' : ''}>${this.escapeHtml(y)}</option>`)
             ).join('');
 
             const rowsHtml = items.length ? items.map((it, idx) => {
@@ -255,7 +265,10 @@
                             </select>
                             <select id="karFilterJenis" class="form-select" style="width:auto;min-width:145px;padding:7px 10px;font-size:0.82rem;" onchange="Curriculum._applyKaryakuFilter()">${jenisOpts}</select>
                             <select id="karFilterKelas" class="form-select" style="width:auto;min-width:125px;padding:7px 10px;font-size:0.82rem;" onchange="Curriculum._applyKaryakuFilter()">${kelasOpts}</select>
-                            <input type="text" id="karFilterQ" class="form-input" style="width:180px;padding:7px 10px;font-size:0.82rem;" placeholder="Cari judul / nama..." value="${this.escapeHtml(f.q)}" onkeydown="if(event.key==='Enter'){Curriculum._applyKaryakuFilter();}">
+                            <select id="karFilterTahun" class="form-select" style="width:auto;min-width:115px;padding:7px 10px;font-size:0.82rem;" onchange="Curriculum._applyKaryakuFilter()">${yearOpts}</select>
+                            <input type="date" id="karFilterDari" class="form-input" style="width:138px;padding:6px 8px;font-size:0.8rem;" value="${this.escapeHtml(f.tanggal_awal || '')}" title="Dari Tanggal" onchange="Curriculum._applyKaryakuFilter()">
+                            <input type="date" id="karFilterSampai" class="form-input" style="width:138px;padding:6px 8px;font-size:0.8rem;" value="${this.escapeHtml(f.tanggal_akhir || '')}" title="Sampai Tanggal" onchange="Curriculum._applyKaryakuFilter()">
+                            <input type="text" id="karFilterQ" class="form-input" style="width:170px;padding:7px 10px;font-size:0.82rem;" placeholder="Cari judul / nama..." value="${this.escapeHtml(f.q)}" onkeydown="if(event.key==='Enter'){Curriculum._applyKaryakuFilter();}">
                             <button type="button" class="btn btn-sm btn-primary" onclick="Curriculum._applyKaryakuFilter()">🔍 Cari</button>
                         </div>
                     </div>
@@ -287,6 +300,9 @@
                 status: $('#karFilterStatus').val() || 'all',
                 jenis_id: $('#karFilterJenis').val() || '',
                 kelas: $('#karFilterKelas').val() || '',
+                tahun: $('#karFilterTahun').val() || '',
+                tanggal_awal: $('#karFilterDari').val() || '',
+                tanggal_akhir: $('#karFilterSampai').val() || '',
                 q: ($('#karFilterQ').val() || '').trim()
             };
             this._reloadKaryakuListOnly();
@@ -521,6 +537,9 @@
                     <thead><tr><th>No</th><th>Tanggal</th><th style="text-align:left;">Judul &amp; Deskripsi Karya</th><th style="text-align:left;">Pembuat</th><th>Jenis Karya</th><th>Tipe</th><th>Pembina</th><th>Status</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
+                <div style="margin-top:26px;display:flex;justify-content:flex-end;page-break-inside:avoid;">
+                    <div style="text-align:center;min-width:210px;font-size:11px;">Mengetahui,<br>Kepala Sekolah<br><br><br><br><strong><u>${this.escapeHtml((this.state.school && this.state.school.kepala_sekolah) || '_______________________')}</u></strong></div>
+                </div>
                 <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
             </body></html>`);
             w.document.close();
@@ -669,11 +688,16 @@
                 contentHtml = monthsToShow.map(mNum => {
                     const mItems = grouped[mNum];
                     const rows = mItems.map((it, idx) => {
-                        const docUrl = this._karyakuFileUrl(it.dokumentasi_path);
-                        const docBtn = docUrl
-                            ? (it.dokumentasi_type === 'pdf'
-                                ? `<a href="${this.escapeHtml(docUrl)}" target="_blank" class="btn btn-xs btn-ghost" style="text-decoration:none;color:#dc2626;font-weight:700;">📄 PDF</a>`
-                                : `<button type="button" class="btn btn-xs btn-ghost" onclick="Curriculum.previewImageModal('${this.escapeHtml(docUrl)}')">🖼️ Foto</button>`)
+                        const docs = Array.isArray(it.dokumentasi_list) && it.dokumentasi_list.length
+                            ? it.dokumentasi_list
+                            : (it.dokumentasi_path ? [{ path: it.dokumentasi_path, name: it.dokumentasi_name || 'Lampiran', type: it.dokumentasi_type || 'image' }] : []);
+                        const docBtn = docs.length
+                            ? `<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center;">` + docs.map((dc, di) => {
+                                const u = this._karyakuFileUrl(dc.path);
+                                return dc.type === 'pdf'
+                                    ? `<a href="${this.escapeHtml(u)}" target="_blank" class="btn btn-xs btn-ghost" style="text-decoration:none;color:#dc2626;font-weight:700;">📄 PDF${docs.length>1?' '+(di+1):''}</a>`
+                                    : `<button type="button" class="btn btn-xs btn-ghost" onclick="Curriculum.previewImageModal('${this.escapeHtml(u)}')">🖼️${docs.length>1?' '+(di+1):' Foto'}</button>`;
+                            }).join('') + `</div>`
                             : '<span style="color:#94a3b8;font-size:0.74rem;">—</span>';
 
                         const tglLabel = it.tanggal_selesai && it.tanggal_selesai !== it.tanggal
@@ -703,6 +727,7 @@
                                 <td style="text-align:center;">${this._agendaStatusBadge(it.status_pelaksanaan)}</td>
                                 <td style="text-align:center;">${docBtn}</td>
                                 <td style="text-align:right;white-space:nowrap;">
+                                    <button type="button" class="btn btn-xs btn-ghost" title="Cetak Kegiatan + Semua Foto" onclick="Curriculum.printAgendaSingle(${it.id})">🖨️</button>
                                     ${canUpdatePel ? `<button type="button" class="btn btn-xs btn-primary" onclick="Curriculum.openAgendaPelaksanaanModal(${it.id})">⚡ Pelaksanaan</button>` : ''}
                                     ${canEdit ? `<button type="button" class="btn btn-xs btn-ghost" onclick="Curriculum.openAgendaFormModal(${it.id})">✏️</button>` : ''}
                                     ${canEdit ? `<button type="button" class="btn btn-xs btn-ghost" style="color:#ef4444;" onclick="Curriculum.deleteAgenda(${it.id})">🗑️</button>` : ''}
@@ -948,9 +973,12 @@
                         </select>
                     </div>
                     <div id="agPelDocWrap" class="form-group" style="margin-top:12px;${curSt === 'dilaksanakan' ? '' : 'display:none;'}">
-                        <label class="form-label">Upload Dokumentasi (Foto / PDF, maks 5MB)</label>
-                        <input type="file" id="agPelFile" class="form-input" accept="image/*,.pdf">
-                        ${it.dokumentasi_name ? `<small style="display:block;margin-top:4px;color:#059669;">File saat ini: <strong>${this.escapeHtml(it.dokumentasi_name)}</strong></small>` : ''}
+                        <label class="form-label">Upload Dokumentasi (Bisa lebih dari 1 Foto / PDF, maks 5MB/file)</label>
+                        <input type="file" id="agPelFile" class="form-input" accept="image/*,.pdf" multiple>
+                        ${(() => {
+                            const ds = Array.isArray(it.dokumentasi_list) && it.dokumentasi_list.length ? it.dokumentasi_list : (it.dokumentasi_name ? [{ name: it.dokumentasi_name }] : []);
+                            return ds.length ? `<small style="display:block;margin-top:4px;color:#059669;">File saat ini (${ds.length}): <strong>${ds.map(x => this.escapeHtml(x.name || 'file')).join(', ')}</strong></small>` : '';
+                        })()}
                     </div>
                     <div class="form-group" style="margin-top:12px;">
                         <label id="agPelNoteLabel" class="form-label">${curSt === 'tidak_dilaksanakan' ? 'Catatan Kenapa Tidak Dilaksanakan *' : 'Catatan Kegiatan'}</label>
@@ -974,8 +1002,8 @@
                             fd.append('status_pelaksanaan', statusPel);
                             fd.append('catatan_pelaksanaan', catatan);
                             const fileInput = document.getElementById('agPelFile');
-                            if (statusPel === 'dilaksanakan' && fileInput && fileInput.files && fileInput.files[0]) {
-                                fd.append('dokumentasi', fileInput.files[0]);
+                            if (statusPel === 'dilaksanakan' && fileInput && fileInput.files && fileInput.files.length) {
+                                Array.from(fileInput.files).forEach(f => fd.append('dokumentasi_files[]', f));
                             }
                             $.ajax({
                                 url: this.moduleUrl + 'api/agenda.php?action=update_pelaksanaan',
@@ -1242,6 +1270,60 @@
                     <tbody>${mRows}</tbody>
                 </table>
                 <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
+            </body></html>`);
+            w.document.close();
+        },
+
+        printAgendaSingle(id) {
+            const items = (this._agendaState.data && this._agendaState.data.items) || [];
+            const it = items.find(x => Number(x.id) === Number(id));
+            if (!it) return;
+            const school = this.state.school || {};
+            const schoolName = school.nama || 'E-Portal Sekolah';
+            const kopImg = school.kop_surat ? `<img src="${this.baseUrl}${String(school.kop_surat).replace(/^\/+/, '')}" style="max-width:100%;max-height:110px;margin-bottom:6px;object-fit:contain;">` : '';
+            const docs = Array.isArray(it.dokumentasi_list) && it.dokumentasi_list.length
+                ? it.dokumentasi_list
+                : (it.dokumentasi_path ? [{ path: it.dokumentasi_path, name: it.dokumentasi_name || 'Lampiran', type: it.dokumentasi_type || 'image' }] : []);
+            const imgDocs = docs.filter(d => d.type !== 'pdf');
+            const pdfDocs = docs.filter(d => d.type === 'pdf');
+            const photosHtml = imgDocs.length ? `
+                <div style="margin-top:16px;">
+                    <div style="font-weight:700;margin-bottom:8px;">Foto Dokumentasi Kegiatan (${imgDocs.length} Foto):</div>
+                    <div style="display:grid;grid-template-columns:repeat(${imgDocs.length === 1 ? 1 : 2},1fr);gap:10px;">
+                        ${imgDocs.map((d, i) => `<div style="border:1px solid #cbd5e1;border-radius:6px;padding:6px;text-align:center;page-break-inside:avoid;">
+                            <img src="${this.escapeHtml(this._karyakuFileUrl(d.path))}" style="width:100%;max-height:240px;object-fit:cover;border-radius:4px;">
+                            <div style="font-size:10px;color:#475569;margin-top:3px;">${this.escapeHtml(d.name || 'Foto ' + (i+1))}</div>
+                        </div>`).join('')}
+                    </div>
+                </div>` : '';
+            const pdfHtml = pdfDocs.length ? `<div style="margin-top:10px;font-size:11px;"><strong>Lampiran Dokumen PDF:</strong> ${pdfDocs.map(d => this.escapeHtml(d.name)).join(', ')}</div>` : '';
+            const stMap = { direncanakan: 'Direncanakan', dilaksanakan: 'Dilaksanakan', tidak_dilaksanakan: 'Tidak Dilaksanakan' };
+            const tglLabel = it.tanggal_selesai && it.tanggal_selesai !== it.tanggal ? `${it.tanggal} s.d. ${it.tanggal_selesai}` : it.tanggal;
+
+            const w = window.open('', '_blank', 'width=920,height=740');
+            w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Agenda — ${this.escapeHtml(it.judul)}</title><style>
+                @page { size: A4 portrait; margin: 14mm; }
+                body { font-family: Arial, sans-serif; font-size: 12px; color: #0f172a; line-height: 1.5; }
+                .kop { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 14px; }
+                table.meta { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+                table.meta td { padding: 4px 6px; vertical-align: top; }
+                .box { border: 1px solid #334155; border-radius: 6px; padding: 10px 12px; background: #f8fafc; white-space: pre-wrap; margin-bottom: 10px; }
+                .sign { margin-top: 32px; display: flex; justify-content: flex-end; page-break-inside: avoid; }
+            </style></head><body>
+                <div class="kop">${kopImg}<h2 style="margin:0;font-size:15px;text-transform:uppercase;">${this.escapeHtml(schoolName)}</h2><div style="font-size:11px;font-weight:700;">LAPORAN PELAKSANAAN KEGIATAN / AGENDA SEKOLAH</div></div>
+                <table class="meta">
+                    <tr><td style="width:160px;font-weight:700;">Nama Kegiatan</td><td>: <strong>${this.escapeHtml(it.judul)}</strong></td></tr>
+                    <tr><td style="font-weight:700;">Jenis Kegiatan</td><td>: ${this.escapeHtml(it.jenis_nama || '-')}</td></tr>
+                    <tr><td style="font-weight:700;">Tanggal / Waktu</td><td>: ${this.escapeHtml(tglLabel)}${it.waktu ? ' • ' + this.escapeHtml(it.waktu) : ''}</td></tr>
+                    <tr><td style="font-weight:700;">Penanggung Jawab</td><td>: ${this.escapeHtml(it.pj_nama || '-')}</td></tr>
+                    <tr><td style="font-weight:700;">Status Pelaksanaan</td><td>: <strong>${this.escapeHtml(stMap[it.status_pelaksanaan] || it.status_pelaksanaan)}</strong></td></tr>
+                </table>
+                ${it.deskripsi ? `<div style="font-weight:700;margin-bottom:4px;">Deskripsi Kegiatan:</div><div class="box">${this.escapeHtml(it.deskripsi)}</div>` : ''}
+                ${it.catatan_pelaksanaan ? `<div style="font-weight:700;margin-bottom:4px;">Catatan Pelaksanaan:</div><div class="box">${this.escapeHtml(it.catatan_pelaksanaan)}</div>` : ''}
+                ${photosHtml}
+                ${pdfHtml}
+                <div class="sign"><div style="text-align:center;min-width:210px;">Mengetahui,<br>Kepala Sekolah<br><br><br><br><strong><u>${this.escapeHtml(school.kepala_sekolah || '_______________________')}</u></strong></div></div>
+                <script>window.onload=function(){setTimeout(function(){window.print();},350);};<\/script>
             </body></html>`);
             w.document.close();
         }

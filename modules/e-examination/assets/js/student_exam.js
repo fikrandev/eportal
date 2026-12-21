@@ -721,10 +721,7 @@ const ExamApp = {
                             </div>
                         </div>
 
-                        <div id="audio_lock_notice_${s.id}" style="display:none; margin-top:10px; padding:8px 12px; background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; color:#92400e; font-size:12px; font-weight:600; align-items:center; gap:6px;">
-                            <span>🔒</span>
-                            <span>Audio sedang diputar — tidak dapat dijeda, dipercepat, atau pindah soal hingga selesai.</span>
-                        </div>
+                        <div id="audio_lock_notice_${s.id}" style="display:none !important;"></div>
 
                         <!-- Hidden Audio Element (No native controls so student cannot pause, scrub, or change speed) -->
                         <audio id="audio_player_${s.id}" preload="auto" playsinline style="display:none !important;">
@@ -789,9 +786,7 @@ const ExamApp = {
                             </div>
                         </div>
                     </div>
-                    <div id="audio_lock_notice_${embKey}" style="display:none; margin-top:8px; font-size:11.5px; color:#92400e; font-weight:600;">
-                        🔒 Audio sedang diputar — tidak dapat dijeda, dipercepat, atau pindah soal hingga selesai.
-                    </div>
+                    <div id="audio_lock_notice_${embKey}" style="display:none !important;"></div>
                     <div id="audio_error_${embKey}" style="display:none; margin-top:8px; padding:6px 10px; background:#fee2e2; border-radius:6px; color:#b91c1c; font-size:11.5px; align-items:center; justify-content:space-between;">
                         <span>⚠️ Audio gagal dimuat.</span>
                         <button type="button" onclick="ExamApp.retryLoadAudio('${embKey}')" style="background:#b91c1c; color:white; border:none; border-radius:6px; padding:3px 8px; font-size:11px; cursor:pointer;">Coba Lagi</button>
@@ -902,7 +897,7 @@ const ExamApp = {
                 rowsHtml += `
                     <tr class="ex-matrix-ans-row" style="border-bottom:1px solid #e2e8f0; background:#fff;">
                         <td style="padding:14px 12px; color:#1e293b; font-size:15px; line-height:1.5;">
-                            <span style="font-weight:600; margin-right:6px;">${idx + 1}.</span>${this.esc(stText)}
+                            <span style="font-weight:600; margin-right:6px;">${idx + 1}.</span>${this.renderSafeRichHtml(stText)}
                         </td>
                         ${cellsHtml}
                     </tr>
@@ -941,22 +936,38 @@ const ExamApp = {
             let ansObj = (currentAns && typeof currentAns === 'object') ? currentAns : {};
 
             let html = '<div style="display:flex; flex-direction:column; gap:16px;">';
+            let rightImageRefs = [];
+            kanan.forEach((knItem, rIdx) => {
+                if (typeof knItem === 'string' && /<img\s/i.test(knItem)) {
+                    const labelNum = String.fromCharCode(65 + rIdx);
+                    rightImageRefs.push({ label: labelNum, raw: knItem });
+                }
+            });
             kiri.forEach((kItem, i) => {
-                let selHtml = `<select class="form-input" style="width:auto;min-width:54px;max-width:100%;" name="ans_${s.id}_${i}" data-kiri="${this.esc(kItem)}" aria-label="Pilih pasangan untuk ${this.esc(kItem)}" onchange="ExamApp.handleInput()">`;
+                const plainKiri = String(kItem || '').replace(/<[^>]*>/g, '').trim() || `Item ${i + 1}`;
+                let selHtml = `<select class="form-input" style="width:auto;min-width:54px;max-width:100%;" name="ans_${s.id}_${i}" data-kiri="${this.esc(kItem)}" aria-label="Pilih pasangan untuk ${this.esc(plainKiri)}" onchange="ExamApp.handleInput()">`;
                 selHtml += `<option value=""></option>`;
-                kanan.forEach(knItem => {
+                kanan.forEach((knItem, rIdx) => {
                     let sel = (ansObj[kItem] === knItem) ? 'selected' : '';
-                    selHtml += `<option value="${this.esc(knItem)}" ${sel}>${this.esc(knItem)}</option>`;
+                    let optDisplay = String(knItem || '').replace(/<img[^>]*>/gi, '').trim();
+                    if (!optDisplay) optDisplay = `Gambar ${String.fromCharCode(65 + rIdx)}`;
+                    else if (/<img\s/i.test(knItem)) optDisplay = `[${String.fromCharCode(65 + rIdx)}] ${optDisplay}`;
+                    selHtml += `<option value="${this.esc(knItem)}" ${sel}>${this.esc(optDisplay)}</option>`;
                 });
                 selHtml += `</select>`;
 
                 html += `
                     <div style="display:flex; gap:12px; align-items:center; justify-content:space-between; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid var(--border-color);">
-                        <div style="flex:1; font-weight:500;">${this.esc(kItem)}</div>
+                        <div style="flex:1; font-weight:500;">${this.renderSafeRichHtml(kItem)}</div>
                         <div style="flex:0 1 48%; display:flex; justify-content:flex-end; min-width:54px;">${selHtml}</div>
                     </div>
                 `;
             });
+            if (rightImageRefs.length > 0) {
+                html += `<div style="padding:10px 12px;background:#f1f5f9;border-radius:8px;border:1px solid #e2e8f0;"><div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:8px;">Referensi Gambar Pilihan Kanan:</div><div style="display:flex;flex-wrap:wrap;gap:10px;">` +
+                    rightImageRefs.map(rf => `<div style="background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:6px;text-align:center;max-width:160px;"><div style="font-size:11px;font-weight:700;color:#1d4ed8;margin-bottom:4px;">${rf.label}</div>${this.renderSafeRichHtml(rf.raw)}</div>`).join('') +
+                    `</div></div>`;
+            }
             html += '</div>';
             $opts.html(html);
         }
@@ -1487,6 +1498,26 @@ const ExamApp = {
         return `${m}:${s}`;
     },
 
+    renderSafeRichHtml(raw) {
+        const str = String(raw || '');
+        if (!/<img\s/i.test(str)) return this.esc(str);
+        const tokens = [];
+        const replaced = str.replace(/<img\b[^>]*>/gi, (tag) => {
+            const srcMatch = tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
+            if (!srcMatch) return '';
+            const safeSrc = srcMatch[1].trim();
+            if (!/^(https?:|\/|\.{1,2}\/|uploads\/|data:image\/)/i.test(safeSrc)) return '';
+            const idx = tokens.length;
+            tokens.push(`<img src="${this.esc(safeSrc)}" style="max-height:140px;max-width:100%;border-radius:6px;display:block;margin-top:4px;" alt="gambar">`);
+            return `%%IMG_TOK_${idx}%%`;
+        });
+        let safe = this.esc(replaced);
+        tokens.forEach((html, idx) => {
+            safe = safe.replace(`%%IMG_TOK_${idx}%%`, html);
+        });
+        return safe;
+    },
+
     isAudioLocked() {
         return Boolean(this.isAudioPlaying && this.activeAudioSoalId !== null);
     },
@@ -1498,8 +1529,8 @@ const ExamApp = {
         if (window.EModal && typeof EModal.toast === 'function') {
             EModal.toast({
                 type: 'warning',
-                title: 'Audio Sedang Diputar',
-                message: 'Tidak dapat berpindah halaman/soal sebelum audio selesai diputar.',
+                title: 'Audio Aktif',
+                message: 'Silakan dengarkan audio hingga selesai.',
                 duration: 2500
             });
         }
@@ -1674,8 +1705,7 @@ const ExamApp = {
                 .addClass('exam-audio-btn-playing')
                 .prop('disabled', true)
                 .attr('aria-disabled', 'true')
-                .attr('title', 'Audio sedang diputar (tidak dapat dijeda)');
-            $(`#audio_lock_notice_${soalKey}`).css('display', 'flex');
+                .attr('title', 'Memutar audio');
         });
 
         player.addEventListener('pause', () => {

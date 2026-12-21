@@ -10,17 +10,21 @@ $school_icon = get_setting('icon_sekolah', '');
 
 $app_name = get_setting('app_name_guru', 'Portal Guru ' . $school_name);
 $app_icon = get_setting('app_icon_guru', $school_icon);
+$clean_icon = $app_icon ? ltrim(str_replace('\\', '/', $app_icon), '/') : '';
+$icon_ver = $clean_icon ? asset_ver($clean_icon) : asset_ver('assets/icons/icon-192.png');
 
-// Use absolute BASE_URL path for reliable icon resolution in PWA installer
-$icon_url = !empty($app_icon) 
-    ? BASE_URL . $app_icon 
-    : BASE_URL . 'assets/icons/icon-192.png';
+// Use absolute BASE_URL path + cache-buster version for reliable icon updates in PWA installer
+$icon_url = $clean_icon
+    ? BASE_URL . $clean_icon . '?v=' . rawurlencode((string)$icon_ver)
+    : BASE_URL . 'assets/icons/icon-192.png?v=' . rawurlencode((string)$icon_ver);
 
 $basePath = parse_url(BASE_URL, PHP_URL_PATH) ?: '/';
 $basePath = '/' . trim($basePath, '/') . '/';
 if ($basePath === '//') $basePath = '/';
 
-header('Content-Type: application/json');
+header('Content-Type: application/manifest+json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
 echo json_encode([
     'name' => $app_name,
     'short_name' => $app_name,

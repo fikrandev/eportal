@@ -24,16 +24,15 @@ $app_icon = get_setting('app_icon_guru', $school_icon);
 
     <title><?php echo htmlspecialchars($app_name, ENT_QUOTES, 'UTF-8'); ?></title>
 
-    <?php if($app_icon): ?>
-    <link rel="icon" href="<?php echo htmlspecialchars(BASE_URL . ltrim(str_replace('\\', '/', $app_icon), '/'), ENT_QUOTES, 'UTF-8'); ?>">
-    <link rel="apple-touch-icon" href="<?php echo htmlspecialchars(BASE_URL . ltrim(str_replace('\\', '/', $app_icon), '/'), ENT_QUOTES, 'UTF-8'); ?>">
-    <?php else: ?>
-    <link rel="icon" href="<?php echo BASE_URL; ?>assets/icons/icon-192.png">
-    <link rel="apple-touch-icon" href="<?php echo BASE_URL; ?>assets/icons/icon-192.png">
-    <?php endif; ?>
+    <?php
+    $guruIconRel = $app_icon ? ltrim(str_replace('\\', '/', $app_icon), '/') : 'assets/icons/icon-192.png';
+    $guruIconHref = BASE_URL . $guruIconRel . '?v=' . rawurlencode((string)asset_ver($guruIconRel));
+    ?>
+    <link rel="icon" href="<?php echo htmlspecialchars($guruIconHref, ENT_QUOTES, 'UTF-8'); ?>">
+    <link rel="apple-touch-icon" href="<?php echo htmlspecialchars($guruIconHref, ENT_QUOTES, 'UTF-8'); ?>">
 
     <!-- PWA Manifest -->
-    <link rel="manifest" href="manifest.php">
+    <link rel="manifest" href="manifest.php?v=<?php echo rawurlencode((string)get_setting('icon_version', '1')); ?>">
 
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">

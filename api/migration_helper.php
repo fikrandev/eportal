@@ -84,12 +84,16 @@ function mig_ensure_absensi_sumber(PDO $pdo, bool $forceAddIfMissing = true): bo
 if (!function_exists('ptk_classify_kategori')) {
 function ptk_classify_kategori(?string $explicitKategori = null, ?string $tupoksi = '', ?string $jabatan = ''): string {
     $exp = strtolower(trim((string)$explicitKategori));
-    if ($exp === 'pendidik' || $exp === 'p') return 'Pendidik';
-    if ($exp === 'tenaga kependidikan' || $exp === 'tk' || $exp === 'tenaga_kependidikan') return 'Tenaga Kependidikan';
+    if ($exp === 'pembina ekstrakurikuler' || $exp === 'pembina ekskur' || $exp === 'ekskur' || $exp === 'pembina') return 'Pembina Ekstrakurikuler';
+    if ($exp === 'pendidik' || $exp === 'p' || $exp === 'guru') return 'Pendidik';
+    if ($exp === 'tenaga kependidikan' || $exp === 'tk' || $exp === 'tenaga_kependidikan' || $exp === 'tendik') return 'Tenaga Kependidikan';
 
     $classifyText = static function (string $text): string {
         $t = strtolower(trim($text));
         if ($t === '' || $t === '-') return '';
+        if (preg_match('/\b(pembina\s+ekstra|pembina\s+ekskur|ekstrakurikuler|ekskur|pelatih)\b/i', $t) && strpos($t, 'guru') === false) {
+            return 'Pembina Ekstrakurikuler';
+        }
         if (preg_match('/\b(tenaga\s+kependidikan|tata\s+usaha|tu|it[\s\-_]*support|teknisi|pustakawan|perpustakaan|tukan[g]?\s*keb[ou]n|kebun|kebon|satpam|security|keamanan|penjaga|tenaga\s+kebersihan|kebersihan|cleaning|office\s+boy|ob|laboran|bendahara|administrasi|operator|staf|staff|sopir|driver)\b/i', $t) && strpos($t, 'guru') === false) {
             return 'Tenaga Kependidikan';
         }
@@ -113,7 +117,7 @@ if (!function_exists('mig_ensure_users_ptk_columns')) {
 function mig_ensure_users_ptk_columns(PDO $pdo, bool $force = false): bool {
     static $done = false;
     if ($done && !$force) return true;
-    if (!$force && function_exists('get_setting') && get_setting('users_ptk_schema_ready', '') === '1') {
+    if (!$force && function_exists('get_setting') && get_setting('users_ptk_v2_schema_ready', '') === '1') {
         $done = true;
         return true;
     }
@@ -123,19 +127,28 @@ function mig_ensure_users_ptk_columns(PDO $pdo, bool $force = false): bool {
             $pdo->exec("ALTER TABLE `users` ADD COLUMN `jenis_kelamin` ENUM('L','P') NULL DEFAULT NULL AFTER `nama_lengkap`");
         }
         if (!mig_has_column($pdo, 'users', 'kategori_ptk')) {
-            $pdo->exec("ALTER TABLE `users` ADD COLUMN `kategori_ptk` ENUM('Pendidik','Tenaga Kependidikan') NULL DEFAULT NULL AFTER `tupoksi`");
+            $pdo->exec("ALTER TABLE `users` ADD COLUMN `kategori_ptk` VARCHAR(60) NULL DEFAULT NULL AFTER `tupoksi`");
+        } else {
+            // Widen legacy ENUM('Pendidik','Tenaga Kependidikan') so 'Pembina Ekstrakurikuler' can be stored
+            $colInfo = $pdo->query("SHOW COLUMNS FROM `users` LIKE 'kategori_ptk'")->fetch(PDO::FETCH_ASSOC);
+            if ($colInfo && stripos((string)($colInfo['Type'] ?? ''), 'enum') !== false) {
+                $pdo->exec("ALTER TABLE `users` MODIFY COLUMN `kategori_ptk` VARCHAR(60) NULL DEFAULT NULL");
+            }
         }
         if (!mig_has_column($pdo, 'users', 'ijazah_terakhir')) {
             $pdo->exec("ALTER TABLE `users` ADD COLUMN `ijazah_terakhir` VARCHAR(50) NULL DEFAULT NULL AFTER `status_guru`");
         }
+        if (!mig_has_column($pdo, 'users', 'email_belajar')) {
+            $pdo->exec("ALTER TABLE `users` ADD COLUMN `email_belajar` VARCHAR(191) NULL DEFAULT NULL AFTER `email`");
+        }
 
         // Backfill kategori_ptk for existing guru/PTK rows whose kategori_ptk is still NULL
-        $stmtUnmapped = $pdo->query("SELECT id, tupoksi, jabatan FROM `users` WHERE `role` = 'guru' AND `kategori_ptk` IS NULL");
+        $stmtUnmapped = $pdo->query("SELECT id, tupoksi, jabatan FROM `users` WHERE `role` = 'guru' AND (`kategori_ptk` IS NULL OR `kategori_ptk` = '')");
         if ($stmtUnmapped) {
             $upd = $pdo->prepare("UPDATE `users` SET `kategori_ptk` = ? WHERE `id` = ?");
             while ($r = $stmtUnmapped->fetch(PDO::FETCH_ASSOC)) {
                 $kat = ptk_classify_kategori(null, $r['tupoksi'] ?? '', $r['jabatan'] ?? '');
-                if ($kat === 'Pendidik' || $kat === 'Tenaga Kependidikan') {
+                if (in_array($kat, ['Pendidik', 'Tenaga Kependidikan', 'Pembina Ekstrakurikuler'], true)) {
                     $upd->execute([$kat, (int)$r['id']]);
                 }
             }
@@ -143,14 +156,41 @@ function mig_ensure_users_ptk_columns(PDO $pdo, bool $force = false): bool {
 
         $ok = mig_has_column($pdo, 'users', 'jenis_kelamin')
             && mig_has_column($pdo, 'users', 'kategori_ptk')
-            && mig_has_column($pdo, 'users', 'ijazah_terakhir');
+            && mig_has_column($pdo, 'users', 'ijazah_terakhir')
+            && mig_has_column($pdo, 'users', 'email_belajar');
         if ($ok && function_exists('upsert_setting')) {
             upsert_setting('users_ptk_schema_ready', '1', 'text', 'Flag kolom profil PTK pada tabel users');
+            upsert_setting('users_ptk_v2_schema_ready', '1', 'text', 'Flag kolom PTK v2 (email_belajar & Pembina Ekskur) pada tabel users');
         }
         $done = $ok;
         return $ok;
     } catch (Exception $e) {
         error_log('mig_ensure_users_ptk_columns: ' . $e->getMessage());
+        return false;
+    }
+}
+}
+
+if (!function_exists('mig_ensure_students_email_belajar')) {
+function mig_ensure_students_email_belajar(PDO $pdo, bool $force = false): bool {
+    static $done = false;
+    if ($done && !$force) return true;
+    if (!$force && function_exists('get_setting') && get_setting('students_email_belajar_ready', '') === '1') {
+        $done = true;
+        return true;
+    }
+    try {
+        if (!mig_has_column($pdo, 'students', 'email_belajar')) {
+            $pdo->exec("ALTER TABLE `students` ADD COLUMN `email_belajar` VARCHAR(191) NULL DEFAULT NULL AFTER `email`");
+        }
+        $ok = mig_has_column($pdo, 'students', 'email_belajar');
+        if ($ok && function_exists('upsert_setting')) {
+            upsert_setting('students_email_belajar_ready', '1', 'text', 'Flag kolom email_belajar pada tabel students');
+        }
+        $done = $ok;
+        return $ok;
+    } catch (Exception $e) {
+        error_log('mig_ensure_students_email_belajar: ' . $e->getMessage());
         return false;
     }
 }

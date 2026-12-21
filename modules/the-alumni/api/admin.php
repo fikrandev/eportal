@@ -37,11 +37,19 @@ switch ($action) {
         $bekerja = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles WHERE status_pekerjaan = 'Bekerja'")->fetchColumn();
         $wirausaha = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles WHERE status_pekerjaan = 'Wirausaha'")->fetchColumn();
         $studi = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles WHERE status_pekerjaan = 'Melanjutkan Studi'")->fetchColumn();
+        $irt = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles WHERE status_pekerjaan = 'Ibu Rumah Tangga'")->fetchColumn();
+        $tidakBekerja = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles WHERE status_pekerjaan = 'Tidak Bekerja'")->fetchColumn();
+        $lainnya = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles WHERE status_pekerjaan = 'Lainnya'")->fetchColumn();
+        $belumDiisi = (int)$pdo->query("SELECT COUNT(*) FROM alumni_profiles WHERE status_pekerjaan IS NULL OR TRIM(status_pekerjaan) = ''")->fetchColumn();
 
         $byYear = $pdo->query("
             SELECT tahun_lulus, COUNT(*) AS total,
                    SUM(status_pekerjaan = 'Bekerja') AS bekerja,
-                   SUM(status_pekerjaan = 'Wirausaha') AS wirausaha
+                   SUM(status_pekerjaan = 'Wirausaha') AS wirausaha,
+                   SUM(status_pekerjaan = 'Melanjutkan Studi') AS studi,
+                   SUM(status_pekerjaan = 'Ibu Rumah Tangga') AS irt,
+                   SUM(status_pekerjaan = 'Tidak Bekerja') AS tidak_bekerja,
+                   SUM(status_pekerjaan IS NULL OR TRIM(status_pekerjaan) = '' OR status_pekerjaan NOT IN ('Bekerja','Wirausaha','Melanjutkan Studi','Ibu Rumah Tangga','Tidak Bekerja')) AS lainnya
             FROM alumni_profiles
             GROUP BY tahun_lulus
             ORDER BY tahun_lulus DESC
@@ -55,12 +63,25 @@ switch ($action) {
             ORDER BY total DESC
         ")->fetchAll(PDO::FETCH_ASSOC);
 
-        $byStatus = $pdo->query("
+        $rawStatusRows = $pdo->query("
             SELECT COALESCE(NULLIF(TRIM(status_pekerjaan), ''), 'Belum Diisi') AS label, COUNT(*) AS total
             FROM alumni_profiles
             GROUP BY label
-            ORDER BY total DESC
         ")->fetchAll(PDO::FETCH_ASSOC);
+        $statusCounts = [];
+        foreach ($rawStatusRows as $sr) {
+            $statusCounts[(string)$sr['label']] = (int)$sr['total'];
+        }
+        $byStatus = [];
+        foreach (ALUMNI_STATUS_LIST as $stLabel) {
+            $byStatus[] = ['label' => $stLabel, 'total' => $statusCounts[$stLabel] ?? 0];
+            unset($statusCounts[$stLabel]);
+        }
+        foreach ($statusCounts as $extraLabel => $extraCnt) {
+            if ($extraLabel === 'Belum Diisi') continue;
+            $byStatus[] = ['label' => $extraLabel, 'total' => $extraCnt];
+        }
+        $byStatus[] = ['label' => 'Belum Diisi', 'total' => $statusCounts['Belum Diisi'] ?? 0];
 
         $recent = $pdo->query("SELECT * FROM alumni_profiles ORDER BY updated_at DESC, id DESC LIMIT 8")->fetchAll(PDO::FETCH_ASSOC);
         $recent = array_map('alumni_public_row', $recent);
@@ -75,6 +96,10 @@ switch ($action) {
                 'bekerja' => $bekerja,
                 'wirausaha' => $wirausaha,
                 'studi' => $studi,
+                'irt' => $irt,
+                'tidak_bekerja' => $tidakBekerja,
+                'lainnya' => $lainnya,
+                'belum_diisi' => $belumDiisi,
             ],
             'by_year' => $byYear,
             'by_jenjang' => $byJenjang,
@@ -366,19 +391,22 @@ switch ($action) {
     // ==================== SALIN DATA KELULUSAN DARI PORTAL ADMIN ====================
     case 'graduation_candidates':
         alumni_req_view($rbac, 'salin');
-        $ayId = (int)($_GET['academic_year_id'] ?? 0);
+        $rawAyParam = trim((string)($_GET['academic_year_id'] ?? ''));
+        $isAllYears = ($rawAyParam === 'all');
+        $ayId = $isAllYears ? 0 : (int)$rawAyParam;
         $mode = trim((string)($_GET['mode'] ?? 'lulus')); // lulus | grade12 | all
         $kelas = trim((string)($_GET['kelas'] ?? ''));
         $q = trim((string)($_GET['q'] ?? ''));
 
-        // Academic years dropdown
-        $years = [];
+        // Detect optional columns on students table safely
+        $hasAyLulusCol = false;
+        $hasTglLulusCol = false;
         try {
-            $years = $pdo->query("SELECT id, tahun_ajaran, is_active FROM academic_years ORDER BY is_active DESC, id DESC")->fetchAll(PDO::FETCH_ASSOC);
+            $chkCol = $pdo->query("SHOW COLUMNS FROM students LIKE 'academic_year_id_lulus'");
+            $hasAyLulusCol = (bool)($chkCol && $chkCol->fetchColumn());
+            $chkCol2 = $pdo->query("SHOW COLUMNS FROM students LIKE 'tanggal_lulus'");
+            $hasTglLulusCol = (bool)($chkCol2 && $chkCol2->fetchColumn());
         } catch (Exception $e) {}
-        if ($ayId <= 0 && !empty($years)) {
-            $ayId = (int)$years[0]['id'];
-        }
 
         // Check whether grad_student_statuses table exists
         $hasGradTable = false;
@@ -387,24 +415,88 @@ switch ($action) {
             $hasGradTable = (bool)($chkG && $chkG->fetchColumn());
         } catch (Exception $e) {}
 
-        $w = ["s.status = 1"];
+        $extractEndYear = static function (string $label, ?string $tglLulus = null): int {
+            if (preg_match('/(\d{4})\s*\/\s*(\d{4})/', $label, $m)) {
+                return (int)$m[2];
+            }
+            if ($tglLulus && preg_match('/^(\d{4})-\d{2}-\d{2}$/', $tglLulus, $dm)) {
+                $y = (int)$dm[1];
+                if ($y >= 1980 && $y <= ((int)date('Y') + 5)) return $y;
+            }
+            if (preg_match('/(\d{4})/', $label, $m2)) {
+                return (int)$m2[1];
+            }
+            return (int)date('Y');
+        };
+
+        $effectiveAyExpr = $hasAyLulusCol
+            ? "COALESCE(NULLIF(s.academic_year_id_lulus, 0), s.academic_year_id)"
+            : "s.academic_year_id";
+
+        // Load ALL academic years from Portal Admin with accurate graduated student counts
+        $years = [];
+        try {
+            $aySql = "
+                SELECT ay.id, ay.tahun_ajaran, ay.semester, ay.is_active,
+                       (SELECT COUNT(*) FROM students st
+                        WHERE LOWER(TRIM(COALESCE(st.status_siswa, ''))) = 'lulus'
+                          AND " . ($hasAyLulusCol ? "COALESCE(NULLIF(st.academic_year_id_lulus, 0), st.academic_year_id)" : "st.academic_year_id") . " = ay.id
+                       ) AS total_lulus
+                FROM academic_years ay
+                ORDER BY ay.tahun_ajaran DESC, ay.semester DESC, ay.id DESC
+            ";
+            $years = $pdo->query($aySql)->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Exception $e) {
+            try {
+                $years = $pdo->query("SELECT id, tahun_ajaran, '' AS semester, is_active, 0 AS total_lulus FROM academic_years ORDER BY tahun_ajaran DESC, id DESC")->fetchAll(PDO::FETCH_ASSOC);
+            } catch (Exception $e2) {}
+        }
+
+        // Default selection on initial load: prefer the latest academic year that actually has graduated students
+        if (!$isAllYears && $ayId <= 0 && !empty($years)) {
+            $picked = 0;
+            foreach ($years as $yr) {
+                if ((int)($yr['total_lulus'] ?? 0) > 0) {
+                    $picked = (int)$yr['id'];
+                    break;
+                }
+            }
+            if ($picked <= 0) {
+                foreach ($years as $yr) {
+                    if ((int)($yr['is_active'] ?? 0) === 1) {
+                        $picked = (int)$yr['id'];
+                        break;
+                    }
+                }
+            }
+            $ayId = $picked > 0 ? $picked : (int)$years[0]['id'];
+        }
+
+        $w = [];
         $p = [];
-        if ($ayId > 0) {
-            $w[] = "s.academic_year_id = ?";
-            $p[] = $ayId;
+        if ($mode === 'lulus') {
+            if ($hasGradTable) {
+                $w[] = "(LOWER(TRIM(COALESCE(s.status_siswa, ''))) = 'lulus' OR (s.status = 1 AND g.graduation_status = 'lulus'))";
+            } else {
+                $w[] = "LOWER(TRIM(COALESCE(s.status_siswa, ''))) = 'lulus'";
+            }
+            if (!$isAllYears && $ayId > 0) {
+                $w[] = "{$effectiveAyExpr} = ?";
+                $p[] = $ayId;
+            }
+        } else {
+            $w[] = "s.status = 1";
+            if (!$isAllYears && $ayId > 0) {
+                $w[] = "s.academic_year_id = ?";
+                $p[] = $ayId;
+            }
+            if ($mode === 'grade12') {
+                $w[] = "(s.kelas LIKE '12%' OR s.kelas LIKE 'XII%' OR LOWER(TRIM(COALESCE(s.status_siswa, ''))) = 'lulus')";
+            }
         }
         if ($kelas !== '') {
             $w[] = "s.kelas = ?";
             $p[] = $kelas;
-        }
-        if ($mode === 'lulus') {
-            if ($hasGradTable) {
-                $w[] = "(g.graduation_status = 'lulus' OR LOWER(TRIM(COALESCE(s.status_siswa, ''))) = 'lulus')";
-            } else {
-                $w[] = "LOWER(TRIM(COALESCE(s.status_siswa, ''))) = 'lulus'";
-            }
-        } elseif ($mode === 'grade12') {
-            $w[] = "(s.kelas LIKE '12%' OR s.kelas LIKE 'XII%' OR LOWER(TRIM(COALESCE(s.status_siswa, ''))) = 'lulus')";
         }
         if ($q !== '') {
             $like = '%' . $q . '%';
@@ -418,15 +510,30 @@ switch ($action) {
         $gradCol = $hasGradTable
             ? "COALESCE(g.graduation_status, '') AS graduation_status"
             : "'' AS graduation_status";
+        $ayLulusJoin = $hasAyLulusCol
+            ? "LEFT JOIN academic_years ay_lulus ON ay_lulus.id = s.academic_year_id_lulus"
+            : "";
+        $ayEnrJoin = "LEFT JOIN academic_years ay_enr ON ay_enr.id = s.academic_year_id";
+        $ayLulusCols = $hasAyLulusCol
+            ? "s.academic_year_id_lulus, ay_lulus.tahun_ajaran AS ta_lulus, ay_lulus.semester AS sem_lulus,"
+            : "NULL AS academic_year_id_lulus, NULL AS ta_lulus, NULL AS sem_lulus,";
+        $tglLulusCol = $hasTglLulusCol ? "s.tanggal_lulus," : "NULL AS tanggal_lulus,";
 
         $sql = "
-            SELECT s.id, s.academic_year_id, s.nis, s.nama, s.jenis_kelamin, s.tempat_lahir, s.tanggal_lahir,
+            SELECT s.id, s.academic_year_id, {$ayLulusCols} {$tglLulusCol}
+                   ay_enr.tahun_ajaran AS ta_enrolled, ay_enr.semester AS sem_enrolled,
+                   s.nis, s.nama, s.jenis_kelamin, s.tempat_lahir, s.tanggal_lahir,
                    s.kelas, s.email, s.no_hp_siswa, s.foto_path, s.status_siswa, {$gradCol}
             FROM students s
             {$gradJoin}
+            {$ayLulusJoin}
+            {$ayEnrJoin}
             WHERE " . implode(' AND ', $w) . "
-            ORDER BY s.kelas ASC, s.nama ASC
+            ORDER BY COALESCE(ay_lulus.tahun_ajaran, ay_enr.tahun_ajaran) DESC, s.kelas ASC, s.nama ASC
         ";
+        if (!$hasAyLulusCol) {
+            $sql = str_replace('COALESCE(ay_lulus.tahun_ajaran, ay_enr.tahun_ajaran)', 'ay_enr.tahun_ajaran', $sql);
+        }
         $st = $pdo->prepare($sql);
         $st->execute($p);
         $students = $st->fetchAll(PDO::FETCH_ASSOC);
@@ -445,6 +552,9 @@ switch ($action) {
             $nisNorm = strtolower(trim((string)($s['nis'] ?? '')));
             $already = isset($copiedIds[$sid]) || ($nisNorm !== '' && isset($copiedNis[$nisNorm]));
             $isLulus = ($s['graduation_status'] === 'lulus') || (strtolower(trim((string)$s['status_siswa'])) === 'lulus');
+            $taSource = trim((string)($s['ta_lulus'] ?: ($s['ta_enrolled'] ?? '')));
+            $tglLulus = trim((string)($s['tanggal_lulus'] ?? '')) ?: null;
+            $tahunLulusAuto = $extractEndYear($taSource, $tglLulus);
             $items[] = [
                 'id' => $sid,
                 'nis' => $s['nis'] ?? '',
@@ -454,28 +564,38 @@ switch ($action) {
                 'tanggal_lahir' => $s['tanggal_lahir'] ?? '',
                 'password_preview' => alumni_dob_to_password($s['tanggal_lahir'] ?? ''),
                 'kelas' => $s['kelas'] ?? '',
+                'ta_kelulusan' => $taSource,
+                'tanggal_lulus' => $tglLulus ?: '',
+                'tahun_lulus_auto' => $tahunLulusAuto,
                 'status_lulus' => $isLulus ? 'Lulus' : ($s['status_siswa'] ?: 'Aktif'),
                 'already_copied' => $already,
             ];
         }
 
-        // Class list for chosen academic year
-        $stC = $pdo->prepare("SELECT DISTINCT kelas FROM students WHERE status = 1" . ($ayId > 0 ? " AND academic_year_id = ?" : "") . " AND kelas IS NOT NULL AND kelas != '' ORDER BY kelas ASC");
-        $stC->execute($ayId > 0 ? [$ayId] : []);
+        // Class list for chosen scope
+        if ($mode === 'lulus') {
+            $clsWhere = "LOWER(TRIM(COALESCE(s.status_siswa, ''))) = 'lulus'" . (!$isAllYears && $ayId > 0 ? " AND {$effectiveAyExpr} = ?" : "");
+            $stC = $pdo->prepare("SELECT DISTINCT s.kelas FROM students s WHERE {$clsWhere} AND s.kelas IS NOT NULL AND s.kelas != '' ORDER BY s.kelas ASC");
+            $stC->execute(!$isAllYears && $ayId > 0 ? [$ayId] : []);
+        } else {
+            $clsWhere = "s.status = 1" . (!$isAllYears && $ayId > 0 ? " AND s.academic_year_id = ?" : "");
+            $stC = $pdo->prepare("SELECT DISTINCT s.kelas FROM students s WHERE {$clsWhere} AND s.kelas IS NOT NULL AND s.kelas != '' ORDER BY s.kelas ASC");
+            $stC->execute(!$isAllYears && $ayId > 0 ? [$ayId] : []);
+        }
         $classes = $stC->fetchAll(PDO::FETCH_COLUMN);
 
-        // Suggest tahun_lulus from academic year label (e.g. "2026/2027" -> 2027)
+        // Suggest tahun_lulus from selected academic year label (e.g. "2025/2026" -> 2026)
         $suggestedYear = (int)date('Y');
         foreach ($years as $yr) {
-            if ((int)$yr['id'] === $ayId && preg_match('/(\d{4})\s*\/\s*(\d{4})/', (string)$yr['tahun_ajaran'], $m)) {
-                $suggestedYear = (int)$m[2];
+            if (!$isAllYears && (int)$yr['id'] === $ayId) {
+                $suggestedYear = $extractEndYear((string)$yr['tahun_ajaran']);
                 break;
             }
         }
 
         json_response(200, true, 'OK', [
             'academic_years' => $years,
-            'selected_ay_id' => $ayId,
+            'selected_ay_id' => $isAllYears ? 'all' : $ayId,
             'suggested_tahun_lulus' => $suggestedYear,
             'classes' => $classes,
             'items' => $items,
@@ -490,19 +610,35 @@ switch ($action) {
         $studentIds = is_array($in['student_ids'] ?? null)
             ? array_values(array_unique(array_filter(array_map('intval', $in['student_ids']))))
             : [];
-        $tahunLulus = (int)($in['tahun_lulus'] ?? date('Y'));
-        if ($tahunLulus < 1950 || $tahunLulus > ((int)date('Y') + 5)) {
-            $tahunLulus = (int)date('Y');
+        $fallbackYear = (int)($in['tahun_lulus'] ?? date('Y'));
+        if ($fallbackYear < 1950 || $fallbackYear > ((int)date('Y') + 5)) {
+            $fallbackYear = (int)date('Y');
         }
         if (empty($studentIds)) {
             json_response(400, false, 'Pilih minimal 1 siswa untuk disalin ke database Alumni.');
         }
 
+        $hasAyLulusCol = false;
+        $hasTglLulusCol = false;
+        try {
+            $chkCol = $pdo->query("SHOW COLUMNS FROM students LIKE 'academic_year_id_lulus'");
+            $hasAyLulusCol = (bool)($chkCol && $chkCol->fetchColumn());
+            $chkCol2 = $pdo->query("SHOW COLUMNS FROM students LIKE 'tanggal_lulus'");
+            $hasTglLulusCol = (bool)($chkCol2 && $chkCol2->fetchColumn());
+        } catch (Exception $e) {}
+
         $ph = implode(',', array_fill(0, count($studentIds), '?'));
+        $ayLulusJoin = $hasAyLulusCol ? "LEFT JOIN academic_years ay_lulus ON ay_lulus.id = s.academic_year_id_lulus" : "";
+        $ayLulusSel = $hasAyLulusCol ? "ay_lulus.tahun_ajaran AS ta_lulus," : "NULL AS ta_lulus,";
+        $tglLulusSel = $hasTglLulusCol ? "s.tanggal_lulus," : "NULL AS tanggal_lulus,";
         $st = $pdo->prepare("
-            SELECT id, nis, nama, jenis_kelamin, tempat_lahir, tanggal_lahir, kelas, email, no_hp_siswa, foto_path
-            FROM students
-            WHERE id IN ({$ph})
+            SELECT s.id, s.nis, s.nama, s.jenis_kelamin, s.tempat_lahir, s.tanggal_lahir, s.kelas,
+                   s.email, s.no_hp_siswa, s.foto_path, {$ayLulusSel} {$tglLulusSel}
+                   ay_enr.tahun_ajaran AS ta_enrolled
+            FROM students s
+            {$ayLulusJoin}
+            LEFT JOIN academic_years ay_enr ON ay_enr.id = s.academic_year_id
+            WHERE s.id IN ({$ph})
         ");
         $st->execute($studentIds);
         $rows = $st->fetchAll(PDO::FETCH_ASSOC);
@@ -539,13 +675,23 @@ switch ($action) {
                     $skipped++;
                     continue;
                 }
+                // Derive tahun_lulus automatically from student's actual graduation year in Portal Admin
+                $taLabel = trim((string)($s['ta_lulus'] ?: ($s['ta_enrolled'] ?? '')));
+                $studentTahunLulus = $fallbackYear;
+                if (preg_match('/(\d{4})\s*\/\s*(\d{4})/', $taLabel, $ym)) {
+                    $studentTahunLulus = (int)$ym[2];
+                } elseif (!empty($s['tanggal_lulus']) && preg_match('/^(\d{4})-\d{2}-\d{2}$/', (string)$s['tanggal_lulus'], $dm)) {
+                    $dy = (int)$dm[1];
+                    if ($dy >= 1980 && $dy <= ((int)date('Y') + 5)) $studentTahunLulus = $dy;
+                }
+
                 $username = $nis !== '' ? $nis : alumni_generate_username($pdo, '', (string)($s['email'] ?? ''), (string)($s['no_hp_siswa'] ?? ''));
                 $dobIso = alumni_normalize_date($s['tanggal_lahir'] ?? '');
                 $passPlain = alumni_dob_to_password($dobIso) ?: $username;
 
                 $ins->execute([
                     $sid,
-                    $tahunLulus,
+                    $studentTahunLulus,
                     $nis !== '' ? $nis : null,
                     $username,
                     $passPlain,
@@ -586,7 +732,10 @@ switch ($action) {
         $w = ['1 = 1'];
         $p = [];
         if ($tahun > 0) { $w[] = 'tahun_lulus = ?'; $p[] = $tahun; }
-        if ($status !== '') { $w[] = 'status_pekerjaan = ?'; $p[] = $status; }
+        if ($status !== '') {
+            if ($status === '__EMPTY__') $w[] = "(status_pekerjaan IS NULL OR TRIM(status_pekerjaan) = '')";
+            else { $w[] = 'status_pekerjaan = ?'; $p[] = $status; }
+        }
         if ($jenjang !== '') { $w[] = 'pendidikan_jenjang = ?'; $p[] = $jenjang; }
         if ($q !== '') {
             $like = '%' . $q . '%';
@@ -604,11 +753,13 @@ switch ($action) {
         $bySkala = [];
         foreach ($items as $it) {
             $y = (string)$it['tahun_lulus'];
-            if (!isset($byYear[$y])) $byYear[$y] = ['tahun_lulus' => (int)$y, 'total' => 0, 'bekerja' => 0, 'wirausaha' => 0, 'studi' => 0, 'lainnya' => 0];
+            if (!isset($byYear[$y])) $byYear[$y] = ['tahun_lulus' => (int)$y, 'total' => 0, 'bekerja' => 0, 'wirausaha' => 0, 'studi' => 0, 'irt' => 0, 'tidak_bekerja' => 0, 'lainnya' => 0];
             $byYear[$y]['total']++;
             if ($it['status_pekerjaan'] === 'Bekerja') $byYear[$y]['bekerja']++;
             elseif ($it['status_pekerjaan'] === 'Wirausaha') $byYear[$y]['wirausaha']++;
             elseif ($it['status_pekerjaan'] === 'Melanjutkan Studi') $byYear[$y]['studi']++;
+            elseif ($it['status_pekerjaan'] === 'Ibu Rumah Tangga') $byYear[$y]['irt']++;
+            elseif ($it['status_pekerjaan'] === 'Tidak Bekerja') $byYear[$y]['tidak_bekerja']++;
             else $byYear[$y]['lainnya']++;
 
             $j = $it['pendidikan_jenjang'] ?: 'Belum Diisi';

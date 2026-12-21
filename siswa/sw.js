@@ -1,7 +1,7 @@
 /**
  * Service Worker for Siswa App PWA
  */
-const CACHE_NAME = 'siswa-app-v12';
+const CACHE_NAME = 'siswa-app-v14';
 const SHELL_ASSETS = [
     './',
     './assets/css/siswa.css',
@@ -41,6 +41,12 @@ self.addEventListener('fetch', event => {
     if (event.request.method !== 'GET') return;
     const url = new URL(event.request.url);
     if (url.pathname.includes('/api/') || url.searchParams.has('token')) return;
+
+    // Never serve stale manifest or school/portal icons
+    if (url.pathname.includes('manifest.php') || url.pathname.includes('/uploads/icons/')) {
+        event.respondWith(fetch(event.request, { cache: 'no-store' }).catch(() => caches.match(event.request)));
+        return;
+    }
 
     if (url.origin === self.location.origin && url.searchParams.has('v') && !url.pathname.endsWith('.php')) {
         event.respondWith(

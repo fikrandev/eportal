@@ -42,10 +42,14 @@ function getGraduationStatusSummary($yearId, $kelas = '')
             COUNT(s.id) AS total,
             SUM(CASE WHEN gs.graduation_status = 'lulus' THEN 1 ELSE 0 END) AS lulus,
             SUM(CASE WHEN gs.graduation_status = 'tidak_lulus' THEN 1 ELSE 0 END) AS tidak_lulus,
-            SUM(CASE WHEN gs.graduation_status IS NULL OR gs.graduation_status = 'belum_ditetapkan' THEN 1 ELSE 0 END) AS belum_ditetapkan
+            SUM(CASE WHEN gs.graduation_status IS NULL OR gs.graduation_status = 'belum_ditetapkan' THEN 1 ELSE 0 END) AS belum_ditetapkan,
+            SUM(CASE WHEN l.letter_number IS NOT NULL AND TRIM(l.letter_number) <> '' THEN 1 ELSE 0 END) AS with_letter,
+            SUM(CASE WHEN l.letter_number IS NULL OR TRIM(l.letter_number) = '' THEN 1 ELSE 0 END) AS without_letter
         FROM students s
         LEFT JOIN grad_student_statuses gs
           ON gs.student_id = s.id AND gs.academic_year_id = s.academic_year_id
+        LEFT JOIN grad_student_letters l
+          ON l.student_id = s.id AND l.academic_year_id = s.academic_year_id
         WHERE {$where}
     ");
     $stmt->execute($params);
@@ -56,6 +60,8 @@ function getGraduationStatusSummary($yearId, $kelas = '')
         'lulus'            => (int) ($row['lulus'] ?? 0),
         'tidak_lulus'      => (int) ($row['tidak_lulus'] ?? 0),
         'belum_ditetapkan' => (int) ($row['belum_ditetapkan'] ?? 0),
+        'with_letter'      => (int) ($row['with_letter'] ?? 0),
+        'without_letter'   => (int) ($row['without_letter'] ?? 0),
     ];
 }
 
@@ -197,8 +203,10 @@ function setSingleGraduationStatus($user)
         $grade12Sql = grad_grade12_sql_condition('s');
         $activeStuSql = grad_active_student_sql('s');
         $chk = db()->prepare("
-            SELECT s.id, s.nama
+            SELECT s.id, s.nama, l.letter_number
             FROM students s
+            LEFT JOIN grad_student_letters l
+              ON l.student_id = s.id AND l.academic_year_id = s.academic_year_id
             WHERE s.id = ? AND s.academic_year_id = ? AND {$activeStuSql} AND {$grade12Sql}
             LIMIT 1
         ");
@@ -206,6 +214,11 @@ function setSingleGraduationStatus($user)
         $stu = $chk->fetch();
         if (!$stu) {
             json_response(404, false, 'Siswa kelas 12 tidak ditemukan pada tahun ajaran aktif.');
+        }
+
+        // Penetapan kelulusan (LULUS / TIDAK LULUS) wajib setelah Nomor Surat tergenerate
+        if (in_array($status, ['lulus', 'tidak_lulus'], true) && trim((string)($stu['letter_number'] ?? '')) === '') {
+            json_response(400, false, "Penetapan kelulusan tidak dapat dilakukan karena Nomor Surat untuk {$stu['nama']} belum digenerate. Silakan generate Nomor Surat terlebih dahulu di menu Input Nomor Surat.");
         }
 
         $stmt = db()->prepare("
@@ -268,12 +281,33 @@ function bulkSetGraduationStatus($user)
             $params[] = $kelas;
         }
 
-        $sel = db()->prepare("SELECT s.id FROM students s WHERE {$where}");
+        $sel = db()->prepare("
+            SELECT s.id, l.letter_number
+            FROM students s
+            LEFT JOIN grad_student_letters l
+              ON l.student_id = s.id AND l.academic_year_id = s.academic_year_id
+            WHERE {$where}
+        ");
         $sel->execute($params);
-        $studentIds = array_map('intval', $sel->fetchAll(PDO::FETCH_COLUMN));
+        $rows = $sel->fetchAll(PDO::FETCH_ASSOC);
+
+        if (empty($rows)) {
+            json_response(400, false, 'Tidak ada siswa kelas 12 yang ditemukan untuk pilihan ini.');
+        }
+
+        $requireLetter = in_array($status, ['lulus', 'tidak_lulus'], true);
+        $studentIds = [];
+        $skippedNoLetter = 0;
+        foreach ($rows as $row) {
+            if ($requireLetter && trim((string)($row['letter_number'] ?? '')) === '') {
+                $skippedNoLetter++;
+                continue;
+            }
+            $studentIds[] = (int) $row['id'];
+        }
 
         if (empty($studentIds)) {
-            json_response(400, false, 'Tidak ada siswa kelas 12 yang ditemukan untuk pilihan ini.');
+            json_response(400, false, 'Penetapan kelulusan tidak dapat dilakukan karena Nomor Surat belum digenerate untuk siswa pada pilihan ini. Silakan generate Nomor Surat terlebih dahulu di menu Input Nomor Surat.');
         }
 
         db()->beginTransaction();
@@ -295,11 +329,16 @@ function bulkSetGraduationStatus($user)
             'tidak_lulus'      => 'TIDAK LULUS',
             'belum_ditetapkan' => 'Belum Ditetapkan',
         ];
-        $scopeLabel = ($scope === 'class') ? "kelas {$kelas}" : 'seluruh siswa kelas 12';
-        json_response(200, true, count($studentIds) . " siswa ({$scopeLabel}) berhasil ditetapkan menjadi {$labelMap[$status]}.", [
-            'affected'       => count($studentIds),
-            'summary'        => getGraduationStatusSummary($yearId, $scope === 'class' ? $kelas : ''),
-            'global_summary' => getGraduationStatusSummary($yearId, ''),
+        $scopeLabel = ($scope === 'class') ? "kelas {$kelas}" : 'siswa kelas 12';
+        $msg = count($studentIds) . " siswa ({$scopeLabel}) berhasil ditetapkan menjadi {$labelMap[$status]}.";
+        if ($skippedNoLetter > 0) {
+            $msg .= " ({$skippedNoLetter} siswa dilewati karena Nomor Surat belum digenerate.)";
+        }
+        json_response(200, true, $msg, [
+            'affected'          => count($studentIds),
+            'skipped_no_letter' => $skippedNoLetter,
+            'summary'           => getGraduationStatusSummary($yearId, $scope === 'class' ? $kelas : ''),
+            'global_summary'    => getGraduationStatusSummary($yearId, ''),
         ]);
     } catch (PDOException $e) {
         if (db()->inTransaction()) {

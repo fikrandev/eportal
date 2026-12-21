@@ -26,6 +26,10 @@ switch ($action) {
         grad_require_manage();
         saveAndGenerate();
         break;
+    case 'cancel-generate':
+        grad_require_manage();
+        cancelGeneratedLetters();
+        break;
     case 'save-skl-settings':
         grad_require_manage();
         saveSklSettings();
@@ -268,6 +272,74 @@ function saveAndGenerate()
         }
         json_response(200, true, 'Nomor surat berhasil disimpan dan digenerate.', [
             'generated_total' => count($students)
+        ]);
+    } catch (PDOException $e) {
+        if (db()->inTransaction()) {
+            db()->rollBack();
+        }
+        json_response(500, false, 'Server error: ' . $e->getMessage());
+    }
+}
+
+function cancelGeneratedLetters()
+{
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        json_response(405, false, 'Method not allowed.');
+    }
+
+    $input = get_input();
+    $academicYearId = grad_active_year_id();
+    $studentId = isset($input['student_id']) ? (int) $input['student_id'] : 0;
+
+    try {
+        grad_ensure_status_schema();
+        db()->beginTransaction();
+
+        if ($studentId > 0) {
+            $delStmt = db()->prepare("DELETE FROM grad_student_letters WHERE academic_year_id = ? AND student_id = ?");
+            $delStmt->execute([$academicYearId, $studentId]);
+            $deletedLetters = (int) $delStmt->rowCount();
+
+            $resetStmt = db()->prepare("
+                UPDATE grad_student_statuses
+                SET graduation_status = 'belum_ditetapkan', updated_at = NOW()
+                WHERE academic_year_id = ? AND student_id = ? AND graduation_status <> 'belum_ditetapkan'
+            ");
+            $resetStmt->execute([$academicYearId, $studentId]);
+            $resetStatuses = (int) $resetStmt->rowCount();
+        } else {
+            $delStmt = db()->prepare("DELETE FROM grad_student_letters WHERE academic_year_id = ?");
+            $delStmt->execute([$academicYearId]);
+            $deletedLetters = (int) $delStmt->rowCount();
+
+            $resetStmt = db()->prepare("
+                UPDATE grad_student_statuses
+                SET graduation_status = 'belum_ditetapkan', updated_at = NOW()
+                WHERE academic_year_id = ? AND graduation_status <> 'belum_ditetapkan'
+            ");
+            $resetStmt->execute([$academicYearId]);
+            $resetStatuses = (int) $resetStmt->rowCount();
+        }
+
+        db()->commit();
+
+        if ($deletedLetters === 0) {
+            json_response(200, true, 'Tidak ada nomor surat tergenerate untuk dibatalkan.', [
+                'deleted_letters' => 0,
+                'reset_statuses' => 0
+            ]);
+        }
+
+        $msg = $studentId > 0
+            ? 'Nomor surat siswa berhasil dibatalkan.'
+            : "{$deletedLetters} nomor surat berhasil dibatalkan.";
+        if ($resetStatuses > 0) {
+            $msg .= " {$resetStatuses} status kelulusan otomatis direset menjadi Belum Ditetapkan.";
+        }
+
+        json_response(200, true, $msg, [
+            'deleted_letters' => $deletedLetters,
+            'reset_statuses' => $resetStatuses
         ]);
     } catch (PDOException $e) {
         if (db()->inTransaction()) {

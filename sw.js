@@ -1,4 +1,4 @@
-const CACHE_NAME = 'eportal-v1.3.3';
+const CACHE_NAME = 'eportal-v1.4.1';
 const ASSETS_TO_CACHE = [
     'assets/css/app.css',
     'assets/css/login.css',
@@ -53,16 +53,18 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // API and PHP documents: network first, safe offline fallback
+    // Dynamic manifest & uploaded school/module icons: never serve stale cached icon/logo
+    if (url.pathname.includes('manifest.php') || url.pathname.includes('/uploads/icons/') || url.pathname.includes('/uploads/modules/')) {
+        event.respondWith(
+            fetch(event.request, { cache: 'no-store' }).catch(() => caches.match(event.request))
+        );
+        return;
+    }
+
+    // API and PHP documents: always network first (no stale HTML caching for auth/session safety)
     if (url.pathname.includes('/api/') || event.request.mode === 'navigate' || url.pathname.endsWith('.php')) {
         event.respondWith(
-            fetch(event.request).then((response) => {
-                if (response && response.status === 200 && event.request.mode === 'navigate' && !url.pathname.includes('/modules/')) {
-                    const clone = response.clone();
-                    caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-                }
-                return response;
-            }).catch(() => {
+            fetch(event.request, { cache: 'no-store' }).catch(() => {
                 if (url.pathname.includes('/api/')) {
                     return new Response(JSON.stringify({
                         success: false,
@@ -95,10 +97,10 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Unversioned module or static assets: network first
-    if (isSameOrigin && url.pathname.includes('/modules/')) {
+    // Unversioned JS/CSS/module assets: network first so updates apply immediately without Ctrl+Shift+R
+    if (isSameOrigin && (url.pathname.includes('/modules/') || url.pathname.endsWith('.js') || url.pathname.endsWith('.css'))) {
         event.respondWith(
-            fetch(event.request).then((response) => {
+            fetch(event.request, { cache: 'no-cache' }).then((response) => {
                 if (response && response.status === 200) {
                     const clone = response.clone();
                     caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));

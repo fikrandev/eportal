@@ -80,6 +80,8 @@ function ibadah_ensure_schema(PDO $pdo): void
             'tilawah_surah'    => "VARCHAR(160) NULL DEFAULT NULL",
             'dzikir'           => "TINYINT(1) NOT NULL DEFAULT 0",
             'tadabbur'         => "TINYINT(1) NOT NULL DEFAULT 0",
+            'is_haid'          => "TINYINT(1) NOT NULL DEFAULT 0",
+            'annisa_catatan'   => "VARCHAR(255) NULL DEFAULT NULL",
             'catatan'          => "VARCHAR(255) NULL DEFAULT NULL",
         ];
         foreach ($alterDefs as $cname => $cdef) {
@@ -209,7 +211,11 @@ function ibadah_format_entry(?array $row, string $tanggal, string $gender): arra
         $amalanCount += $val;
     }
 
-    $totalScore = $sholatCount + $amalanCount;
+    $isHaid = ($gender === 'P' && $row && !empty($row['is_haid'])) ? 1 : 0;
+    $maxScore = $isHaid ? 2 : 8;
+    $totalScore = $isHaid ? ((int)$out['dzikir'] + (int)$out['tadabbur']) : ($sholatCount + $amalanCount);
+    $out['is_haid'] = $isHaid;
+    $out['annisa_catatan'] = $row ? (string)($row['annisa_catatan'] ?? '') : '';
     $out['tilawah_surah'] = $row ? (string)($row['tilawah_surah'] ?? '') : '';
     $out['catatan'] = $row ? (string)($row['catatan'] ?? '') : '';
     $out['sholat_count'] = $sholatCount;
@@ -218,8 +224,8 @@ function ibadah_format_entry(?array $row, string $tanggal, string $gender): arra
     $out['rumah_count'] = $rumahCount;
     $out['amalan_count'] = $amalanCount;
     $out['total_score'] = $totalScore;
-    $out['max_score'] = 8;
-    $out['progress_pct'] = (int)round(($totalScore / 8) * 100);
+    $out['max_score'] = $maxScore;
+    $out['progress_pct'] = $maxScore > 0 ? (int)round(($totalScore / $maxScore) * 100) : 0;
     $out['updated_at'] = $row ? ($row['updated_at'] ?? null) : null;
 
     return $out;
@@ -340,6 +346,16 @@ function ibadah_save_entry(PDO $pdo, string $actorType, int $actorId, string $ge
     if ($vals['tilawah'] === 0) {
         $tilawahSurah = '';
     }
+    $isHaid = ($gender === 'P' && !empty($input['is_haid'])) ? 1 : 0;
+    $annisaCatatan = ($isHaid === 1) ? ibadah_safe_substr(trim((string)($input['annisa_catatan'] ?? '')), 255) : '';
+    if ($isHaid === 1) {
+        foreach (IBADAH_PRAYERS as $p) {
+            $vals[$p] = 0;
+            $vals[$p . '_loc'] = null;
+        }
+        $vals['tilawah'] = 0;
+        $tilawahSurah = '';
+    }
     $catatan = ibadah_safe_substr(trim((string)($input['catatan'] ?? '')), 255);
     $ayId = ibadah_active_year_id();
 
@@ -347,11 +363,11 @@ function ibadah_save_entry(PDO $pdo, string $actorType, int $actorId, string $ge
         INSERT INTO acad_ibadah_logs (
             academic_year_id, actor_type, actor_id, tanggal,
             subuh, subuh_loc, dzuhur, dzuhur_loc, ashar, ashar_loc, maghrib, maghrib_loc, isya, isya_loc,
-            tilawah, tilawah_surah, dzikir, tadabbur, catatan
+            tilawah, tilawah_surah, dzikir, tadabbur, is_haid, annisa_catatan, catatan
         ) VALUES (
             ?, ?, ?, ?,
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-            ?, ?, ?, ?, ?
+            ?, ?, ?, ?, ?, ?, ?
         )
         ON DUPLICATE KEY UPDATE
             academic_year_id = COALESCE(VALUES(academic_year_id), academic_year_id),
@@ -369,6 +385,8 @@ function ibadah_save_entry(PDO $pdo, string $actorType, int $actorId, string $ge
             tilawah_surah = VALUES(tilawah_surah),
             dzikir = VALUES(dzikir),
             tadabbur = VALUES(tadabbur),
+            is_haid = VALUES(is_haid),
+            annisa_catatan = VALUES(annisa_catatan),
             catatan = VALUES(catatan)
     ");
     $stmt->execute([
@@ -390,6 +408,8 @@ function ibadah_save_entry(PDO $pdo, string $actorType, int $actorId, string $ge
         $tilawahSurah !== '' ? $tilawahSurah : null,
         $vals['dzikir'],
         $vals['tadabbur'],
+        $isHaid,
+        $annisaCatatan !== '' ? $annisaCatatan : null,
         $catatan !== '' ? $catatan : null
     ]);
 
@@ -595,6 +615,8 @@ function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
             'total_tilawah' => 0,
             'total_dzikir' => 0,
             'total_tadabbur' => 0,
+            'hari_haid' => 0,
+            'total_max_skor' => 0,
             'total_skor' => 0,
             'persentase' => 0,
         ];
@@ -647,12 +669,15 @@ function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
             'tilawah_surah' => $f['tilawah_surah'],
             'dzikir' => $f['dzikir'],
             'tadabbur' => $f['tadabbur'],
+            'is_haid' => $f['is_haid'],
+            'annisa_catatan' => $f['annisa_catatan'],
             'catatan' => $f['catatan'],
             'sholat_count' => $f['sholat_count'],
             'masjid_count' => $f['masjid_count'],
             'gsg_count' => $f['gsg_count'],
             'rumah_count' => $f['rumah_count'],
             'total_score' => $f['total_score'],
+            'max_score' => $f['max_score'],
             'progress_pct' => $f['progress_pct'],
         ];
 
@@ -670,6 +695,10 @@ function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
         $r['total_tilawah'] += $f['tilawah'];
         $r['total_dzikir'] += $f['dzikir'];
         $r['total_tadabbur'] += $f['tadabbur'];
+        if (!empty($f['is_haid'])) {
+            $r['hari_haid']++;
+        }
+        $r['total_max_skor'] += $f['max_score'];
         $r['total_skor'] += $f['total_score'];
         unset($r);
 
@@ -682,7 +711,9 @@ function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
             'ts' => $f['tilawah_surah'],
             'd' => $f['dzikir'],
             'b' => $f['tadabbur'],
+            'h' => $f['is_haid'],
             'sc' => $f['total_score'],
+            'mx' => $f['max_score'],
             'pct' => $f['progress_pct'],
         ];
 
@@ -715,8 +746,13 @@ function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
         if ($r['hari_mengisi'] > 0) {
             $summary['pengisi_aktif']++;
         }
-        $r['persentase'] = $maxPossibleScore > 0
-            ? (int)round(($r['total_skor'] / $maxPossibleScore) * 100)
+        $nonFilledDays = max(0, $totalHariRentang - $r['hari_mengisi']);
+        $actorMaxPossible = ($r['total_max_skor'] > 0 ? $r['total_max_skor'] : 0) + ($nonFilledDays * 8);
+        if ($actorMaxPossible <= 0) {
+            $actorMaxPossible = $maxPossibleScore;
+        }
+        $r['persentase'] = $actorMaxPossible > 0
+            ? (int)round(($r['total_skor'] / $actorMaxPossible) * 100)
             : 0;
         $pctSum += $r['persentase'];
         $rekapList[] = $r;
@@ -759,6 +795,197 @@ function ibadah_build_academic_report(PDO $pdo, array $opts = []): array
         'classes' => $classes,
         'dates' => $dates,
         'summary' => $summary,
+        'data' => $dataRows,
+        'rekap' => $rekapList,
+        'matrix' => $matrixRows,
+    ];
+}
+
+/**
+ * Build Laporan Annisa' (Haid / Uzur Syar'i) for female PTK & female Students.
+ * Flags > 15 haid days in range as potential Istihadhah.
+ */
+function ibadah_build_annisa_report(PDO $pdo, array $opts = []): array
+{
+    ibadah_ensure_schema($pdo);
+
+    $tanggalAwal = ibadah_normalize_date($opts['tanggal_awal'] ?? date('Y-m-01'));
+    $tanggalAkhir = ibadah_normalize_date($opts['tanggal_akhir'] ?? date('Y-m-d'));
+    if ($tanggalAkhir < $tanggalAwal) {
+        $tmp = $tanggalAwal;
+        $tanggalAwal = $tanggalAkhir;
+        $tanggalAkhir = $tmp;
+    }
+
+    $tipe = in_array($opts['tipe'] ?? 'all', ['all', 'student', 'ptk'], true) ? ($opts['tipe'] ?? 'all') : 'all';
+    $kelas = trim((string)($opts['kelas'] ?? ''));
+    $q = strtolower(trim((string)($opts['q'] ?? '')));
+    $scope = $opts['scope'] ?? 'all';
+    $allowedClasses = $opts['allowed_classes'] ?? [];
+    $selfUserId = (int)($opts['self_user_id'] ?? 0);
+
+    $dates = [];
+    $cur = new DateTime($tanggalAwal);
+    $end = new DateTime($tanggalAkhir);
+    $guard = 0;
+    while ($cur <= $end && $guard < 62) {
+        $dates[] = $cur->format('Y-m-d');
+        $cur->modify('+1 day');
+        $guard++;
+    }
+
+    $participants = [];
+    $classes = [];
+    $ayId = ibadah_active_year_id();
+
+    if ($tipe === 'all' || $tipe === 'student') {
+        $sw = "status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') AND (UPPER(TRIM(COALESCE(jenis_kelamin,''))) LIKE 'P%' OR UPPER(TRIM(COALESCE(jenis_kelamin,''))) IN ('PEREMPUAN','WANITA','F','FEMALE'))";
+        $sp = [];
+        if ($ayId) {
+            $sw .= " AND academic_year_id = ?";
+            $sp[] = $ayId;
+        }
+        if ($scope === 'homeroom' && !empty($allowedClasses)) {
+            $ph = implode(',', array_fill(0, count($allowedClasses), '?'));
+            $sw .= " AND kelas IN ($ph)";
+            $sp = array_merge($sp, $allowedClasses);
+        } elseif ($scope === 'homeroom' && empty($allowedClasses)) {
+            $sw .= " AND 1=0";
+        }
+        $stS = $pdo->prepare("SELECT id, nis, nama, kelas, jenis_kelamin FROM students WHERE $sw ORDER BY kelas ASC, nama ASC");
+        $stS->execute($sp);
+        foreach ($stS->fetchAll(PDO::FETCH_ASSOC) as $s) {
+            $kls = trim((string)($s['kelas'] ?? ''));
+            if ($kls !== '' && !in_array($kls, $classes, true)) $classes[] = $kls;
+            if ($kelas !== '' && strcasecmp($kls, $kelas) !== 0) continue;
+            $nm = (string)($s['nama'] ?? '');
+            if ($q !== '' && strpos(strtolower($nm), $q) === false && strpos(strtolower((string)($s['nis'] ?? '')), $q) === false) continue;
+            $participants['student:' . (int)$s['id']] = [
+                'actor_type' => 'student',
+                'actor_id' => (int)$s['id'],
+                'identifier' => (string)($s['nis'] ?? ''),
+                'nama' => $nm,
+                'group_label' => $kls !== '' ? $kls : 'Murid',
+            ];
+        }
+    }
+
+    if ($tipe === 'all' || $tipe === 'ptk') {
+        $pw = "role = 'guru' AND status = 1 AND (UPPER(TRIM(COALESCE(jenis_kelamin,''))) LIKE 'P%' OR UPPER(TRIM(COALESCE(jenis_kelamin,''))) IN ('PEREMPUAN','WANITA','F','FEMALE'))";
+        $pp = [];
+        if ($scope === 'self' && $selfUserId > 0) {
+            $pw .= " AND id = ?";
+            $pp[] = $selfUserId;
+        }
+        $stP = $pdo->prepare("SELECT id, username, nama_lengkap, kategori_ptk FROM users WHERE $pw ORDER BY nama_lengkap ASC");
+        $stP->execute($pp);
+        foreach ($stP->fetchAll(PDO::FETCH_ASSOC) as $u) {
+            $nm = (string)($u['nama_lengkap'] ?? $u['username']);
+            if ($q !== '' && strpos(strtolower($nm), $q) === false && strpos(strtolower((string)$u['username']), $q) === false) continue;
+            if ($kelas !== '') continue;
+            $participants['ptk:' . (int)$u['id']] = [
+                'actor_type' => 'ptk',
+                'actor_id' => (int)$u['id'],
+                'identifier' => (string)($u['username'] ?? ''),
+                'nama' => $nm,
+                'group_label' => trim((string)($u['kategori_ptk'] ?? '')) ?: 'PTK',
+            ];
+        }
+    }
+
+    sort($classes);
+
+    $stLogs = $pdo->prepare("
+        SELECT actor_type, actor_id, tanggal, is_haid, annisa_catatan, dzikir, tadabbur, catatan
+        FROM acad_ibadah_logs
+        WHERE tanggal BETWEEN ? AND ? AND is_haid = 1
+        ORDER BY tanggal ASC
+    ");
+    $stLogs->execute([$tanggalAwal, $tanggalAkhir]);
+
+    $dataRows = [];
+    $byActor = [];
+    foreach ($stLogs->fetchAll(PDO::FETCH_ASSOC) as $lr) {
+        $key = $lr['actor_type'] . ':' . (int)$lr['actor_id'];
+        if (!isset($participants[$key])) continue;
+        $p = $participants[$key];
+        $byActor[$key][$lr['tanggal']] = true;
+        $dataRows[] = [
+            'actor_type' => $p['actor_type'],
+            'actor_id' => $p['actor_id'],
+            'identifier' => $p['identifier'],
+            'nama' => $p['nama'],
+            'group_label' => $p['group_label'],
+            'tanggal' => $lr['tanggal'],
+            'dzikir' => (int)$lr['dzikir'],
+            'tadabbur' => (int)$lr['tadabbur'],
+            'annisa_catatan' => (string)($lr['annisa_catatan'] ?? $lr['catatan'] ?? ''),
+        ];
+    }
+
+    $rekapList = [];
+    $matrixRows = [];
+    $totalFlagged = 0;
+    $totalHaidDays = 0;
+    foreach ($participants as $key => $p) {
+        $daysMap = $byActor[$key] ?? [];
+        $cnt = count($daysMap);
+        $totalHaidDays += $cnt;
+        $isIstihadhah = $cnt > 15;
+        if ($isIstihadhah) $totalFlagged++;
+
+        $dateList = array_keys($daysMap);
+        sort($dateList);
+
+        $rekapList[] = [
+            'actor_type' => $p['actor_type'],
+            'actor_id' => $p['actor_id'],
+            'identifier' => $p['identifier'],
+            'nama' => $p['nama'],
+            'group_label' => $p['group_label'],
+            'total_hari_haid' => $cnt,
+            'tanggal_pertama' => $cnt > 0 ? $dateList[0] : '-',
+            'tanggal_terakhir' => $cnt > 0 ? $dateList[$cnt - 1] : '-',
+            'flag_istihadhah' => $isIstihadhah,
+        ];
+
+        $cells = [];
+        foreach ($dates as $dt) {
+            $cells[$dt] = !empty($daysMap[$dt]) ? 1 : 0;
+        }
+        $matrixRows[] = [
+            'actor_type' => $p['actor_type'],
+            'actor_id' => $p['actor_id'],
+            'identifier' => $p['identifier'],
+            'nama' => $p['nama'],
+            'group_label' => $p['group_label'],
+            'total_hari_haid' => $cnt,
+            'flag_istihadhah' => $isIstihadhah,
+            'cells' => $cells,
+        ];
+    }
+
+    usort($rekapList, static function ($a, $b) {
+        if ($a['total_hari_haid'] !== $b['total_hari_haid']) return $b['total_hari_haid'] <=> $a['total_hari_haid'];
+        return strcasecmp($a['nama'], $b['nama']);
+    });
+
+    return [
+        'filters' => [
+            'tanggal_awal' => $tanggalAwal,
+            'tanggal_akhir' => $tanggalAkhir,
+            'tipe' => $tipe,
+            'kelas' => $kelas,
+            'q' => $q,
+        ],
+        'classes' => $classes,
+        'dates' => $dates,
+        'summary' => [
+            'total_perempuan' => count($participants),
+            'total_melapor' => count($byActor),
+            'total_hari_haid' => $totalHaidDays,
+            'total_istihadhah_flag' => $totalFlagged,
+        ],
         'data' => $dataRows,
         'rekap' => $rekapList,
         'matrix' => $matrixRows,

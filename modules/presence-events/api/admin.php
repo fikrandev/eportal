@@ -151,6 +151,7 @@ switch ($action) {
         pe_req_view($rbac, 'peserta');
         $unit = trim((string)($_GET['unit'] ?? ''));
         $kodeUnit = trim((string)($_GET['kode_unit'] ?? ''));
+        $jkFilter = trim((string)($_GET['jk'] ?? ''));
         $q = trim((string)($_GET['q'] ?? ''));
 
         $where = [];
@@ -163,13 +164,19 @@ switch ($action) {
             $where[] = "kode_unit = ?";
             $params[] = $kodeUnit;
         }
+        if ($jkFilter === 'L' || $jkFilter === 'P') {
+            $where[] = "UPPER(TRIM(COALESCE(jenis_kelamin, ''))) = ?";
+            $params[] = $jkFilter;
+        } elseif ($jkFilter === 'EMPTY') {
+            $where[] = "(jenis_kelamin IS NULL OR TRIM(jenis_kelamin) = '')";
+        }
         if ($q !== '') {
             $like = '%' . $q . '%';
             $where[] = "(nama LIKE ? OR jabatan LIKE ? OR asal_unit LIKE ? OR kode_unit LIKE ? OR username LIKE ?)";
             array_push($params, $like, $like, $like, $like, $like);
         }
 
-        $sql = "SELECT id, nama, jabatan, asal_unit, kode_unit, berlaku_untuk, username, password_plain, created_at
+        $sql = "SELECT id, nama, jenis_kelamin, jabatan, asal_unit, kode_unit, berlaku_untuk, username, password_plain, created_at
                 FROM pe_participants";
         if ($where) $sql .= " WHERE " . implode(' AND ', $where);
         $sql .= " ORDER BY kode_unit ASC, username ASC, id ASC";
@@ -195,6 +202,7 @@ switch ($action) {
         pe_req_edit($rbac, 'peserta');
         $in = get_input();
         $nama = trim((string)($in['nama'] ?? ''));
+        $jenisKelamin = pe_normalize_gender($in['jenis_kelamin'] ?? '');
         $jabatan = trim((string)($in['jabatan'] ?? ''));
         $asalUnit = trim((string)($in['asal_unit'] ?? ''));
         $kodeUnit = pe_normalize_kode_unit($in['kode_unit'] ?? '');
@@ -206,11 +214,12 @@ switch ($action) {
 
         $cred = pe_generate_next_credential($pdo, $kodeUnit);
         $ins = $pdo->prepare("
-            INSERT INTO pe_participants (nama, jabatan, asal_unit, kode_unit, berlaku_untuk, username, password_plain, password_hash)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO pe_participants (nama, jenis_kelamin, jabatan, asal_unit, kode_unit, berlaku_untuk, username, password_plain, password_hash)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
         $ins->execute([
             $nama,
+            $jenisKelamin,
             $jabatan,
             $asalUnit,
             $kodeUnit,
@@ -232,6 +241,7 @@ switch ($action) {
         $in = get_input();
         $id = (int)($in['id'] ?? 0);
         $nama = trim((string)($in['nama'] ?? ''));
+        $jenisKelamin = pe_normalize_gender($in['jenis_kelamin'] ?? '');
         $jabatan = trim((string)($in['jabatan'] ?? ''));
         $asalUnit = trim((string)($in['asal_unit'] ?? ''));
         $kodeUnit = pe_normalize_kode_unit($in['kode_unit'] ?? '');
@@ -251,18 +261,18 @@ switch ($action) {
             $cred = pe_generate_next_credential($pdo, $kodeUnit);
             $upd = $pdo->prepare("
                 UPDATE pe_participants
-                SET nama = ?, jabatan = ?, asal_unit = ?, kode_unit = ?, berlaku_untuk = ?,
+                SET nama = ?, jenis_kelamin = ?, jabatan = ?, asal_unit = ?, kode_unit = ?, berlaku_untuk = ?,
                     username = ?, password_plain = ?, password_hash = ?
                 WHERE id = ?
             ");
-            $upd->execute([$nama, $jabatan, $asalUnit, $kodeUnit, $berlaku, $cred, $cred, password_hash($cred, PASSWORD_DEFAULT), $id]);
+            $upd->execute([$nama, $jenisKelamin, $jabatan, $asalUnit, $kodeUnit, $berlaku, $cred, $cred, password_hash($cred, PASSWORD_DEFAULT), $id]);
         } else {
             $upd = $pdo->prepare("
                 UPDATE pe_participants
-                SET nama = ?, jabatan = ?, asal_unit = ?, kode_unit = ?, berlaku_untuk = ?
+                SET nama = ?, jenis_kelamin = ?, jabatan = ?, asal_unit = ?, kode_unit = ?, berlaku_untuk = ?
                 WHERE id = ?
             ");
-            $upd->execute([$nama, $jabatan, $asalUnit, $kodeUnit, $berlaku, $id]);
+            $upd->execute([$nama, $jenisKelamin, $jabatan, $asalUnit, $kodeUnit, $berlaku, $id]);
         }
 
         json_response(200, true, 'Data peserta berhasil diperbarui.');
@@ -344,6 +354,7 @@ switch ($action) {
                 continue;
             }
             $jabatan = trim((string)($r['jabatan'] ?? ''));
+            $jenisKelamin = pe_normalize_gender($r['jenis_kelamin'] ?? ($r['jk'] ?? ''));
             $asalUnit = trim((string)($r['asal_unit'] ?? ''));
             $kodeUnit = pe_normalize_kode_unit($r['kode_unit'] ?? ($asalUnit !== '' ? $asalUnit : 'USR'));
             if ($asalUnit === '') $asalUnit = $kodeUnit;
@@ -360,6 +371,7 @@ switch ($action) {
 
             $toInsert[] = [
                 $nama,
+                $jenisKelamin,
                 $jabatan,
                 $asalUnit,
                 $kodeUnit,
@@ -373,7 +385,7 @@ switch ($action) {
         $pdo->beginTransaction();
         try {
             foreach (array_chunk($toInsert, 150) as $chunk) {
-                $placeholders = implode(',', array_fill(0, count($chunk), '(?, ?, ?, ?, ?, ?, ?, ?)'));
+                $placeholders = implode(',', array_fill(0, count($chunk), '(?, ?, ?, ?, ?, ?, ?, ?, ?)'));
                 $flatParams = [];
                 foreach ($chunk as $item) {
                     foreach ($item as $v) {
@@ -381,7 +393,7 @@ switch ($action) {
                     }
                 }
                 $stmtBulk = $pdo->prepare("
-                    INSERT INTO pe_participants (nama, jabatan, asal_unit, kode_unit, berlaku_untuk, username, password_plain, password_hash)
+                    INSERT INTO pe_participants (nama, jenis_kelamin, jabatan, asal_unit, kode_unit, berlaku_untuk, username, password_plain, password_hash)
                     VALUES {$placeholders}
                 ");
                 $stmtBulk->execute($flatParams);
@@ -666,6 +678,7 @@ switch ($action) {
         $eventId = (int)($_GET['event_id'] ?? 0);
         $unitFilter = trim((string)($_GET['unit'] ?? ''));
         $statusFilter = trim((string)($_GET['status'] ?? ''));
+        $jkFilter = trim((string)($_GET['jk'] ?? ''));
 
         $recap = pe_build_event_recap($pdo, $eventId);
         if (!$recap['event']) {
@@ -689,10 +702,14 @@ switch ($action) {
         } elseif ($statusFilter === 'tidak_hadir') {
             $where[] = "i.attended = 0";
         }
+        if ($jkFilter === 'L' || $jkFilter === 'P') {
+            $where[] = "UPPER(TRIM(COALESCE(p.jenis_kelamin, ''))) = ?";
+            $params[] = $jkFilter;
+        }
 
         $stmtP = $pdo->prepare("
             SELECT i.id, i.attended, i.scan_count, i.attended_at, i.scanned_by_name,
-                   p.nama, p.jabatan, p.asal_unit, p.kode_unit, p.berlaku_untuk, p.username
+                   p.nama, p.jenis_kelamin, p.jabatan, p.asal_unit, p.kode_unit, p.berlaku_untuk, p.username
             FROM pe_invitations i
             JOIN pe_participants p ON p.id = i.participant_id
             WHERE " . implode(' AND ', $where) . "
@@ -713,11 +730,14 @@ switch ($action) {
             if ($isAtt) {
                 $ket = $maxScans > 1 ? "Hadir ({$sc}/{$maxScans})" : 'Hadir';
             }
+            $jkCode = pe_normalize_gender($r['jenis_kelamin'] ?? '');
             $people[] = [
                 'id' => (int)$r['id'],
                 'timestamp' => $ts,
                 'attended_at' => $r['attended_at'],
                 'nama' => $r['nama'],
+                'jenis_kelamin' => $jkCode,
+                'jenis_kelamin_label' => pe_gender_label($jkCode),
                 'jabatan' => $r['jabatan'],
                 'unit' => $r['asal_unit'] ?: $r['kode_unit'],
                 'kode_unit' => $r['kode_unit'],

@@ -219,7 +219,8 @@ function createJurnal($user) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
 
     $input = get_input();
-    $jenis_jurnal = isset($input['jenis_jurnal']) && in_array($input['jenis_jurnal'], ['kbm', 'non_kbm', 'wali_kelas', 'guru_wali', 'waka']) ? $input['jenis_jurnal'] : 'kbm';
+    $allowedJenis = ['kbm', 'kepsek', 'waka', 'tendik', 'bk', 'guru_wali', 'wali_kelas', 'non_kbm'];
+    $jenis_jurnal = isset($input['jenis_jurnal']) && in_array($input['jenis_jurnal'], $allowedJenis, true) ? $input['jenis_jurnal'] : 'kbm';
     $tanggal = isset($input['tanggal']) ? $input['tanggal'] : date('Y-m-d');
     
     // Strict restriction: Can only fill journal for today
@@ -294,11 +295,12 @@ function createJurnal($user) {
     }
 
     // ==========================================
-    // 2.5 GURU WALI JOURNAL (Pembimbing Akademik)
+    // 2.5 GURU WALI / BK JOURNAL (Pembimbing Akademik & Konseling)
     // ==========================================
-    if ($jenis_jurnal === 'guru_wali') {
+    if ($jenis_jurnal === 'guru_wali' || $jenis_jurnal === 'bk') {
+        $labelJ = $jenis_jurnal === 'bk' ? 'BK' : 'guru wali';
         if (empty($catatan)) {
-            json_response(400, false, 'Catatan kegiatan guru wali wajib diisi.');
+            json_response(400, false, "Catatan kegiatan {$labelJ} wajib diisi.");
         }
         
         $foto_kegiatan = helper_save_jurnal_photos($input['foto_kegiatan'] ?? null);
@@ -307,12 +309,12 @@ function createJurnal($user) {
         try {
             $stmt = db()->prepare("
                 INSERT INTO acad_jurnal (guru_id, student_id, academic_year_id, jenis_jurnal, tanggal, catatan, foto_kegiatan)
-                VALUES (?, ?, ?, 'guru_wali', ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
             ");
-            $stmt->execute([$user['user_id'], $student_id, $year_id, $tanggal, $catatan, $foto_kegiatan]);
+            $stmt->execute([$user['user_id'], $student_id, $year_id, $jenis_jurnal, $tanggal, $catatan, $foto_kegiatan]);
             $jurnal_id = db()->lastInsertId();
 
-            json_response(201, true, 'Jurnal kegiatan guru wali berhasil disimpan.', ['id' => $jurnal_id]);
+            json_response(201, true, "Jurnal kegiatan {$labelJ} berhasil disimpan.", ['id' => $jurnal_id]);
         } catch (PDOException $e) {
             json_response(500, false, 'Server error: ' . $e->getMessage());
         }
@@ -320,11 +322,13 @@ function createJurnal($user) {
     }
 
     // ==========================================
-    // 3. WAKA JOURNAL (Tugas Tambahan Waka)
+    // 3. WAKA / KEPSEK / TENDIK JOURNAL
     // ==========================================
-    if ($jenis_jurnal === 'waka') {
+    if (in_array($jenis_jurnal, ['waka', 'kepsek', 'tendik'], true)) {
+        $labelMap = ['waka' => 'Waka', 'kepsek' => 'Kepala Sekolah', 'tendik' => 'Tenaga Kependidikan'];
+        $lbl = $labelMap[$jenis_jurnal] ?? $jenis_jurnal;
         if (empty($catatan)) {
-            json_response(400, false, 'Catatan kegiatan Waka wajib diisi.');
+            json_response(400, false, "Catatan kegiatan {$lbl} wajib diisi.");
         }
 
         $foto_kegiatan = helper_save_jurnal_photos($input['foto_kegiatan'] ?? null);
@@ -332,12 +336,12 @@ function createJurnal($user) {
         try {
             $stmt = db()->prepare("
                 INSERT INTO acad_jurnal (guru_id, academic_year_id, jenis_jurnal, tanggal, catatan, foto_kegiatan)
-                VALUES (?, ?, 'waka', ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?)
             ");
-            $stmt->execute([$user['user_id'], $year_id, $tanggal, $catatan, $foto_kegiatan]);
+            $stmt->execute([$user['user_id'], $year_id, $jenis_jurnal, $tanggal, $catatan, $foto_kegiatan]);
             $jurnal_id = db()->lastInsertId();
 
-            json_response(201, true, 'Jurnal kegiatan Waka berhasil disimpan.', ['id' => $jurnal_id]);
+            json_response(201, true, "Jurnal kegiatan {$lbl} berhasil disimpan.", ['id' => $jurnal_id]);
         } catch (PDOException $e) {
             json_response(500, false, 'Server error: ' . $e->getMessage());
         }
@@ -477,7 +481,7 @@ function updateJurnal($user) {
 
     $catatan = isset($input['catatan']) ? trim($input['catatan']) : '';
 
-    if ($existingJurnal['jenis_jurnal'] === 'non_kbm' || $existingJurnal['jenis_jurnal'] === 'wali_kelas' || $existingJurnal['jenis_jurnal'] === 'guru_wali' || $existingJurnal['jenis_jurnal'] === 'waka') {
+    if (in_array($existingJurnal['jenis_jurnal'], ['non_kbm', 'wali_kelas', 'guru_wali', 'waka', 'kepsek', 'tendik', 'bk'], true)) {
         if (empty($catatan)) {
             json_response(400, false, 'Catatan kegiatan wajib diisi.');
         }
@@ -487,7 +491,7 @@ function updateJurnal($user) {
             $updateFields = ["catatan = ?"];
             $params = [$catatan];
 
-            if ($existingJurnal['jenis_jurnal'] === 'guru_wali' && array_key_exists('student_id', $input)) {
+            if (in_array($existingJurnal['jenis_jurnal'], ['guru_wali', 'bk'], true) && array_key_exists('student_id', $input)) {
                 $student_id = !empty($input['student_id']) ? (int)$input['student_id'] : null;
                 $updateFields[] = "student_id = ?";
                 $params[] = $student_id;
@@ -648,19 +652,19 @@ function getJurnalMeta($user) {
 
         // Get classes this teacher teaches
         $stmt = db()->prepare("
-            SELECT DISTINCT k.id, k.nama_kelas, k.tingkat
+            SELECT DISTINCT k.id, k.nama_kelas, k.rombel as tingkat
             FROM sch_distribusi d
             JOIN sch_kelas k ON d.kelas_id = k.id
             JOIN sch_guru g ON d.guru_id = g.id
             WHERE g.kode_guru = ?
-            ORDER BY k.tingkat, k.nama_kelas
+            ORDER BY k.rombel, k.nama_kelas
         ");
         $stmt->execute([$user['username']]);
         $classes = $stmt->fetchAll();
 
         // Get subjects this teacher teaches
         $stmt = db()->prepare("
-            SELECT DISTINCT mp.id, mp.kode_mapel, mp.nama_mapel
+            SELECT DISTINCT mp.id, mp.nama_mapel as kode_mapel, mp.nama_mapel
             FROM sch_distribusi d
             JOIN sch_mapel mp ON d.mapel_id = mp.id
             JOIN sch_guru g ON d.guru_id = g.id
@@ -1252,14 +1256,15 @@ function getDashboardStats($user) {
             ];
         }
 
-        // 3. Recent journals (last 3 entries)
+        // 3. Recent journals (last 3 entries — LEFT JOIN so non-KBM journals are included)
         $stmtRecent = db()->prepare("
-            SELECT j.*, k.nama_kelas, m.nama_mapel
+            SELECT j.*, k.nama_kelas, m.nama_mapel, s.nama as student_nama
             FROM acad_jurnal j
-            JOIN sch_kelas k ON j.kelas_id = k.id
-            JOIN sch_mapel m ON j.mapel_id = m.id
+            LEFT JOIN sch_kelas k ON j.kelas_id = k.id
+            LEFT JOIN sch_mapel m ON j.mapel_id = m.id
+            LEFT JOIN students s ON j.student_id = s.id
             WHERE j.guru_id = ?
-            ORDER BY j.tanggal DESC, j.jam_ke DESC
+            ORDER BY j.tanggal DESC, j.created_at DESC
             LIMIT 3
         ");
         $stmtRecent->execute([$user['user_id']]);

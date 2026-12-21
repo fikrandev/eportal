@@ -17,8 +17,50 @@ switch ($action) {
     case 'check':
         handleCheck();
         break;
+    case 'force_change_password':
+        handleForceChangePassword();
+        break;
     default:
         json_response(400, false, 'Action tidak valid.');
+}
+
+/**
+ * Safely ensure users.must_change_password column exists
+ */
+function auth_ensure_must_change_column(): bool {
+    static $checked = null;
+    if ($checked !== null) return $checked;
+    try {
+        $stmt = db()->query("SHOW COLUMNS FROM `users` LIKE 'must_change_password'");
+        if ($stmt && $stmt->fetch()) {
+            $checked = true;
+            return true;
+        }
+        db()->exec("ALTER TABLE `users` ADD COLUMN `must_change_password` TINYINT(1) NOT NULL DEFAULT 0 AFTER `password`");
+        $checked = true;
+        return true;
+    } catch (Throwable $e) {
+        $checked = false;
+        return false;
+    }
+}
+
+/**
+ * Set or clear eportal_token HTTP-only cookie to improve cross-refresh session stability
+ */
+function auth_set_session_cookie(string $token, int $expiresTs): void {
+    if (headers_sent()) return;
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443)
+        || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string)$_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https');
+    $path = defined('BASE_URL') ? BASE_URL : '/';
+    @setcookie('eportal_token', $token, [
+        'expires' => $expiresTs,
+        'path' => $path,
+        'secure' => $isHttps,
+        'httponly' => true,
+        'samesite' => 'Lax'
+    ]);
 }
 
 /**
@@ -89,39 +131,51 @@ function handleLogin() {
                         }
                     }
 
-                    // Password matches. Find active exam for E-Xam Card
+                    // Password matches. Find ALL active exams for E-Xam Card
                     $stmtExam = db()->prepare("
-                        SELECT e.id as exam_id, xs.status, xs.suspension_note
+                        SELECT e.id as exam_id, e.exam_name, e.exam_start_date, e.exam_end_date, xs.status, xs.suspension_note
                         FROM xam_exams e
                         JOIN xam_exam_classes ec ON ec.exam_id = e.id
                         JOIN xam_exam_students xs ON xs.exam_id = e.id AND xs.student_id = ?
-                        WHERE e.academic_year_id = ? AND e.status = 1 AND ec.kelas = ?
-                        ORDER BY e.created_at DESC
-                        LIMIT 1
+                        WHERE e.academic_year_id = ? AND e.status = 1 AND TRIM(ec.kelas) = TRIM(?)
+                        ORDER BY e.exam_start_date DESC, e.id DESC
                     ");
                     $stmtExam->execute([$student['id'], $student['academic_year_id'], $student['kelas']]);
-                    $examInfo = $stmtExam->fetch();
+                    $examRows = $stmtExam->fetchAll(PDO::FETCH_ASSOC);
 
-                    if (!$examInfo) {
+                    if (empty($examRows)) {
                         json_response(404, false, 'Belum ada jadwal ujian aktif untuk kelas Anda.');
                     }
 
-                    // Generate temporary signed token for card viewing
-                    $tokenData = [
-                        'student_id' => $student['id'],
-                        'exam_id' => $examInfo['exam_id'],
-                        'exp' => time() + 3600 // 1 hour
-                    ];
-                    $payloadJson = json_encode($tokenData);
-                    $token = base64_encode($payloadJson) . '.' . hash_hmac('sha256', $payloadJson, app_secret('xam_card'));
+                    $examsPayload = [];
+                    foreach ($examRows as $ex) {
+                        $td = [
+                            'student_id' => $student['id'],
+                            'exam_id' => (int)$ex['exam_id'],
+                            'exp' => time() + 3600 // 1 hour
+                        ];
+                        $pj = json_encode($td);
+                        $tk = base64_encode($pj) . '.' . hash_hmac('sha256', $pj, app_secret('xam_card'));
+                        $examsPayload[] = [
+                            'exam_id' => (int)$ex['exam_id'],
+                            'exam_name' => $ex['exam_name'] ?? 'Ujian',
+                            'exam_start_date' => $ex['exam_start_date'] ?? '',
+                            'exam_end_date' => $ex['exam_end_date'] ?? '',
+                            'status_ujian' => $ex['status'],
+                            'suspension_note' => $ex['suspension_note'],
+                            'redirect_url' => 'modules/e-xam-card/student/view.php?token=' . urlencode($tk)
+                        ];
+                    }
+                    $primaryExam = $examsPayload[0];
 
                     json_response(200, true, 'Login Siswa Berhasil', [
                         'is_student' => true,
                         'nama' => $student['nama'],
                         'kelas' => $student['kelas'],
-                        'status_ujian' => $examInfo['status'],
-                        'suspension_note' => $examInfo['suspension_note'],
-                        'redirect_url' => 'modules/e-xam-card/student/view.php?token=' . $token
+                        'status_ujian' => $primaryExam['status_ujian'],
+                        'suspension_note' => $primaryExam['suspension_note'],
+                        'redirect_url' => $primaryExam['redirect_url'],
+                        'exams' => $examsPayload
                     ]);
                 }
             }
@@ -167,8 +221,24 @@ function handleLogin() {
         ]);
 
         // Update last login
+        $hasMustChangeCol = auth_ensure_must_change_column();
         $stmt = db()->prepare("UPDATE users SET last_login = NOW() WHERE id = ?");
         $stmt->execute([$user['id']]);
+
+        // Determine if user must change password for account security
+        $isDefaultPassword = ($password === '1234567');
+        $mustChangePassword = $isDefaultPassword || ((int)($user['must_change_password'] ?? 0) === 1);
+        if ($hasMustChangeCol && $isDefaultPassword && (int)($user['must_change_password'] ?? 0) !== 1) {
+            try {
+                $stmtMc = db()->prepare("UPDATE users SET must_change_password = 1 WHERE id = ?");
+                $stmtMc->execute([$user['id']]);
+            } catch (Throwable $eMc) {
+                // Non-fatal
+            }
+        }
+
+        // Persist HTTP-only session cookie so module refreshes/direct links stay valid
+        auth_set_session_cookie($token, time() + SESSION_DURATION);
 
         // Get school settings
         $namaSekolah = get_setting('nama_sekolah', 'E-Portal Sekolah');
@@ -199,6 +269,7 @@ function handleLogin() {
                 'nama_lengkap'     => $user['nama_lengkap'],
                 'role'             => $user['role'],
                 'avatar'           => $user['avatar'],
+                'must_change_password' => $mustChangePassword,
                 'portal_role_id'   => (int) ($uRole['role_id'] ?? 0),
                 'portal_role_nama' => $uRole['role_nama'] ?? '',
                 'permissions'      => array_values(array_unique($permissions))
@@ -232,6 +303,7 @@ function handleLogout() {
         }
     }
 
+    auth_set_session_cookie('', time() - 3600);
     json_response(200, true, 'Logout berhasil.');
 }
 
@@ -240,6 +312,17 @@ function handleLogout() {
  */
 function handleCheck() {
     $user = auth_check();
+    $hasMustChangeCol = auth_ensure_must_change_column();
+    $user['must_change_password'] = false;
+    if ($hasMustChangeCol) {
+        try {
+            $stmtMc = db()->prepare("SELECT must_change_password FROM users WHERE id = ? LIMIT 1");
+            $stmtMc->execute([(int)$user['id']]);
+            $user['must_change_password'] = ((int)$stmtMc->fetchColumn() === 1);
+        } catch (Throwable $eMc) {
+            // Non-fatal
+        }
+    }
     
     // Get school settings
     $namaSekolah = get_setting('nama_sekolah', 'E-Portal Sekolah');
@@ -258,4 +341,58 @@ function handleCheck() {
         ],
         'academic_year' => $activeAcademicYear
     ]);
+}
+
+/**
+ * Handle Forced Password Change on Login (or default/reset account security)
+ */
+function handleForceChangePassword() {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        json_response(405, false, 'Method not allowed.');
+    }
+
+    $user = auth_check();
+    $hasMustChangeCol = auth_ensure_must_change_column();
+    $input = get_input();
+
+    $newPassword = isset($input['new_password']) ? (string)$input['new_password'] : '';
+    $confirmPassword = isset($input['confirm_password']) ? (string)$input['confirm_password'] : '';
+
+    if ($newPassword === '' || $confirmPassword === '') {
+        json_response(400, false, 'Password baru dan konfirmasi password wajib diisi.');
+    }
+    if (strlen($newPassword) < 6) {
+        json_response(400, false, 'Password baru minimal 6 karakter.');
+    }
+    if ($newPassword === '1234567') {
+        json_response(400, false, 'Password baru tidak boleh menggunakan password default (1234567).');
+    }
+    if ($newPassword !== $confirmPassword) {
+        json_response(400, false, 'Konfirmasi password baru tidak cocok.');
+    }
+
+    try {
+        $stmt = db()->prepare("SELECT password FROM users WHERE id = ? LIMIT 1");
+        $stmt->execute([(int)$user['id']]);
+        $currentHash = (string)$stmt->fetchColumn();
+        if ($currentHash !== '' && password_verify($newPassword, $currentHash)) {
+            json_response(400, false, 'Password baru harus berbeda dari password lama Anda.');
+        }
+
+        $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
+        if ($hasMustChangeCol) {
+            $stmtUpd = db()->prepare("UPDATE users SET password = ?, must_change_password = 0 WHERE id = ?");
+            $stmtUpd->execute([$newHash, (int)$user['id']]);
+        } else {
+            $stmtUpd = db()->prepare("UPDATE users SET password = ? WHERE id = ?");
+            $stmtUpd->execute([$newHash, (int)$user['id']]);
+        }
+
+        $user['must_change_password'] = false;
+        json_response(200, true, 'Password berhasil diperbarui demi keamanan akun Anda.', [
+            'user' => $user
+        ]);
+    } catch (PDOException $e) {
+        json_response(500, false, 'Gagal memperbarui password: ' . $e->getMessage());
+    }
 }

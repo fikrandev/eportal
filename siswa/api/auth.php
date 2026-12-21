@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Siswa App Login API
  * Receives POST data (NIS, Tanggal Lahir)
@@ -9,7 +10,7 @@ require_once __DIR__ . '/auth_helper.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
-    
+
     $nis = isset($input['nis']) ? trim($input['nis']) : '';
     $raw_tgl = isset($input['tanggal_lahir']) ? trim($input['tanggal_lahir']) : '';
 
@@ -19,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // Flexible date parsing
     $possible_dates = [];
-    
+
     // 1. If directly YYYY-MM-DD
     if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $raw_tgl)) {
         $possible_dates[] = $raw_tgl;
@@ -33,19 +34,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     // 3. If DD-MM-YYYY or DD/MM/YYYY
     if (preg_match('/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/', $raw_tgl, $m)) {
-        $possible_dates[] = sprintf('%04d-%02d-%02d', (int)$m[3], (int)$m[2], (int)$m[1]);
+        $possible_dates[] = sprintf('%04d-%02d-%02d', (int) $m[3], (int) $m[2], (int) $m[1]);
     }
     // 4. If YYYY/MM/DD
     if (preg_match('/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})$/', $raw_tgl, $m)) {
-        $possible_dates[] = sprintf('%04d-%02d-%02d', (int)$m[1], (int)$m[2], (int)$m[3]);
+        $possible_dates[] = sprintf('%04d-%02d-%02d', (int) $m[1], (int) $m[2], (int) $m[3]);
     }
-    
+
     // Fallback: try strtotime
     $ts = strtotime($raw_tgl);
     if ($ts) {
         $possible_dates[] = date('Y-m-d', $ts);
     }
-    
+
     $possible_dates = array_unique(array_filter($possible_dates));
     if (empty($possible_dates)) {
         $possible_dates[] = $raw_tgl;
@@ -54,12 +55,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $student = null;
         $matched_tgl = null;
-        
+
         $activeYear = get_active_academic_year();
-        $activeYearId = (int)($activeYear['id'] ?? 0);
+        $activeYearId = (int) ($activeYear['id'] ?? 0);
 
         foreach ($possible_dates as $tgl) {
-            if ($tgl === '0000-00-00' || $tgl === '') continue;
+            if ($tgl === '0000-00-00' || $tgl === '')
+                continue;
             $sql = "SELECT * FROM students WHERE nis = ? AND tanggal_lahir = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')";
             $params = [$nis, $tgl];
             if ($activeYearId > 0) {
@@ -89,15 +91,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 365 DAY))
                     ON DUPLICATE KEY UPDATE student_id = VALUES(student_id), expired_at = VALUES(expired_at)
                 ");
-                $stmtSess->execute([substr($token, 0, 128), (int)$student['id'], $student['nis']]);
-            } catch (Exception $e) {}
+                $stmtSess->execute([substr($token, 0, 128), (int) $student['id'], $student['nis']]);
+            } catch (Exception $e) {
+            }
 
             // Set cookie with HttpOnly + SameSite=Lax
             $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['SERVER_PORT'] ?? 0) == 443);
             setcookie('siswa_token', $token, [
-                'expires'  => time() + (86400 * 365),
-                'path'     => '/',
-                'secure'   => $isHttps,
+                'expires' => time() + (86400 * 365),
+                'path' => '/',
+                'secure' => $isHttps,
                 'httponly' => true,
                 'samesite' => 'Lax'
             ]);
@@ -107,10 +110,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             json_response(200, true, 'Login berhasil.', [
                 'token' => $token,
                 'student' => [
-                    'id' => (int)$student['id'],
+                    'id' => (int) $student['id'],
                     'nama' => $student['nama'],
                     'nis' => $student['nis'],
                     'nisn' => $student['nisn'] ?? '',
+                    'email_belajar' => $student['email_belajar'] ?? '',
                     'kelas' => $student['kelas'] ?? '',
                     'jenis_kelamin' => $student['jenis_kelamin'] ?? '',
                     'foto_path' => $photoInfo['foto_path'],

@@ -64,6 +64,32 @@ const Curriculum = {
         window.addEventListener('hashchange', () => this.loadRouteFromHash());
         $('#menuToggle').on('click', () => this.toggleSidebar());
         $('#sidebarOverlay').on('click', () => this.toggleSidebar(false));
+
+        // Restore desktop sidebar collapse state
+        const $app = $('.curriculum-app');
+        if (window.innerWidth > 991) {
+            const savedCollapsed = localStorage.getItem('acad_sidebar_collapsed');
+            if (savedCollapsed === '1') {
+                $app.addClass('sidebar-collapsed');
+            }
+        }
+
+        // Responsive resize handler: clear mobile overlay & auto-hide when widening if preferred
+        let lastWidth = window.innerWidth;
+        window.addEventListener('resize', () => {
+            const w = window.innerWidth;
+            if (w > 991 && lastWidth <= 991) {
+                $('#acadSidebar').removeClass('show');
+                $('#sidebarOverlay').removeClass('show');
+                if (localStorage.getItem('acad_sidebar_collapsed') === '1') {
+                    $app.addClass('sidebar-collapsed');
+                }
+            }
+            if (w <= 991 && lastWidth > 991) {
+                $app.removeClass('sidebar-collapsed');
+            }
+            lastWidth = w;
+        });
     },
 
     // ==================== REALTIME SYNC ENGINE ====================
@@ -299,7 +325,11 @@ const Curriculum = {
 
             if (prevSig && prevSig !== sig) {
                 this.flashRealtimeSync();
-                if (typeof this.loadSchJam === 'function') this.loadSchJam();
+                if (typeof this.loadSchJamData === 'function') {
+                    this.loadSchJamData();
+                } else if (typeof this.renderSchJam === 'function') {
+                    this.renderSchJam($('#mainContent'));
+                }
             }
         });
     },
@@ -360,7 +390,7 @@ const Curriculum = {
 
             if (prevSig && prevSig !== sig) {
                 this.flashRealtimeSync();
-                if (typeof this.loadSchDistribusi === 'function') this.loadSchDistribusi();
+                if (typeof this.loadDistribusi === 'function') this.loadDistribusi();
             }
         });
     },
@@ -507,7 +537,7 @@ const Curriculum = {
     },
 
     syncRealtimeBukuPenghubung(silent = true) {
-        if (!$('#bukuPenghubungTableWrapper').length) return;
+        if (!$('#bukuTableWrapper').length && !$('#bukuPenghubungTableWrapper').length) return;
         this.api('buku_penghubung.php?action=list').done(res => {
             if (!res.success) return;
             const list = res.data || [];
@@ -517,7 +547,9 @@ const Curriculum = {
 
             if (prevSig && prevSig !== sig) {
                 this.flashRealtimeSync();
-                if (typeof this.loadBukuPenghubungTable === 'function') {
+                if (typeof this.loadBukuTable === 'function') {
+                    this.loadBukuTable();
+                } else if (typeof this.loadBukuPenghubungTable === 'function') {
                     this.loadBukuPenghubungTable();
                 }
             }
@@ -557,11 +589,13 @@ const Curriculum = {
                 ekskur: 'ekskur',
                 karyaku: 'karyaku',
                 agenda_sekolah: 'agenda_sekolah',
+                foto_siswa: 'foto_siswa',
                 dokumen: 'dokumen',
                 laporan_jurnal: 'laporan_jurnal',
                 laporan_kehadiran: 'laporan_kehadiran',
                 laporan_piket: 'laporan_piket',
                 laporan_ibadah: 'laporan_ibadah',
+                laporan_annisa: 'laporan_annisa',
                 users: 'users',
                 mengajar: 'sch_jadwal'
             };
@@ -601,11 +635,13 @@ const Curriculum = {
             case 'ekskur':
             case 'karyaku':
             case 'agenda_sekolah':
+            case 'foto_siswa':
                 return this.can('buku_penghubung_manage') || this.can('jurnal_manage') || (!hasCustomPerms && isTeacher);
             case 'laporan_jurnal':
             case 'laporan_kehadiran':
             case 'laporan_piket':
             case 'laporan_ibadah':
+            case 'laporan_annisa':
                 return this.can('laporan_view');
             case 'dokumen':
                 return this.can('dokumen_manage') || (!hasCustomPerms && isTeacher);
@@ -622,7 +658,7 @@ const Curriculum = {
         const u = this.state.user || {};
         if (u.role === 'superadmin') return 'dashboard';
         if (window.ModuleRBAC && ModuleRBAC.data) {
-            const order = ['dashboard', 'sch_jam', 'sch_distribusi', 'sch_kesediaan', 'sch_jadwal', 'jurnal', 'absensi', 'absensi_guru', 'ketidakhadiran', 'piket', 'buku_penghubung', 'ekskur', 'karyaku', 'agenda_sekolah', 'dokumen', 'laporan_jurnal', 'laporan_kehadiran', 'laporan_piket', 'laporan_ibadah', 'users'];
+            const order = ['dashboard', 'sch_jam', 'sch_distribusi', 'sch_kesediaan', 'sch_jadwal', 'jurnal', 'absensi', 'absensi_guru', 'ketidakhadiran', 'piket', 'buku_penghubung', 'ekskur', 'karyaku', 'agenda_sekolah', 'foto_siswa', 'dokumen', 'laporan_kehadiran', 'laporan_ibadah', 'laporan_annisa', 'users'];
             for (const r of order) {
                 if (this.canAccessRoute(r)) return r;
             }
@@ -701,9 +737,10 @@ const Curriculum = {
         const showEkskur = canV('ekskur');
         const showKaryaku = canV('karyaku');
         const showAgendaSekolah = canV('agenda_sekolah');
+        const showFotoSiswa = canV('foto_siswa');
         const showDokumen = canV('dokumen');
 
-        if (showJurnal || showAbsenSiswa || showAbsenGuru || showKetidakhadiran || showPiket || showBukuPenghubung || showEkskur || showKaryaku || showAgendaSekolah || showDokumen) {
+        if (showJurnal || showAbsenSiswa || showAbsenGuru || showKetidakhadiran || showPiket || showBukuPenghubung || showEkskur || showKaryaku || showAgendaSekolah || showFotoSiswa || showDokumen) {
             navHtml += `<div class="acad-nav-group"><div class="acad-nav-label">Akademik &amp; Layanan</div>`;
             if (showJurnal) {
                 navHtml += `
@@ -777,6 +814,14 @@ const Curriculum = {
                     </button>
                 `;
             }
+            if (showFotoSiswa) {
+                navHtml += `
+                    <button class="acad-nav-item" data-route="foto_siswa">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                        Foto Siswa
+                    </button>
+                `;
+            }
             if (showDokumen) {
                 navHtml += `
                     <button class="acad-nav-item" data-route="dokumen">
@@ -788,29 +833,12 @@ const Curriculum = {
             navHtml += `</div>`;
         }
 
-        // 3. LAPORAN (Laporan Jurnal, Kehadiran, Rekapitulasi Piket & Ibadah)
-        const showLapJurnal = canV('laporan_jurnal');
+        // 3. LAPORAN (Kehadiran, Ibadah & Annisa' — Laporan Jurnal & Piket sudah terintegrasi sebagai tab)
         const showLapKehadiran = canV('laporan_kehadiran');
-        const showLapPiket = canV('laporan_piket') || canV('piket');
         const showLapIbadah = canV('laporan_ibadah');
-        if (showLapJurnal || showLapKehadiran || showLapPiket || showLapIbadah) {
+        const showLapAnnisa = canV('laporan_annisa');
+        if (showLapKehadiran || showLapIbadah || showLapAnnisa) {
             navHtml += `<div class="acad-nav-group"><div class="acad-nav-label">Laporan</div>`;
-            if (showLapPiket) {
-                navHtml += `
-                    <button class="acad-nav-item" data-route="laporan_piket">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M9 16l2 2 4-4"/></svg>
-                        Rekapitulasi Piket
-                    </button>
-                `;
-            }
-            if (showLapJurnal) {
-                navHtml += `
-                    <button class="acad-nav-item" data-route="laporan_jurnal">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                        Laporan Jurnal
-                    </button>
-                `;
-            }
             if (showLapKehadiran) {
                 navHtml += `
                     <button class="acad-nav-item" data-route="laporan_kehadiran">
@@ -824,6 +852,14 @@ const Curriculum = {
                     <button class="acad-nav-item" data-route="laporan_ibadah">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="M9 12l2 2 4-4"/></svg>
                         Laporan Ibadah
+                    </button>
+                `;
+            }
+            if (showLapAnnisa) {
+                navHtml += `
+                    <button class="acad-nav-item" data-route="laporan_annisa">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="9" r="5"/><path d="M12 14v7"/><path d="M9 18h6"/></svg>
+                        Laporan Annisa'
                     </button>
                 `;
             }
@@ -853,9 +889,23 @@ const Curriculum = {
     },
 
     toggleSidebar(show = null) {
+        const $app = $('.curriculum-app');
         const $sidebar = $('#acadSidebar');
         const $overlay = $('#sidebarOverlay');
-        
+
+        // Desktop: toggle collapsible rail state & persist
+        if (window.innerWidth > 991) {
+            if (show === false) {
+                // Route navigation on desktop should not force-collapse user's sidebar
+                return;
+            }
+            const shouldCollapse = show === null ? !$app.hasClass('sidebar-collapsed') : !show;
+            $app.toggleClass('sidebar-collapsed', shouldCollapse);
+            localStorage.setItem('acad_sidebar_collapsed', shouldCollapse ? '1' : '0');
+            return;
+        }
+
+        // Mobile: drawer overlay
         if (show === null) {
             $sidebar.toggleClass('show');
             $overlay.toggleClass('show');
@@ -1036,10 +1086,16 @@ const Curriculum = {
                 this.setBreadcrumbs([{ label: 'Akademik' }, { label: 'Agenda Sekolah' }]);
                 this.renderAgendaSekolah($content);
                 break;
+            case 'foto_siswa':
+                $title.text('Foto Siswa');
+                this.setBreadcrumbs([{ label: 'Akademik & Layanan' }, { label: 'Foto Siswa' }]);
+                this.renderFotoSiswa($content);
+                break;
             case 'laporan_jurnal':
-                $title.text('Laporan Jurnal');
-                this.setBreadcrumbs([{ label: 'Laporan Jurnal' }]);
-                this.renderLaporanJurnal($content);
+                $title.text('Jurnal Mengajar');
+                this.setBreadcrumbs([{ label: 'Jurnal' }, { label: 'Laporan Jurnal' }]);
+                this.state._jurnalInitialTab = 'laporan';
+                this.renderJurnal($content);
                 break;
             case 'laporan_kehadiran':
                 $title.text('Laporan Kehadiran');
@@ -1047,14 +1103,20 @@ const Curriculum = {
                 this.renderLaporanKehadiran($content);
                 break;
             case 'laporan_piket':
-                $title.text('Rekapitulasi Piket');
-                this.setBreadcrumbs([{ label: 'Laporan' }, { label: 'Rekapitulasi Piket' }]);
-                this.renderLaporanPiket($content);
+                $title.text('Piket Guru');
+                this.setBreadcrumbs([{ label: 'Piket' }, { label: 'Rekapitulasi Piket' }]);
+                this.state._piketInitialTab = 'rekap';
+                this.renderPiket($content);
                 break;
             case 'laporan_ibadah':
                 $title.text('Laporan Ibadah');
                 this.setBreadcrumbs([{ label: 'Laporan' }, { label: 'Laporan Ibadah' }]);
                 this.renderLaporanIbadah($content);
+                break;
+            case 'laporan_annisa':
+                $title.text("Laporan Annisa'");
+                this.setBreadcrumbs([{ label: 'Laporan' }, { label: "Laporan Annisa'" }]);
+                this.renderLaporanAnnisa($content);
                 break;
             default:
                 this.navigate(this.getDefaultRoute());
@@ -2914,59 +2976,132 @@ const Curriculum = {
     },
 
     // ==================== JURNAL MENGAJAR VIEW ====================
+    _jurnalJenisLabel(jenis) {
+        const map = {
+            kbm: { label: 'KBM / Mengajar', bg: '#dbeafe', color: '#1d4ed8' },
+            kepsek: { label: 'Kepala Sekolah', bg: '#fef3c7', color: '#92400e' },
+            waka: { label: 'Waka', bg: '#e0e7ff', color: '#4338ca' },
+            tendik: { label: 'Tendik', bg: '#e2e8f0', color: '#334155' },
+            bk: { label: 'Guru BK', bg: '#ede9fe', color: '#6d28d9' },
+            guru_wali: { label: 'Guru Wali', bg: '#fce7f3', color: '#be185d' },
+            wali_kelas: { label: 'Wali Kelas', bg: '#ffedd5', color: '#c2410c' },
+            non_kbm: { label: 'Non-KBM', bg: '#f1f5f9', color: '#475569' }
+        };
+        return map[jenis] || map.kbm;
+    },
+
     renderJurnal($container) {
         const today = Curriculum.getLocalDateStr();
+        const initialTab = this.state._jurnalInitialTab || 'data';
+        this.state._jurnalInitialTab = 'data';
+        this.state._jurnalActiveTab = initialTab;
         $container.html(`
             <div class="acad-card">
-                <div class="acad-card-header">
-                    <div><h3>📝 Jurnal Mengajar Harian</h3><p class="acad-subtitle">Catat aktivitas pembelajaran harian per kelas per mata pelajaran.</p></div>
-                    <div class="acad-toolbar">
-                        <button class="btn-acad btn-acad-primary" onclick="Curriculum.showJurnalForm()">
+                <div class="acad-card-header" style="flex-wrap:wrap;gap:10px;">
+                    <div>
+                        <h3>📝 Jurnal Mengajar &amp; Kegiatan</h3>
+                        <p class="acad-subtitle">Kelola semua jenis jurnal (KBM, Kepsek, Waka, Tendik, BK, Guru Wali, Wali Kelas, Non-KBM) dan laporan dalam satu menu.</p>
+                    </div>
+                    <div class="acad-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                        <div style="display:inline-flex;background:#f1f5f9;border-radius:8px;padding:3px;border:1px solid #e2e8f0;">
+                            <button type="button" id="btnJurnalTabData" onclick="Curriculum.switchJurnalTab('data')" style="border:none;border-radius:6px;padding:5px 12px;font-size:0.8rem;font-weight:700;cursor:pointer;background:${initialTab==='data'?'#fff':'transparent'};color:${initialTab==='data'?'#0f172a':'#64748b'};">📝 Data Jurnal</button>
+                            <button type="button" id="btnJurnalTabLaporan" onclick="Curriculum.switchJurnalTab('laporan')" style="border:none;border-radius:6px;padding:5px 12px;font-size:0.8rem;font-weight:700;cursor:pointer;background:${initialTab==='laporan'?'#fff':'transparent'};color:${initialTab==='laporan'?'#0f172a':'#64748b'};">📊 Laporan Jurnal</button>
+                        </div>
+                        <button class="btn-acad btn-acad-primary" id="btnAddJurnalTop" onclick="Curriculum.showJurnalForm()">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                             Tambah Jurnal
                         </button>
                     </div>
                 </div>
                 <div class="acad-card-body">
-                    <div class="filter-bar">
-                        <div class="filter-item">
-                            <label>Tanggal</label>
-                            <input type="date" class="form-input-acad" id="jurnalTanggal" value="${today}">
+                    <div id="jurnalTabPaneData" style="${initialTab==='data'?'':'display:none;'}">
+                        <div class="filter-bar">
+                            <div class="filter-item">
+                                <label>Tanggal</label>
+                                <input type="date" class="form-input-acad" id="jurnalTanggal" value="${today}">
+                            </div>
+                            <div class="filter-item">
+                                <label>Jenis Jurnal</label>
+                                <select class="form-select-acad" id="jurnalFilterJenis">
+                                    <option value="">Semua Jenis</option>
+                                    <option value="kbm">KBM / Mengajar</option>
+                                    <option value="kepsek">Kepala Sekolah</option>
+                                    <option value="waka">Waka</option>
+                                    <option value="tendik">Tendik</option>
+                                    <option value="bk">Guru BK</option>
+                                    <option value="guru_wali">Guru Wali</option>
+                                    <option value="wali_kelas">Wali Kelas</option>
+                                    <option value="non_kbm">Non-KBM</option>
+                                </select>
+                            </div>
+                            <div class="filter-item">
+                                <button class="btn-acad btn-acad-outline" onclick="Curriculum.loadJurnalTable()">🔍 Tampilkan</button>
+                            </div>
                         </div>
-                        <div class="filter-item">
-                            <button class="btn-acad btn-acad-outline" onclick="Curriculum.loadJurnalTable()">🔍 Tampilkan</button>
-                        </div>
+                        <div id="jurnalTableWrapper"><div class="skeleton-module" style="height:200px;"></div></div>
                     </div>
-                    <div id="jurnalTableWrapper"><div class="skeleton-module" style="height:200px;"></div></div>
+                    <div id="jurnalTabPaneLaporan" style="${initialTab==='laporan'?'':'display:none;'}"></div>
                 </div>
             </div>
         `);
-        this.loadJurnalTable();
+        if (initialTab === 'laporan') {
+            this.renderLaporanJurnal($('#jurnalTabPaneLaporan'), true);
+        } else {
+            this.loadJurnalTable();
+        }
+    },
+
+    switchJurnalTab(tab) {
+        this.state._jurnalActiveTab = tab;
+        const isLap = tab === 'laporan';
+        $('#btnJurnalTabData').css({ background: !isLap ? '#fff' : 'transparent', color: !isLap ? '#0f172a' : '#64748b' });
+        $('#btnJurnalTabLaporan').css({ background: isLap ? '#fff' : 'transparent', color: isLap ? '#0f172a' : '#64748b' });
+        $('#jurnalTabPaneData').toggle(!isLap);
+        $('#jurnalTabPaneLaporan').toggle(isLap);
+        $('#btnAddJurnalTop').toggle(!isLap);
+        if (isLap) {
+            if (!$('#lapJurnalDari').length) {
+                this.renderLaporanJurnal($('#jurnalTabPaneLaporan'), true);
+            }
+        } else {
+            this.loadJurnalTable();
+        }
     },
 
     loadJurnalTable() {
         const tanggal = $('#jurnalTanggal').val() || Curriculum.getLocalDateStr();
-        this.api(`jurnal.php?action=list&tanggal=${tanggal}`).done(res => {
+        const jenis = $('#jurnalFilterJenis').val() || '';
+        const url = `jurnal.php?action=list&tanggal=${encodeURIComponent(tanggal)}${jenis ? '&jenis_jurnal=' + encodeURIComponent(jenis) : ''}`;
+        this.api(url).done(res => {
             const data = res.data || [];
             if (!data.length) {
-                $('#jurnalTableWrapper').html(`<div class="acad-empty"><h3>Belum Ada Jurnal</h3><p>Belum ada jurnal untuk tanggal ini. Klik Tambah Jurnal untuk memulai.</p></div>`);
+                $('#jurnalTableWrapper').html(`<div class="acad-empty"><h3>Belum Ada Jurnal</h3><p>Belum ada jurnal untuk filter ini. Klik Tambah Jurnal untuk memulai.</p></div>`);
                 return;
             }
             const rows = data.map((j, idx) => {
+                const jj = j.jenis_jurnal || 'kbm';
+                const jl = this._jurnalJenisLabel(jj);
                 const createdDate = j.created_at ? j.created_at.split(' ')[0] : '';
                 const classDate = j.tanggal;
                 const isLate = createdDate && createdDate > classDate;
                 const lateBadge = isLate ? `<span class="badge badge-danger" style="margin-left:6px; font-size:10px; background:#ef4444; color:white; padding:2px 6px; border-radius:4px;" title="Diisi terlambat pada ${createdDate}">Terlambat</span>` : '';
-                
+                const typeBadge = `<span style="display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;background:${jl.bg};color:${jl.color};">${jl.label}</span>`;
+                const lokasi = jj === 'kbm'
+                    ? `<strong>${this.escapeHtml(j.nama_kelas || '-')}</strong><br><small style="color:#64748b;">Jam ${this.escapeHtml(j.jam_ke || '-')}</small>`
+                    : (j.student_nama ? `<strong>${this.escapeHtml(j.student_nama)}</strong><br><small style="color:#64748b;">${this.escapeHtml(j.student_kelas || '')}</small>` : (j.nama_kelas ? `<strong>${this.escapeHtml(j.nama_kelas)}</strong>` : '<span style="color:#94a3b8;">-</span>'));
+                const subjek = jj === 'kbm'
+                    ? `${this.escapeHtml(j.nama_mapel || '-')}${lateBadge}<br><small style="color:#64748b;">${this.escapeHtml(j.guru_nama || '')}</small>`
+                    : `<strong>${this.escapeHtml(j.guru_nama || '-')}</strong>${lateBadge}`;
+                const ringkasan = jj === 'kbm'
+                    ? this.escapeHtml(j.tujuan_pembelajaran || j.catatan || '-')
+                    : this.escapeHtml(j.catatan || '-');
+
                 return `
                     <tr class="fade-in" style="animation-delay:${idx*0.03}s">
-                        <td><span class="badge badge-info">Jam ${this.escapeHtml(j.jam_ke)}</span></td>
-                        <td><strong>${this.escapeHtml(j.nama_kelas)}</strong></td>
-                        <td>
-                            ${this.escapeHtml(j.nama_mapel)}
-                            ${lateBadge}
-                        </td>
-                        <td style="max-width:200px;"><div class="text-truncate">${this.escapeHtml(j.tujuan_pembelajaran || '-')}</div></td>
+                        <td>${typeBadge}</td>
+                        <td>${lokasi}</td>
+                        <td>${subjek}</td>
+                        <td style="max-width:260px;"><div class="text-truncate" title="${ringkasan}">${ringkasan}</div></td>
                         <td style="max-width:150px;"><div class="text-truncate">${this.escapeHtml(j.catatan || '-')}</div></td>
                         <td>
                             <div style="display:flex; gap:6px;">
@@ -2977,7 +3112,7 @@ const Curriculum = {
                     </tr>
                 `;
             }).join('');
-            $('#jurnalTableWrapper').html(`<div class="data-table-wrapper"><table class="data-table"><thead><tr><th>Jam</th><th>Kelas</th><th>Mapel</th><th>Tujuan Pembelajaran</th><th>Catatan</th><th style="width:100px;">Aksi</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+            $('#jurnalTableWrapper').html(`<div class="data-table-wrapper"><table class="data-table"><thead><tr><th>Jenis</th><th>Kelas / Siswa</th><th>Mapel / Pengisi</th><th>TP / Ringkasan</th><th>Catatan</th><th style="width:100px;">Aksi</th></tr></thead><tbody>${rows}</tbody></table></div>`);
         });
     },
 
@@ -3168,7 +3303,7 @@ const Curriculum = {
         formFields.show();
         absContainer.html('<div class="text-center text-muted text-sm py-3">Memuat data siswa...</div>');
         
-        const tanggalJurnal = $('#fJurnalTanggal').val() || '';
+        const tanggalJurnal = $('#fJurnalTgl').val() || '';
         this.api(`jurnal.php?action=students&kelas_id=${jadwal.kelas_id}${tanggalJurnal ? '&tanggal=' + encodeURIComponent(tanggalJurnal) : ''}`).done(res => {
             if (!res.success) {
                 absContainer.html('<div class="text-center text-danger text-sm py-3">Gagal memuat data siswa.</div>');
@@ -3245,8 +3380,44 @@ const Curriculum = {
         this.api(`jurnal.php?action=get&id=${id}`).done(res => {
             if (!res.success) return;
             const j = res.data;
-            
-            // Fetch students list for the class
+            const jj = j.jenis_jurnal || 'kbm';
+            const jl = this._jurnalJenisLabel(jj);
+
+            // Non-KBM journal edit (no kelas_id / student attendance required)
+            if (jj !== 'kbm' || !j.kelas_id) {
+                EModal.form({
+                    title: `Edit Jurnal (${jl.label}) — ${this.escapeHtml(j.guru_nama || '')}`,
+                    size: 'md',
+                    form: `
+                        <div style="font-size:0.82rem;color:#475569;margin-bottom:10px;">
+                            Tanggal: <strong>${this.escapeHtml(j.tanggal || '-')}</strong>
+                            ${j.nama_kelas ? ` • Kelas: <strong>${this.escapeHtml(j.nama_kelas)}</strong>` : ''}
+                            ${j.student_nama ? ` • Siswa: <strong>${this.escapeHtml(j.student_nama)}</strong>` : ''}
+                        </div>
+                        <div class="form-group-acad">
+                            <label class="form-label-acad">Catatan Kegiatan</label>
+                            <textarea class="form-input-acad" id="fJurnalCatatan" rows="5">${this.escapeHtml(j.catatan || '')}</textarea>
+                        </div>
+                    `,
+                    confirmText: 'Simpan Perubahan',
+                    onConfirm: () => {
+                        this.api('jurnal.php?action=update', {
+                            method: 'POST',
+                            data: { id: j.id, catatan: $('#fJurnalCatatan').val() }
+                        }).done(uRes => {
+                            EModal.closeAll();
+                            EModal.toast({ type: 'success', title: 'Berhasil', message: uRes.message });
+                            this.loadJurnalTable();
+                        }).fail(xhr => {
+                            EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal.' });
+                        });
+                        return false;
+                    }
+                });
+                return;
+            }
+
+            // Fetch students list for the class (KBM)
             this.api(`jurnal.php?action=students&kelas_id=${j.kelas_id}`).done(sRes => {
                 const students = sRes.data || [];
                 
@@ -5631,8 +5802,11 @@ const Curriculum = {
                         <div class="filter-item" style="display:flex;gap:6px;flex-wrap:wrap;">
                             <button class="btn-acad btn-acad-primary" onclick="Curriculum.loadKetidakhadiranTable()">🔍 Tampilkan</button>
                             <button class="btn-acad btn-acad-outline" onclick="$('#ketidakhadiranTgl').val('${today}');$('#ketidakhadiranTglEnd').val('${today}');Curriculum.loadKetidakhadiranTable();">Hari Ini</button>
+                            <button class="btn-acad btn-acad-outline" onclick="Curriculum.printRekapKetidakhadiran()">🖨️ Cetak Rekap</button>
+                            <button class="btn-acad btn-acad-outline" onclick="Curriculum.exportRekapKetidakhadiranExcel()" style="color:#15803d;border-color:#86efac;">📥 Excel</button>
                         </div>
                     </div>
+                    <div id="ketidakhadiranRekapWrap" style="margin-bottom:14px;"></div>
                     <div id="ketidakhadiranTableWrapper"><div class="skeleton-module" style="height:200px;"></div></div>
                 </div>
             </div>
@@ -5643,6 +5817,32 @@ const Curriculum = {
     loadKetidakhadiranTable() {
         const tgl = $('#ketidakhadiranTgl').val() || Curriculum.getLocalDateStr();
         const tglEnd = $('#ketidakhadiranTglEnd').val() || tgl;
+        this.api(`ketidakhadiran.php?action=rekap&tanggal=${encodeURIComponent(tgl)}&tanggal_akhir=${encodeURIComponent(tglEnd)}`).done(rk => {
+            const list = (rk && rk.data) || [];
+            this.state.ketidakhadiranRekap = list;
+            if (!list.length) {
+                $('#ketidakhadiranRekapWrap').empty();
+                return;
+            }
+            const tot = list.reduce((a, r) => ({
+                izin: a.izin + (parseInt(r.izin, 10) || 0),
+                sakit: a.sakit + (parseInt(r.sakit, 10) || 0),
+                cuti: a.cuti + (parseInt(r.cuti, 10) || 0),
+                tugas: a.tugas + (parseInt(r.tugas, 10) || 0),
+                lainnya: a.lainnya + (parseInt(r.lainnya, 10) || 0),
+                total: a.total + (parseInt(r.total, 10) || 0)
+            }), { izin: 0, sakit: 0, cuti: 0, tugas: 0, lainnya: 0, total: 0 });
+            $('#ketidakhadiranRekapWrap').html(`
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;">
+                    <div style="background:#fef3c7;border:1px solid #fde68a;border-radius:10px;padding:8px 12px;"><div style="font-size:10px;font-weight:700;color:#92400e;">IZIN</div><div style="font-size:18px;font-weight:800;color:#78350f;">${tot.izin}</div></div>
+                    <div style="background:#fee2e2;border:1px solid #fecaca;border-radius:10px;padding:8px 12px;"><div style="font-size:10px;font-weight:700;color:#b91c1c;">SAKIT</div><div style="font-size:18px;font-weight:800;color:#7f1d1d;">${tot.sakit}</div></div>
+                    <div style="background:#e0f2fe;border:1px solid #bae6fd;border-radius:10px;padding:8px 12px;"><div style="font-size:10px;font-weight:700;color:#0369a1;">CUTI</div><div style="font-size:18px;font-weight:800;color:#0c4a6e;">${tot.cuti}</div></div>
+                    <div style="background:#ede9fe;border:1px solid #ddd6fe;border-radius:10px;padding:8px 12px;"><div style="font-size:10px;font-weight:700;color:#6d28d9;">TUGAS</div><div style="font-size:18px;font-weight:800;color:#4c1d95;">${tot.tugas}</div></div>
+                    <div style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:10px;padding:8px 12px;"><div style="font-size:10px;font-weight:700;color:#475569;">LAINNYA</div><div style="font-size:18px;font-weight:800;color:#0f172a;">${tot.lainnya}</div></div>
+                    <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:8px 12px;"><div style="font-size:10px;font-weight:700;color:#15803d;">TOTAL AKTIF</div><div style="font-size:18px;font-weight:800;color:#14532d;">${tot.total}</div></div>
+                </div>
+            `);
+        });
         this.api(`ketidakhadiran.php?action=list&tanggal=${tgl}&tanggal_akhir=${tglEnd}`).done(res => {
             const data = res.data || [];
             if (!data.length) {
@@ -5694,6 +5894,69 @@ const Curriculum = {
             }).join('');
             $('#ketidakhadiranTableWrapper').html(`<div class="data-table-wrapper"><table class="data-table"><thead><tr><th>Tanggal</th><th>Guru</th><th>Jenis</th><th>Jam Belajar</th><th>Catatan</th><th>Status</th><th style="width:130px;">Aksi</th></tr></thead><tbody>${rows}</tbody></table></div>`);
         });
+    },
+
+    printRekapKetidakhadiran() {
+        const list = this.state.ketidakhadiranRekap || [];
+        if (!list.length) {
+            EModal.toast({ type: 'warning', title: 'Kosong', message: 'Belum ada data rekap ketidakhadiran untuk periode ini.' });
+            return;
+        }
+        const tgl = $('#ketidakhadiranTgl').val() || Curriculum.getLocalDateStr();
+        const tglEnd = $('#ketidakhadiranTglEnd').val() || tgl;
+        const school = this.state.school || {};
+        const kopImg = school.kop_surat ? `<img src="${this.baseUrl}${String(school.kop_surat).replace(/^\/+/, '')}" style="max-width:100%;max-height:105px;margin-bottom:6px;object-fit:contain;">` : '';
+        const rowsHtml = list.map((r, i) => `
+            <tr>
+                <td style="text-align:center;">${i + 1}</td>
+                <td>${this.escapeHtml(r.guru_nama)}</td>
+                <td style="text-align:center;">${this.escapeHtml(r.nik || '-')}</td>
+                <td style="text-align:center;">${r.izin || 0}</td>
+                <td style="text-align:center;">${r.sakit || 0}</td>
+                <td style="text-align:center;">${r.cuti || 0}</td>
+                <td style="text-align:center;">${r.tugas || 0}</td>
+                <td style="text-align:center;">${r.lainnya || 0}</td>
+                <td style="text-align:center;font-weight:bold;">${r.total || 0}</td>
+            </tr>`).join('');
+        const w = window.open('', '_blank');
+        w.document.write(`<!DOCTYPE html><html><head><title>Rekap Ketidakhadiran Guru</title><style>
+            @page { size: A4 portrait; margin: 14mm; }
+            body { font-family: Arial, sans-serif; font-size: 11px; color: #0f172a; }
+            .kop { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 12px; }
+            table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+            th, td { border: 1px solid #334155; padding: 6px 7px; }
+            th { background: #e2e8f0; }
+            .sign { margin-top: 28px; display: flex; justify-content: flex-end; }
+        </style></head><body>
+            <div class="kop">${kopImg}<h2 style="margin:0;font-size:15px;text-transform:uppercase;">${this.escapeHtml(school.nama || 'E-Portal Sekolah')}</h2></div>
+            <h3 style="text-align:center;margin:4px 0;">REKAPITULASI KETIDAKHADIRAN GURU / PTK</h3>
+            <p style="text-align:center;margin:2px 0 10px;color:#475569;">Periode: ${this.escapeHtml(tgl)} s.d. ${this.escapeHtml(tglEnd)} (Tidak termasuk status Rejected)</p>
+            <table>
+                <thead><tr><th style="width:36px;">No</th><th>Nama Guru / PTK</th><th>NIP / Username</th><th>Izin</th><th>Sakit</th><th>Cuti</th><th>Tugas</th><th>Lainnya</th><th>Total</th></tr></thead>
+                <tbody>${rowsHtml}</tbody>
+            </table>
+            <div class="sign"><div style="text-align:center;min-width:210px;">Mengetahui,<br>Kepala Sekolah<br><br><br><br><strong><u>${this.escapeHtml(school.kepala_sekolah || '_______________________')}</u></strong></div></div>
+            <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
+        </body></html>`);
+        w.document.close();
+    },
+
+    exportRekapKetidakhadiranExcel() {
+        const list = this.state.ketidakhadiranRekap || [];
+        if (!list.length) {
+            EModal.toast({ type: 'warning', title: 'Kosong', message: 'Belum ada data rekap ketidakhadiran.' });
+            return;
+        }
+        const tgl = $('#ketidakhadiranTgl').val() || Curriculum.getLocalDateStr();
+        const tglEnd = $('#ketidakhadiranTglEnd').val() || tgl;
+        const rowsHtml = list.map((r, i) => `<tr><td>${i+1}</td><td>${this.escapeHtml(r.guru_nama)}</td><td>${this.escapeHtml(r.nik||'-')}</td><td>${r.izin||0}</td><td>${r.sakit||0}</td><td>${r.cuti||0}</td><td>${r.tugas||0}</td><td>${r.lainnya||0}</td><td>${r.total||0}</td></tr>`).join('');
+        const html = `\uFEFF<html><head><meta charset="UTF-8"></head><body><h3>Rekap Ketidakhadiran Guru (${this.escapeHtml(tgl)} s.d. ${this.escapeHtml(tglEnd)})</h3><table border="1"><thead><tr><th>No</th><th>Nama Guru</th><th>NIP/Username</th><th>Izin</th><th>Sakit</th><th>Cuti</th><th>Tugas</th><th>Lainnya</th><th>Total</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`;
+        const blob = new Blob([html], { type: 'application/vnd.ms-excel' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `Rekap_Ketidakhadiran_${tgl}_sd_${tglEnd}.xls`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
     },
 
     showKetidakhadiranForm() {
@@ -5787,8 +6050,8 @@ const Curriculum = {
                             </label>
                         </div>
                         <div id="fKetJamListWrap" style="display:none;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;">
-                            <div style="font-size:0.76rem;color:#64748b;margin-bottom:6px;">Centang jam belajar yang ditinggalkan:</div>
-                            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                            <div id="fKetJamHint" style="font-size:0.76rem;color:#64748b;margin-bottom:6px;">Centang jam belajar yang ditinggalkan:</div>
+                            <div id="fKetJamCheckboxes" style="display:flex;flex-wrap:wrap;gap:6px;">
                                 ${[1,2,3,4,5,6,7,8,9,10].map(n => `<label style="display:inline-flex;align-items:center;gap:4px;padding:4px 9px;background:#fff;border:1px solid #cbd5e1;border-radius:7px;font-size:0.8rem;font-weight:700;cursor:pointer;"><input type="checkbox" class="f-ket-jam-cb" value="${n}"> Jam ${n}</label>`).join('')}
                             </div>
                         </div>
@@ -5858,6 +6121,30 @@ const Curriculum = {
                         });
                     });
 
+                    const refreshKetJamSlots = () => {
+                        const gid = $('#fKetGuruId').val();
+                        const tgl = $('#fKetTgl').val();
+                        if (!gid || !tgl) return;
+                        $('#fKetJamHint').text('Memuat jadwal aktual guru...');
+                        self.api(`ketidakhadiran.php?action=guru_schedule_by_date&guru_id=${encodeURIComponent(gid)}&tanggal=${encodeURIComponent(tgl)}`).done(sr => {
+                            const d = (sr && sr.data) || {};
+                            const tSlots = d.teacher_slots || [];
+                            const allSlots = d.all_slots || [];
+                            if (tSlots.length) {
+                                $('#fKetJamHint').html(`Jadwal mengajar aktual hari <strong>${self.escapeHtml(d.hari || '')}</strong> (${tSlots.length} slot):`);
+                                $('#fKetJamCheckboxes').html(tSlots.map(s => `<label style="display:inline-flex;align-items:center;gap:5px;padding:5px 9px;background:#fff;border:1px solid #93c5fd;border-radius:7px;font-size:0.78rem;font-weight:700;cursor:pointer;"><input type="checkbox" class="f-ket-jam-cb" value="${s.jam_ke}"> Jam ${s.jam_ke} <small style="font-weight:500;color:#475569;">(${self.escapeHtml(s.nama_kelas || '')}${s.nama_mapel ? ' - ' + self.escapeHtml(s.nama_mapel) : ''})</small></label>`).join(''));
+                            } else if (allSlots.length) {
+                                $('#fKetJamHint').html(`ℹ️ Guru belum memiliki jadwal KBM terplot pada hari <strong>${self.escapeHtml(d.hari || '')}</strong>. Menampilkan semua jam pembelajaran:`);
+                                $('#fKetJamCheckboxes').html(allSlots.map(s => `<label style="display:inline-flex;align-items:center;gap:4px;padding:4px 9px;background:#fff;border:1px solid #cbd5e1;border-radius:7px;font-size:0.8rem;font-weight:700;cursor:pointer;"><input type="checkbox" class="f-ket-jam-cb" value="${s.jam_ke}"> Jam ${s.jam_ke}</label>`).join(''));
+                            }
+                        });
+                    };
+
+                    $('#fKetTgl').off('change.ketJam').on('change.ketJam', refreshKetJamSlots);
+                    $('input[name="fKetJamMode"]').off('change.ketJam').on('change.ketJam', function() {
+                        if ($(this).val() === 'selected') refreshKetJamSlots();
+                    });
+
                     // Option click
                     $('#csKetGuruList').off('click', '.acad-cs-option').on('click', '.acad-cs-option', function() {
                         const val = $(this).data('val');
@@ -5868,6 +6155,7 @@ const Curriculum = {
                         $(this).addClass('selected');
                         $('#csKetGuruDropdown').hide();
                         $('#csKetGuruBtn').removeClass('active');
+                        refreshKetJamSlots();
                     });
 
                     // Click outside to close dropdown
@@ -6639,6 +6927,7 @@ const Curriculum = {
 
         this.api(url).done(res => {
             const data = res.data || [];
+            this.state.bukuList = data;
             if (!data.length) {
                 $('#bukuTableWrapper').html(`<div class="acad-empty"><h3>Belum Ada Catatan</h3><p>Tambahkan catatan baru untuk siswa.</p></div>`);
                 return;
@@ -6647,6 +6936,7 @@ const Curriculum = {
                 const safeCatatan = this.escapeHtml(b.catatan).replace(/'/g, "\\'");
                 const safeJenis = this.escapeHtml(b.jenis).replace(/'/g, "\\'");
                 const safeFoto = (b.foto || '').replace(/'/g, "\\'");
+                const fotos = Array.isArray(b.fotos_list) && b.fotos_list.length ? b.fotos_list : (b.foto ? [b.foto] : []);
                 const badgeClass = b.warna_badge || 'badge-info';
                 return `
                 <tr class="fade-in" style="animation-delay:${idx*0.03}s">
@@ -6656,18 +6946,17 @@ const Curriculum = {
                     <td><span class="badge ${badgeClass}">${this.escapeHtml(b.jenis)}</span></td>
                     <td style="max-width:280px;">
                         <div style="white-space:pre-wrap;">${this.escapeHtml(b.catatan)}</div>
-                        ${b.foto ? `
-                            <div style="margin-top:6px;">
-                                <button type="button" class="btn-acad btn-acad-xs btn-acad-outline" onclick="Curriculum.previewImageModal('${safeFoto}')" style="display:inline-flex; align-items:center; gap:5px; font-size:0.75rem; padding:2px 8px;">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                                    Lihat Foto
-                                </button>
+                        ${fotos.length ? `
+                            <div class="no-print" style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+                                ${fotos.map((fp, fi) => `<button type="button" class="btn-acad btn-acad-xs btn-acad-outline" onclick="Curriculum.previewImageModal('${String(fp).replace(/'/g, "\\'")}')" style="font-size:0.72rem;padding:2px 7px;">🖼️ Foto ${fi + 1}</button>`).join('')}
                             </div>
                         ` : ''}
-                        ${b.dicatat_nama ? `<div class="text-muted" style="font-size:0.72rem; margin-top:4px;">✍️ Dicatat: <strong>${this.escapeHtml(b.dicatat_nama)}</strong></div>` : ''}
+                        ${b.nama_ortu ? `<div class="text-muted" style="font-size:0.72rem; margin-top:3px;">👨‍👩‍👧 Ortu/Wali: <strong>${this.escapeHtml(b.nama_ortu)}</strong></div>` : ''}
+                        ${b.dicatat_nama ? `<div class="text-muted" style="font-size:0.72rem; margin-top:2px;">✍️ Dicatat: <strong>${this.escapeHtml(b.dicatat_nama)}</strong></div>` : ''}
                     </td>
-                    <td>
-                        <div style="display:flex; gap:6px;">
+                    <td class="no-print">
+                        <div style="display:flex; gap:5px;">
+                            <button class="btn-icon" title="Cetak Satuan (2x2 Foto & TTD)" onclick="Curriculum.printBukuSingle(${b.id})">🖨️</button>
                             <button class="btn-icon" title="Edit" onclick="Curriculum.editBuku(${b.id}, '${safeCatatan}', '${safeJenis}', '${safeFoto}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
                             <button class="btn-icon danger" title="Hapus" onclick="Curriculum.deleteBuku(${b.id})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
                         </div>
@@ -6675,7 +6964,7 @@ const Curriculum = {
                 </tr>
             `;
             }).join('');
-            $('#bukuTableWrapper').html(`<div class="data-table-wrapper"><table class="data-table" id="tableExportBuku"><thead><tr><th>Tanggal</th><th>Siswa</th><th>Kelas</th><th>Jenis</th><th>Catatan</th><th style="width:100px;" class="no-print">Aksi</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+            $('#bukuTableWrapper').html(`<div class="data-table-wrapper"><table class="data-table" id="tableExportBuku"><thead><tr><th>Tanggal</th><th>Siswa</th><th>Kelas</th><th>Jenis</th><th>Catatan</th><th style="width:125px;" class="no-print">Aksi</th></tr></thead><tbody>${rows}</tbody></table></div>`);
         }).fail(xhr => {
             let errMsg = 'Gagal memuat catatan buku penghubung.';
             if (xhr.responseJSON && xhr.responseJSON.message) errMsg = xhr.responseJSON.message;
@@ -6708,6 +6997,53 @@ const Curriculum = {
         }
     },
 
+    printBukuSingle(id) {
+        const b = (this.state.bukuList || []).find(x => Number(x.id) === Number(id));
+        if (!b) return;
+        const school = this.state.school || {};
+        const kopImg = school.kop_surat ? `<img src="${this.baseUrl}${String(school.kop_surat).replace(/^\/+/, '')}" style="max-width:100%;max-height:110px;margin-bottom:6px;object-fit:contain;">` : '';
+        const fotos = (Array.isArray(b.fotos_list) && b.fotos_list.length ? b.fotos_list : (b.foto ? [b.foto] : [])).slice(0, 4);
+        const fotoUrl = (p) => /^https?:\/\//i.test(p) ? p : `${this.baseUrl}${String(p).replace(/^\/+/, '')}`;
+        const gridHtml = fotos.length ? `
+            <div style="margin-top:16px;">
+                <div style="font-weight:700;margin-bottom:8px;font-size:12px;">Dokumentasi Kegiatan (${fotos.length} Foto):</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    ${fotos.map((fp, i) => `<div style="border:1px solid #cbd5e1;border-radius:6px;padding:6px;text-align:center;page-break-inside:avoid;">
+                        <img src="${this.escapeHtml(fotoUrl(fp))}" style="width:100%;height:190px;object-fit:cover;border-radius:4px;">
+                        <div style="font-size:10px;color:#475569;margin-top:4px;">Dokumentasi ${i + 1}</div>
+                    </div>`).join('')}
+                </div>
+            </div>` : '';
+
+        const w = window.open('', '_blank');
+        w.document.write(`<!DOCTYPE html><html><head><title>Buku Penghubung - ${this.escapeHtml(b.nama_siswa)}</title><style>
+            @page { size: A4 portrait; margin: 14mm; }
+            body { font-family: Arial, sans-serif; font-size: 12px; color: #0f172a; }
+            .kop { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 14px; }
+            .meta { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+            .meta td { padding: 4px 6px; vertical-align: top; }
+            .box { border: 1px solid #334155; border-radius: 6px; padding: 12px; min-height: 85px; white-space: pre-wrap; line-height: 1.5; }
+            .signs { margin-top: 32px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; text-align: center; page-break-inside: avoid; }
+        </style></head><body>
+            <div class="kop">${kopImg}<h2 style="margin:0;font-size:15px;text-transform:uppercase;">${this.escapeHtml(school.nama || 'E-Portal Sekolah')}</h2><div style="font-size:11px;font-weight:700;margin-top:2px;">BUKU PENGHUBUNG &amp; KONSELING SISWA</div></div>
+            <table class="meta">
+                <tr><td style="width:140px;font-weight:700;">Nama Siswa</td><td>: ${this.escapeHtml(b.nama_siswa)} (NIS: ${this.escapeHtml(b.nis || '-')})</td><td style="width:100px;font-weight:700;">Tanggal</td><td>: ${this.escapeHtml(b.tanggal)}</td></tr>
+                <tr><td style="font-weight:700;">Kelas</td><td>: ${this.escapeHtml(b.nama_kelas || '-')}</td><td style="font-weight:700;">Jenis</td><td>: ${this.escapeHtml(b.jenis)}</td></tr>
+                <tr><td style="font-weight:700;">Orang Tua / Wali</td><td colspan="3">: ${this.escapeHtml(b.nama_ortu || '..........................................')}</td></tr>
+            </table>
+            <div style="font-weight:700;margin-bottom:6px;">Uraian Catatan / Hasil Konseling:</div>
+            <div class="box">${this.escapeHtml(b.catatan || '-')}</div>
+            ${gridHtml}
+            <div class="signs">
+                <div>Orang Tua / Wali,<div style="height:64px;"></div><strong><u>${this.escapeHtml(b.nama_ortu || '(...........................)')}</u></strong></div>
+                <div>Guru BK / Wali Kelas,<div style="height:64px;"></div><strong><u>${this.escapeHtml(b.dicatat_nama || '(...........................)')}</u></strong></div>
+                <div>Mengetahui,<br>Kepala Sekolah<div style="height:50px;"></div><strong><u>${this.escapeHtml(school.kepala_sekolah || '(...........................)')}</u></strong></div>
+            </div>
+            <script>window.onload=function(){setTimeout(function(){window.print();},350);};<\/script>
+        </body></html>`);
+        w.document.close();
+    },
+
     exportBukuPDF() {
         const table = document.getElementById('tableExportBuku');
         if (!table) {
@@ -6715,32 +7051,34 @@ const Curriculum = {
             return;
         }
         const clone = table.cloneNode(true);
-        const trs = clone.querySelectorAll('tr');
-        trs.forEach(tr => {
-            if(tr.children.length > 0) tr.removeChild(tr.lastElementChild);
-        });
+        // Strip action column, .no-print elements, and all button controls so "Lihat Foto" never prints!
+        clone.querySelectorAll('.no-print, button').forEach(el => el.remove());
 
+        const school = this.state.school || {};
+        const kopImg = school.kop_surat ? `<img src="${this.baseUrl}${String(school.kop_surat).replace(/^\/+/, '')}" style="max-width:100%;max-height:105px;margin-bottom:6px;object-fit:contain;">` : '';
         const printWin = window.open('', '_blank');
         printWin.document.write(`
-            <html><head><title>Buku Penghubung & Konseling</title>
+            <html><head><title>Rekap Buku Penghubung & Konseling</title>
             <style>
-                body { font-family: Arial, sans-serif; padding: 20px; font-size: 12px; }
-                .header { text-align: center; margin-bottom: 20px; }
-                .title { font-size: 18px; font-weight: bold; margin-bottom: 5px; }
-                .subtitle { font-size: 14px; color: #555; }
-                table { width: 100%; border-collapse: collapse; margin-top: 15px; }
-                th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-                th { background-color: #f8fafc; }
+                @page { size: landscape; margin: 12mm; }
+                body { font-family: Arial, sans-serif; padding: 12px; font-size: 11px; color: #0f172a; }
+                .header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 14px; }
+                .title { font-size: 16px; font-weight: bold; margin: 4px 0 2px; text-transform: uppercase; }
+                .subtitle { font-size: 11px; color: #475569; }
+                table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+                th, td { border: 1px solid #334155; padding: 6px 7px; text-align: left; vertical-align: top; }
+                th { background-color: #e2e8f0; }
                 .badge { font-weight: bold; }
-                .text-muted { color: #666; font-size: 10px; }
+                .text-muted { color: #64748b; font-size: 10px; }
             </style>
             </head><body>
             <div class="header">
-                <div class="title">Buku Penghubung & Konseling Siswa</div>
-                <div class="subtitle">Dicetak pada: ${new Date().toLocaleDateString('id-ID')}</div>
+                ${kopImg}
+                <div class="title">Rekapitulasi Buku Penghubung &amp; Konseling Siswa</div>
+                <div class="subtitle">${this.escapeHtml(school.nama || 'E-Portal Sekolah')} • Dicetak pada: ${new Date().toLocaleDateString('id-ID')}</div>
             </div>
             ${clone.outerHTML}
-            <script>window.print(); setTimeout(() => window.close(), 500);</script>
+            <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
             </body></html>
         `);
         printWin.document.close();
@@ -6841,28 +7179,34 @@ const Curriculum = {
                     <input type="date" class="form-input-acad" id="fBukuTgl" value="${today}">
                 </div>
                 <div class="form-group-acad mb-3">
+                    <label class="form-label-acad">Nama Orang Tua / Wali (Opsional)</label>
+                    <input type="text" class="form-input-acad" id="fBukuNamaOrtu" placeholder="Contoh: Bpk. Ahmad / Ibu Siti">
+                </div>
+                <div class="form-group-acad mb-3">
                     <label class="form-label-acad">Catatan <span class="text-danger">*</span></label>
                     <textarea class="form-input-acad" id="fBukuCatatan" rows="3" placeholder="Tuliskan catatan kejadian, pelanggaran, prestasi, atau bimbingan..."></textarea>
                 </div>
                 <div class="form-group-acad mb-3">
-                    <label class="form-label-acad">Foto / Bukti Lampiran (Opsional)</label>
-                    <input type="file" id="fBukuFotoInput" accept="image/*" style="display:none;">
+                    <label class="form-label-acad" style="display:flex;justify-content:space-between;align-items:center;">
+                        <span>Dokumentasi Foto (Opsional, 0 atau tepat 4 foto)</span>
+                        <span id="fBukuFotosCountBadge" class="badge" style="background:#f1f5f9;color:#475569;">0 / 4 Foto</span>
+                    </label>
+                    <input type="file" id="fBukuFotoInput" accept="image/*" multiple style="display:none;">
                     <input type="hidden" id="fBukuFoto" value="">
                     
                     <div id="fBukuFotoDropzone" style="border: 2px dashed #cbd5e1; border-radius: 12px; padding: 14px; text-align: center; background: #f8fafc; cursor: pointer; transition: all 0.2s ease;">
                         <div id="fBukuFotoPlaceholder">
                             <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#64748b" stroke-width="1.8" style="margin-bottom: 4px;"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                            <div style="font-size: 0.85rem; font-weight: 600; color: #334155;">Pilih atau Tarik Foto ke Sini</div>
-                            <div style="font-size: 0.72rem; color: #94a3b8; margin-top: 2px;">Format JPG, PNG, WEBP (Otomatis dikonversi &le; 500 KB)</div>
+                            <div style="font-size: 0.85rem; font-weight: 600; color: #334155;">Pilih Foto Dokumentasi (0 atau tepat 4 foto untuk grid 2x2)</div>
+                            <div style="font-size: 0.72rem; color: #94a3b8; margin-top: 2px;">Format JPG, PNG, WEBP (Otomatis dikompres &le; 500 KB per foto)</div>
                         </div>
                         <div id="fBukuFotoCompressing" style="display:none; color:#2563eb; font-size:0.85rem; font-weight:600; padding:10px;">
-                            <span class="acad-spinner-sm" style="display:inline-block; vertical-align:middle; margin-right:6px;"></span> Mengompresi gambar ke &le; 500 KB...
+                            <span class="acad-spinner-sm" style="display:inline-block; vertical-align:middle; margin-right:6px;"></span> Mengompresi gambar...
                         </div>
-                        <div id="fBukuFotoPreviewWrap" style="display:none; text-align:center;">
-                            <img id="fBukuFotoImg" src="" style="max-height: 140px; max-width: 100%; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); object-fit: contain;">
-                            <div style="margin-top: 8px; display:flex; justify-content:center; align-items:center; gap:8px;">
-                                <span id="fBukuFotoSizeBadge" class="badge badge-info" style="font-size:0.75rem;"></span>
-                                <button type="button" class="btn-acad btn-acad-xs btn-acad-danger" id="fBukuFotoRemoveBtn">Hapus Foto</button>
+                        <div id="fBukuFotoPreviewWrap" style="display:none;">
+                            <div id="fBukuFotosGrid" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;"></div>
+                            <div style="margin-top:8px;display:flex;justify-content:center;gap:8px;">
+                                <button type="button" class="btn-acad btn-acad-xs btn-acad-danger" id="fBukuFotoRemoveBtn">Hapus Semua Foto</button>
                             </div>
                         </div>
                     </div>
@@ -6988,29 +7332,63 @@ const Curriculum = {
                     $('#csSiswaBtn').removeClass('active');
                 });
 
-                // Dropzone photo events
-                const handlePhotoFile = (file) => {
-                    $('#fBukuFotoPlaceholder').hide();
-                    $('#fBukuFotoPreviewWrap').hide();
-                    $('#fBukuFotoCompressing').show();
-                    this.compressImage(file, 500).then(res => {
-                        $('#fBukuFotoCompressing').hide();
-                        $('#fBukuFotoImg').attr('src', res.dataUrl);
-                        $('#fBukuFotoSizeBadge').text(`Ukuran: ${res.sizeKB} KB (Maks 500 KB)`);
-                        $('#fBukuFotoPreviewWrap').show();
-                        $('#fBukuFoto').val(res.dataUrl);
-                    }).catch(err => {
-                        $('#fBukuFotoCompressing').hide();
-                        $('#fBukuFotoPlaceholder').show();
-                        EModal.toast({ type: 'error', title: 'Gagal', message: 'Gagal memproses gambar.' });
+                // Multi-photo (0 or exact 4) dropzone events
+                this._bukuTempFotos = [];
+                const renderTempFotos = () => {
+                    const arr = this._bukuTempFotos || [];
+                    const ok = arr.length === 0 || arr.length === 4;
+                    $('#fBukuFotosCountBadge').text(`${arr.length} / 4 Foto`).css({
+                        background: ok ? (arr.length === 4 ? '#dcfce7' : '#f1f5f9') : '#fee2e2',
+                        color: ok ? (arr.length === 4 ? '#15803d' : '#475569') : '#b91c1c'
                     });
+                    if (!arr.length) {
+                        $('#fBukuFotoPreviewWrap').hide();
+                        $('#fBukuFotoPlaceholder').show();
+                        return;
+                    }
+                    $('#fBukuFotoPlaceholder').hide();
+                    $('#fBukuFotosGrid').html(arr.map((d, i) => `
+                        <div style="position:relative;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;background:#fff;">
+                            <img src="${d}" style="width:100%;height:70px;object-fit:cover;display:block;">
+                            <button type="button" class="f-buku-del-one" data-idx="${i}" style="position:absolute;top:2px;right:2px;border:none;background:rgba(220,38,38,.9);color:#fff;width:18px;height:18px;border-radius:50%;font-size:11px;line-height:1;cursor:pointer;">×</button>
+                        </div>`).join(''));
+                    $('#fBukuFotoPreviewWrap').show();
+                };
+
+                const handlePhotoFiles = async (fileList) => {
+                    const files = Array.from(fileList || []).filter(f => f.type && f.type.startsWith('image/'));
+                    if (!files.length) return;
+                    const remaining = 4 - this._bukuTempFotos.length;
+                    if (remaining <= 0) {
+                        EModal.toast({ type: 'warning', title: 'Maksimal 4 Foto', message: 'Hapus salah satu foto untuk mengganti.' });
+                        return;
+                    }
+                    $('#fBukuFotoPlaceholder').hide();
+                    $('#fBukuFotoCompressing').show();
+                    try {
+                        for (const file of files.slice(0, remaining)) {
+                            const r = await this.compressImage(file, 500);
+                            this._bukuTempFotos.push(r.dataUrl);
+                        }
+                        $('#fBukuFoto').val(this._bukuTempFotos[0] || '');
+                    } catch (e) {
+                        EModal.toast({ type: 'error', title: 'Gagal', message: 'Gagal memproses salah satu gambar.' });
+                    }
+                    $('#fBukuFotoCompressing').hide();
+                    renderTempFotos();
                 };
 
                 $('#fBukuFotoDropzone').on('click', function(e) {
-                    if ($(e.target).closest('#fBukuFotoRemoveBtn').length) return;
+                    if ($(e.target).closest('#fBukuFotoRemoveBtn, .f-buku-del-one').length) return;
                     $('#fBukuFotoInput').click();
                 });
-
+                $('#fBukuFotosGrid').on('click', '.f-buku-del-one', (e) => {
+                    e.stopPropagation();
+                    const idx = parseInt($(e.currentTarget).data('idx'), 10);
+                    this._bukuTempFotos.splice(idx, 1);
+                    $('#fBukuFoto').val(this._bukuTempFotos[0] || '');
+                    renderTempFotos();
+                });
                 $('#fBukuFotoDropzone').on('dragover', function(e) {
                     e.preventDefault();
                     $(this).css('border-color', '#2563eb').css('background', '#eff6ff');
@@ -7018,28 +7396,20 @@ const Curriculum = {
                     e.preventDefault();
                     $(this).css('border-color', '#cbd5e1').css('background', '#f8fafc');
                 });
-
                 $('#fBukuFotoDropzone').on('drop', function(e) {
                     e.preventDefault();
-                    const files = e.originalEvent?.dataTransfer?.files;
-                    if (files && files.length && files[0].type.startsWith('image/')) {
-                        handlePhotoFile(files[0]);
-                    }
+                    handlePhotoFiles(e.originalEvent?.dataTransfer?.files);
                 });
-
                 $('#fBukuFotoInput').on('change', function(e) {
-                    const files = e.target.files;
-                    if (files && files.length) {
-                        handlePhotoFile(files[0]);
-                    }
+                    handlePhotoFiles(e.target.files);
+                    $(this).val('');
                 });
-
-                $('#fBukuFotoRemoveBtn').on('click', function(e) {
+                $('#fBukuFotoRemoveBtn').on('click', (e) => {
                     e.stopPropagation();
+                    this._bukuTempFotos = [];
                     $('#fBukuFotoInput').val('');
                     $('#fBukuFoto').val('');
-                    $('#fBukuFotoPreviewWrap').hide();
-                    $('#fBukuFotoPlaceholder').show();
+                    renderTempFotos();
                 });
 
                 // Global outside-click listener
@@ -7058,9 +7428,10 @@ const Curriculum = {
                 const student = $('#fBukuSiswa').val();
                 const kelas = $('#fBukuKelas').val();
                 const catatan = ($('#fBukuCatatan').val() || '').trim();
+                const namaOrtu = ($('#fBukuNamaOrtu').val() || '').trim();
                 const tgl = $('#fBukuTgl').val() || today;
                 const jenis = $('#fBukuJenis').val() || 'Konsultasi';
-                const foto = $('#fBukuFoto').val() || '';
+                const fotos = Array.isArray(this._bukuTempFotos) ? this._bukuTempFotos : [];
 
                 if (!kelas) {
                     EModal.toast({ type: 'warning', title: 'Perhatian', message: 'Silakan cari & pilih Kelas terlebih dahulu.' });
@@ -7074,6 +7445,10 @@ const Curriculum = {
                     EModal.toast({ type: 'warning', title: 'Perhatian', message: 'Catatan tidak boleh kosong.' });
                     return false;
                 }
+                if (fotos.length > 0 && fotos.length !== 4) {
+                    EModal.toast({ type: 'warning', title: 'Foto Dokumentasi', message: `Foto bersifat opsional, namun jika diisi harus tepat 4 foto (grid 2x2). Saat ini: ${fotos.length} foto.` });
+                    return false;
+                }
 
                 this.api('buku_penghubung.php?action=create', {
                     method: 'POST',
@@ -7083,7 +7458,9 @@ const Curriculum = {
                         jenis: jenis,
                         tanggal: tgl,
                         catatan: catatan,
-                        foto: foto
+                        nama_ortu: namaOrtu,
+                        foto: fotos[0] || '',
+                        fotos: fotos
                     }
                 }).done(res => {
                     EModal.closeAll();
@@ -7452,24 +7829,39 @@ const Curriculum = {
         });
     },
 
-    // ==================== LAPORAN JURNAL VIEW ====================
-    renderLaporanJurnal($container) {
+    // ==================== LAPORAN JURNAL VIEW (Tab inside Jurnal Mengajar) ====================
+    renderLaporanJurnal($container, embedded = false) {
         const today = Curriculum.getLocalDateStr();
         const weekAgo = Curriculum.getLocalDateStr(-7);
-        $container.html(`
-            <div class="acad-card">
-                <div class="acad-card-header"><div><h3>📊 Laporan Jurnal Mengajar</h3><p class="acad-subtitle">Laporan jurnal per kelas, per guru, dalam rentang tanggal.</p></div></div>
-                <div class="acad-card-body">
-                    <div class="filter-bar">
-                        <div class="filter-item"><label>Dari</label><input type="date" class="form-input-acad" id="lapJurnalDari" value="${weekAgo}"></div>
-                        <div class="filter-item"><label>Sampai</label><input type="date" class="form-input-acad" id="lapJurnalSampai" value="${today}"></div>
-                        <div class="filter-item"><label>Kelas</label><select class="form-select-acad" id="lapJurnalKelas"><option value="">Semua</option></select></div>
-                        <div class="filter-item"><button class="btn-acad btn-acad-primary" onclick="Curriculum.loadLaporanJurnal()">📋 Tampilkan</button></div>
-                    </div>
-                    <div id="lapJurnalWrapper"></div>
+        const inner = `
+            <div class="filter-bar" style="flex-wrap:wrap;gap:10px;">
+                <div class="filter-item"><label>Dari</label><input type="date" class="form-input-acad" id="lapJurnalDari" value="${weekAgo}"></div>
+                <div class="filter-item"><label>Sampai</label><input type="date" class="form-input-acad" id="lapJurnalSampai" value="${today}"></div>
+                <div class="filter-item">
+                    <label>Jenis Jurnal</label>
+                    <select class="form-select-acad" id="lapJurnalJenis">
+                        <option value="">Semua Jenis</option>
+                        <option value="kbm">KBM / Mengajar</option>
+                        <option value="kepsek">Kepala Sekolah</option>
+                        <option value="waka">Waka</option>
+                        <option value="tendik">Tendik</option>
+                        <option value="bk">Guru BK</option>
+                        <option value="guru_wali">Guru Wali</option>
+                        <option value="wali_kelas">Wali Kelas</option>
+                        <option value="non_kbm">Non-KBM</option>
+                    </select>
                 </div>
+                <div class="filter-item"><label>Kelas</label><select class="form-select-acad" id="lapJurnalKelas"><option value="">Semua Kelas</option></select></div>
+                <div class="filter-item"><button class="btn-acad btn-acad-primary" onclick="Curriculum.loadLaporanJurnal()">📋 Tampilkan</button></div>
             </div>
-        `);
+            <div id="lapJurnalSummary" style="margin-bottom:12px;"></div>
+            <div id="lapJurnalWrapper"></div>
+        `;
+        if (embedded) {
+            $container.html(inner);
+        } else {
+            $container.html(`<div class="acad-card"><div class="acad-card-header"><div><h3>📊 Laporan Jurnal Mengajar</h3><p class="acad-subtitle">Laporan jurnal per kelas, jenis kegiatan, dan rentang tanggal.</p></div></div><div class="acad-card-body">${inner}</div></div>`);
+        }
         this.api('kelas.php?action=list').done(res => {
             const { isHomeroom, classes } = this._filterHomeroomClasses('laporan_jurnal', res.data);
             const opts = classes.map(k => `<option value="${k.id}">${this.escapeHtml(k.nama_kelas)}</option>`).join('');
@@ -7483,178 +7875,186 @@ const Curriculum = {
     },
 
     loadLaporanJurnal() {
-        const dari = $('#lapJurnalDari').val(), sampai = $('#lapJurnalSampai').val(), kelas = $('#lapJurnalKelas').val();
-        let url = `jurnal.php?action=report&type=kelas&tanggal=${dari}&tanggal_akhir=${sampai}`;
-        if (kelas) url += `&kelas_id=${kelas}`;
+        const dari = $('#lapJurnalDari').val(), sampai = $('#lapJurnalSampai').val(), kelas = $('#lapJurnalKelas').val(), jenis = $('#lapJurnalJenis').val() || '';
+        let url = `jurnal.php?action=report&type=kelas&tanggal=${encodeURIComponent(dari)}&tanggal_akhir=${encodeURIComponent(sampai)}`;
+        if (kelas) url += `&kelas_id=${encodeURIComponent(kelas)}`;
+        if (jenis) url += `&jenis_jurnal=${encodeURIComponent(jenis)}`;
 
         this.api(url).done(res => {
             const data = res.data || [];
+            const summary = res.summary || {};
+            this.state.laporanJurnalData = data;
+            this.state.laporanJurnalSummary = summary;
+
             if (!data.length) {
+                $('#lapJurnalSummary').empty();
                 $('#lapJurnalWrapper').html(`<div class="acad-empty"><h3>Tidak Ada Data</h3><p>Belum ada jurnal dalam rentang tanggal ini.</p></div>`);
                 return;
             }
-            this.state.laporanJurnalData = res.data;
-            const rows = data.map((j, idx) => `
-                <tr class="fade-in" style="animation-delay:${idx*0.02}s">
-                    <td>${this.escapeHtml(j.tanggal)}</td>
-                    <td>${this.escapeHtml(j.nama_kelas)}</td>
-                    <td>Jam ${this.escapeHtml(j.jam_ke)}</td>
-                    <td>${this.escapeHtml(j.nama_mapel)}</td>
-                    <td>${this.escapeHtml(j.guru_nama)}</td>
-                    <td style="max-width:200px;">${this.escapeHtml(j.tujuan_pembelajaran || '-')}</td>
-                    <td style="max-width:150px;">${this.escapeHtml(j.catatan || '-')}</td>
-                </tr>
-            `).join('');
+
+            const abs = summary.absensi_total || { H: 0, S: 0, I: 0, A: 0 };
+            const bkTotal = (summary.bk_count || 0) + (summary.guru_wali_count || 0);
+            $('#lapJurnalSummary').html(`
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
+                    <div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:10px 12px;">
+                        <div style="font-size:11px;font-weight:700;color:#0369a1;">TOTAL JURNAL</div>
+                        <div style="font-size:20px;font-weight:800;color:#0c4a6e;">${summary.total || data.length}</div>
+                    </div>
+                    <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px 12px;">
+                        <div style="font-size:11px;font-weight:700;color:#15803d;">REKAP ABSENSI SISWA</div>
+                        <div style="font-size:13px;font-weight:700;color:#166534;margin-top:4px;">H: ${abs.H || 0} &bull; S: ${abs.S || 0} &bull; I: ${abs.I || 0} &bull; A: ${abs.A || 0}</div>
+                    </div>
+                    <div style="background:#faf5ff;border:1px solid #ddd6fe;border-radius:10px;padding:10px 12px;">
+                        <div style="font-size:11px;font-weight:700;color:#6d28d9;">BK &amp; GURU WALI</div>
+                        <div style="font-size:13px;font-weight:700;color:#5b21b6;margin-top:4px;">${bkTotal} Entri &bull; ${summary.buku_penghubung_count || 0} Buku Penghubung</div>
+                    </div>
+                </div>
+            `);
+
+            const rows = data.map((j, idx) => {
+                const jj = j.jenis_jurnal || 'kbm';
+                const jl = this._jurnalJenisLabel(jj);
+                const badge = `<span style="font-size:10px;font-weight:700;padding:2px 6px;border-radius:999px;background:${jl.bg};color:${jl.color};">${jl.label}</span>`;
+                const absCell = j.abs_rekap ? `<small style="font-weight:600;color:#334155;">H:${j.abs_rekap.H} S:${j.abs_rekap.S} I:${j.abs_rekap.I} A:${j.abs_rekap.A}</small>` : '-';
+                return `
+                    <tr class="fade-in" style="animation-delay:${idx*0.02}s">
+                        <td>${this.escapeHtml(j.tanggal)}</td>
+                        <td>${badge}</td>
+                        <td>${this.escapeHtml(j.nama_kelas || j.student_nama || '-')}</td>
+                        <td>${jj === 'kbm' ? 'Jam ' + this.escapeHtml(j.jam_ke || '-') : '-'}</td>
+                        <td>${this.escapeHtml(j.nama_mapel || '-')}</td>
+                        <td>${this.escapeHtml(j.guru_nama || '-')}</td>
+                        <td style="max-width:200px;">${this.escapeHtml(j.tujuan_pembelajaran || j.catatan || '-')}</td>
+                        <td>${absCell}</td>
+                    </tr>
+                `;
+            }).join('');
             $('#lapJurnalWrapper').html(`
-                <div style="margin-bottom:12px; text-align:right;"><button class="btn-acad btn-acad-outline" onclick="Curriculum.printJurnalReport()">🖨️ Cetak</button></div>
-                <div class="data-table-wrapper"><table class="data-table" id="lapJurnalTable"><thead><tr><th>Tanggal</th><th>Kelas</th><th>Jam</th><th>Mapel</th><th>Guru</th><th>TP</th><th>Catatan</th></tr></thead><tbody>${rows}</tbody></table></div>
+                <div style="margin-bottom:12px; text-align:right;"><button class="btn-acad btn-acad-outline" onclick="Curriculum.printJurnalReport()">🖨️ Cetak Laporan PDF</button></div>
+                <div class="data-table-wrapper"><table class="data-table" id="lapJurnalTable"><thead><tr><th>Tanggal</th><th>Jenis</th><th>Kelas / Siswa</th><th>Jam</th><th>Mapel</th><th>Guru / Pengisi</th><th>TP / Catatan</th><th>Absensi</th></tr></thead><tbody>${rows}</tbody></table></div>
             `);
         });
     },
 
     printJurnalReport() {
         const data = this.state.laporanJurnalData;
+        const summary = this.state.laporanJurnalSummary || {};
         const dari = $('#lapJurnalDari').val();
         const sampai = $('#lapJurnalSampai').val();
         if (!data || !data.length) return;
-        
-        // Group data by tanggal (date)
+
+        const school = this.state.school || {};
+        const kopImg = school.kop_surat ? `<img src="${this.baseUrl}${String(school.kop_surat).replace(/^\/+/, '')}" style="max-width:100%;max-height:110px;margin-bottom:8px;object-fit:contain;" alt="Kop Surat">` : '';
+
         const groups = {};
         data.forEach(j => {
             if (!groups[j.tanggal]) groups[j.tanggal] = [];
             groups[j.tanggal].push(j);
         });
-        
-        // Sort dates in ascending order
         const dates = Object.keys(groups).sort();
-        
-        // Determine the signer (teacher name)
-        // If there is only one unique teacher in the data, use their name
+
         const uniqueTeachers = [...new Set(data.map(j => j.guru_nama))];
-        const signerName = uniqueTeachers.length === 1 ? uniqueTeachers[0] : (this.state.user ? this.state.user.nama_lengkap : 'Guru Mata Pelajaran');
+        const signerName = uniqueTeachers.length === 1 ? uniqueTeachers[0] : (this.state.user ? this.state.user.nama_lengkap : 'Guru / Petugas');
         const signerId = uniqueTeachers.length === 1 ? data[0].guru_id : (this.state.user ? this.state.user.id : 0);
-        
-        // Build the HTML for the print window
+
         let contentHtml = '';
-        
         dates.forEach(date => {
             const formattedDate = this._formatDateIndo ? this._formatDateIndo(date) : date;
             const entries = groups[date];
-            
             let tableRows = entries.map((j, idx) => {
-                let absentText = j.siswa_tidak_hadir || 'Semua Hadir';
-                // replace newline with break tags
+                const jj = j.jenis_jurnal || 'kbm';
+                const jl = this._jurnalJenisLabel(jj);
+                let absentText = jj === 'kbm' ? (j.siswa_tidak_hadir || 'Semua Hadir') : (j.student_nama ? `Siswa: ${j.student_nama}` : '-');
                 absentText = this.escapeHtml(absentText).replace(/\n/g, '<br>');
-                
+                if (j.abs_rekap) {
+                    absentText += `<div style="margin-top:3px;font-size:9px;color:#334155;">H:${j.abs_rekap.H} S:${j.abs_rekap.S} I:${j.abs_rekap.I} A:${j.abs_rekap.A}</div>`;
+                }
                 return `
                     <tr>
-                        <td style="text-align: center; border: 1px solid #1a202c; padding: 6px;">${idx + 1}</td>
-                        <td style="text-align: center; border: 1px solid #1a202c; padding: 6px;">${this.escapeHtml(j.nama_kelas)}</td>
-                        <td style="text-align: center; border: 1px solid #1a202c; padding: 6px;">${this.escapeHtml(j.jam_ke)}</td>
-                        <td style="border: 1px solid #1a202c; padding: 6px;">${this.escapeHtml(j.nama_mapel)}</td>
-                        <td style="border: 1px solid #1a202c; padding: 6px;">${this.escapeHtml(j.tujuan_pembelajaran || '-')}</td>
-                        <td style="border: 1px solid #1a202c; padding: 6px;">${this.escapeHtml(j.indikator_tp || '-')}</td>
-                        <td style="border: 1px solid #1a202c; padding: 6px;">${this.escapeHtml(j.catatan || '-')}</td>
-                        <td style="font-size: 11px; color: #b91c1c; border: 1px solid #1a202c; padding: 6px;">${absentText}</td>
+                        <td style="text-align:center;border:1px solid #1a202c;padding:5px;">${idx + 1}</td>
+                        <td style="text-align:center;border:1px solid #1a202c;padding:5px;">${this.escapeHtml(jl.label)}</td>
+                        <td style="text-align:center;border:1px solid #1a202c;padding:5px;">${this.escapeHtml(j.nama_kelas || j.student_kelas || '-')}</td>
+                        <td style="text-align:center;border:1px solid #1a202c;padding:5px;">${this.escapeHtml(j.jam_ke || '-')}</td>
+                        <td style="border:1px solid #1a202c;padding:5px;">${this.escapeHtml(j.nama_mapel || '-')}<br><small>${this.escapeHtml(j.guru_nama || '')}</small></td>
+                        <td style="border:1px solid #1a202c;padding:5px;">${this.escapeHtml(j.tujuan_pembelajaran || '-')}</td>
+                        <td style="border:1px solid #1a202c;padding:5px;">${this.escapeHtml(j.catatan || '-')}</td>
+                        <td style="font-size:10px;color:#b91c1c;border:1px solid #1a202c;padding:5px;">${absentText}</td>
                     </tr>
                 `;
             }).join('');
-            
+
             contentHtml += `
-                <div class="jurnal-group" style="page-break-inside: avoid; margin-bottom: 30px;">
-                    <div style="font-weight: bold; font-size: 14px; margin-bottom: 8px; font-family: Arial, sans-serif;">
-                        Jurnal Tanggal : ${formattedDate}
-                    </div>
-                    <table class="report-table" style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 12px; font-family: Arial, sans-serif;">
+                <div class="jurnal-group" style="page-break-inside:avoid;margin-bottom:20px;">
+                    <div style="font-weight:bold;font-size:12.5px;margin-bottom:6px;">Tanggal: ${formattedDate}</div>
+                    <table style="width:100%;border-collapse:collapse;font-size:10.5px;">
                         <thead>
-                            <tr>
-                                <th style="width: 40px; text-align: center; border: 1px solid #1a202c; padding: 8px; background-color: #f7fafc;">No</th>
-                                <th style="width: 80px; text-align: center; border: 1px solid #1a202c; padding: 8px; background-color: #f7fafc;">Kelas</th>
-                                <th style="width: 70px; text-align: center; border: 1px solid #1a202c; padding: 8px; background-color: #f7fafc;">Jam Ke-</th>
-                                <th style="width: 150px; border: 1px solid #1a202c; padding: 8px; background-color: #f7fafc;">Mata Pelajaran</th>
-                                <th style="border: 1px solid #1a202c; padding: 8px; background-color: #f7fafc;">TP</th>
-                                <th style="border: 1px solid #1a202c; padding: 8px; background-color: #f7fafc;">IPTP</th>
-                                <th style="border: 1px solid #1a202c; padding: 8px; background-color: #f7fafc;">Catatan</th>
-                                <th style="width: 150px; border: 1px solid #1a202c; padding: 8px; background-color: #f7fafc;">Siswa tidak hadir</th>
+                            <tr style="background:#f1f5f9;">
+                                <th style="width:32px;border:1px solid #1a202c;padding:6px;">No</th>
+                                <th style="width:82px;border:1px solid #1a202c;padding:6px;">Jenis</th>
+                                <th style="width:68px;border:1px solid #1a202c;padding:6px;">Kelas</th>
+                                <th style="width:52px;border:1px solid #1a202c;padding:6px;">Jam</th>
+                                <th style="width:140px;border:1px solid #1a202c;padding:6px;">Mapel / Guru</th>
+                                <th style="border:1px solid #1a202c;padding:6px;">TP</th>
+                                <th style="border:1px solid #1a202c;padding:6px;">Catatan</th>
+                                <th style="width:130px;border:1px solid #1a202c;padding:6px;">Kehadiran / Siswa</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            ${tableRows}
-                        </tbody>
+                        <tbody>${tableRows}</tbody>
                     </table>
                 </div>
             `;
         });
-        
-        // Format the end date for Surabaya, [tgl akhir]
+
+        const abs = summary.absensi_total || { H: 0, S: 0, I: 0, A: 0 };
+        const summaryHtml = `
+            <div style="display:flex;gap:12px;margin-bottom:16px;font-size:11px;">
+                <div style="flex:1;border:1px solid #94a3b8;padding:8px 10px;border-radius:4px;"><strong>Total Jurnal:</strong> ${summary.total || data.length} entri</div>
+                <div style="flex:1;border:1px solid #94a3b8;padding:8px 10px;border-radius:4px;"><strong>Rekap Absensi Siswa:</strong> Hadir ${abs.H || 0} &bull; Sakit ${abs.S || 0} &bull; Izin ${abs.I || 0} &bull; Alpa ${abs.A || 0}</div>
+                <div style="flex:1;border:1px solid #94a3b8;padding:8px 10px;border-radius:4px;"><strong>BK / Guru Wali / Penghubung:</strong> ${summary.bk_count || 0} / ${summary.guru_wali_count || 0} / ${summary.buku_penghubung_count || 0}</div>
+            </div>
+        `;
+
         const formattedEndDate = this.formatDate(sampai);
-        
-        // Generate QR code url for verification
-        const verifyLink = `${window.location.origin}${App.baseUrl}modules/e-academic/verify_jurnal.php?guru_id=${signerId}&dari=${dari}&sampai=${sampai}`;
-        const qrUrl = `${window.location.origin}${App.baseUrl}modules/e-xam-card/api/qr.php?size=3&data=${encodeURIComponent(verifyLink)}`;
-        
+        const verifyLink = `${window.location.origin}${this.baseUrl}modules/e-academic/verify_jurnal.php?guru_id=${signerId}&dari=${dari}&sampai=${sampai}`;
+        const qrUrl = `${window.location.origin}${this.baseUrl}modules/e-xam-card/api/qr.php?size=3&data=${encodeURIComponent(verifyLink)}`;
+
         const printWin = window.open('', '_blank');
         printWin.document.write(`
             <html>
             <head>
-                <title>Laporan Jurnal Mengajar</title>
+                <title>Laporan Jurnal</title>
                 <style>
-                    body {
-                        font-family: Arial, sans-serif;
-                        color: #1a202c;
-                        padding: 30px;
-                        margin: 0;
-                    }
-                    .header-title {
-                        font-size: 18px;
-                        font-weight: bold;
-                        text-align: center;
-                        margin-bottom: 25px;
-                        text-transform: uppercase;
-                        letter-spacing: 0.5px;
-                    }
-                    .signature-section {
-                        margin-top: 40px;
-                        float: right;
-                        text-align: left;
-                        width: 250px;
-                        font-family: Arial, sans-serif;
-                        font-size: 13px;
-                        page-break-inside: avoid;
-                    }
-                    .signature-qr {
-                        margin: 10px 0;
-                    }
-                    .signature-name {
-                        font-weight: bold;
-                        text-decoration: underline;
-                        margin-top: 5px;
-                    }
-                    .clear-fix {
-                        clear: both;
-                    }
+                    @page { size: landscape; margin: 12mm; }
+                    body { font-family: Arial, sans-serif; color: #1a202c; margin: 0; }
+                    .kop { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 12px; }
+                    .header-title { font-size: 16px; font-weight: bold; text-align: center; margin: 8px 0 4px; text-transform: uppercase; }
+                    .header-sub { font-size: 11px; text-align: center; color: #475569; margin-bottom: 14px; }
+                    .sign-row { margin-top: 28px; display: flex; justify-content: space-between; font-size: 11.5px; page-break-inside: avoid; }
+                    .sign-box { width: 250px; text-align: center; }
+                    .signature-name { font-weight: bold; text-decoration: underline; margin-top: 6px; }
                 </style>
             </head>
             <body>
-                <div class="header-title">Laporan Jurnal Kelas</div>
-                
+                <div class="kop">${kopImg}<h2 style="margin:0;font-size:15px;text-transform:uppercase;">${this.escapeHtml(school.nama || 'E-Portal Sekolah')}</h2></div>
+                <div class="header-title">Laporan Jurnal Kegiatan &amp; Pembelajaran</div>
+                <div class="header-sub">Periode: ${this.escapeHtml(dari)} s.d. ${this.escapeHtml(sampai)}</div>
+                ${summaryHtml}
                 ${contentHtml}
-                
-                <div class="signature-section">
-                    <div>Surabaya, ${formattedEndDate}</div>
-                    <div style="margin-top: 4px;">Guru Mata Pelajaran,</div>
-                    <div class="signature-qr">
-                        <img src="${qrUrl}" alt="QR Code TTD" style="width: 90px; height: 90px; display: block; border: 1px solid #cbd5e0; padding: 4px; background: white;" />
+                <div class="sign-row">
+                    <div class="sign-box">
+                        <div>Mengetahui,</div>
+                        <div>Kepala Sekolah</div>
+                        <div style="height:68px;"></div>
+                        <div class="signature-name">${this.escapeHtml(school.kepala_sekolah || '_______________________')}</div>
                     </div>
-                    <div class="signature-name">${this.escapeHtml(signerName)}</div>
+                    <div class="sign-box">
+                        <div>${formattedEndDate}</div>
+                        <div>Guru / Petugas,</div>
+                        <div style="margin:6px auto;"><img src="${qrUrl}" alt="QR Verifikasi" style="width:70px;height:70px;border:1px solid #cbd5e1;padding:3px;background:#fff;" /></div>
+                        <div class="signature-name">${this.escapeHtml(signerName)}</div>
+                    </div>
                 </div>
-                <div class="clear-fix"></div>
-                
-                <script>
-                    window.onload = function() {
-                        window.print();
-                    }
-                <\/script>
+                <script>window.onload = function() { setTimeout(function(){ window.print(); }, 300); };<\/script>
             </body>
             </html>
         `);
@@ -8368,22 +8768,31 @@ exportJadwalExcel() {
 
     loadSchGuru() {
         this.api('sch_guru.php?action=list').done(res => {
-            $('#totalGuruBadge').text(res.data.length || 0).show();
-            if (!res.data.length) {
+            const list = res.data || [];
+            $('#totalGuruBadge').text(list.length || 0).show();
+            if (!list.length) {
                 $('#schGuruTable').html('<div class="sch-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg><h3>Tidak ada data</h3></div>');
                 return;
             }
-            const rows = res.data.map((d, idx) => `
+            const bkCount = list.filter(d => d.is_bk).length;
+            const infoNote = `<div style="margin-bottom:10px;padding:8px 12px;border-radius:8px;background:#f0f9ff;border:1px solid #bae6fd;color:#0369a1;font-size:0.8rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+                <span>ℹ️ Hanya menampilkan <strong>Pendidik (Guru)</strong> &amp; <strong>Guru BK</strong> aktif dari Portal Admin. Tendik, Kepala Sekolah &amp; Pembina Ekskur tidak dimasukkan ke Data Guru.</span>
+                <span><strong>${list.length - bkCount}</strong> Guru Mapel &bull; <strong>${bkCount}</strong> Guru BK</span>
+            </div>`;
+            const rows = list.map((d, idx) => `
                 <tr>
                     <td style="width: 40px; text-align: center;"><input type="checkbox" class="sch-guru-checkbox" value="${d.id}" onchange="Curriculum.toggleBulkDeleteSchGuru()"></td>
                     <td style="width: 50px; text-align:center;">${idx + 1}</td>
                     <td>
-                        <strong title="NIP/Username">${d.kode_guru}</strong><br>
-                        <span class="badge" style="background:#e2e8f0; color:#475569; font-size:11px; padding:2px 6px; border-radius:4px;" title="Kode Singkat dari E-Portal">${d.singkatan || '-'}</span>
+                        <strong title="NIP/Username">${this.escapeHtml(d.kode_guru)}</strong><br>
+                        <span class="badge" style="background:#e2e8f0; color:#475569; font-size:11px; padding:2px 6px; border-radius:4px;" title="Kode Singkat dari E-Portal">${this.escapeHtml(d.singkatan || '-')}</span>
                     </td>
                     <td>
-                        <strong>${d.nama_guru}</strong><br>
-                        <small style="color:var(--text-muted); font-size:0.8rem;">${d.tupoksi || '-'}</small>
+                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <strong>${this.escapeHtml(d.nama_guru)}</strong>
+                            ${d.is_bk ? '<span style="background:#ede9fe;color:#6d28d9;border:1px solid #ddd6fe;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;">Guru BK</span>' : '<span style="background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;">Pendidik</span>'}
+                        </div>
+                        <small style="color:var(--text-muted); font-size:0.8rem;">${this.escapeHtml(d.tupoksi || d.kategori_resolved || '-')}</small>
                     </td>
                     <td style="width:120px">
                         <div class="sch-actions">
@@ -8392,7 +8801,7 @@ exportJadwalExcel() {
                     </td>
                 </tr>
             `).join('');
-            $('#schGuruTable').html(`<table class="sch-table"><thead><tr><th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllSchGuru" onchange="$('.sch-guru-checkbox').prop('checked', this.checked); Curriculum.toggleBulkDeleteSchGuru();"></th><th style="width: 50px; text-align:center;">No.</th><th>NIP & Kode</th><th>Nama Guru</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
+            $('#schGuruTable').html(`${infoNote}<table class="sch-table"><thead><tr><th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllSchGuru" onchange="$('.sch-guru-checkbox').prop('checked', this.checked); Curriculum.toggleBulkDeleteSchGuru();"></th><th style="width: 50px; text-align:center;">No.</th><th>NIP & Kode</th><th>Nama Guru &amp; Kategori</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
         });
     },
 
@@ -8436,7 +8845,7 @@ exportJadwalExcel() {
                 title: 'Tarik Data Guru',
                 message: `
                     <p style="margin-bottom:15px;color:var(--text-muted);font-size:0.9rem; text-align:left;">
-                        Centang tupoksi spesifik, atau biarkan kosong untuk menarik semua guru.
+                        Sumber otomatis disaring khusus <strong>Pendidik (Guru)</strong> &amp; <strong>Guru BK</strong> aktif dari Portal Admin. Centang tupoksi spesifik, atau biarkan kosong untuk menarik semuanya.
                     </p>
                     <div class="form-group" style="text-align:left; max-height:200px; overflow-y:auto; border:1px solid var(--border-color); padding:12px; border-radius:6px;">
                         ${options}
@@ -8547,15 +8956,20 @@ exportJadwalExcel() {
 
 
     renderSchJam($container) {
+        this.state.jamViewMode = this.state.jamViewMode || 'compact';
         $container.html(`
             <div class="sch-card">
-                <div class="sch-card-header">
+                <div class="sch-card-header" style="flex-wrap:wrap;gap:10px;">
                     <h3>Daftar Jam Belajar</h3>
-                    <div class="sch-toolbar">
-                        <button class="btn btn-outline" onclick="Curriculum.exportData('jam')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Export</button>
-                        <button class="btn btn-outline" onclick="Curriculum.importData('jam')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Import</button>
-                        <button class="btn btn-outline" id="btnCopyJam">Salin Data Hari</button>
-                        <button class="btn btn-primary" onclick="Curriculum.formJam()">Tambah Jam</button>
+                    <div class="sch-toolbar" style="flex-wrap:wrap;gap:6px;">
+                        <div style="display:inline-flex;background:#f1f5f9;border-radius:8px;padding:2px;border:1px solid #e2e8f0;margin-right:4px;">
+                            <button type="button" class="btn btn-sm" id="btnJamViewCompact" onclick="Curriculum.setJamViewMode('compact')" style="border-radius:6px;font-size:0.78rem;padding:4px 10px;border:none;cursor:pointer;font-weight:600;background:${this.state.jamViewMode==='compact'?'#fff':'transparent'};color:${this.state.jamViewMode==='compact'?'#0f172a':'#64748b'};">Tabel Ringkas</button>
+                            <button type="button" class="btn btn-sm" id="btnJamViewDay" onclick="Curriculum.setJamViewMode('day')" style="border-radius:6px;font-size:0.78rem;padding:4px 10px;border:none;cursor:pointer;font-weight:600;background:${this.state.jamViewMode==='day'?'#fff':'transparent'};color:${this.state.jamViewMode==='day'?'#0f172a':'#64748b'};">Per Hari</button>
+                        </div>
+                        <button class="btn btn-outline btn-sm" onclick="Curriculum.exportData('jam')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Export</button>
+                        <button class="btn btn-outline btn-sm" onclick="Curriculum.importData('jam')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Import</button>
+                        <button class="btn btn-outline btn-sm" id="btnCopyJam">Salin Data Hari</button>
+                        <button class="btn btn-primary btn-sm" onclick="Curriculum.formJam()">+ Tambah Jam</button>
                     </div>
                 </div>
                 <div class="sch-card-body">
@@ -8563,7 +8977,7 @@ exportJadwalExcel() {
                 </div>
             </div>
         `);
-        
+
         $('#btnCopyJam').on('click', () => {
             EModal.form({
                 title: 'Salin Jam Belajar',
@@ -8578,9 +8992,9 @@ exportJadwalExcel() {
                 `,
                 onConfirm: () => {
                     const data = { source_hari: $('#copySrc').val(), target_hari: $('#copyTgt').val() };
-                    this.api('sch_jam.php?action=copy', {method:'POST', data}).done(res => {
+                    this.api('sch_jam.php?action=copy', {method:'POST', data}).done(() => {
                         EModal.closeAll();
-                        this.reloadCurrentPage();
+                        this.loadSchJamData();
                         EModal.toast({ type: 'success', title: 'Berhasil', message: 'Data jam berhasil disalin.' });
                     });
                     return false;
@@ -8588,53 +9002,105 @@ exportJadwalExcel() {
             });
         });
 
+        this.loadSchJamData();
+    },
+
+    setJamViewMode(mode) {
+        this.state.jamViewMode = mode;
+        $('#btnJamViewCompact').css({ background: mode === 'compact' ? '#fff' : 'transparent', color: mode === 'compact' ? '#0f172a' : '#64748b' });
+        $('#btnJamViewDay').css({ background: mode === 'day' ? '#fff' : 'transparent', color: mode === 'day' ? '#0f172a' : '#64748b' });
+        this.renderSchJamView();
+    },
+
+    loadSchJamData() {
         this.api('sch_jam.php?action=list').done(res => {
-            this.state.jamData = res.data;
-            if (!res.data.length) { $('#jamTable').html('<div class="sch-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg><h3>Belum ada jam belajar</h3><p>Tambahkan jam belajar per hari untuk menyusun blok jadwal.</p></div>'); return; }
-            
-            const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-            let maxJamKe = 0;
-            res.data.forEach(d => {
-                if (parseInt(d.jam_ke) > maxJamKe) maxJamKe = parseInt(d.jam_ke);
-            });
-
-            if (maxJamKe === 0) maxJamKe = 1;
-
-            let html = '<div style="overflow-x:auto"><table class="sch-table matrix-table" style="min-width:1000px;border-collapse:collapse;width:100%"><thead><tr><th style="width:80px;text-align:center;border-bottom:2px solid var(--border-color);padding:12px;background:#f8fafc">Jam Ke</th>';
-            days.forEach(day => {
-                html += `<th style="text-align:center;border-bottom:2px solid var(--border-color);padding:12px;background:#f8fafc">${day}</th>`;
-            });
-            html += '</tr></thead><tbody>';
-
-            for (let i = 1; i <= maxJamKe; i++) {
-                html += `<tr><td style="text-align:center;font-weight:bold;border-bottom:1px solid var(--border-color);padding:12px">${i}</td>`;
-                days.forEach(day => {
-                    const cell = res.data.find(x => x.hari === day && parseInt(x.jam_ke) === i);
-                    if (cell) {
-                        html += `<td style="border-bottom:1px solid var(--border-color);padding:8px">
-                            <div style="padding:10px;border:1px solid var(--border-color);border-radius:8px;background:${cell.tipe !== 'Pembelajaran' ? '#FFF3E0' : '#fff'};position:relative;min-height:85px;box-shadow:0 1px 2px rgba(0,0,0,0.05)">
-                                <div style="font-size:0.7rem;padding:3px 6px;border-radius:4px;background:rgba(0,0,0,0.05);display:inline-block;margin-bottom:6px;color:var(--text-muted);font-weight:500">${cell.tipe}</div>
-                                <div style="font-weight:600;font-size:0.85rem;margin-bottom:12px;color:${cell.tipe !== 'Pembelajaran' ? '#E65100' : 'var(--text-main)'};line-height:1.3">${cell.nama_jam}</div>
-                                <div class="sch-actions" style="position:absolute;bottom:8px;right:8px;gap:6px;display:flex">
-                                    <button class="sch-btn-icon" style="width:26px;height:26px;background:#f1f5f9;border-radius:4px;display:flex;align-items:center;justify-content:center" onclick="Curriculum.formJam(${cell.id})" title="Edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
-                                    <button class="sch-btn-icon danger" style="width:26px;height:26px;background:#FEE2E2;color:#DC2626;border-radius:4px;display:flex;align-items:center;justify-content:center" onclick="Curriculum.deleteMaster('jam', ${cell.id})" title="Hapus"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></button>
-                                </div>
-                            </div>
-                        </td>`;
-                    } else {
-                        html += `<td style="background:#fafafa;border-bottom:1px solid var(--border-color);padding:8px">
-                            <div style="height:100%;min-height:85px;display:flex;align-items:center;justify-content:center;color:#ccc;font-size:0.8rem;border:1px dashed #e2e8f0;border-radius:8px">
-                                Kosong
-                            </div>
-                        </td>`;
-                    }
-                });
-                html += '</tr>';
-            }
-            html += '</tbody></table></div>';
-            
-            $('#jamTable').html(html);
+            this.state.jamData = res.data || [];
+            this.renderSchJamView();
         });
+    },
+
+    renderSchJamView() {
+        const data = this.state.jamData || [];
+        if (!data.length) {
+            $('#jamTable').html('<div class="sch-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg><h3>Belum ada jam belajar</h3><p>Tambahkan jam belajar per hari untuk menyusun blok jadwal.</p></div>');
+            return;
+        }
+        const hasSabtu = data.some(x => x.hari === 'Sabtu');
+        const days = hasSabtu ? ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] : ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+        const mode = this.state.jamViewMode || 'compact';
+
+        if (mode === 'day') {
+            let cards = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;">';
+            days.forEach(day => {
+                const items = data.filter(x => x.hari === day).sort((a, b) => parseInt(a.jam_ke) - parseInt(b.jam_ke));
+                cards += `<div style="border:1px solid var(--border-color);border-radius:10px;background:#fff;overflow:hidden;">
+                    <div style="background:#f8fafc;padding:8px 12px;border-bottom:1px solid var(--border-color);display:flex;justify-content:space-between;align-items:center;">
+                        <strong style="font-size:0.86rem;">${day}</strong>
+                        <span style="font-size:0.72rem;color:#64748b;">${items.length} slot</span>
+                    </div>
+                    <div style="padding:8px;display:flex;flex-direction:column;gap:5px;">
+                        ${items.length ? items.map(cell => {
+                            const isNon = cell.tipe !== 'Pembelajaran';
+                            const timeLabel = (cell.jam_mulai && cell.jam_selesai) ? `${String(cell.jam_mulai).slice(0,5)}-${String(cell.jam_selesai).slice(0,5)}` : '';
+                            return `<div class="jam-compact-cell ${isNon ? 'is-non-kbm' : ''}" style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                                <div style="min-width:0;">
+                                    <div style="font-size:0.78rem;font-weight:700;color:${isNon ? '#9a3412' : '#0f172a'};"><span class="jam-tipe-dot"></span>${cell.jam_ke}. ${this.escapeHtml(cell.nama_jam)}</div>
+                                    <div class="jam-compact-time">${this.escapeHtml(cell.tipe)}${timeLabel ? ' • ' + timeLabel : ''}</div>
+                                </div>
+                                <div style="display:flex;gap:3px;flex-shrink:0;">
+                                    <button type="button" class="sch-btn-icon" style="width:24px;height:24px;" onclick="Curriculum.formJam(${cell.id})" title="Edit"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+                                    <button type="button" class="sch-btn-icon danger" style="width:24px;height:24px;" onclick="Curriculum.deleteMaster('jam', ${cell.id})" title="Hapus"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+                                </div>
+                            </div>`;
+                        }).join('') : '<div style="font-size:0.78rem;color:#94a3b8;text-align:center;padding:10px;">Kosong</div>'}
+                    </div>
+                </div>`;
+            });
+            cards += '</div>';
+            $('#jamTable').html(cards);
+            return;
+        }
+
+        let maxJamKe = 0;
+        data.forEach(d => { if (parseInt(d.jam_ke) > maxJamKe) maxJamKe = parseInt(d.jam_ke); });
+        if (maxJamKe === 0) maxJamKe = 1;
+
+        let html = `<div style="font-size:0.75rem;color:#64748b;margin-bottom:8px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
+            <span><span class="jam-tipe-dot" style="background:#0ea5e9;"></span> Pembelajaran</span>
+            <span><span class="jam-tipe-dot" style="background:#f97316;"></span> Non-Pembelajaran (Istirahat / Upacara / Pembiasaan)</span>
+            <span style="margin-left:auto;">Arahkan kursor ke sel untuk edit / hapus</span>
+        </div>`;
+        html += `<div style="overflow-x:auto"><table class="jam-compact-table"><thead><tr><th style="width:46px;text-align:center;">Jam</th>`;
+        days.forEach(day => { html += `<th>${day}</th>`; });
+        html += '</tr></thead><tbody>';
+
+        for (let i = 1; i <= maxJamKe; i++) {
+            html += `<tr><td style="text-align:center;font-weight:700;color:#475569;background:#f8fafc;">${i}</td>`;
+            days.forEach(day => {
+                const cell = data.find(x => x.hari === day && parseInt(x.jam_ke) === i);
+                if (cell) {
+                    const isNon = cell.tipe !== 'Pembelajaran';
+                    const timeLabel = (cell.jam_mulai && cell.jam_selesai) ? `${String(cell.jam_mulai).slice(0,5)}-${String(cell.jam_selesai).slice(0,5)}` : '';
+                    html += `<td>
+                        <div class="jam-compact-cell ${isNon ? 'is-non-kbm' : ''}">
+                            <div style="font-weight:600;color:${isNon ? '#9a3412' : '#0f172a'};padding-right:40px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${this.escapeHtml(cell.nama_jam)} (${this.escapeHtml(cell.tipe)})">
+                                <span class="jam-tipe-dot"></span>${this.escapeHtml(cell.nama_jam)}
+                            </div>
+                            <div class="jam-compact-time">${this.escapeHtml(cell.tipe)}${timeLabel ? ' • ' + timeLabel : ''}</div>
+                            <div class="jam-compact-actions">
+                                <button type="button" onclick="Curriculum.formJam(${cell.id})" title="Edit">✎</button>
+                                <button type="button" class="del" onclick="Curriculum.deleteMaster('jam', ${cell.id})" title="Hapus">×</button>
+                            </div>
+                        </div>
+                    </td>`;
+                } else {
+                    html += `<td style="text-align:center;color:#cbd5e1;font-size:0.72rem;background:#fafafa;">—</td>`;
+                }
+            });
+            html += '</tr>';
+        }
+        html += '</tbody></table></div>';
+        $('#jamTable').html(html);
     },
 
     formJam(id = null) {
@@ -8718,14 +9184,19 @@ exportJadwalExcel() {
                                 Rekapitulasi Mengajar Guru
                             </button>
 
-                            <div class="sch-view-switcher" style="display:inline-flex;background:#f1f5f9;border-radius:8px;padding:3px;border:1px solid #e2e8f0;">
-                                <button type="button" class="btn btn-sm btn-dist-view active" id="btnDistViewTable" onclick="Curriculum.setDistViewMode('table')" style="border-radius:6px;font-size:0.8rem;padding:4px 10px;font-weight:600;border:none;background:#fff;color:#0f172a;box-shadow:0 1px 2px rgba(0,0,0,0.05);cursor:pointer;">
-                                    📋 Per Penugasan
+                            <div class="sch-view-switcher" style="display:inline-flex;background:#f1f5f9;border-radius:8px;padding:3px;border:1px solid #e2e8f0;flex-wrap:wrap;gap:2px;">
+                                <button type="button" class="btn btn-sm btn-dist-view active" id="btnDistViewTable" onclick="Curriculum.setDistViewMode('table')" style="border-radius:6px;font-size:0.78rem;padding:4px 10px;font-weight:600;border:none;background:#fff;color:#0f172a;box-shadow:0 1px 2px rgba(0,0,0,0.05);cursor:pointer;">
+                                    📋 Data Penugasan
                                 </button>
-                                <button type="button" class="btn btn-sm btn-dist-view" id="btnDistViewRekap" onclick="Curriculum.setDistViewMode('rekap')" style="border-radius:6px;font-size:0.8rem;padding:4px 10px;font-weight:600;border:none;background:transparent;color:#64748b;cursor:pointer;">
-                                    📊 Rekap Guru & JP
+                                <button type="button" class="btn btn-sm btn-dist-view" id="btnDistViewRekap" onclick="Curriculum.setDistViewMode('rekap')" style="border-radius:6px;font-size:0.78rem;padding:4px 10px;font-weight:600;border:none;background:transparent;color:#64748b;cursor:pointer;">
+                                    📊 Rekap Kelas / JP
+                                </button>
+                                <button type="button" class="btn btn-sm btn-dist-view" id="btnDistViewHari" onclick="Curriculum.setDistViewMode('hari')" style="border-radius:6px;font-size:0.78rem;padding:4px 10px;font-weight:600;border:none;background:transparent;color:#64748b;cursor:pointer;">
+                                    📅 Rekap Perhari
                                 </button>
                             </div>
+                            <button type="button" class="btn btn-outline btn-sm" id="btnDistPrintMatrix" style="display:none;padding:5px 10px;font-size:0.78rem;" onclick="Curriculum.printDistMatrix()">🖨️ Cetak Matriks</button>
+                            <button type="button" class="btn btn-outline btn-sm" id="btnDistExcelMatrix" style="display:none;padding:5px 10px;font-size:0.78rem;" onclick="Curriculum.exportDistMatrixExcel()">📥 Excel</button>
                         </div>
 
                         <div id="distRekapSummaryStats" style="font-size:0.82rem;color:#475569;background:#f8fafc;padding:5px 12px;border-radius:20px;border:1px solid #e2e8f0;display:inline-flex;align-items:center;gap:10px;">
@@ -8767,15 +9238,165 @@ exportJadwalExcel() {
 
     setDistViewMode(mode) {
         this.state.distViewMode = mode;
-        if (mode === 'rekap') {
-            $('#btnDistViewTable').css({ background: 'transparent', color: '#64748b', 'box-shadow': 'none' });
-            $('#btnDistViewRekap').css({ background: '#fff', color: '#0f172a', 'box-shadow': '0 1px 2px rgba(0,0,0,0.05)' });
+        const setTab = (sel, active) => $(sel).css({
+            background: active ? '#fff' : 'transparent',
+            color: active ? '#0f172a' : '#64748b',
+            'box-shadow': active ? '0 1px 2px rgba(0,0,0,0.05)' : 'none'
+        });
+        setTab('#btnDistViewTable', mode === 'table');
+        setTab('#btnDistViewRekap', mode === 'rekap');
+        setTab('#btnDistViewHari', mode === 'hari');
+        const showMatrixActions = mode === 'rekap' || mode === 'hari';
+        $('#btnDistPrintMatrix, #btnDistExcelMatrix').toggle(showMatrixActions);
+        $('#distFilterKelas').prop('disabled', showMatrixActions);
+
+        if (showMatrixActions) {
+            this.loadAndRenderDistMatrix(mode);
         } else {
-            $('#btnDistViewTable').css({ background: '#fff', color: '#0f172a', 'box-shadow': '0 1px 2px rgba(0,0,0,0.05)' });
-            $('#btnDistViewRekap').css({ background: 'transparent', color: '#64748b', 'box-shadow': 'none' });
+            const kelasId = $('#distFilterKelas').val() || '';
+            this.renderDistribusiTable(kelasId);
         }
-        const kelasId = $('#distFilterKelas').val() || '';
-        this.renderDistribusiTable(kelasId);
+    },
+
+    loadAndRenderDistMatrix(mode) {
+        $('#distTable').html('<div class="sch-empty"><h3>Memuat matriks rekap...</h3></div>');
+        this.api('sch_distribusi.php?action=rekap_matrix').done(res => {
+            if (!res.success || !res.data) {
+                $('#distTable').html('<div class="sch-empty"><h3>Gagal memuat matriks rekap</h3></div>');
+                return;
+            }
+            this.state.distMatrixData = res.data;
+            this.renderDistMatrixTable(mode, res.data);
+        }).fail(() => {
+            $('#distTable').html('<div class="sch-empty"><h3>Gagal memuat data rekap dari server</h3></div>');
+        });
+    },
+
+    buildDistMatrixHtml(mode, data) {
+        const isHari = mode === 'hari';
+        const cols = isHari ? (data.days || ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat']) : (data.classes || []);
+        const groups = data.groups || [];
+        if (!groups.length) return '';
+
+        const headerCols = isHari
+            ? cols.map(d => `<th>${this.escapeHtml(d)}</th>`).join('')
+            : cols.map(c => `<th>${this.escapeHtml(c.nama_kelas)}</th>`).join('');
+
+        let tbody = '';
+        groups.forEach((g, gIdx) => {
+            const mapels = g.mapels || [];
+            const rowspan = Math.max(1, mapels.length);
+            mapels.forEach((m, mIdx) => {
+                tbody += '<tr>';
+                if (mIdx === 0) {
+                    tbody += `<td rowspan="${rowspan}" style="text-align:center;vertical-align:top;font-weight:700;">${gIdx + 1}</td>`;
+                    tbody += `<td rowspan="${rowspan}" style="vertical-align:top;"><strong>${this.escapeHtml(g.nama_guru)}</strong><br><small style="color:#64748b;">${this.escapeHtml(g.singkatan || g.kode_guru || '-')}</small></td>`;
+                }
+                tbody += `<td>${this.escapeHtml(m.nama_mapel)}</td>`;
+                cols.forEach(col => {
+                    const val = isHari ? ((m.by_day && m.by_day[col]) || 0) : ((m.by_class && m.by_class[col.id]) || 0);
+                    tbody += `<td class="num" style="text-align:center;${val > 0 ? 'font-weight:700;color:#0f172a;background:#f0f9ff;' : 'color:#cbd5e1;'}">${val > 0 ? val : '-'}</td>`;
+                });
+                const rowTot = isHari ? (m.total_day_jp || 0) : (m.total_class_jp || 0);
+                tbody += `<td class="num" style="text-align:center;font-weight:700;background:#fefce8;">${rowTot}</td>`;
+                if (mIdx === 0) {
+                    const gTot = isHari ? (g.total_day_jp || 0) : (g.total_class_jp || 0);
+                    tbody += `<td rowspan="${rowspan}" style="text-align:center;vertical-align:middle;font-weight:800;color:#15803d;background:#f0fdf4;">${gTot}</td>`;
+                }
+                tbody += '</tr>';
+            });
+        });
+
+        const totalCols = isHari
+            ? cols.map(d => `<td class="num" style="text-align:center;font-weight:800;">${(data.day_totals && data.day_totals[d]) || 0}</td>`).join('')
+            : cols.map(c => `<td class="num" style="text-align:center;font-weight:800;">${(data.class_totals && data.class_totals[c.id]) || 0}</td>`).join('');
+        const grandTotal = isHari ? (data.grand_total_day_jp || 0) : (data.grand_total_class_jp || 0);
+
+        return `<table class="dist-matrix-table">
+            <thead>
+                <tr>
+                    <th rowspan="2" style="width:40px;">No</th>
+                    <th rowspan="2" style="min-width:190px;text-align:left;">Nama Guru</th>
+                    <th rowspan="2" style="min-width:160px;text-align:left;">Mata Pelajaran</th>
+                    <th colspan="${cols.length}" style="text-align:center;">${isHari ? 'Distribusi Jam Mengajar Per Hari' : 'Distribusi Jam Mengajar Per Kelas (JP)'}</th>
+                    <th rowspan="2" style="width:65px;">Sub<br>Mapel</th>
+                    <th rowspan="2" style="width:70px;">Total<br>JP</th>
+                </tr>
+                <tr>${headerCols}</tr>
+            </thead>
+            <tbody>${tbody}</tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="3" style="text-align:right;font-weight:800;">TOTAL KESELURUHAN (${groups.length} Guru)</td>
+                    ${totalCols}
+                    <td style="text-align:center;font-weight:800;">${grandTotal}</td>
+                    <td style="text-align:center;font-weight:800;color:#15803d;">${grandTotal}</td>
+                </tr>
+            </tfoot>
+        </table>`;
+    },
+
+    renderDistMatrixTable(mode, data) {
+        const html = this.buildDistMatrixHtml(mode, data);
+        if (!html) {
+            $('#distTable').html('<div class="sch-empty"><h3>Belum ada data distribusi</h3><p>Tambahkan penugasan mengajar terlebih dahulu.</p></div>');
+            return;
+        }
+        const caption = mode === 'hari'
+            ? 'Rekapitulasi Jam Guru Perhari diambil dari <strong>Jadwal Pelajaran</strong> aktif (Senin–Jumat).'
+            : 'Rekapitulasi Distribusi Mengajar per <strong>Kelas / JP</strong> diambil dari penugasan mengajar aktif.';
+        $('#distTable').html(`<div style="font-size:0.78rem;color:#475569;margin-bottom:8px;">ℹ️ ${caption}</div><div style="overflow-x:auto;">${html}</div>`);
+        $('#btnBulkDeleteDist').hide();
+    },
+
+    printDistMatrix() {
+        const mode = this.state.distViewMode === 'hari' ? 'hari' : 'rekap';
+        const data = this.state.distMatrixData;
+        if (!data || !(data.groups || []).length) {
+            EModal.toast({ type: 'warning', title: 'Perhatian', message: 'Data matriks belum tersedia.' });
+            return;
+        }
+        const school = this.state.school || {};
+        const schoolName = school.nama || 'Sekolah';
+        const title = mode === 'hari' ? 'REKAPITULASI JAM GURU PERHARI' : 'DISTRIBUSI MENGAJAR GURU PER KELAS (JP)';
+        const tbl = this.buildDistMatrixHtml(mode, data);
+        const w = window.open('', '_blank', 'width=1200,height=780');
+        w.document.write(`<!DOCTYPE html><html><head><title>${title}</title><style>
+            @page { size: landscape; margin: 10mm; }
+            body { font-family: Arial, sans-serif; font-size: 10px; color: #0f172a; }
+            .kop { border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 10px; text-align: center; }
+            .kop h2 { margin: 0; font-size: 15px; text-transform: uppercase; }
+            .kop .sub { font-size: 11px; color: #334155; margin-top: 2px; font-weight: 700; }
+            .dist-matrix-table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
+            .dist-matrix-table th, .dist-matrix-table td { border: 1px solid #334155; padding: 4px 5px; }
+            .dist-matrix-table th { background: #e2e8f0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .dist-matrix-table tfoot td { background: #f1f5f9 !important; font-weight: bold; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .sign { margin-top: 20px; display: flex; justify-content: flex-end; font-size: 10px; }
+        </style></head><body>
+            <div class="kop"><h2>${this.escapeHtml(schoolName)}</h2><div class="sub">${title}</div></div>
+            ${tbl}
+            <div class="sign"><div style="text-align:center;min-width:200px;">Mengetahui,<br>Kepala Sekolah<br><br><br><br><strong>${this.escapeHtml(school.kepala_sekolah || '_______________________')}</strong></div></div>
+            <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
+        </body></html>`);
+        w.document.close();
+    },
+
+    exportDistMatrixExcel() {
+        const mode = this.state.distViewMode === 'hari' ? 'hari' : 'rekap';
+        const data = this.state.distMatrixData;
+        if (!data || !(data.groups || []).length) {
+            EModal.toast({ type: 'warning', title: 'Perhatian', message: 'Data matriks belum tersedia.' });
+            return;
+        }
+        const tbl = this.buildDistMatrixHtml(mode, data);
+        const filename = mode === 'hari' ? 'Rekap_Jam_Guru_Perhari.xls' : 'Rekap_Distribusi_Kelas_JP.xls';
+        const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"></head><body>${tbl}</body></html>`;
+        const blob = new Blob([html], { type: 'application/vnd.ms-excel' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
     },
 
     getRekapitulasiData(filterKelasId = '') {
@@ -13290,17 +13911,23 @@ title: 'Gagal Mengunci',
         `).join('') : '<tr><td colspan="10" style="text-align:center;padding:24px;color:#64748b;">Belum ada peserta yang disetujui pada ekskur ini.</td></tr>';
 
         const journalRows = journals.length ? journals.map((j, i) => {
-            const cleanFoto = j.foto_path ? String(j.foto_path).replace(/^\/+/, '') : '';
-            const fotoUrl = cleanFoto ? `${this.baseUrl}${cleanFoto}` : '';
+            const fotoArr = (Array.isArray(j.foto_paths) && j.foto_paths.length)
+                ? j.foto_paths
+                : (j.foto_path ? [j.foto_path] : []);
+            const fotoHtml = fotoArr.length
+                ? `<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center;">` + fotoArr.map(fp => {
+                    const clean = String(fp).replace(/^\/+/, '');
+                    const url = /^https?:\/\//i.test(clean) ? clean : `${this.baseUrl}${clean}`;
+                    return `<a href="${this.escapeHtml(url)}" target="_blank" rel="noopener"><img src="${this.escapeHtml(url)}" alt="Foto Kegiatan" style="width:52px;height:40px;object-fit:cover;border-radius:6px;border:1px solid #cbd5e1;display:block;"></a>`;
+                }).join('') + `</div>`
+                : '<span style="color:#94a3b8;font-size:0.8rem;">-</span>';
             return `
             <tr>
                 <td style="text-align:center;width:48px;">${i + 1}</td>
                 <td style="white-space:nowrap;font-weight:600;">${this.escapeHtml(j.tanggal)}</td>
                 <td style="font-weight:700;color:#0f172a;">${this.escapeHtml(j.judul_kegiatan)}</td>
                 <td style="font-size:0.85rem;color:#334155;white-space:pre-wrap;">${this.escapeHtml(j.catatan || '-')}</td>
-                <td style="text-align:center;width:130px;">
-                    ${fotoUrl ? `<a href="${this.escapeHtml(fotoUrl)}" target="_blank" rel="noopener"><img src="${this.escapeHtml(fotoUrl)}" alt="Foto Kegiatan" style="width:110px;height:78px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;display:inline-block;"></a>` : '<span style="color:#94a3b8;font-size:0.8rem;">-</span>'}
-                </td>
+                <td style="text-align:center;width:140px;">${fotoHtml}</td>
                 <td style="text-align:center;white-space:nowrap;">
                     <span class="badge badge-success" style="margin-right:2px;">H:${j.hadir}</span>
                     <span class="badge badge-warning" style="margin-right:2px;">I:${j.izin}</span>
@@ -13714,8 +14341,18 @@ title: 'Gagal Mengunci',
         const ek = data.ekskur || {};
         const j = (data.journals || []).find(item => Number(item.id) === Number(journalId));
         if (!j) return;
-        const cleanFoto = j.foto_path ? String(j.foto_path).replace(/^\/+/, '') : '';
-        const fotoUrl = cleanFoto ? new URL(`${this.baseUrl}${cleanFoto}`, window.location.origin).href : '';
+        const fotoArr = (Array.isArray(j.foto_paths) && j.foto_paths.length)
+            ? j.foto_paths
+            : (j.foto_path ? [j.foto_path] : []);
+        const fotosHtml = fotoArr.length
+            ? `<div style="font-weight:700;margin-bottom:6px;">Foto Dokumentasi Kegiatan (${fotoArr.length} Foto):</div>
+               <div style="display:grid;grid-template-columns:repeat(${fotoArr.length === 1 ? 1 : 2},1fr);gap:10px;margin-bottom:16px;">` +
+               fotoArr.map((fp, fi) => {
+                   const clean = String(fp).replace(/^\/+/, '');
+                   const url = /^https?:\/\//i.test(clean) ? clean : new URL(`${this.baseUrl}${clean}`, window.location.origin).href;
+                   return `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:6px;text-align:center;page-break-inside:avoid;"><img src="${this.escapeHtml(url)}" alt="Foto ${fi+1}" style="width:100%;max-height:260px;object-fit:cover;border-radius:6px;"><div style="font-size:10px;color:#475569;margin-top:3px;">Foto ${fi+1}</div></div>`;
+               }).join('') + `</div>`
+            : '';
         const stLabel = { H: 'Hadir', I: 'Izin', S: 'Sakit', A: 'Alpha' };
         const attRows = (j.attendances || []).length ? j.attendances.map((a, idx) => `
             <tr>
@@ -13755,7 +14392,7 @@ title: 'Gagal Mengunci',
             </table>
             <div style="font-weight:700;margin-bottom:6px;">Uraian / Catatan Kegiatan:</div>
             <div class="box">${this.escapeHtml(j.catatan || '-')}</div>
-            ${fotoUrl ? `<div style="font-weight:700;margin-bottom:6px;">Foto Dokumentasi Kegiatan:</div><div class="photo-wrap"><img src="${this.escapeHtml(fotoUrl)}" alt="Foto Kegiatan"></div>` : ''}
+            ${fotosHtml}
             <div style="font-weight:700;margin-bottom:6px;">Daftar Hadir &amp; Catatan Peserta:</div>
             <table class="tbl">
                 <thead><tr><th style="text-align:center;width:36px;">No</th><th>NIS</th><th>Nama Peserta</th><th style="text-align:center;">Kelas</th><th style="text-align:center;">Status</th><th>Catatan Pembina</th></tr></thead>
@@ -13991,7 +14628,7 @@ title: 'Gagal Mengunci',
                     </td>
                     <td style="text-align:center; font-weight:800; color:${r.dzikir ? '#0284c7' : '#cbd5e1'};">${r.dzikir ? '✓' : '—'}</td>
                     <td style="text-align:center; font-weight:800; color:${r.tadabbur ? '#7c3aed' : '#cbd5e1'};">${r.tadabbur ? '✓' : '—'}</td>
-                    <td style="text-align:center;"><span style="padding:3px 8px; border-radius:99px; font-size:0.74rem; font-weight:800; background:${r.total_score >= 8 ? '#dcfce7' : (r.total_score >= 5 ? '#fef3c7' : '#fee2e2')}; color:${r.total_score >= 8 ? '#15803d' : (r.total_score >= 5 ? '#b45309' : '#dc2626')};">${r.total_score}/8</span></td>
+                    <td style="text-align:center;"><span style="padding:3px 8px; border-radius:99px; font-size:0.74rem; font-weight:800; background:${r.is_haid ? '#fdf2f8' : (r.total_score >= 8 ? '#dcfce7' : (r.total_score >= 5 ? '#fef3c7' : '#fee2e2'))}; color:${r.is_haid ? '#be185d' : (r.total_score >= 8 ? '#15803d' : (r.total_score >= 5 ? '#b45309' : '#dc2626'))};">${r.is_haid ? '🌸 Haid ' : ''}${r.total_score}/${r.max_score || 8}</span></td>
                 </tr>
             `).join('');
 
@@ -14110,6 +14747,10 @@ title: 'Gagal Mengunci',
                 const c = (r.cells && r.cells[dt]) ? r.cells[dt] : null;
                 if (!c) {
                     return `<td style="text-align:center; background:#f8fafc; color:#cbd5e1; font-size:0.7rem; padding:5px 2px;">·</td>`;
+                }
+                if (c.h) {
+                    const tipH = `${dt} | Mode Annisa' (Haid / Uzur Syar'i) | Dzikir: ${c.d ? 'Ya' : 'Tidak'} | Tadabbur: ${c.b ? 'Ya' : 'Tidak'}`;
+                    return `<td title="${this.escapeHtml(tipH)}" style="text-align:center; background:#fdf2f8; color:#be185d; padding:4px 2px; line-height:1.15; border-left:1px solid #f9a8d4;"><div style="font-size:0.8rem;">🌸</div><div style="font-size:0.58rem;font-weight:700;">${c.sc}/${c.mx||2}</div></td>`;
                 }
                 const bg = c.sc >= 8 ? '#bbf7d0' : (c.sc >= 5 ? '#dcfce7' : '#fef3c7');
                 const fg = c.sc >= 5 ? '#166534' : '#92400e';
@@ -14340,6 +14981,308 @@ title: 'Gagal Mengunci',
             <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
         </body></html>`);
         w.document.close();
+    },
+
+    // ==============================================
+    // FOTO SISWA (READ-ONLY GALLERY)
+    // ==============================================
+    renderFotoSiswa($container) {
+        $container.html(`
+            <div class="sch-card">
+                <div class="sch-card-header" style="flex-wrap:wrap;gap:10px;">
+                    <div>
+                        <h3 style="margin:0;">Galeri Foto Siswa</h3>
+                        <small style="color:var(--text-muted);">Data foto disinkronkan langsung dari Portal Admin (hanya lihat).</small>
+                    </div>
+                    <div id="fotoSiswaKpi" style="display:flex;gap:8px;flex-wrap:wrap;font-size:0.8rem;"></div>
+                </div>
+                <div class="sch-card-body">
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
+                        <select id="fotoFilterKelas" class="form-select" style="width:170px;"><option value="">Semua Kelas</option></select>
+                        <select id="fotoFilterStatus" class="form-select" style="width:170px;">
+                            <option value="all">Semua Status Foto</option>
+                            <option value="has_photo">Sudah Ada Foto</option>
+                            <option value="no_photo">Belum Ada Foto</option>
+                        </select>
+                        <input type="text" id="fotoFilterSearch" class="form-input" placeholder="🔍 Cari nama, NIS, atau NISN..." style="flex:1;min-width:200px;max-width:340px;">
+                    </div>
+                    <div id="fotoSiswaGridWrap"><div class="sch-empty"><h3>Memuat foto siswa...</h3></div></div>
+                </div>
+            </div>
+        `);
+
+        let searchTimer = null;
+        $('#fotoFilterKelas, #fotoFilterStatus').on('change', () => this.loadFotoSiswa());
+        $('#fotoFilterSearch').on('input', () => {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => this.loadFotoSiswa(), 280);
+        });
+
+        this.loadFotoSiswa(true);
+    },
+
+    loadFotoSiswa(populateClasses = false) {
+        const kelas = $('#fotoFilterKelas').val() || '';
+        const filter = $('#fotoFilterStatus').val() || 'all';
+        const search = $('#fotoFilterSearch').val() || '';
+        const qs = $.param({ action: 'list', kelas, filter, search });
+
+        this.api(`foto_siswa.php?${qs}`).done(res => {
+            if (!res.success) {
+                $('#fotoSiswaGridWrap').html('<div class="sch-empty"><h3>Gagal memuat data foto</h3></div>');
+                return;
+            }
+            const d = res.data || {};
+            if (populateClasses && Array.isArray(d.classes)) {
+                const cur = $('#fotoFilterKelas').val() || '';
+                let opts = '<option value="">Semua Kelas</option>';
+                d.classes.forEach(c => { opts += `<option value="${this.escapeHtml(c)}">${this.escapeHtml(c)}</option>`; });
+                $('#fotoFilterKelas').html(opts).val(cur);
+            }
+            const totalAll = d.total_all || 0;
+            const totalWith = d.total_with_photo || 0;
+            const totalWithout = Math.max(0, totalAll - totalWith);
+            $('#fotoSiswaKpi').html(`
+                <span style="background:#f1f5f9;color:#0f172a;padding:4px 10px;border-radius:999px;font-weight:700;">Total: ${totalAll}</span>
+                <span style="background:#dcfce7;color:#15803d;padding:4px 10px;border-radius:999px;font-weight:700;">Ada Foto: ${totalWith}</span>
+                <span style="background:#fee2e2;color:#b91c1c;padding:4px 10px;border-radius:999px;font-weight:700;">Belum Ada: ${totalWithout}</span>
+            `);
+
+            const items = d.items || [];
+            if (!items.length) {
+                $('#fotoSiswaGridWrap').html('<div class="sch-empty"><h3>Tidak ada siswa yang sesuai filter</h3></div>');
+                return;
+            }
+
+            const html = '<div class="acad-photo-grid">' + items.map(s => {
+                const initials = this.getInitials(s.nama);
+                const imgHtml = s.has_photo
+                    ? `<img class="acad-photo-img" src="${this.escapeHtml(s.foto_url)}" alt="${this.escapeHtml(s.nama)}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div class="acad-photo-placeholder" style="display:none;">${this.escapeHtml(initials)}</div>`
+                    : `<div class="acad-photo-placeholder">${this.escapeHtml(initials)}<span style="font-size:0.65rem;font-weight:500;margin-top:4px;opacity:.7;">Belum ada foto</span></div>`;
+                const meta = `${this.escapeHtml(s.kelas || '-')} • NIS: ${this.escapeHtml(s.nis || '-')}`;
+                const clickAttr = s.has_photo ? `onclick="Curriculum.previewFotoSiswa('${this.escapeHtml(s.foto_url).replace(/'/g, "\\'")}', '${this.escapeHtml(s.nama).replace(/'/g, "\\'")}', '${meta.replace(/'/g, "\\'")}')"` : '';
+                return `<div class="acad-photo-card" ${clickAttr} style="${s.has_photo ? 'cursor:pointer;' : ''}">
+                    ${imgHtml}
+                    <div class="acad-photo-info">
+                        <div class="acad-photo-name" title="${this.escapeHtml(s.nama)}">${this.escapeHtml(s.nama)}</div>
+                        <div class="acad-photo-meta">${meta}</div>
+                    </div>
+                </div>`;
+            }).join('') + '</div>';
+            $('#fotoSiswaGridWrap').html(html);
+        }).fail(() => {
+            $('#fotoSiswaGridWrap').html('<div class="sch-empty"><h3>Gagal menghubungi server</h3></div>');
+        });
+    },
+
+    previewFotoSiswa(url, nama, meta) {
+        EModal.info({
+            title: nama,
+            message: `<div style="text-align:center;">
+                <img src="${url}" alt="${this.escapeHtml(nama)}" style="max-width:100%;max-height:70vh;border-radius:10px;border:1px solid #e2e8f0;object-fit:contain;">
+                <div style="margin-top:8px;font-size:0.85rem;color:#475569;">${meta}</div>
+            </div>`
+        });
+    },
+
+    // ==============================================
+    // LAPORAN ANNISA' (HAID / UZUR SYAR'I — KHUSUS PEREMPUAN)
+    // ==============================================
+    renderLaporanAnnisa($content) {
+        const now = new Date();
+        const firstDay = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+        const today = this.getLocalDateStr();
+        this._annisaState = { tab: 'rekap', data: null };
+
+        $content.html(`
+            <div class="acad-card" style="margin-bottom:16px;">
+                <div class="acad-card-header" style="flex-wrap:wrap;gap:10px;">
+                    <div>
+                        <h3 style="color:#9d174d;">🌸 Laporan Annisa' (Haid / Uzur Syar'i)</h3>
+                        <p class="acad-subtitle">Monitoring siklus haid murid putri &amp; PTK putri (peringatan otomatis jika &gt;15 hari / indikasi istihadhah).</p>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button type="button" class="btn-acad btn-acad-outline" onclick="Curriculum.printLaporanAnnisa()">🖨️ Cetak PDF</button>
+                        <button type="button" class="btn-acad btn-acad-outline" onclick="Curriculum.exportLaporanAnnisaExcel()" style="color:#15803d;border-color:#86efac;">📥 Excel</button>
+                    </div>
+                </div>
+                <div class="acad-card-body">
+                    <div class="filter-bar" style="flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+                        <div class="filter-item"><label>Dari</label><input type="date" id="annDari" class="form-input-acad" value="${firstDay}"></div>
+                        <div class="filter-item"><label>Sampai</label><input type="date" id="annSampai" class="form-input-acad" value="${today}"></div>
+                        <div class="filter-item"><label>Kategori</label>
+                            <select id="annTipe" class="form-select-acad">
+                                <option value="all">Semua (Murid &amp; PTK Putri)</option>
+                                <option value="student">Murid Putri</option>
+                                <option value="ptk">PTK Putri</option>
+                            </select>
+                        </div>
+                        <div class="filter-item"><label>Kelas</label><select id="annKelas" class="form-select-acad"><option value="">Semua Kelas</option></select></div>
+                        <div class="filter-item"><label>Cari Nama</label><input type="text" id="annSearch" class="form-input-acad" placeholder="Nama / NIS..."></div>
+                        <div class="filter-item" style="align-self:flex-end;"><button type="button" class="btn-acad btn-acad-primary" onclick="Curriculum.loadLaporanAnnisa()">🔍 Tampilkan</button></div>
+                    </div>
+                    <div id="annKpiWrap" style="margin-bottom:14px;"></div>
+                    <div style="display:inline-flex;background:#fdf2f8;border:1px solid #fbcfe8;border-radius:10px;padding:3px;gap:3px;margin-bottom:12px;">
+                        <button type="button" id="annTabData" onclick="Curriculum.switchAnnisaTab('data')" style="border:none;border-radius:7px;padding:6px 14px;font-size:0.8rem;font-weight:700;cursor:pointer;background:transparent;color:#9d174d;">📋 Data Harian</button>
+                        <button type="button" id="annTabRekap" onclick="Curriculum.switchAnnisaTab('rekap')" style="border:none;border-radius:7px;padding:6px 14px;font-size:0.8rem;font-weight:700;cursor:pointer;background:#fff;color:#831843;box-shadow:0 1px 2px rgba(0,0,0,0.06);">📊 Rekapitulasi</button>
+                        <button type="button" id="annTabMatrix" onclick="Curriculum.switchAnnisaTab('matrix')" style="border:none;border-radius:7px;padding:6px 14px;font-size:0.8rem;font-weight:700;cursor:pointer;background:transparent;color:#9d174d;">🗓️ Matriks Harian</button>
+                    </div>
+                    <div id="annBodyWrap"><div class="skeleton-module" style="height:180px;"></div></div>
+                </div>
+            </div>
+        `);
+        this.loadLaporanAnnisa(true);
+    },
+
+    switchAnnisaTab(tab) {
+        this._annisaState.tab = tab;
+        const setBtn = (id, active) => $(id).css({ background: active ? '#fff' : 'transparent', 'box-shadow': active ? '0 1px 2px rgba(0,0,0,0.06)' : 'none', color: active ? '#831843' : '#9d174d' });
+        setBtn('#annTabData', tab === 'data');
+        setBtn('#annTabRekap', tab === 'rekap');
+        setBtn('#annTabMatrix', tab === 'matrix');
+        this._renderLaporanAnnisaTab();
+    },
+
+    loadLaporanAnnisa(populateClasses = false) {
+        const qs = $.param({
+            action: 'annisa_report',
+            tanggal_awal: $('#annDari').val() || '',
+            tanggal_akhir: $('#annSampai').val() || '',
+            tipe: $('#annTipe').val() || 'all',
+            kelas: $('#annKelas').val() || '',
+            q: ($('#annSearch').val() || '').trim()
+        });
+        $('#annBodyWrap').html('<div class="skeleton-module" style="height:180px;"></div>');
+        this.api(`ibadah.php?${qs}`).done(res => {
+            if (!res || !res.success || !res.data) {
+                $('#annBodyWrap').html('<div class="acad-empty"><h3>Gagal memuat laporan Annisa\'</h3></div>');
+                return;
+            }
+            const d = res.data;
+            this._annisaState.data = d;
+            if (populateClasses && Array.isArray(d.classes)) {
+                const cur = $('#annKelas').val() || '';
+                $('#annKelas').html('<option value="">Semua Kelas</option>' + d.classes.map(c => `<option value="${this.escapeHtml(c)}">${this.escapeHtml(c)}</option>`).join('')).val(cur);
+            }
+            const s = d.summary || {};
+            $('#annKpiWrap').html(`
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
+                    <div style="background:#fdf2f8;border:1px solid #fbcfe8;border-radius:10px;padding:10px 12px;"><div style="font-size:11px;font-weight:700;color:#9d174d;">TOTAL PEREMPUAN</div><div style="font-size:20px;font-weight:800;color:#831843;">${s.total_perempuan || 0}</div></div>
+                    <div style="background:#fce7f3;border:1px solid #f9a8d4;border-radius:10px;padding:10px 12px;"><div style="font-size:11px;font-weight:700;color:#be185d;">MELAPOR HAID</div><div style="font-size:20px;font-weight:800;color:#9d174d;">${s.total_melapor || 0}</div></div>
+                    <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:10px 12px;"><div style="font-size:11px;font-weight:700;color:#6d28d9;">TOTAL HARI HAID</div><div style="font-size:20px;font-weight:800;color:#4c1d95;">${s.total_hari_haid || 0} hari</div></div>
+                    <div style="background:${(s.total_istihadhah_flag || 0) > 0 ? '#fee2e2' : '#f0fdf4'};border:1px solid ${(s.total_istihadhah_flag || 0) > 0 ? '#fca5a5' : '#bbf7d0'};border-radius:10px;padding:10px 12px;"><div style="font-size:11px;font-weight:700;color:${(s.total_istihadhah_flag || 0) > 0 ? '#b91c1c' : '#15803d'};">PERINGATAN &gt;15 HARI</div><div style="font-size:20px;font-weight:800;color:${(s.total_istihadhah_flag || 0) > 0 ? '#7f1d1d' : '#14532d'};">${s.total_istihadhah_flag || 0}</div></div>
+                </div>
+            `);
+            this._renderLaporanAnnisaTab();
+        }).fail(() => {
+            $('#annBodyWrap').html('<div class="acad-empty"><h3>Gagal menghubungi server</h3></div>');
+        });
+    },
+
+    _renderLaporanAnnisaTab() {
+        const d = this._annisaState && this._annisaState.data;
+        const tab = (this._annisaState && this._annisaState.tab) || 'rekap';
+        const $wrap = $('#annBodyWrap');
+        if (!d) return;
+
+        if (tab === 'data') {
+            const rows = d.data || [];
+            if (!rows.length) { $wrap.html('<div class="acad-empty"><h3>Belum ada catatan haid pada periode ini</h3></div>'); return; }
+            const trs = rows.map((r, i) => `<tr>
+                <td style="text-align:center;">${i + 1}</td>
+                <td>${this.escapeHtml(r.tanggal)}</td>
+                <td><strong>${this.escapeHtml(r.nama)}</strong><br><small style="color:#64748b;">${this.escapeHtml(r.identifier || '-')}</small></td>
+                <td>${r.actor_type === 'ptk' ? 'PTK Putri' : 'Murid Putri'}</td>
+                <td>${this.escapeHtml(r.group_label || '-')}</td>
+                <td style="text-align:center;">${r.dzikir ? '✓' : '—'}</td>
+                <td style="text-align:center;">${r.tadabbur ? '✓' : '—'}</td>
+                <td>${this.escapeHtml(r.annisa_catatan || '-')}</td>
+            </tr>`).join('');
+            $wrap.html(`<div class="data-table-wrapper"><table class="data-table"><thead><tr><th>No</th><th>Tanggal</th><th>Nama</th><th>Kategori</th><th>Kelas/Jabatan</th><th>Dzikir</th><th>Tadabbur</th><th>Catatan</th></tr></thead><tbody>${trs}</tbody></table></div>`);
+            return;
+        }
+
+        if (tab === 'matrix') {
+            const dates = d.dates || [];
+            const rows = d.matrix || [];
+            if (!rows.length) { $wrap.html('<div class="acad-empty"><h3>Tidak ada data perempuan sesuai filter</h3></div>'); return; }
+            const dHead = dates.map(dt => `<th style="min-width:34px;text-align:center;font-size:0.7rem;padding:4px 2px;">${dt.substring(8,10)}/${dt.substring(5,7)}</th>`).join('');
+            const trs = rows.map((r, i) => {
+                const cells = dates.map(dt => r.cells && r.cells[dt]
+                    ? `<td style="text-align:center;background:#fdf2f8;color:#be185d;font-size:0.75rem;padding:3px;" title="${dt}: Haid">🌸</td>`
+                    : `<td style="text-align:center;color:#cbd5e1;font-size:0.65rem;padding:3px;">·</td>`).join('');
+                return `<tr><td style="text-align:center;">${i+1}</td><td style="white-space:nowrap;"><strong>${this.escapeHtml(r.nama)}</strong><br><small style="color:#64748b;">${this.escapeHtml(r.group_label||'-')}</small></td>${cells}<td style="text-align:center;font-weight:800;${r.flag_istihadhah?'color:#b91c1c;background:#fee2e2;':''}">${r.total_hari_haid}${r.flag_istihadhah?' ⚠️':''}</td></tr>`;
+            }).join('');
+            $wrap.html(`<div class="data-table-wrapper" style="overflow-x:auto;"><table class="data-table"><thead><tr><th>No</th><th>Nama</th>${dHead}<th>Total</th></tr></thead><tbody>${trs}</tbody></table></div>`);
+            return;
+        }
+
+        // Default: Rekapitulasi
+        const rows = d.rekap || [];
+        if (!rows.length) { $wrap.html('<div class="acad-empty"><h3>Tidak ada data perempuan sesuai filter</h3></div>'); return; }
+        const trs = rows.map((r, i) => `<tr>
+            <td style="text-align:center;">${i + 1}</td>
+            <td><strong>${this.escapeHtml(r.nama)}</strong><br><small style="color:#64748b;">${this.escapeHtml(r.identifier || '-')}</small></td>
+            <td>${r.actor_type === 'ptk' ? 'PTK Putri' : 'Murid Putri'}</td>
+            <td>${this.escapeHtml(r.group_label || '-')}</td>
+            <td style="text-align:center;font-weight:800;">${r.total_hari_haid} hari</td>
+            <td style="text-align:center;">${this.escapeHtml(r.tanggal_pertama || '-')}</td>
+            <td style="text-align:center;">${this.escapeHtml(r.tanggal_terakhir || '-')}</td>
+            <td style="text-align:center;">${r.flag_istihadhah ? '<span class="badge badge-danger">⚠️ &gt;15 Hari (Cek Istihadhah)</span>' : (r.total_hari_haid > 0 ? '<span class="badge badge-success">Normal</span>' : '<span style="color:#94a3b8;">-</span>')}</td>
+        </tr>`).join('');
+        $wrap.html(`<div class="data-table-wrapper"><table class="data-table"><thead><tr><th>No</th><th>Nama</th><th>Kategori</th><th>Kelas/Jabatan</th><th>Total Hari</th><th>Tgl Awal</th><th>Tgl Akhir</th><th>Status</th></tr></thead><tbody>${trs}</tbody></table></div>`);
+    },
+
+    printLaporanAnnisa() {
+        const d = this._annisaState && this._annisaState.data;
+        if (!d) return;
+        const school = this.state.school || {};
+        const kopImg = school.kop_surat ? `<img src="${this.baseUrl}${String(school.kop_surat).replace(/^\/+/, '')}" style="max-width:100%;max-height:105px;margin-bottom:6px;object-fit:contain;">` : '';
+        const rows = d.rekap || [];
+        const trs = rows.map((r, i) => `<tr>
+            <td style="text-align:center;">${i + 1}</td>
+            <td>${this.escapeHtml(r.nama)}</td>
+            <td style="text-align:center;">${r.actor_type === 'ptk' ? 'PTK Putri' : 'Murid Putri'}</td>
+            <td style="text-align:center;">${this.escapeHtml(r.group_label || '-')}</td>
+            <td style="text-align:center;font-weight:bold;">${r.total_hari_haid} hari</td>
+            <td style="text-align:center;">${this.escapeHtml(r.tanggal_pertama || '-')}</td>
+            <td style="text-align:center;">${this.escapeHtml(r.tanggal_terakhir || '-')}</td>
+            <td style="text-align:center;${r.flag_istihadhah ? 'color:#b91c1c;font-weight:bold;' : ''}">${r.flag_istihadhah ? '>15 Hari (Cek Istihadhah)' : (r.total_hari_haid > 0 ? 'Normal' : '-')}</td>
+        </tr>`).join('');
+        const f = d.filters || {};
+        const w = window.open('', '_blank');
+        w.document.write(`<!DOCTYPE html><html><head><title>Laporan Annisa'</title><style>
+            @page { size: A4 portrait; margin: 14mm; }
+            body { font-family: Arial, sans-serif; font-size: 11px; color: #0f172a; }
+            .kop { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 12px; }
+            table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+            th, td { border: 1px solid #334155; padding: 6px; }
+            th { background: #fce7f3; }
+            .sign { margin-top: 28px; display: flex; justify-content: flex-end; }
+        </style></head><body>
+            <div class="kop">${kopImg}<h2 style="margin:0;font-size:15px;text-transform:uppercase;">${this.escapeHtml(school.nama || 'E-Portal Sekolah')}</h2></div>
+            <h3 style="text-align:center;margin:4px 0;">LAPORAN ANNISA' (REKAPITULASI HAID / UZUR SYAR'I)</h3>
+            <p style="text-align:center;color:#475569;">Periode: ${this.escapeHtml(f.tanggal_awal || '-')} s.d. ${this.escapeHtml(f.tanggal_akhir || '-')}</p>
+            <table><thead><tr><th>No</th><th>Nama</th><th>Kategori</th><th>Kelas/Jabatan</th><th>Total Hari</th><th>Tgl Awal</th><th>Tgl Akhir</th><th>Status</th></tr></thead><tbody>${trs}</tbody></table>
+            <div class="sign"><div style="text-align:center;min-width:210px;">Mengetahui,<br>Kepala Sekolah<br><br><br><br><strong><u>${this.escapeHtml(school.kepala_sekolah || '_______________________')}</u></strong></div></div>
+            <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
+        </body></html>`);
+        w.document.close();
+    },
+
+    exportLaporanAnnisaExcel() {
+        const d = this._annisaState && this._annisaState.data;
+        if (!d) return;
+        const rows = d.rekap || [];
+        const f = d.filters || {};
+        const trs = rows.map((r, i) => `<tr><td>${i+1}</td><td>${this.escapeHtml(r.nama)}</td><td>${r.actor_type==='ptk'?'PTK Putri':'Murid Putri'}</td><td>${this.escapeHtml(r.group_label||'-')}</td><td>${r.total_hari_haid}</td><td>${this.escapeHtml(r.tanggal_pertama||'-')}</td><td>${this.escapeHtml(r.tanggal_terakhir||'-')}</td><td>${r.flag_istihadhah?'>15 Hari (Cek Istihadhah)':(r.total_hari_haid>0?'Normal':'-')}</td></tr>`).join('');
+        const html = `\uFEFF<html><head><meta charset="UTF-8"></head><body><h3>Laporan Annisa' (${this.escapeHtml(f.tanggal_awal||'-')} s.d. ${this.escapeHtml(f.tanggal_akhir||'-')})</h3><table border="1"><thead><tr><th>No</th><th>Nama</th><th>Kategori</th><th>Kelas/Jabatan</th><th>Total Hari Haid</th><th>Tgl Awal</th><th>Tgl Akhir</th><th>Status</th></tr></thead><tbody>${trs}</tbody></table></body></html>`;
+        const blob = new Blob([html], { type: 'application/vnd.ms-excel' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `Laporan_Annisa_${f.tanggal_awal || 'awal'}_sd_${f.tanggal_akhir || 'akhir'}.xls`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
     }
 
 };

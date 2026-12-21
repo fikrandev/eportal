@@ -123,11 +123,13 @@ switch ($action) {
         $in = get_input();
         $id = (int)($in['id'] ?? 0);
         if ($id <= 0) json_response(400, false, 'ID agenda tidak valid.');
-        $st = $pdo->prepare("SELECT dokumentasi_path FROM acad_agenda WHERE id = ? LIMIT 1");
+        $st = $pdo->prepare("SELECT dokumentasi_path, dokumentasi_list FROM acad_agenda WHERE id = ? LIMIT 1");
         $st->execute([$id]);
         $row = $st->fetch(PDO::FETCH_ASSOC);
-        if ($row && !empty($row['dokumentasi_path'])) {
-            safe_unlink_in_dir($row['dokumentasi_path'], 'uploads');
+        if ($row) {
+            foreach (agenda_decode_docs($row) as $doc) {
+                safe_unlink_in_dir($doc['path'], 'uploads');
+            }
         }
         $pdo->prepare("DELETE FROM acad_agenda WHERE id = ?")->execute([$id]);
         json_response(200, true, 'Agenda sekolah berhasil dihapus.');
@@ -138,7 +140,8 @@ switch ($action) {
         $in = !empty($_POST) ? $_POST : get_input();
         $id = (int)($in['id'] ?? 0);
         $file = $_FILES['dokumentasi'] ?? null;
-        $res = agenda_update_pelaksanaan($pdo, $id, $in, $file, $userId, $canEdit || $isAdminRole);
+        $multiFiles = $_FILES['dokumentasi_files'] ?? null;
+        $res = agenda_update_pelaksanaan($pdo, $id, $in, $file, $userId, $canEdit || $isAdminRole, $multiFiles);
         json_response($res['code'], $res['success'], $res['message']);
         break;
 

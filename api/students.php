@@ -86,6 +86,7 @@ function listStudents()
     }
 
     try {
+        mig_ensure_students_email_belajar(db());
         $where = "WHERE 1=1";
         $params = [];
 
@@ -111,9 +112,9 @@ function listStudents()
         }
 
         if ($search !== '') {
-            $where .= " AND (s.nis LIKE ? OR s.nisn LIKE ? OR s.nama LIKE ? OR s.email LIKE ? OR s.tempat_lahir LIKE ? OR s.kelas LIKE ?)";
+            $where .= " AND (s.nis LIKE ? OR s.nisn LIKE ? OR s.nama LIKE ? OR s.email LIKE ? OR s.email_belajar LIKE ? OR s.tempat_lahir LIKE ? OR s.kelas LIKE ?)";
             $like = "%{$search}%";
-            array_push($params, $like, $like, $like, $like, $like, $like);
+            array_push($params, $like, $like, $like, $like, $like, $like, $like);
         }
         if ($kelas !== '') {
             $where .= " AND s.kelas = ?";
@@ -191,6 +192,7 @@ function saveStudent($isUpdate)
     validateStudent($data);
 
     try {
+        mig_ensure_students_email_belajar(db());
         $photoPath = null;
         if (isset($_FILES['foto']) && $_FILES['foto']['error'] === UPLOAD_ERR_OK) {
             $upload = handle_upload($_FILES['foto'], 'students/', ['jpg', 'jpeg', 'png', 'webp']);
@@ -210,25 +212,25 @@ function saveStudent($isUpdate)
                 }
 
                 $stmt = db()->prepare("
-                    UPDATE students SET academic_year_id=?, no_urut=?, nis=?, nisn=?, nama=?, email=?, no_hp_ortu=?, no_hp_siswa=?, tempat_lahir=?, jenis_kelamin=?, tanggal_lahir=?, kelas=?, guru_wali=?, foto_path=?
+                    UPDATE students SET academic_year_id=?, no_urut=?, nis=?, nisn=?, nama=?, email=?, email_belajar=?, no_hp_ortu=?, no_hp_siswa=?, tempat_lahir=?, jenis_kelamin=?, tanggal_lahir=?, kelas=?, guru_wali=?, foto_path=?
                     WHERE id=?
                 ");
-                $stmt->execute([$academicYearId, $data['no_urut'], $data['nis'], $data['nisn'], $data['nama'], $data['email'], $data['no_hp_ortu'], $data['no_hp_siswa'], $data['tempat_lahir'], $data['jenis_kelamin'], $data['tanggal_lahir'], $data['kelas'], $data['guru_wali'], $photoPath, $id]);
+                $stmt->execute([$academicYearId, $data['no_urut'], $data['nis'], $data['nisn'], $data['nama'], $data['email'], $data['email_belajar'], $data['no_hp_ortu'], $data['no_hp_siswa'], $data['tempat_lahir'], $data['jenis_kelamin'], $data['tanggal_lahir'], $data['kelas'], $data['guru_wali'], $photoPath, $id]);
             } else {
                 $stmt = db()->prepare("
-                    UPDATE students SET academic_year_id=?, no_urut=?, nis=?, nisn=?, nama=?, email=?, no_hp_ortu=?, no_hp_siswa=?, tempat_lahir=?, jenis_kelamin=?, tanggal_lahir=?, kelas=?, guru_wali=?
+                    UPDATE students SET academic_year_id=?, no_urut=?, nis=?, nisn=?, nama=?, email=?, email_belajar=?, no_hp_ortu=?, no_hp_siswa=?, tempat_lahir=?, jenis_kelamin=?, tanggal_lahir=?, kelas=?, guru_wali=?
                     WHERE id=?
                 ");
-                $stmt->execute([$academicYearId, $data['no_urut'], $data['nis'], $data['nisn'], $data['nama'], $data['email'], $data['no_hp_ortu'], $data['no_hp_siswa'], $data['tempat_lahir'], $data['jenis_kelamin'], $data['tanggal_lahir'], $data['kelas'], $data['guru_wali'], $id]);
+                $stmt->execute([$academicYearId, $data['no_urut'], $data['nis'], $data['nisn'], $data['nama'], $data['email'], $data['email_belajar'], $data['no_hp_ortu'], $data['no_hp_siswa'], $data['tempat_lahir'], $data['jenis_kelamin'], $data['tanggal_lahir'], $data['kelas'], $data['guru_wali'], $id]);
             }
             json_response(200, true, 'Data siswa berhasil diperbarui.');
         }
 
         $stmt = db()->prepare("
-            INSERT INTO students (academic_year_id, no_urut, nis, nisn, nama, email, no_hp_ortu, no_hp_siswa, tempat_lahir, jenis_kelamin, tanggal_lahir, kelas, guru_wali, foto_path)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO students (academic_year_id, no_urut, nis, nisn, nama, email, email_belajar, no_hp_ortu, no_hp_siswa, tempat_lahir, jenis_kelamin, tanggal_lahir, kelas, guru_wali, foto_path)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
-        $stmt->execute([$academicYearId, $data['no_urut'], $data['nis'], $data['nisn'], $data['nama'], $data['email'], $data['no_hp_ortu'], $data['no_hp_siswa'], $data['tempat_lahir'], $data['jenis_kelamin'], $data['tanggal_lahir'], $data['kelas'], $data['guru_wali'], $photoPath]);
+        $stmt->execute([$academicYearId, $data['no_urut'], $data['nis'], $data['nisn'], $data['nama'], $data['email'], $data['email_belajar'], $data['no_hp_ortu'], $data['no_hp_siswa'], $data['tempat_lahir'], $data['jenis_kelamin'], $data['tanggal_lahir'], $data['kelas'], $data['guru_wali'], $photoPath]);
         json_response(201, true, 'Data siswa berhasil ditambahkan.', ['id' => db()->lastInsertId()]);
     } catch (PDOException $e) {
         if (strpos($e->getMessage(), 'uk_student_nis_year') !== false) {
@@ -514,6 +516,7 @@ function listResignations()
     $academicYearId = isset($_GET['academic_year_id']) ? (int)$_GET['academic_year_id'] : 0;
 
     try {
+        mig_ensure_students_email_belajar(db());
         $where = "WHERE 1=1";
         $params = [];
         if ($alasan !== '') {
@@ -868,6 +871,7 @@ function normalizeStudentInput($input)
         'nisn' => trim(strip_tags((string) ($input['nisn'] ?? ''))) ?: null,
         'nama' => trim(strip_tags((string) ($input['nama'] ?? $input['nama_siswa'] ?? ''))),
         'email' => normalizeStudentEmail($input['email'] ?? $input['email_siswa'] ?? ''),
+        'email_belajar' => normalizeStudentEmail($input['email_belajar'] ?? $input['akun_belajar'] ?? ''),
         'no_hp_ortu' => trim(strip_tags((string) ($input['no_hp_ortu'] ?? ''))) ?: null,
         'no_hp_siswa' => trim(strip_tags((string) ($input['no_hp_siswa'] ?? ''))) ?: null,
         'guru_wali' => trim(strip_tags((string) ($input['guru_wali'] ?? ''))) ?: null,
@@ -886,6 +890,8 @@ function validateStudent($data, $sendResponse = true)
         $message = 'NIS dan nama wajib diisi.';
     } elseif (!empty($data['email']) && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
         $message = 'Format email siswa tidak valid.';
+    } elseif (!empty($data['email_belajar']) && !filter_var($data['email_belajar'], FILTER_VALIDATE_EMAIL)) {
+        $message = 'Format email akun belajar siswa tidak valid.';
     }
 
     if ($message && $sendResponse) {
@@ -1008,11 +1014,12 @@ function promoteStudents()
     try {
         db()->beginTransaction();
 
+        mig_ensure_students_email_belajar(db());
         $check = db()->prepare("SELECT id FROM students WHERE academic_year_id = ? AND nis = ?");
         $update = db()->prepare("UPDATE students SET kelas = ? WHERE id = ?");
         $insert = db()->prepare("
-            INSERT INTO students (academic_year_id, no_urut, nis, nisn, nama, email, no_hp_ortu, no_hp_siswa, tempat_lahir, jenis_kelamin, tanggal_lahir, kelas, guru_wali, foto_path)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO students (academic_year_id, no_urut, nis, nisn, nama, email, email_belajar, no_hp_ortu, no_hp_siswa, tempat_lahir, jenis_kelamin, tanggal_lahir, kelas, guru_wali, foto_path)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
         
         $placeholders = implode(',', array_fill(0, count($sourceStudentIds), '?'));
@@ -1048,6 +1055,7 @@ function promoteStudents()
                     $student['nisn'],
                     $student['nama'],
                     $student['email'],
+                    $student['email_belajar'] ?? null,
                     $student['no_hp_ortu'],
                     $student['no_hp_siswa'],
                     $student['tempat_lahir'],

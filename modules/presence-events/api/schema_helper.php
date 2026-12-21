@@ -29,6 +29,7 @@ function pe_ensure_schema($pdo = null)
         CREATE TABLE IF NOT EXISTS pe_participants (
             id INT AUTO_INCREMENT PRIMARY KEY,
             nama VARCHAR(160) NOT NULL,
+            jenis_kelamin VARCHAR(2) NOT NULL DEFAULT '',
             jabatan VARCHAR(160) NOT NULL DEFAULT '',
             asal_unit VARCHAR(160) NOT NULL DEFAULT '',
             kode_unit VARCHAR(40) NOT NULL,
@@ -91,6 +92,10 @@ function pe_ensure_schema($pdo = null)
         $colScanLogs = $pdo->query("SHOW COLUMNS FROM pe_invitations LIKE 'scan_logs'");
         if ($colScanLogs && !$colScanLogs->fetch()) {
             $pdo->exec("ALTER TABLE pe_invitations ADD COLUMN scan_logs TEXT NULL AFTER scan_count");
+        }
+        $colJk = $pdo->query("SHOW COLUMNS FROM pe_participants LIKE 'jenis_kelamin'");
+        if ($colJk && !$colJk->fetch()) {
+            $pdo->exec("ALTER TABLE pe_participants ADD COLUMN jenis_kelamin VARCHAR(2) NOT NULL DEFAULT '' AFTER nama");
         }
         // Auto-strip hyphen '-' from existing participant usernames & passwords (e.g., YYS-01 -> YYS01)
         $hyphenRows = $pdo->query("SELECT id, username, password_plain FROM pe_participants WHERE username LIKE '%-%' OR password_plain LIKE '%-%'")->fetchAll(PDO::FETCH_ASSOC);
@@ -178,6 +183,27 @@ function pe_parse_max_scans($berlakuUntuk)
     }
 
     return 1;
+}
+
+function pe_normalize_gender($raw): string
+{
+    $v = strtoupper(trim((string)$raw));
+    if ($v === '') return '';
+    if ($v === 'L' || $v === 'LK' || $v === 'M' || strpos($v, 'LAKI') !== false || strpos($v, 'PRIA') !== false || $v === 'MALE') {
+        return 'L';
+    }
+    if ($v === 'P' || $v === 'PR' || $v === 'F' || strpos($v, 'PEREMPUAN') !== false || strpos($v, 'WANITA') !== false || $v === 'FEMALE') {
+        return 'P';
+    }
+    return '';
+}
+
+function pe_gender_label($jk): string
+{
+    $g = strtoupper(trim((string)$jk));
+    if ($g === 'L') return 'Laki-laki';
+    if ($g === 'P') return 'Perempuan';
+    return '-';
 }
 
 /**
@@ -491,6 +517,7 @@ function pe_build_event_recap($pdo, $eventId, $recentLimit = 12)
         SELECT
             COALESCE(NULLIF(TRIM(p.asal_unit), ''), p.kode_unit, 'UMUM') AS nama_unit,
             p.kode_unit,
+            p.jenis_kelamin,
             p.berlaku_untuk,
             i.attended,
             i.scan_count
@@ -506,6 +533,10 @@ function pe_build_event_recap($pdo, $eventId, $recentLimit = 12)
     $unitMap = [];
     $totUndangan = 0;
     $totHadir = 0;
+    $totL = 0;
+    $totP = 0;
+    $totHadirL = 0;
+    $totHadirP = 0;
     foreach ($invRows as $r) {
         $uName = trim((string)$r['nama_unit']);
         if (!isset($unitMap[$uName])) {
@@ -514,17 +545,33 @@ function pe_build_event_recap($pdo, $eventId, $recentLimit = 12)
                 'kode_unit' => $r['kode_unit'],
                 'undangan' => 0,
                 'hadir' => 0,
-                'tidak_hadir' => 0
+                'tidak_hadir' => 0,
+                'undangan_l' => 0,
+                'undangan_p' => 0,
+                'hadir_l' => 0,
+                'hadir_p' => 0
             ];
         }
         $maxScans = pe_parse_max_scans($r['berlaku_untuk'] ?? '1 Undangan');
         $actualScans = max((int)($r['scan_count'] ?? 0), ((int)$r['attended'] === 1 ? 1 : 0));
         $cappedHadir = min($maxScans, $actualScans);
         $belum = max(0, $maxScans - $cappedHadir);
+        $jk = strtoupper(trim((string)($r['jenis_kelamin'] ?? '')));
 
         $unitMap[$uName]['undangan'] += $maxScans;
         $unitMap[$uName]['hadir'] += $cappedHadir;
         $unitMap[$uName]['tidak_hadir'] += $belum;
+        if ($jk === 'L') {
+            $unitMap[$uName]['undangan_l'] += $maxScans;
+            $unitMap[$uName]['hadir_l'] += $cappedHadir;
+            $totL += $maxScans;
+            $totHadirL += $cappedHadir;
+        } elseif ($jk === 'P') {
+            $unitMap[$uName]['undangan_p'] += $maxScans;
+            $unitMap[$uName]['hadir_p'] += $cappedHadir;
+            $totP += $maxScans;
+            $totHadirP += $cappedHadir;
+        }
         $totUndangan += $maxScans;
         $totHadir += $cappedHadir;
     }
@@ -557,7 +604,11 @@ function pe_build_event_recap($pdo, $eventId, $recentLimit = 12)
             'undangan' => $totUndangan,
             'hadir' => $totHadir,
             'tidak_hadir' => $totTidak,
-            'persentase' => $pct
+            'persentase' => $pct,
+            'undangan_l' => $totL,
+            'undangan_p' => $totP,
+            'hadir_l' => $totHadirL,
+            'hadir_p' => $totHadirP
         ],
         'units' => $units,
         'recent' => $recent,
