@@ -199,9 +199,10 @@ function handleLogin() {
             json_response(401, false, 'Username/NIS atau password salah.');
         }
 
-        // Generate token
+        // Generate token (7 days TTL with sliding refresh, independent of api/config.php)
         $token = generate_token();
-        $expiredAt = date('Y-m-d H:i:s', time() + SESSION_DURATION);
+        $sessionTtl = max((int)SESSION_DURATION, 604800);
+        $expiredAt = date('Y-m-d H:i:s', time() + $sessionTtl);
 
         // Clean only expired sessions (keep valid sessions for other tabs/modules)
         $stmt = db()->prepare("DELETE FROM sessions WHERE expired_at < NOW()");
@@ -238,7 +239,7 @@ function handleLogin() {
         }
 
         // Persist HTTP-only session cookie so module refreshes/direct links stay valid
-        auth_set_session_cookie($token, time() + SESSION_DURATION);
+        auth_set_session_cookie($token, time() + $sessionTtl);
 
         // Get school settings
         $namaSekolah = get_setting('nama_sekolah', 'E-Portal Sekolah');
@@ -311,7 +312,31 @@ function handleLogout() {
  * Handle Session Check
  */
 function handleCheck() {
+    // Cookie fallback so module refreshes/direct links stay valid without modifying api/config.php
+    if (get_bearer_token(true) === '' && !empty($_COOKIE['eportal_token'])) {
+        $_GET['token'] = (string)$_COOKIE['eportal_token'];
+    }
     $user = auth_check();
+
+    // Sliding session refresh: extend active session if less than half of 7-day lifetime remains
+    $sessionTtl = max((int)SESSION_DURATION, 604800);
+    $tok = get_bearer_token(true);
+    if ($tok !== '') {
+        try {
+            $stmtExp = db()->prepare("SELECT expired_at FROM sessions WHERE token = ? LIMIT 1");
+            $stmtExp->execute([$tok]);
+            $expStr = $stmtExp->fetchColumn();
+            $expTs = $expStr ? strtotime((string)$expStr) : 0;
+            if ($expTs > 0 && ($expTs - time()) < ($sessionTtl / 2)) {
+                $newExpTs = time() + $sessionTtl;
+                $stmtRef = db()->prepare("UPDATE sessions SET expired_at = ? WHERE token = ?");
+                $stmtRef->execute([date('Y-m-d H:i:s', $newExpTs), $tok]);
+                auth_set_session_cookie($tok, $newExpTs);
+            }
+        } catch (Throwable $eRef) {
+            // Non-fatal
+        }
+    }
     $hasMustChangeCol = auth_ensure_must_change_column();
     $user['must_change_password'] = false;
     if ($hasMustChangeCol) {

@@ -57,7 +57,7 @@ if (defined('BASE_URL_OVERRIDE') && BASE_URL_OVERRIDE !== '') {
 }
 
 define('UPLOAD_DIR', __DIR__ . '/../uploads/');
-define('SESSION_DURATION', 604800); // 7 days in seconds (sliding refresh)
+define('SESSION_DURATION', 43200); // 12 hours in seconds
 define('MAX_UPLOAD_SIZE', 5 * 1024 * 1024); // 5MB
 
 // CORS Headers (only for HTTP requests)
@@ -193,10 +193,6 @@ function get_bearer_token($allowQueryParam = true)
         $token = (string)$_GET['token'];
     }
 
-    if (trim($token) === '' && $allowQueryParam && isset($_COOKIE['eportal_token'])) {
-        $token = (string)$_COOKIE['eportal_token'];
-    }
-
     return trim((string)$token);
 }
 
@@ -306,26 +302,9 @@ function auth_check()
             json_response(401, false, 'Sesi telah berakhir. Silakan login kembali.');
         }
 
-        // Sliding session refresh: extend active session if less than half lifetime remains
-        $expTs = !empty($session['expired_at']) ? strtotime($session['expired_at']) : 0;
-        if ($expTs > 0 && ($expTs - time()) < (SESSION_DURATION / 2)) {
-            try {
-                $newExp = date('Y-m-d H:i:s', time() + SESSION_DURATION);
-                $stmtRef = db()->prepare("UPDATE sessions SET expired_at = ? WHERE token = ?");
-                $stmtRef->execute([$newExp, $token]);
-            } catch (Throwable $eRef) {
-                // Non-fatal
-            }
-        }
-
         $permissions = portal_get_user_permissions($session['user_id']);
         if ($session['role'] === 'superadmin') {
             $permissions[] = '*';
-        }
-
-        $mustChangePassword = false;
-        if (array_key_exists('must_change_password', $session)) {
-            $mustChangePassword = ((int)$session['must_change_password'] === 1);
         }
 
         return [
@@ -335,7 +314,6 @@ function auth_check()
             'nama_lengkap' => $session['nama_lengkap'],
             'role' => $session['role'],
             'avatar' => $session['avatar'],
-            'must_change_password' => $mustChangePassword,
             'portal_role_id' => (int) ($session['portal_role_id'] ?? 0),
             'portal_role_nama' => $session['portal_role_nama'] ?? '',
             'permissions' => array_values(array_unique($permissions))
