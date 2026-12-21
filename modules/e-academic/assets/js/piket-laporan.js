@@ -776,6 +776,7 @@
         _renderPiketRekapPanel($container, prefix) {
             const today = Curriculum.getLocalDateStr();
             const monthAgo = Curriculum.getLocalDateStr(-29);
+            const curMonth = today.substring(0, 7);
 
             $container.html(`
                 <div class="filter-bar" style="align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
@@ -783,10 +784,15 @@
                         <label>Mode Periode</label>
                         <select class="form-select-acad" id="${prefix}Mode" onchange="Curriculum._onRekapPiketModeChange('${prefix}')">
                             <option value="range" selected>Rentang Tanggal</option>
-                            <option value="single">Per Hari / 1 Tanggal</option>
+                            <option value="monthly">Bulanan</option>
+                            <option value="single">Harian / 1 Tanggal</option>
                         </select>
                     </div>
-                    <div class="filter-item">
+                    <div class="filter-item" id="${prefix}BulanWrap" style="display:none;">
+                        <label>Pilih Bulan</label>
+                        <input type="month" class="form-input-acad" id="${prefix}Bulan" value="${curMonth}" onchange="Curriculum._onRekapPiketModeChange('${prefix}')">
+                    </div>
+                    <div class="filter-item" id="${prefix}DariWrap">
                         <label id="${prefix}DariLbl">Dari Tanggal</label>
                         <input type="date" class="form-input-acad" id="${prefix}Dari" value="${monthAgo}">
                     </div>
@@ -836,12 +842,28 @@
         _onRekapPiketModeChange(prefix) {
             const mode = $(`#${prefix}Mode`).val();
             if (mode === 'single') {
+                $(`#${prefix}BulanWrap`).hide();
+                $(`#${prefix}DariWrap`).show();
                 $(`#${prefix}DariLbl`).text('Tanggal');
                 $(`#${prefix}SampaiWrap`).hide();
                 const today = Curriculum.getLocalDateStr();
                 $(`#${prefix}Dari`).val(today);
                 $(`#${prefix}Sampai`).val(today);
+            } else if (mode === 'monthly') {
+                $(`#${prefix}BulanWrap`).show();
+                $(`#${prefix}DariWrap`).hide();
+                $(`#${prefix}SampaiWrap`).hide();
+                const ym = $(`#${prefix}Bulan`).val() || Curriculum.getLocalDateStr().substring(0, 7);
+                const [y, m] = ym.split('-').map(Number);
+                if (y && m) {
+                    const lastDay = new Date(y, m, 0).getDate();
+                    const mm = String(m).padStart(2, '0');
+                    $(`#${prefix}Dari`).val(`${y}-${mm}-01`);
+                    $(`#${prefix}Sampai`).val(`${y}-${mm}-${String(lastDay).padStart(2, '0')}`);
+                }
             } else {
+                $(`#${prefix}BulanWrap`).hide();
+                $(`#${prefix}DariWrap`).show();
                 $(`#${prefix}DariLbl`).text('Dari Tanggal');
                 $(`#${prefix}SampaiWrap`).show();
             }

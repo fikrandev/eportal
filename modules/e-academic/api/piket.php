@@ -8,13 +8,29 @@
  * - Rekapitulasi Piket Matrix per tanggal (format resmi) + Export Excel
  */
 require_once __DIR__ . '/auth_helper.php';
+require_once __DIR__ . '/../../../api/module_rbac.php';
 if (!defined('NOTIF_LIB_ONLY')) {
     define('NOTIF_LIB_ONLY', true);
 }
 require_once __DIR__ . '/../../../api/notifications.php';
 
 $user = acad_auth();
+$rbac = module_rbac_resolve('e-academic', $user);
 $action = isset($_GET['action']) ? $_GET['action'] : '';
+
+$piketReadActions = ['list', 'daily_board', 'available_guru'];
+$piketReportActions = ['rekap', 'rekap_matrix', 'export_rekap_excel', 'export_piket_excel'];
+$piketWriteActions = ['save', 'save_bulk', 'notify', 'delete'];
+
+if (in_array($action, $piketReadActions, true)) {
+    module_rbac_require_view($rbac, 'piket');
+} elseif (in_array($action, $piketReportActions, true)) {
+    if (!module_rbac_can_view($rbac, 'piket') && !module_rbac_can_view($rbac, 'laporan_piket')) {
+        json_response(403, false, 'Akses ditolak.');
+    }
+} elseif (in_array($action, $piketWriteActions, true)) {
+    module_rbac_require_edit($rbac, 'piket');
+}
 
 switch ($action) {
     case 'list':
@@ -241,24 +257,36 @@ function piket_get_all_active_teachers(): array {
         return true;
     }));
 
-    // Detect Guru BK from jabatan/tupoksi or sch_distribusi/sch_mapel
+    // Detect Guru BK from jabatan/tupoksi or sch_distribusi/sch_mapel (join both kode_guru & singkatan)
+    $hasSingkatanCol = false;
+    try {
+        $chkSg = db()->query("SHOW COLUMNS FROM sch_guru LIKE 'singkatan'");
+        $hasSingkatanCol = ($chkSg && $chkSg->rowCount() > 0);
+    } catch (Exception $e) {}
+    $sgSingSelect = $hasSingkatanCol ? "COALESCE(sg.singkatan, '') AS singkatan," : "'' AS singkatan,";
+
     $bkBySchMatch = [];
     $schKodeByName = [];
     try {
         $stSch = db()->query("
-            SELECT sg.id, sg.kode_guru, sg.nama_guru,
+            SELECT sg.id, sg.kode_guru, {$sgSingSelect} sg.nama_guru,
                    MAX(CASE WHEN LOWER(COALESCE(m.nama_mapel,'')) REGEXP '(^|[^a-z])bk([^a-z]|$)|bimbingan.*konseling' THEN 1 ELSE 0 END) AS teaches_bk
             FROM sch_guru sg
             LEFT JOIN sch_distribusi d ON d.guru_id = sg.id
             LEFT JOIN sch_mapel m ON d.mapel_id = m.id
-            GROUP BY sg.id, sg.kode_guru, sg.nama_guru
+            GROUP BY sg.id, sg.kode_guru, " . ($hasSingkatanCol ? "sg.singkatan, " : "") . "sg.nama_guru
         ");
         foreach ($stSch->fetchAll(PDO::FETCH_ASSOC) as $sr) {
             $cn = preg_replace('/[^a-z0-9]/', '', strtolower((string)$sr['nama_guru']));
             $kl = strtolower(trim((string)$sr['kode_guru']));
+            $sl = strtolower(trim((string)($sr['singkatan'] ?? '')));
             if ($kl !== '' && !empty($sr['teaches_bk'])) $bkBySchMatch[$kl] = true;
+            if ($sl !== '' && !empty($sr['teaches_bk'])) $bkBySchMatch[$sl] = true;
             if ($cn !== '' && !empty($sr['teaches_bk'])) $bkBySchMatch[$cn] = true;
-            if ($cn !== '' && trim((string)$sr['kode_guru']) !== '') $schKodeByName[$cn] = trim((string)$sr['kode_guru']);
+            if ($cn !== '') {
+                if ($sl !== '') $schKodeByName[$cn] = trim((string)$sr['singkatan']);
+                elseif ($kl !== '') $schKodeByName[$cn] = trim((string)$sr['kode_guru']);
+            }
         }
     } catch (Exception $e) {}
 
@@ -295,10 +323,13 @@ function piket_build_teacher_lookup(array $allGuru): array {
     return [$byKode, $byUser, $byName];
 }
 
-function piket_match_sch_guru(string $kodeGuru, string $namaGuru, array $allGuru, array $byKode, array $byUser, array $byName): ?int {
+function piket_match_sch_guru(string $kodeGuru, string $namaGuru, array $allGuru, array $byKode, array $byUser, array $byName, string $singkatan = ''): ?int {
     $kl = strtolower(trim($kodeGuru));
     if ($kl !== '' && isset($byKode[$kl])) return $byKode[$kl];
     if ($kl !== '' && isset($byUser[$kl])) return $byUser[$kl];
+    $sl = strtolower(trim($singkatan));
+    if ($sl !== '' && isset($byKode[$sl])) return $byKode[$sl];
+    if ($sl !== '' && isset($byUser[$sl])) return $byUser[$sl];
     $cn = preg_replace('/[^a-z0-9]/', '', strtolower($namaGuru));
     if ($cn !== '' && isset($byName[$cn])) return $byName[$cn];
     if ($cn !== '') {
@@ -381,12 +412,20 @@ function piket_build_day_context(string $tanggal, array $allGuru, array $lookups
         }
     } catch (Exception $e) {}
 
+    // Detect whether sch_guru.singkatan exists for dual-column matching
+    $hasSgSing = false;
+    try {
+        $chkS = db()->query("SHOW COLUMNS FROM sch_guru LIKE 'singkatan'");
+        $hasSgSing = ($chkS && $chkS->rowCount() > 0);
+    } catch (Exception $e) {}
+    $sgSingExpr = $hasSgSing ? "COALESCE(sg.singkatan, '') AS singkatan," : "'' AS singkatan,";
+
     // 2. Teaching schedule (sch_jadwal) on $hariIni
     $jadwalRows = [];
     try {
         $stmtJadwal = db()->prepare("
             SELECT j.id AS jadwal_id,
-                   sg.id AS sch_guru_id, sg.kode_guru, sg.nama_guru,
+                   sg.id AS sch_guru_id, sg.kode_guru, {$sgSingExpr} sg.nama_guru,
                    k.id AS kelas_id, k.nama_kelas,
                    jb.id AS jam_belajar_id, jb.jam_ke, jb.nama_jam,
                    m.nama_mapel
@@ -412,7 +451,7 @@ function piket_build_day_context(string $tanggal, array $allGuru, array $lookups
     $teacherJpCount = [];
 
     foreach ($jadwalRows as $row) {
-        $uid = piket_match_sch_guru((string)$row['kode_guru'], (string)$row['nama_guru'], $allGuru, $byKode, $byUser, $byName);
+        $uid = piket_match_sch_guru((string)$row['kode_guru'], (string)$row['nama_guru'], $allGuru, $byKode, $byUser, $byName, (string)($row['singkatan'] ?? ''));
         if (!$uid) continue;
 
         $namaJamStr = trim((string)($row['nama_jam'] ?? ''));
@@ -474,17 +513,17 @@ function piket_build_day_context(string $tanggal, array $allGuru, array $lookups
     $hasAnyKesediaanData = [];  // [user_id => true] (across any day, to know if kesediaan was configured for this guru)
     try {
         $stKesAll = db()->query("
-            SELECT DISTINCT sg.kode_guru, sg.nama_guru
+            SELECT DISTINCT sg.kode_guru, {$sgSingExpr} sg.nama_guru
             FROM sch_kesediaan ks
             JOIN sch_guru sg ON ks.guru_id = sg.id
         ");
         foreach ($stKesAll->fetchAll(PDO::FETCH_ASSOC) as $kr) {
-            $uid = piket_match_sch_guru((string)$kr['kode_guru'], (string)$kr['nama_guru'], $allGuru, $byKode, $byUser, $byName);
+            $uid = piket_match_sch_guru((string)$kr['kode_guru'], (string)$kr['nama_guru'], $allGuru, $byKode, $byUser, $byName, (string)($kr['singkatan'] ?? ''));
             if ($uid) $hasAnyKesediaanData[$uid] = true;
         }
 
         $stKesDay = db()->prepare("
-            SELECT sg.kode_guru, sg.nama_guru, jb.jam_ke, jb.nama_jam
+            SELECT sg.kode_guru, {$sgSingExpr} sg.nama_guru, jb.jam_ke, jb.nama_jam
             FROM sch_kesediaan ks
             JOIN sch_guru sg ON ks.guru_id = sg.id
             JOIN sch_jam_belajar jb ON ks.jam_belajar_id = jb.id
@@ -492,7 +531,7 @@ function piket_build_day_context(string $tanggal, array $allGuru, array $lookups
         ");
         $stKesDay->execute([$hariIni]);
         foreach ($stKesDay->fetchAll(PDO::FETCH_ASSOC) as $kr) {
-            $uid = piket_match_sch_guru((string)$kr['kode_guru'], (string)$kr['nama_guru'], $allGuru, $byKode, $byUser, $byName);
+            $uid = piket_match_sch_guru((string)$kr['kode_guru'], (string)$kr['nama_guru'], $allGuru, $byKode, $byUser, $byName, (string)($kr['singkatan'] ?? ''));
             if (!$uid) continue;
             $nj = trim((string)($kr['nama_jam'] ?? ''));
             $dj = ctype_digit($nj) ? (int)$nj : (int)$kr['jam_ke'];
@@ -1089,9 +1128,127 @@ function piket_send_guru_notification(int $piketId, int $senderUserId = 0): arra
     }
 }
 
+/**
+ * Validate whether assigning $guruId on $tanggal at $jamKe conflicts with:
+ * 1) Teacher being absent on that day/jam
+ * 2) Teacher already teaching a class at that jam
+ * 3) Teacher already assigned another piket slot at that exact jam (excluding $excludePiketId)
+ */
+function piket_validate_assignment_conflict(string $tanggal, int $guruId, string $jamKe, int $excludePiketId = 0): ?string {
+    $allGuru = piket_get_all_active_teachers();
+    $guruName = '';
+    foreach ($allGuru as $g) {
+        if ((int)$g['id'] === $guruId) {
+            $guruName = (string)$g['nama_lengkap'];
+            break;
+        }
+    }
+    if ($guruName === '') {
+        try {
+            $stN = db()->prepare("SELECT nama_lengkap FROM users WHERE id = ? LIMIT 1");
+            $stN->execute([$guruId]);
+            $guruName = (string)($stN->fetchColumn() ?: "Guru #{$guruId}");
+        } catch (Exception $e) {
+            $guruName = "Guru #{$guruId}";
+        }
+    }
+
+    $lookups = piket_build_teacher_lookup($allGuru);
+    $ctx = piket_build_day_context($tanggal, $allGuru, $lookups, []);
+    $slotJams = piket_parse_jam_numbers($jamKe);
+
+    // 1. Check absent conflict
+    if (!empty($ctx['absent_ids'][$guruId])) {
+        $scope = $ctx['absent_jam_scope'][$guruId] ?? null;
+        if ($scope === null) {
+            return "{$guruName} sedang tercatat tidak hadir (seluruh jam) pada {$tanggal}.";
+        }
+        if (empty($slotJams) || !empty(array_intersect($slotJams, array_keys($scope)))) {
+            return "{$guruName} sedang tercatat tidak hadir pada jam yang dipilih ({$tanggal}).";
+        }
+    }
+
+    // 2. Check teaching schedule conflict
+    $busyJams = $ctx['teacher_busy_jams'][$guruId] ?? [];
+    if (!empty($slotJams) && !empty($busyJams)) {
+        $clash = array_values(array_intersect($slotJams, array_keys($busyJams)));
+        if (!empty($clash)) {
+            return "{$guruName} sedang mengajar pada Jam ke-" . implode(', ', $clash) . " ({$ctx['hari']}).";
+        }
+    }
+
+    // 3. Check double-booked piket conflict (ignoring $excludePiketId)
+    foreach ($ctx['existing_pikets'] as $ep) {
+        if ($excludePiketId > 0 && (int)$ep['id'] === $excludePiketId) continue;
+        if ((int)$ep['guru_id'] !== $guruId) continue;
+        $epJams = piket_parse_jam_numbers((string)($ep['jam_ke'] ?? ''));
+        if (piket_jams_overlap($slotJams, $epJams)) {
+            $epJamTxt = trim((string)($ep['jam_ke'] ?? '')) ?: 'Seharian';
+            return "{$guruName} sudah bertugas piket pada {$tanggal} (Jam {$epJamTxt}). Tidak boleh ganda di jam yang sama.";
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Send ONE combined notification per (tanggal, guru_id) listing ALL classes/jams assigned.
+ */
+function piket_send_grouped_guru_notification(array $piketIds, int $senderUserId = 0): array {
+    $piketIds = array_values(array_unique(array_filter(array_map('intval', $piketIds))));
+    if (empty($piketIds)) return ['sent' => false, 'error' => 'Tidak ada ID piket.'];
+
+    $ph = implode(',', array_fill(0, count($piketIds), '?'));
+    $stmt = db()->prepare("
+        SELECT p.*, u1.nama_lengkap AS guru_piket_nama, u2.nama_lengkap AS guru_diganti_nama, k.nama_kelas
+        FROM acad_piket p
+        JOIN users u1 ON p.guru_id = u1.id
+        LEFT JOIN users u2 ON p.guru_diganti_id = u2.id
+        LEFT JOIN sch_kelas k ON p.kelas_id = k.id
+        WHERE p.id IN ({$ph})
+        ORDER BY p.jam_ke ASC, p.id ASC
+    ");
+    $stmt->execute($piketIds);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    if (empty($rows)) return ['sent' => false, 'error' => 'Data piket tidak ditemukan.'];
+
+    $first = $rows[0];
+    $tglFormatted = piket_format_tanggal_id((string)$first['tanggal']);
+    $lines = ["Anda mendapat jatah Piket pada {$tglFormatted} (" . count($rows) . " tugas):"];
+    $kelasSummary = [];
+    foreach ($rows as $r) {
+        $jamText = trim((string)($r['jam_ke'] ?? '')) !== '' ? ('Jam ke-' . trim((string)$r['jam_ke'])) : 'Seharian';
+        $kelasText = !empty($r['nama_kelas']) ? ('Kelas ' . $r['nama_kelas']) : 'Semua Kelas';
+        $kelasSummary[] = $kelasText;
+        $gantiTxt = !empty($r['guru_diganti_nama']) ? " (menggantikan {$r['guru_diganti_nama']})" : '';
+        $catTxt = trim((string)($r['catatan'] ?? '')) !== '' ? " — " . trim((string)$r['catatan']) : '';
+        $lines[] = "• {$jamText} • {$kelasText}{$gantiTxt}{$catTxt}";
+    }
+
+    $uniqKelas = array_values(array_unique($kelasSummary));
+    $titleKelas = count($uniqKelas) === 1 ? $uniqKelas[0] : (count($uniqKelas) . ' Kelas');
+    $portalLink = (defined('BASE_URL') ? BASE_URL : '/') . 'guru/#/piket';
+
+    try {
+        $notifRes = notif_create_and_send([
+            'title' => '📌 Jatah Piket — ' . $titleKelas,
+            'message' => implode("\n", $lines),
+            'link_url' => $portalLink,
+            'link_label' => 'Lihat Jadwal Piket',
+            'send_modal' => 1,
+            'send_push' => 1,
+            'target_group' => 'guru',
+            'target_mode' => 'individual',
+            'target_values' => [(int)$first['guru_id']],
+        ], $senderUserId ?: null);
+        return ['sent' => true, 'detail' => $notifRes];
+    } catch (Exception $e) {
+        return ['sent' => false, 'error' => $e->getMessage()];
+    }
+}
+
 function savePiket($user) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
-    acad_require_admin($user);
 
     $input = get_input();
     $id = isset($input['id']) ? (int)$input['id'] : 0;
@@ -1106,6 +1263,12 @@ function savePiket($user) {
     if ($guru_id <= 0) json_response(400, false, 'Guru piket wajib dipilih.');
     if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) {
         json_response(400, false, 'Format tanggal tidak valid.');
+    }
+
+    // Server-side conflict validation (absent / teaching / double-booked piket)
+    $conflictErr = piket_validate_assignment_conflict($tanggal, $guru_id, $jam_ke, $id);
+    if ($conflictErr !== null) {
+        json_response(409, false, $conflictErr);
     }
 
     try {
@@ -1150,7 +1313,6 @@ function savePiket($user) {
  */
 function savePiketBulk($user) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
-    acad_require_admin($user);
 
     $input = get_input();
     $items = isset($input['items']) && is_array($input['items']) ? $input['items'] : [];
@@ -1159,6 +1321,22 @@ function savePiketBulk($user) {
 
     if (empty($items) && empty($replaceScope)) {
         json_response(400, false, 'Tidak ada data penugasan piket yang dipilih untuk disimpan.');
+    }
+
+    // Intra-batch double-booking check per (tanggal, guru_id, jam_ke)
+    $batchAssigned = []; // [tanggal][guru_id] => [jam_nums, ...]
+    foreach ($items as $it) {
+        $gId = (int)($it['guru_id'] ?? 0);
+        $tgl = trim((string)($it['tanggal'] ?? ''));
+        if ($gId <= 0 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tgl)) continue;
+        $jNums = piket_parse_jam_numbers((string)($it['jam_ke'] ?? ''));
+        foreach (($batchAssigned[$tgl][$gId] ?? []) as $prevJ) {
+            if (piket_jams_overlap($jNums, $prevJ)) {
+                $jamLbl = !empty($jNums) ? ('Jam ke-' . implode(', ', $jNums)) : 'Seharian';
+                json_response(409, false, "Terdeteksi bentrok ganda: guru yang sama dipilih lebih dari sekali pada {$tgl} ({$jamLbl}).");
+            }
+        }
+        $batchAssigned[$tgl][$gId][] = $jNums;
     }
 
     $pdo = db();
@@ -1232,20 +1410,21 @@ function savePiketBulk($user) {
         json_response(500, false, 'Gagal menyimpan piket: ' . $e->getMessage());
     }
 
-    // Deduplicate notifications per (tanggal, guru_id) so a teacher assigned 3 jams gets 1 clean notification instead of 3!
+    // Group ALL assigned rows per (tanggal, guru_id) so a teacher assigned multiple classes/jams
+    // receives ONE complete notification listing EVERY class & jam instead of dropping extra rows!
     $notifSent = 0;
     if ($sendNotif && !empty($savedIds)) {
         $senderId = (int)($user['user_id'] ?? 0);
-        $notifiedKeys = [];
-        foreach ($savedIds as $pid) {
-            $stInfo = $pdo->prepare("SELECT tanggal, guru_id FROM acad_piket WHERE id = ? LIMIT 1");
-            $stInfo->execute([$pid]);
-            $pi = $stInfo->fetch(PDO::FETCH_ASSOC);
-            if (!$pi) continue;
+        $ph = implode(',', array_fill(0, count($savedIds), '?'));
+        $stAll = $pdo->prepare("SELECT id, tanggal, guru_id FROM acad_piket WHERE id IN ({$ph})");
+        $stAll->execute($savedIds);
+        $groupedIds = [];
+        foreach ($stAll->fetchAll(PDO::FETCH_ASSOC) as $pi) {
             $nKey = $pi['tanggal'] . '_' . $pi['guru_id'];
-            if (isset($notifiedKeys[$nKey])) continue;
-            $notifiedKeys[$nKey] = true;
-            $nr = piket_send_guru_notification($pid, $senderId);
+            $groupedIds[$nKey][] = (int)$pi['id'];
+        }
+        foreach ($groupedIds as $idList) {
+            $nr = piket_send_grouped_guru_notification($idList, $senderId);
             if (!empty($nr['sent'])) $notifSent++;
         }
     }
