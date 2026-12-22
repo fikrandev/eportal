@@ -95,6 +95,57 @@ function wa_get_guru_kesediaan_days_map()
 }
 
 /**
+ * Cek apakah tanggal merupakan hari libur di pengaturan E-Academic (acad_hari_libur).
+ * Mengutamakan tahun ajaran aktif, lalu fallback ke tanggal mana pun di acad_hari_libur.
+ *
+ * @param string $tanggal YYYY-MM-DD
+ * @return string|null Keterangan libur jika hari libur, null jika hari efektif
+ */
+if (!function_exists('wa_get_hari_libur_info')) {
+    function wa_get_hari_libur_info($tanggal)
+    {
+        $tanggal = trim((string) $tanggal);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) {
+            return null;
+        }
+
+        try {
+            $activeAyId = 0;
+            try {
+                $ayStmt = db()->query("SELECT id FROM academic_years WHERE is_active = 1 LIMIT 1");
+                if ($ayStmt) {
+                    $activeAyId = (int) $ayStmt->fetchColumn();
+                }
+            } catch (Exception $eAy) {
+                // Abaikan jika tabel academic_years belum tersedia
+            }
+
+            if ($activeAyId > 0) {
+                $st = db()->prepare("SELECT keterangan FROM acad_hari_libur WHERE academic_year_id = ? AND tanggal = ? LIMIT 1");
+                $st->execute([$activeAyId, $tanggal]);
+                $row = $st->fetch(PDO::FETCH_ASSOC);
+                if ($row !== false) {
+                    $ket = trim((string) ($row['keterangan'] ?? ''));
+                    return $ket !== '' ? $ket : 'Hari Libur';
+                }
+            }
+
+            $stAny = db()->prepare("SELECT keterangan FROM acad_hari_libur WHERE tanggal = ? ORDER BY id DESC LIMIT 1");
+            $stAny->execute([$tanggal]);
+            $rowAny = $stAny->fetch(PDO::FETCH_ASSOC);
+            if ($rowAny !== false) {
+                $ket = trim((string) ($rowAny['keterangan'] ?? ''));
+                return $ket !== '' ? $ket : 'Hari Libur';
+            }
+        } catch (Exception $e) {
+            error_log('[WA Holiday Check Error] ' . $e->getMessage());
+        }
+
+        return null;
+    }
+}
+
+/**
  * Direct function to generate & send Teacher Attendance Report to configured WA Group
  * @param string|null $tanggal       YYYY-MM-DD (default today)
  * @param string      $tipe          'masuk' | 'istirahat' | 'pulang'
@@ -114,14 +165,15 @@ function sendWaGroupAbsensiGuruDirect($tanggal = null, $tipe = 'masuk', $maxScan
     }
 
     // Skip broadcast on school holidays (acad_hari_libur)
-    try {
-        $stLibur = db()->prepare("SELECT nama_libur FROM acad_hari_libur WHERE tanggal = ? LIMIT 1");
-        $stLibur->execute([$tanggal]);
-        $liburNama = $stLibur->fetchColumn();
-        if ($liburNama) {
-            return ['success' => false, 'message' => "Tanggal {$tanggal} merupakan hari libur ({$liburNama}), broadcast WA dilewati."];
-        }
-    } catch (Exception $e) {}
+    $liburKet = wa_get_hari_libur_info($tanggal);
+    if ($liburKet !== null) {
+        return [
+            'success' => false,
+            'skipped_holiday' => true,
+            'not_attempted' => true,
+            'message' => "Tanggal {$tanggal} merupakan hari libur ({$liburKet}), laporan WA grup tidak dikirim."
+        ];
+    }
 
     // Indonesian Day and Month Names
     $days = [
@@ -508,6 +560,11 @@ function checkAndSendWaGroupGuruAbsensiBatch($tanggal = null)
         return false;
     }
 
+    // Lewati pengiriman otomatis pada hari libur sekolah (acad_hari_libur)
+    if (wa_get_hari_libur_info($tanggal) !== null) {
+        return false;
+    }
+
     $currentTime = date('H:i:s');
 
     $cutoffMasuk = wa_normalize_time_his(get_setting('wa_guru_cutoff_masuk', '06:30:00'), '06:30:00');
@@ -589,6 +646,11 @@ function checkAndSendWaGroupGuruAbsensiBatch($tanggal = null)
         if (!empty($result['success'])) {
             upsert_setting($errorKey, '', 'text', "Error terakhir WA absen {$tipe} guru");
             return true;
+        }
+
+        if (!empty($result['skipped_holiday'])) {
+            upsert_setting($dateKey, '', 'text', "Tanggal terakhir WA absen {$tipe} guru dikirim");
+            return false;
         }
 
         $errMsg = isset($result['message']) ? (string) $result['message'] : 'Gagal mengirim laporan WA grup.';
