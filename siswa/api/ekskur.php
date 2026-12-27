@@ -15,6 +15,18 @@ $pdo = db();
 ekskur_ensure_schema($pdo);
 
 $studentId = (int)$student['id'];
+$studentNis = trim((string)($student['nis'] ?? ''));
+// Collect all student IDs sharing the same NIS across semesters / academic years
+$studentIds = [$studentId];
+if ($studentNis !== '') {
+    $stIds = $pdo->prepare("SELECT id FROM students WHERE nis = ?");
+    $stIds->execute([$studentNis]);
+    $foundIds = array_map('intval', $stIds->fetchAll(PDO::FETCH_COLUMN));
+    if (!empty($foundIds)) {
+        $studentIds = array_values(array_unique(array_merge([$studentId], $foundIds)));
+    }
+}
+$stuPh = implode(',', array_fill(0, count($studentIds), '?'));
 $ayId = ekskur_active_year_id();
 $action = $_GET['action'] ?? 'list';
 
@@ -22,19 +34,23 @@ switch ($action) {
     case 'list':
         $allEkskur = ekskur_list_enriched($pdo, $ayId, 0, true);
 
-        // Fetch student's membership records
+        // Fetch student's membership records across all semesters (matching same NIS)
         $stmtM = $pdo->prepare("
-            SELECT id, ekskur_id, status, catatan_daftar, catatan_approval, approved_at, created_at
+            SELECT id, ekskur_id, student_id, status, catatan_daftar, catatan_approval, approved_at, created_at
             FROM acad_ekskur_members
-            WHERE student_id = ?
+            WHERE student_id IN ($stuPh)
+            ORDER BY (student_id = ?) DESC, FIELD(status, 'approved', 'pending', 'rejected'), id DESC
         ");
-        $stmtM->execute([$studentId]);
+        $stmtM->execute(array_merge($studentIds, [$studentId]));
         $memberMap = [];
         foreach ($stmtM->fetchAll() as $m) {
-            $memberMap[(int)$m['ekskur_id']] = $m;
+            $eidKey = (int)$m['ekskur_id'];
+            if (!isset($memberMap[$eidKey])) {
+                $memberMap[$eidKey] = $m;
+            }
         }
 
-        // Attendance summary per ekskur for this student
+        // Attendance summary per ekskur for this student across all matching student IDs
         $stmtAtt = $pdo->prepare("
             SELECT ekskur_id,
                    SUM(status = 'H') AS hadir,
@@ -43,10 +59,10 @@ switch ($action) {
                    SUM(status = 'A') AS alpha,
                    COUNT(*) AS total_recorded
             FROM acad_ekskur_attendance
-            WHERE student_id = ?
+            WHERE student_id IN ($stuPh)
             GROUP BY ekskur_id
         ");
-        $stmtAtt->execute([$studentId]);
+        $stmtAtt->execute($studentIds);
         $attMap = [];
         foreach ($stmtAtt->fetchAll() as $a) {
             $attMap[(int)$a['ekskur_id']] = [
@@ -172,21 +188,23 @@ switch ($action) {
         $ekskurId = (int)($_GET['ekskur_id'] ?? 0);
         if ($ekskurId <= 0) json_response(400, false, 'ekskur_id wajib diisi.');
 
-        // Verify approved membership
+        // Verify approved membership (matching same NIS across semesters)
         $chk = $pdo->prepare("
-            SELECT m.*, e.nama_ekskur, e.kuota, e.hari, e.jam, e.lokasi, e.deskripsi,
+            SELECT m.*, e.nama_ekskur, e.kuota, e.hari, e.jam, e.lokasi, e.deskripsi, e.academic_year_id AS ekskur_ay_id,
                    u.nama_lengkap AS pembina_nama
             FROM acad_ekskur_members m
             JOIN acad_ekskur e ON e.id = m.ekskur_id
             LEFT JOIN users u ON u.id = e.pembina_user_id
-            WHERE m.ekskur_id = ? AND m.student_id = ? AND m.status = 'approved'
+            WHERE m.ekskur_id = ? AND m.student_id IN ($stuPh) AND m.status = 'approved'
+            ORDER BY (m.student_id = ?) DESC, m.id DESC
             LIMIT 1
         ");
-        $chk->execute([$ekskurId, $studentId]);
+        $chk->execute(array_merge([$ekskurId], $studentIds, [$studentId]));
         $membership = $chk->fetch();
         if (!$membership) {
             json_response(403, false, 'Data keaktifan hanya tersedia untuk ekskur yang sudah disetujui pembina.');
         }
+        $memberStudentId = (int)$membership['student_id'];
 
         // Fetch all journals for this ekskur joined with this student's attendance & mentor note
         $stmtJ = $pdo->prepare("
@@ -197,7 +215,7 @@ switch ($action) {
             WHERE j.ekskur_id = ?
             ORDER BY j.tanggal DESC, j.id DESC
         ");
-        $stmtJ->execute([$studentId, $ekskurId]);
+        $stmtJ->execute([$memberStudentId, $ekskurId]);
         $activities = $stmtJ->fetchAll();
 
         $h = 0; $i = 0; $s = 0; $aCnt = 0;
@@ -218,15 +236,29 @@ switch ($action) {
         $totalAct = count($activities);
         $pct = $totalAct > 0 ? round(($h / $totalAct) * 100, 1) : 0;
 
-        // Fetch student's semester grades for this ekskur
+        // Fetch student's semester grades for this ekskur across matching academic years / student IDs
+        $ekAyId = (int)($membership['ekskur_ay_id'] ?? 0);
+        $gradeYearIds = array_values(array_unique(array_filter(array_merge(
+            ekskur_same_school_year_ids($pdo, $ayId),
+            $ekAyId > 0 ? ekskur_same_school_year_ids($pdo, $ekAyId) : []
+        ))));
+        if (empty($gradeYearIds)) $gradeYearIds = [$ayId];
+        $gPh = implode(',', array_fill(0, count($gradeYearIds), '?'));
         $stGr = $pdo->prepare("
             SELECT semester, skor, deskripsi, updated_at
             FROM acad_ekskur_grades
-            WHERE academic_year_id = ? AND ekskur_id = ? AND student_id = ?
-            ORDER BY FIELD(semester, 'Ganjil', 'Genap')
+            WHERE academic_year_id IN ($gPh) AND ekskur_id = ? AND student_id IN ($stuPh)
+            ORDER BY FIELD(semester, 'Ganjil', 'Genap'), updated_at DESC
         ");
-        $stGr->execute([$ayId, $ekskurId, $studentId]);
-        $grades = $stGr->fetchAll(PDO::FETCH_ASSOC);
+        $stGr->execute(array_merge($gradeYearIds, [$ekskurId], $studentIds));
+        $grades = [];
+        $seenSem = [];
+        foreach ($stGr->fetchAll(PDO::FETCH_ASSOC) as $gRow) {
+            if (!isset($seenSem[$gRow['semester']])) {
+                $seenSem[$gRow['semester']] = true;
+                $grades[] = $gRow;
+            }
+        }
 
         json_response(200, true, 'OK', [
             'ekskur' => [

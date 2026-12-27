@@ -57,48 +57,34 @@ switch ($action) {
 }
 
 function listDocuments($user, $isAdmin) {
-    global $academic_year_id;
     try {
-        if ($isAdmin) {
-            if ($academic_year_id) {
-                $stmt = db()->prepare("
-                    SELECT d.*, u.nama_lengkap as nama_guru 
-                    FROM acad_documents d 
-                    JOIN users u ON d.user_id = u.id 
-                    WHERE d.academic_year_id = ? OR d.academic_year_id IS NULL
-                    ORDER BY d.created_at DESC
-                ");
-                $stmt->execute([$academic_year_id]);
-            } else {
-                $stmt = db()->prepare("
-                    SELECT d.*, u.nama_lengkap as nama_guru 
-                    FROM acad_documents d 
-                    JOIN users u ON d.user_id = u.id 
-                    ORDER BY d.created_at DESC
-                ");
-                $stmt->execute();
-            }
-        } else {
-            if ($academic_year_id) {
-                $stmt = db()->prepare("
-                    SELECT d.*, u.nama_lengkap as nama_guru 
-                    FROM acad_documents d 
-                    JOIN users u ON d.user_id = u.id 
-                    WHERE (d.academic_year_id = ? OR d.academic_year_id IS NULL) AND d.user_id = ?
-                    ORDER BY d.created_at DESC
-                ");
-                $stmt->execute([$academic_year_id, $user['user_id']]);
-            } else {
-                $stmt = db()->prepare("
-                    SELECT d.*, u.nama_lengkap as nama_guru 
-                    FROM acad_documents d 
-                    JOIN users u ON d.user_id = u.id 
-                    WHERE d.user_id = ?
-                    ORDER BY d.created_at DESC
-                ");
-                $stmt->execute([$user['user_id']]);
-            }
+        // Default tampilkan semua dokumen lintas semester/tahun ajaran (selaras dengan Portal Guru)
+        $reqAyRaw = isset($_GET['academic_year_id']) ? trim((string)$_GET['academic_year_id']) : '';
+        $filterYearId = ($reqAyRaw !== '' && $reqAyRaw !== 'all' && (int)$reqAyRaw > 0) ? (int)$reqAyRaw : 0;
+
+        $where = [];
+        $params = [];
+
+        if ($filterYearId > 0) {
+            $where[] = "d.academic_year_id = ?";
+            $params[] = $filterYearId;
         }
+        if (!$isAdmin) {
+            $where[] = "d.user_id = ?";
+            $params[] = $user['user_id'];
+        }
+
+        $whereSql = !empty($where) ? ('WHERE ' . implode(' AND ', $where)) : '';
+        $stmt = db()->prepare("
+            SELECT d.*, u.nama_lengkap as nama_guru,
+                   ay.tahun_ajaran, ay.semester
+            FROM acad_documents d 
+            JOIN users u ON d.user_id = u.id 
+            LEFT JOIN academic_years ay ON ay.id = d.academic_year_id
+            {$whereSql}
+            ORDER BY d.created_at DESC
+        ");
+        $stmt->execute($params);
         $data = $stmt->fetchAll(PDO::FETCH_ASSOC);
         json_response(200, true, 'Daftar dokumen', $data);
     } catch (PDOException $e) {

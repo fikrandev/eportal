@@ -157,6 +157,37 @@ function ekskur_active_year_label()
 }
 
 /**
+ * Return all academic_years.id sharing the same tahun_ajaran (e.g. Semester 1 & 2).
+ */
+function ekskur_same_school_year_ids($pdo, $academicYearId)
+{
+    $id = (int)$academicYearId;
+    if ($id <= 0) {
+        return [];
+    }
+    static $cache = [];
+    if (isset($cache[$id])) {
+        return $cache[$id];
+    }
+    try {
+        $st = $pdo->prepare("SELECT tahun_ajaran FROM academic_years WHERE id = ? LIMIT 1");
+        $st->execute([$id]);
+        $ta = trim((string)$st->fetchColumn());
+        if ($ta !== '') {
+            $stAll = $pdo->prepare("SELECT id FROM academic_years WHERE tahun_ajaran = ? ORDER BY id ASC");
+            $stAll->execute([$ta]);
+            $ids = array_values(array_unique(array_map('intval', $stAll->fetchAll(PDO::FETCH_COLUMN))));
+            if (!empty($ids)) {
+                $cache[$id] = $ids;
+                return $ids;
+            }
+        }
+    } catch (Exception $e) {}
+    $cache[$id] = [$id];
+    return [$id];
+}
+
+/**
  * Decode multi-photo JSON column `foto_paths` with fallback to single `foto_path`.
  */
 function ekskur_decode_journal_photos(array $j): array
@@ -276,8 +307,15 @@ function ekskur_list_enriched($pdo, $academicYearId = 0, $pembinaUserId = 0, $on
     $params = [];
 
     if ($academicYearId > 0) {
-        $where[] = "(e.academic_year_id = ? OR e.academic_year_id = 0)";
-        $params[] = $academicYearId;
+        $sameYearIds = ekskur_same_school_year_ids($pdo, $academicYearId);
+        if (!empty($sameYearIds)) {
+            $ayPh = implode(',', array_fill(0, count($sameYearIds), '?'));
+            $where[] = "(e.academic_year_id IN ($ayPh) OR e.academic_year_id = 0)";
+            $params = array_merge($params, $sameYearIds);
+        } else {
+            $where[] = "(e.academic_year_id = ? OR e.academic_year_id = 0)";
+            $params[] = $academicYearId;
+        }
     }
     if ($pembinaUserId > 0) {
         $where[] = "e.pembina_user_id = ?";
@@ -309,6 +347,8 @@ function ekskur_list_enriched($pdo, $academicYearId = 0, $pembinaUserId = 0, $on
             u.nama_lengkap AS pembina_nama,
             u.username AS pembina_username,
             COALESCE(r.nama, e.nama_ekskur) AS ref_nama,
+            ay.tahun_ajaran AS ay_tahun_ajaran,
+            ay.semester AS ay_semester,
             {$terpakaiSub} AS terpakai,
             (SELECT COUNT(*) FROM acad_ekskur_members m WHERE m.ekskur_id = e.id AND m.status = 'approved') AS terpakai_total,
             {$pendingSub} AS pending_count,
@@ -316,6 +356,7 @@ function ekskur_list_enriched($pdo, $academicYearId = 0, $pembinaUserId = 0, $on
         FROM acad_ekskur e
         LEFT JOIN users u ON u.id = e.pembina_user_id
         LEFT JOIN sarpras_referensi r ON r.id = e.ref_ekskur_id
+        LEFT JOIN academic_years ay ON ay.id = e.academic_year_id
         $whereSql
         ORDER BY e.nama_ekskur ASC, e.id DESC
     ";
@@ -328,6 +369,12 @@ function ekskur_list_enriched($pdo, $academicYearId = 0, $pembinaUserId = 0, $on
         $terpakai = (int)$row['terpakai'];
         $terpakaiTotal = (int)($row['terpakai_total'] ?? $terpakai);
         $row['id'] = (int)$row['id'];
+        $row['academic_year_id'] = (int)($row['academic_year_id'] ?? 0);
+        $row['tahun_ajaran'] = (string)($row['ay_tahun_ajaran'] ?? '');
+        $row['semester'] = (string)($row['ay_semester'] ?? '');
+        $row['tahun_ajaran_label'] = !empty($row['ay_tahun_ajaran'])
+            ? ($row['ay_tahun_ajaran'] . (!empty($row['ay_semester']) ? (' • Sem ' . $row['ay_semester']) : ''))
+            : '';
         $row['ref_ekskur_id'] = $row['ref_ekskur_id'] ? (int)$row['ref_ekskur_id'] : null;
         $row['pembina_user_id'] = (int)$row['pembina_user_id'];
         $row['kuota'] = $kuota;
@@ -358,10 +405,13 @@ function ekskur_build_rekap($pdo, $ekskurId, $dateFrom = '', $dateTo = '', $allo
             e.*,
             u.nama_lengkap AS pembina_nama,
             u.username AS pembina_username,
+            ay.tahun_ajaran AS ay_tahun_ajaran,
+            ay.semester AS ay_semester,
             (SELECT COUNT(*) FROM acad_ekskur_members m WHERE m.ekskur_id = e.id AND m.status = 'approved') AS terpakai,
             (SELECT COUNT(*) FROM acad_ekskur_members m WHERE m.ekskur_id = e.id AND m.status = 'pending') AS pending_count
         FROM acad_ekskur e
         LEFT JOIN users u ON u.id = e.pembina_user_id
+        LEFT JOIN academic_years ay ON ay.id = e.academic_year_id
         WHERE e.id = ?
         LIMIT 1
     ");
@@ -376,7 +426,9 @@ function ekskur_build_rekap($pdo, $ekskurId, $dateFrom = '', $dateTo = '', $allo
     $ekskur['terpakai'] = (int)$ekskur['terpakai'];
     $ekskur['sisa'] = max(0, $ekskur['kuota'] - $ekskur['terpakai']);
     $ekskur['pending_count'] = (int)$ekskur['pending_count'];
-    $ekskur['tahun_ajaran'] = ekskur_active_year_label();
+    $ekskur['tahun_ajaran'] = !empty($ekskur['ay_tahun_ajaran'])
+        ? (string)$ekskur['ay_tahun_ajaran']
+        : ekskur_active_year_label();
 
     // Journals in date range
     $jWhere = ["j.ekskur_id = ?"];
@@ -780,15 +832,25 @@ function ekskur_get_grades_payload(PDO $pdo, int $ekskurId, string $semester = '
     if ($ayId <= 0) $ayId = ekskur_active_year_id();
 
     $stEk = $pdo->prepare("
-        SELECT e.*, u.nama_lengkap AS pembina_nama
+        SELECT e.*, u.nama_lengkap AS pembina_nama, ay.tahun_ajaran AS ay_tahun_ajaran
         FROM acad_ekskur e
         LEFT JOIN users u ON u.id = e.pembina_user_id
+        LEFT JOIN academic_years ay ON ay.id = e.academic_year_id
         WHERE e.id = ?
         LIMIT 1
     ");
     $stEk->execute([$ekskurId]);
     $ekskur = $stEk->fetch(PDO::FETCH_ASSOC);
     if (!$ekskur) return null;
+
+    $ekAyId = (int)($ekskur['academic_year_id'] ?? 0);
+    $gradeYearIds = array_values(array_unique(array_filter(array_merge(
+        ekskur_same_school_year_ids($pdo, $ayId),
+        $ekAyId > 0 ? ekskur_same_school_year_ids($pdo, $ekAyId) : []
+    ))));
+    if (empty($gradeYearIds)) {
+        $gradeYearIds = [$ayId];
+    }
 
     $scales = ekskur_get_scales($pdo, $ekskurId);
     $scaleMap = [];
@@ -801,7 +863,7 @@ function ekskur_get_grades_payload(PDO $pdo, int $ekskurId, string $semester = '
     }, $allowedClasses))));
 
     $whereClass = '';
-    $params = [$ayId, $ekskurId, $semester, $ekskurId];
+    $params = [$ekskurId];
     if (!empty($normClasses)) {
         $ph = implode(',', array_fill(0, count($normClasses), '?'));
         $whereClass = " AND LOWER(TRIM(s.kelas)) IN ({$ph})";
@@ -809,18 +871,39 @@ function ekskur_get_grades_payload(PDO $pdo, int $ekskurId, string $semester = '
     }
 
     $sql = "
-        SELECT m.student_id, s.nis, s.nama, COALESCE(s.jenis_kelamin, '') AS jenis_kelamin, COALESCE(s.kelas, '') AS kelas,
-               g.skor, g.deskripsi, g.updated_at AS graded_at
+        SELECT m.student_id, s.nis, s.nama, COALESCE(s.jenis_kelamin, '') AS jenis_kelamin, COALESCE(s.kelas, '') AS kelas
         FROM acad_ekskur_members m
         JOIN students s ON s.id = m.student_id
-        LEFT JOIN acad_ekskur_grades g
-          ON g.academic_year_id = ? AND g.ekskur_id = ? AND g.student_id = m.student_id AND g.semester = ?
         WHERE m.ekskur_id = ? AND m.status = 'approved' {$whereClass}
         ORDER BY s.kelas ASC, s.nama ASC
     ";
     $st = $pdo->prepare($sql);
     $st->execute($params);
     $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+
+    // Load grades across all semester IDs of the same academic year (preferring active ayId, then latest)
+    $gPh = implode(',', array_fill(0, count($gradeYearIds), '?'));
+    $stG = $pdo->prepare("
+        SELECT student_id, academic_year_id, skor, deskripsi, updated_at
+        FROM acad_ekskur_grades
+        WHERE ekskur_id = ? AND semester = ? AND academic_year_id IN ({$gPh})
+        ORDER BY (academic_year_id = ?) DESC, updated_at DESC, id DESC
+    ");
+    $stG->execute(array_merge([$ekskurId, $semester], $gradeYearIds, [$ayId]));
+    $gradeMap = [];
+    foreach ($stG->fetchAll(PDO::FETCH_ASSOC) as $gRow) {
+        $gsid = (int)$gRow['student_id'];
+        if (!isset($gradeMap[$gsid])) {
+            $gradeMap[$gsid] = $gRow;
+        }
+    }
+    foreach ($rows as &$rG) {
+        $gMatch = $gradeMap[(int)$rG['student_id']] ?? null;
+        $rG['skor'] = $gMatch['skor'] ?? '';
+        $rG['deskripsi'] = $gMatch['deskripsi'] ?? '';
+        $rG['graded_at'] = $gMatch['updated_at'] ?? null;
+    }
+    unset($rG);
 
     $gradedCount = 0;
     $distribusi = [];
@@ -869,7 +952,7 @@ function ekskur_get_grades_payload(PDO $pdo, int $ekskurId, string $semester = '
             'lokasi' => (string)($ekskur['lokasi'] ?? ''),
         ],
         'academic_year_id' => $ayId,
-        'academic_year_label' => ekskur_active_year_label(),
+        'academic_year_label' => !empty($ekskur['ay_tahun_ajaran']) ? (string)$ekskur['ay_tahun_ajaran'] : ekskur_active_year_label(),
         'semester' => $semester,
         'school_name' => $schoolName,
         'school_city' => $schoolCity,
@@ -889,6 +972,13 @@ function ekskur_save_grades_bulk(PDO $pdo, int $ekskurId, string $semester, arra
     ekskur_ensure_schema($pdo);
     $semester = ekskur_normalize_semester($semester);
     if ($ayId <= 0) $ayId = ekskur_active_year_id();
+    // Anchor grades to the ekskur's own academic_year_id so Ganjil & Genap remain unified
+    $stEkAy = $pdo->prepare("SELECT academic_year_id FROM acad_ekskur WHERE id = ? LIMIT 1");
+    $stEkAy->execute([$ekskurId]);
+    $ekAyId = (int)$stEkAy->fetchColumn();
+    if ($ekAyId > 0) {
+        $ayId = $ekAyId;
+    }
 
     $scales = ekskur_get_scales($pdo, $ekskurId);
     $scaleMap = [];

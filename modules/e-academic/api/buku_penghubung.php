@@ -142,18 +142,18 @@ function listBuku($user) {
         $kelas_id = isset($_GET['kelas_id']) ? (int)$_GET['kelas_id'] : 0;
         $student_id = isset($_GET['student_id']) ? (int)$_GET['student_id'] : 0;
         $jenis = isset($_GET['jenis']) ? trim($_GET['jenis']) : '';
-        $active_year = get_active_academic_year();
-        $year_id = $active_year['id'] ?? 0;
+        // Default tampilkan semua catatan lintas semester/tahun ajaran agar histori tidak hilang saat lanjut semester / naik kelas
+        $reqAyRaw = isset($_GET['academic_year_id']) ? trim((string)$_GET['academic_year_id']) : '';
+        $filter_year_id = ($reqAyRaw !== '' && $reqAyRaw !== 'all' && (int)$reqAyRaw > 0) ? (int)$reqAyRaw : 0;
 
         $where = "1=1";
         $params = [];
 
-        if ($year_id > 0) {
-            $where .= " AND (b.academic_year_id = ? OR b.academic_year_id IS NULL OR b.academic_year_id = 0) AND s.academic_year_id = ?";
-            $params[] = $year_id;
-            $params[] = $year_id;
+        if ($filter_year_id > 0) {
+            $where .= " AND b.academic_year_id = ?";
+            $params[] = $filter_year_id;
         }
-        $where .= " AND s.status = 1 AND (s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')";
+        $where .= " AND s.status = 1 AND (s.status_siswa IN ('Aktif','Naik Kelas') OR s.status_siswa IS NULL OR s.status_siswa = '')";
 
         if ($kelas_id > 0) {
             $where .= " AND b.kelas_id = ?";
@@ -168,7 +168,7 @@ function listBuku($user) {
             $params[] = $jenis;
         }
 
-        // Enforce homeroom scope if configured
+        // Enforce homeroom scope if configured (also include previous-semester notes via matching NIS)
         $rbac = $user['rbac'] ?? module_rbac_resolve('e-academic', $user);
         if (module_rbac_scope($rbac, 'buku_penghubung') === 'homeroom') {
             $allowedClasses = $rbac['homeroom_classes'] ?? [];
@@ -176,18 +176,20 @@ function listBuku($user) {
                 json_response(200, true, 'Data buku penghubung dimuat.', []);
             }
             $ph = implode(',', array_fill(0, count($allowedClasses), '?'));
-            $where .= " AND s.kelas IN ($ph)";
-            $params = array_merge($params, $allowedClasses);
+            $where .= " AND (s.kelas IN ($ph) OR (s.nis <> '' AND s.nis IN (SELECT sx.nis FROM students sx WHERE sx.kelas IN ($ph) AND sx.status = 1 AND sx.nis <> '')))";
+            $params = array_merge($params, $allowedClasses, $allowedClasses);
         }
 
         $stmt = db()->prepare("
             SELECT b.*, s.nama as nama_siswa, s.nis, COALESCE(k.nama_kelas, s.kelas) as nama_kelas, u.nama_lengkap as dicatat_nama,
-                   COALESCE(t.warna_badge, 'badge-info') as warna_badge, t.deskripsi as jenis_deskripsi
+                   COALESCE(t.warna_badge, 'badge-info') as warna_badge, t.deskripsi as jenis_deskripsi,
+                   ay.tahun_ajaran, ay.semester
             FROM acad_buku_penghubung b
             JOIN students s ON b.student_id = s.id
             LEFT JOIN sch_kelas k ON b.kelas_id = k.id
             LEFT JOIN users u ON b.dicatat_oleh = u.id
             LEFT JOIN acad_buku_types t ON b.jenis = t.nama_jenis
+            LEFT JOIN academic_years ay ON ay.id = b.academic_year_id
             WHERE $where
             ORDER BY b.tanggal DESC, b.id DESC
         ");
@@ -467,7 +469,19 @@ function studentDetail($user) {
         $student = $stmtS->fetch();
         if (!$student) json_response(404, false, 'Siswa tidak ditemukan.');
 
-        // Get absensi summary
+        $studentNis = trim((string)($student['nis'] ?? ''));
+        $stuIds = [$student_id];
+        if ($studentNis !== '') {
+            $stIds = db()->prepare("SELECT id FROM students WHERE nis = ?");
+            $stIds->execute([$studentNis]);
+            $foundIds = array_map('intval', $stIds->fetchAll(PDO::FETCH_COLUMN));
+            if (!empty($foundIds)) {
+                $stuIds = array_values(array_unique(array_merge([$student_id], $foundIds)));
+            }
+        }
+        $stuPh = implode(',', array_fill(0, count($stuIds), '?'));
+
+        // Get absensi summary (active year if available)
         $stmtA = db()->prepare("
             SELECT 
                 SUM(CASE WHEN status='S' THEN 1 ELSE 0 END) as sakit,
@@ -478,15 +492,16 @@ function studentDetail($user) {
         $stmtA->execute([$student_id, $year_id]);
         $absensi = $stmtA->fetch();
 
-        // Get buku penghubung entries
+        // Get buku penghubung entries across all semesters/years for this student (matching NIS)
         $stmtB = db()->prepare("
-            SELECT b.*, u.nama_lengkap as dicatat_nama
+            SELECT b.*, u.nama_lengkap as dicatat_nama, ay.tahun_ajaran, ay.semester
             FROM acad_buku_penghubung b
             LEFT JOIN users u ON b.dicatat_oleh = u.id
-            WHERE b.student_id = ? AND (b.academic_year_id = ? OR b.academic_year_id IS NULL)
-            ORDER BY b.tanggal DESC
+            LEFT JOIN academic_years ay ON ay.id = b.academic_year_id
+            WHERE b.student_id IN ($stuPh)
+            ORDER BY b.tanggal DESC, b.id DESC
         ");
-        $stmtB->execute([$student_id, $year_id]);
+        $stmtB->execute($stuIds);
         $entries = $stmtB->fetchAll();
 
         json_response(200, true, 'Detail siswa dimuat.', [

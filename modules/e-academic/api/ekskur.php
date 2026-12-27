@@ -118,10 +118,13 @@ switch ($action) {
         $scope = ekskur_acad_scope($rbac);
         $pembinaFilter = ($scope === 'self') ? (int)$user['user_id'] : 0;
         $homeroomClasses = ekskur_acad_homeroom_classes($rbac);
+        // Default tampilkan semua tahun ajaran/semester agar data semester sebelumnya tetap terlihat
+        $reqAyRaw = isset($_GET['academic_year_id']) ? trim((string)$_GET['academic_year_id']) : '';
+        $filterAyId = ($reqAyRaw !== '' && $reqAyRaw !== 'all' && (int)$reqAyRaw > 0) ? (int)$reqAyRaw : 0;
         if ($scope === 'homeroom' && empty($homeroomClasses)) {
             $rows = [];
         } else {
-            $rows = ekskur_list_enriched($pdo, $ayId, $pembinaFilter, false, $homeroomClasses);
+            $rows = ekskur_list_enriched($pdo, $filterAyId, $pembinaFilter, false, $homeroomClasses);
         }
         json_response(200, true, 'OK', [
             'items' => $rows,

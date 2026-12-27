@@ -6940,7 +6940,7 @@ const Curriculum = {
                 const badgeClass = b.warna_badge || 'badge-info';
                 return `
                 <tr class="fade-in" style="animation-delay:${idx*0.03}s">
-                    <td>${this.escapeHtml(b.tanggal)}</td>
+                    <td>${this.escapeHtml(b.tanggal)}${b.tahun_ajaran ? `<div class="text-muted" style="font-size:0.72rem;margin-top:2px;">${this.escapeHtml(b.tahun_ajaran)}${b.semester ? ` • Sem ${this.escapeHtml(b.semester)}` : ''}</div>` : ''}</td>
                     <td><strong>${this.escapeHtml(b.nama_siswa)}</strong><br><span class="text-muted" style="font-size:0.75rem;">NIS: ${this.escapeHtml(b.nis || '-')}</span></td>
                     <td>${this.escapeHtml(b.nama_kelas || '-')}</td>
                     <td><span class="badge ${badgeClass}">${this.escapeHtml(b.jenis)}</span></td>
@@ -8019,12 +8019,6 @@ const Curriculum = {
         const qrUrl = `${window.location.origin}${this.baseUrl}modules/e-xam-card/api/qr.php?size=3&data=${encodeURIComponent(verifyLink)}`;
 
         const printWin = window.open('', '_blank');
-        printWin.document.write(`
-            <html>
-            <head>
-                <title>Laporan Jurnal</title>
-                <style>
-                    @page { size: landscape; margin: 12mm; }
                     body { font-family: Arial, sans-serif; color: #1a202c; margin: 0; }
                     .kop { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 12px; }
                     .header-title { font-size: 16px; font-weight: bold; text-align: center; margin: 8px 0 4px; text-transform: uppercase; }
@@ -12265,7 +12259,7 @@ title: 'Gagal Mengunci',
 
             return `<tr>
                 <td>${i + 1}</td>
-                <td>${(d.created_at||'').split(' ')[0]}</td>
+                <td>${(d.created_at||'').split(' ')[0]}${d.tahun_ajaran ? `<div style="font-size:10px;color:#64748b;margin-top:2px;">${this.escapeHtml(d.tahun_ajaran)}${d.semester ? ` • Sem ${this.escapeHtml(d.semester)}` : ''}</div>` : ''}</td>
                 <td><a href="javascript:void(0)" class="dok-filter-guru-link" data-guru="${this.escapeHtml(d.nama_guru || '')}" title="Klik untuk filter dokumen guru ini" style="color:var(--text-color,#1e293b);font-weight:500;text-decoration:none;border-bottom:1px dashed #cbd5e1;">${this.escapeHtml(d.nama_guru || '-')}</a></td>
                 <td><strong>${this.escapeHtml(d.judul)}</strong>${catatan}</td>
                 <td>${this.escapeHtml(d.tipe_dokumen)}</td>
@@ -13441,7 +13435,7 @@ title: 'Gagal Mengunci',
                     <td style="text-align:center;width:48px;">${idx + 1}</td>
                     <td>
                         <div style="font-weight:700;color:#0f172a;">${this.escapeHtml(it.nama_ekskur)}</div>
-                        ${jadwalMeta ? `<div style="font-size:0.78rem;color:#64748b;margin-top:2px;">${this.escapeHtml(jadwalMeta)}</div>` : ''}
+                        ${jadwalMeta || it.tahun_ajaran_label ? `<div style="font-size:0.78rem;color:#64748b;margin-top:2px;">${this.escapeHtml([it.tahun_ajaran_label, jadwalMeta].filter(Boolean).join(' • '))}</div>` : ''}
                     </td>
                     <td>
                         <div style="font-weight:600;color:#1e293b;">${this.escapeHtml(it.pembina_nama || '-')}</div>
