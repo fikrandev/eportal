@@ -179,6 +179,7 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
     <title>Rekapitulasi Penilaian Kinerja</title>
 <?php endif; ?>
     <style>
+        <?php if (!$is_included_rekap): ?>
         @page {
             size: 215.9mm 330.2mm; /* F4 / Folio Size */
             margin: 10mm 15mm;
@@ -191,53 +192,72 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
             margin: 0;
             padding: 0;
         }
-        .container {
+        <?php endif; ?>
+        .rekap-container {
             width: 100%;
             max-width: 100%;
             margin: 0 auto;
+            font-family: "Times New Roman", Times, serif;
+            font-size: 10pt;
+            color: #000;
         }
-        .kop-surat {
+        .rekap-container .kop-surat {
             text-align: center;
             margin-bottom: 10px;
         }
-        .kop-surat img {
+        .rekap-container .kop-surat img {
             max-width: 100%;
             height: auto;
         }
-        .title {
+        .rekap-container .title {
             text-align: center;
             font-weight: bold;
             font-size: 11pt;
             margin-bottom: 15px;
             line-height: 1.4;
         }
-        .main-table {
+        .rekap-container .main-table {
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 20px;
-            font-size: 9.5pt;
+            font-size: 9pt;
+            table-layout: fixed;
         }
-        .main-table th, .main-table td {
+        .rekap-container .main-table thead {
+            display: table-header-group;
+        }
+        .rekap-container .main-table tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
+        }
+        .rekap-container .main-table th, .rekap-container .main-table td {
             border: 1px solid #000;
             padding: 3px 5px;
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+            vertical-align: top;
         }
-        .main-table th {
+        .rekap-container .main-table th {
             text-align: center;
             vertical-align: middle;
         }
         .text-center {
             text-align: center;
         }
-        .signature-area {
+        .rekap-container .signature-area {
             width: 100%;
             margin-top: 20px;
+            page-break-inside: avoid;
+            break-inside: avoid;
         }
-        .signature-box {
+        .rekap-container .signature-box {
             float: right;
             width: 300px;
             text-align: center;
+            page-break-inside: avoid;
+            break-inside: avoid;
         }
-        .signature-box img {
+        .rekap-container .signature-box img {
             margin: 5px 0;
             width: 65px;
             height: 65px;
@@ -270,10 +290,10 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
         </button>
     </div>
 <?php else: ?>
-    <div style="page-break-before: always;"></div>
+    <div style="page-break-before: always; break-before: page;"></div>
 <?php endif; ?>
 
-    <div class="container">
+    <div class="container rekap-container">
         <?php if (!empty($kop_surat)): 
             $clean_kop = ltrim(str_replace('\\', '/', $kop_surat), '/');
             $kop_img_src = (preg_match('/^https?:\/\//i', $kop_surat)) ? $kop_surat : (defined('BASE_URL') ? BASE_URL . $clean_kop : '../../../' . $clean_kop);
@@ -294,22 +314,35 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
         </div>
 
         <table class="main-table">
+            <colgroup>
+                <col style="width: 3%;">
+                <col style="width: 16%;">
+                <col style="width: 12%;">
+                <col style="width: 5%;">
+                <col style="width: 5%;">
+                <col style="width: 5%;">
+                <col style="width: 5%;">
+                <col style="width: 5%;">
+                <col style="width: 6%;">
+                <col style="width: 8%;">
+                <col style="width: 30%;">
+            </colgroup>
             <thead>
                 <tr>
-                    <th rowspan="2" width="4%">No</th>
-                    <th rowspan="2" width="22%">Nama</th>
-                    <th rowspan="2" width="16%">Jabatan</th>
-                    <th colspan="5">Penilaian</th>
-                    <th rowspan="2" width="8%">TOT</th>
+                    <th rowspan="2" width="3%">No</th>
+                    <th rowspan="2" width="16%">Nama</th>
+                    <th rowspan="2" width="12%">Jabatan</th>
+                    <th colspan="5" width="25%">Penilaian</th>
+                    <th rowspan="2" width="6%">TOT</th>
                     <th rowspan="2" width="8%">Predikat</th>
-                    <th rowspan="2" width="28%">Deskripsi</th>
+                    <th rowspan="2" width="30%">Deskripsi</th>
                 </tr>
                 <tr>
-                    <th width="6%">1</th>
-                    <th width="6%">2</th>
-                    <th width="6%">3</th>
-                    <th width="6%">4</th>
-                    <th width="6%">5</th>
+                    <th width="5%">1</th>
+                    <th width="5%">2</th>
+                    <th width="5%">3</th>
+                    <th width="5%">4</th>
+                    <th width="5%">5</th>
                 </tr>
             </thead>
             <tbody>

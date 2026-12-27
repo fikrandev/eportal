@@ -179,7 +179,7 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
     <style>
         @page {
             size: 215.9mm 330.2mm; /* F4 / Folio Size */
-            margin: 5mm 10mm;
+            margin: 10mm 12mm;
         }
         body {
             font-family: "Times New Roman", Times, serif;
@@ -231,6 +231,13 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
             margin-bottom: 10px;
             font-size: 10pt;
         }
+        .main-table thead, .konversi-table thead {
+            display: table-header-group;
+        }
+        .main-table tr, .konversi-table tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
+        }
         .main-table th, .main-table td, 
         .konversi-table th, .konversi-table td {
             border: 1px solid #000;
@@ -254,15 +261,21 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
             padding: 6px;
             margin-bottom: 5px;
             text-align: justify;
+            page-break-inside: avoid;
+            break-inside: avoid;
         }
         .signature-area {
             width: 100%;
             margin-top: 10px;
+            page-break-inside: avoid;
+            break-inside: avoid;
         }
         .signature-box {
             float: right;
             width: 300px;
             text-align: center;
+            page-break-inside: avoid;
+            break-inside: avoid;
         }
         .signature-box img {
             margin: 5px 0;
