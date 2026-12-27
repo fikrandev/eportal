@@ -182,7 +182,7 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
         <?php if (!$is_included_rekap): ?>
         @page {
             size: 215.9mm 330.2mm; /* F4 / Folio Size */
-            margin: 10mm 15mm;
+            margin: 10mm 12mm;
         }
         body {
             font-family: "Times New Roman", Times, serif;
@@ -218,28 +218,54 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
         }
         .rekap-container .main-table {
             width: 100%;
-            border-collapse: collapse;
+            border-collapse: separate;
+            border-spacing: 0;
             margin-bottom: 20px;
             font-size: 9pt;
             table-layout: fixed;
         }
         .rekap-container .main-table thead {
             display: table-header-group;
+            break-after: avoid;
+            page-break-after: avoid;
+        }
+        .rekap-container .main-table tbody.row-keep {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
         }
         .rekap-container .main-table tr {
-            page-break-inside: avoid;
-            break-inside: avoid;
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
         }
         .rekap-container .main-table th, .rekap-container .main-table td {
-            border: 1px solid #000;
-            padding: 3px 5px;
-            word-wrap: break-word;
-            overflow-wrap: break-word;
+            border-right: 1px solid #000;
+            border-bottom: 1px solid #000;
+            padding: 3px 4px;
             vertical-align: top;
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+        }
+        .rekap-container .main-table thead tr:first-child th {
+            border-top: 1px solid #000;
+        }
+        .rekap-container .main-table thead tr:first-child th:first-child,
+        .rekap-container .main-table tbody tr td:first-child {
+            border-left: 1px solid #000;
         }
         .rekap-container .main-table th {
             text-align: center;
             vertical-align: middle;
+        }
+        .rekap-container .main-table th.col-nowrap,
+        .rekap-container .main-table td.col-nowrap {
+            white-space: nowrap;
+            padding-left: 2px;
+            padding-right: 2px;
+        }
+        .rekap-container .main-table th.col-wrap,
+        .rekap-container .main-table td.col-wrap {
+            word-wrap: break-word;
+            overflow-wrap: break-word;
         }
         .text-center {
             text-align: center;
@@ -315,58 +341,58 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
 
         <table class="main-table">
             <colgroup>
-                <col style="width: 3%;">
-                <col style="width: 16%;">
+                <col style="width: 4.5%;">
+                <col style="width: 17%;">
                 <col style="width: 12%;">
+                <col style="width: 4%;">
+                <col style="width: 4%;">
+                <col style="width: 4%;">
+                <col style="width: 4%;">
+                <col style="width: 4%;">
                 <col style="width: 5%;">
-                <col style="width: 5%;">
-                <col style="width: 5%;">
-                <col style="width: 5%;">
-                <col style="width: 5%;">
-                <col style="width: 6%;">
-                <col style="width: 8%;">
-                <col style="width: 30%;">
+                <col style="width: 8.5%;">
+                <col style="width: 33%;">
             </colgroup>
             <thead>
                 <tr>
-                    <th rowspan="2" width="3%">No</th>
-                    <th rowspan="2" width="16%">Nama</th>
-                    <th rowspan="2" width="12%">Jabatan</th>
-                    <th colspan="5" width="25%">Penilaian</th>
-                    <th rowspan="2" width="6%">TOT</th>
-                    <th rowspan="2" width="8%">Predikat</th>
-                    <th rowspan="2" width="30%">Deskripsi</th>
+                    <th rowspan="2" class="col-nowrap">No</th>
+                    <th rowspan="2">Nama</th>
+                    <th rowspan="2">Jabatan</th>
+                    <th colspan="5">Penilaian</th>
+                    <th rowspan="2" class="col-nowrap">TOT</th>
+                    <th rowspan="2" class="col-nowrap">Predikat</th>
+                    <th rowspan="2">Deskripsi</th>
                 </tr>
                 <tr>
-                    <th width="5%">1</th>
-                    <th width="5%">2</th>
-                    <th width="5%">3</th>
-                    <th width="5%">4</th>
-                    <th width="5%">5</th>
+                    <th class="col-nowrap">1</th>
+                    <th class="col-nowrap">2</th>
+                    <th class="col-nowrap">3</th>
+                    <th class="col-nowrap">4</th>
+                    <th class="col-nowrap">5</th>
                 </tr>
             </thead>
-            <tbody>
-                <?php $no = 1; foreach ($results as $r): ?>
+            <?php $no = 1; foreach ($results as $r): ?>
+            <tbody class="row-keep">
                 <tr>
-                    <td class="text-center"><?php echo $no++; ?></td>
-                    <td><?php echo htmlspecialchars($r['nama']); ?></td>
-                    <td><?php echo htmlspecialchars($r['jabatan']); ?></td>
+                    <td class="text-center col-nowrap"><?php echo $no++; ?></td>
+                    <td class="col-wrap"><?php echo htmlspecialchars($r['nama']); ?></td>
+                    <td class="col-wrap"><?php echo htmlspecialchars($r['jabatan']); ?></td>
                     <?php 
                     // Tampilkan nilai 1 s.d 5
                     for ($ci = 0; $ci < 5; $ci++): 
                         $val_col = isset($r['scores'][$ci]) ? $r['scores'][$ci] : '';
                     ?>
-                    <td class="text-center"><?php 
+                    <td class="text-center col-nowrap"><?php 
                         if ($val_col === '') echo '';
                         else echo number_format(round((float)$val_col), 0);
                     ?></td>
                     <?php endfor; ?>
-                    <td class="text-center"><b><?php echo number_format(round((float)$r['tot']), 0); ?></b></td>
-                    <td class="text-center"><b><?php echo $r['predikat']; ?></b></td>
-                    <td style="font-size: 8.5pt; text-align: justify;"><?php echo htmlspecialchars($r['deskripsi']); ?></td>
+                    <td class="text-center col-nowrap"><b><?php echo number_format(round((float)$r['tot']), 0); ?></b></td>
+                    <td class="text-center col-nowrap"><b><?php echo $r['predikat']; ?></b></td>
+                    <td class="col-wrap" style="font-size: 8.5pt; text-align: justify;"><?php echo htmlspecialchars($r['deskripsi']); ?></td>
                 </tr>
-                <?php endforeach; ?>
             </tbody>
+            <?php endforeach; ?>
         </table>
 
         <div class="signature-area clearfix">
