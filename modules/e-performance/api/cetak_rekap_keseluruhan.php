@@ -169,6 +169,47 @@ $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
 $full_base_url = rtrim($protocol . "://" . $host . BASE_URL, '/');
 $qr_data = $full_base_url . "/modules/e-performance/verify_rekap.php?periode=" . $periode_id;
 $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlencode($qr_data);
+
+// Paginate rows explicitly per page in PHP so NO browser/PDF viewer (Chrome/Safari/iPad/A4/Letter/F4)
+// can ever slice a row, drop the repeated <thead>, or leak vertical borders across a page break.
+$has_kop = !empty($kop_surat);
+$page_budget_mm = 240.0; // Safe printable height for A4 (297mm), Letter (279mm), and F4 (330mm)
+$kop_mm = $has_kop ? 36.0 : 0.0;
+$title_mm = 20.0;
+$thead_mm = 14.0;
+$sig_mm = 38.0;
+
+$estimate_row_mm = function (array $r): float {
+    $len_nama = function_exists('mb_strlen') ? mb_strlen((string)($r['nama'] ?? '')) : strlen((string)($r['nama'] ?? ''));
+    $len_jab = function_exists('mb_strlen') ? mb_strlen((string)($r['jabatan'] ?? '')) : strlen((string)($r['jabatan'] ?? ''));
+    $len_desk = function_exists('mb_strlen') ? mb_strlen((string)($r['deskripsi'] ?? '')) : strlen((string)($r['deskripsi'] ?? ''));
+    $lines_nama = max(1, (int)ceil($len_nama / 18));
+    $lines_jab = max(1, (int)ceil($len_jab / 12));
+    $lines_desk = max(1, (int)ceil($len_desk / 38));
+    $max_lines = max($lines_nama, $lines_jab, $lines_desk);
+    return ($max_lines * 4.0) + 3.2;
+};
+
+$pages = [];
+$current_page = [];
+$current_used = $kop_mm + $title_mm + $thead_mm;
+$row_no = 1;
+foreach ($results as $r) {
+    $r['_no'] = $row_no++;
+    $r_mm = $estimate_row_mm($r);
+    if (!empty($current_page) && ($current_used + $r_mm) > $page_budget_mm) {
+        $pages[] = ['rows' => $current_page, 'used' => $current_used];
+        $current_page = [];
+        $current_used = $thead_mm;
+    }
+    $current_page[] = $r;
+    $current_used += $r_mm;
+}
+if (!empty($current_page) || empty($pages)) {
+    $pages[] = ['rows' => $current_page, 'used' => $current_used];
+}
+$last_idx = count($pages) - 1;
+$sig_on_new_page = ($pages[$last_idx]['used'] + $sig_mm) > $page_budget_mm;
 ?>
 <?php $is_included_rekap = defined('REKAP_INCLUDED'); ?>
 <?php if (!$is_included_rekap): ?>
@@ -216,41 +257,34 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
             margin-bottom: 15px;
             line-height: 1.4;
         }
+        .rekap-container .rekap-page {
+            width: 100%;
+            page-break-after: always;
+            break-after: page;
+        }
+        .rekap-container .rekap-page:last-of-type {
+            page-break-after: auto;
+            break-after: auto;
+        }
         .rekap-container .main-table {
             width: 100%;
-            border-collapse: separate;
-            border-spacing: 0;
-            margin-bottom: 20px;
+            border-collapse: collapse;
+            margin-bottom: 12px;
             font-size: 9pt;
+            line-height: 1.25;
             table-layout: fixed;
         }
         .rekap-container .main-table thead {
             display: table-header-group;
-            break-after: avoid;
-            page-break-after: avoid;
-        }
-        .rekap-container .main-table tbody.row-keep {
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
         }
         .rekap-container .main-table tr {
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
         .rekap-container .main-table th, .rekap-container .main-table td {
-            border-right: 1px solid #000;
-            border-bottom: 1px solid #000;
+            border: 1px solid #000;
             padding: 3px 4px;
             vertical-align: top;
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
-        }
-        .rekap-container .main-table thead tr:first-child th {
-            border-top: 1px solid #000;
-        }
-        .rekap-container .main-table thead tr:first-child th:first-child,
-        .rekap-container .main-table tbody tr td:first-child {
-            border-left: 1px solid #000;
         }
         .rekap-container .main-table th {
             text-align: center;
@@ -320,91 +354,114 @@ $qr_url = $full_base_url . "/modules/e-xam-card/api/qr.php?size=4&data=" . urlen
 <?php endif; ?>
 
     <div class="container rekap-container">
-        <?php if (!empty($kop_surat)): 
-            $clean_kop = ltrim(str_replace('\\', '/', $kop_surat), '/');
-            $kop_img_src = (preg_match('/^https?:\/\//i', $kop_surat)) ? $kop_surat : (defined('BASE_URL') ? BASE_URL . $clean_kop : '../../../' . $clean_kop);
-        ?>
-            <div class="kop-surat">
-                <img src="<?php echo htmlspecialchars($kop_img_src); ?>" alt="Kop Surat" onerror="this.style.display='none'">
-            </div>
-        <?php endif; ?>
+        <?php foreach ($pages as $p_idx => $page_data): ?>
+        <div class="rekap-page">
+            <?php if ($p_idx === 0): ?>
+                <?php if (!empty($kop_surat)): 
+                    $clean_kop = ltrim(str_replace('\\', '/', $kop_surat), '/');
+                    $kop_img_src = (preg_match('/^https?:\/\//i', $kop_surat)) ? $kop_surat : (defined('BASE_URL') ? BASE_URL . $clean_kop : '../../../' . $clean_kop);
+                ?>
+                    <div class="kop-surat">
+                        <img src="<?php echo htmlspecialchars($kop_img_src); ?>" alt="Kop Surat" onerror="this.style.display='none'">
+                    </div>
+                <?php endif; ?>
 
-        <div class="title">
-            REKAPITULASI PENILAIAN KINERJA<br>
-            <?php echo htmlspecialchars(strtoupper($school_name)); ?><br>
-            PERIODE : <?php 
-                $sem_label = ($periode['semester'] == '1') ? 'GANJIL' : (($periode['semester'] == '2') ? 'GENAP' : strtoupper($periode['semester']));
-                $nama_periode = strtoupper($periode['nama_periode'] ?? '');
-                echo htmlspecialchars($nama_periode . ' (' . $periode['tahun_ajaran'] . ' (' . $sem_label . '))'); 
-            ?>
-        </div>
-
-        <table class="main-table">
-            <colgroup>
-                <col style="width: 4.5%;">
-                <col style="width: 17%;">
-                <col style="width: 12%;">
-                <col style="width: 4%;">
-                <col style="width: 4%;">
-                <col style="width: 4%;">
-                <col style="width: 4%;">
-                <col style="width: 4%;">
-                <col style="width: 5%;">
-                <col style="width: 8.5%;">
-                <col style="width: 33%;">
-            </colgroup>
-            <thead>
-                <tr>
-                    <th rowspan="2" class="col-nowrap">No</th>
-                    <th rowspan="2">Nama</th>
-                    <th rowspan="2">Jabatan</th>
-                    <th colspan="5">Penilaian</th>
-                    <th rowspan="2" class="col-nowrap">TOT</th>
-                    <th rowspan="2" class="col-nowrap">Predikat</th>
-                    <th rowspan="2">Deskripsi</th>
-                </tr>
-                <tr>
-                    <th class="col-nowrap">1</th>
-                    <th class="col-nowrap">2</th>
-                    <th class="col-nowrap">3</th>
-                    <th class="col-nowrap">4</th>
-                    <th class="col-nowrap">5</th>
-                </tr>
-            </thead>
-            <?php $no = 1; foreach ($results as $r): ?>
-            <tbody class="row-keep">
-                <tr>
-                    <td class="text-center col-nowrap"><?php echo $no++; ?></td>
-                    <td class="col-wrap"><?php echo htmlspecialchars($r['nama']); ?></td>
-                    <td class="col-wrap"><?php echo htmlspecialchars($r['jabatan']); ?></td>
-                    <?php 
-                    // Tampilkan nilai 1 s.d 5
-                    for ($ci = 0; $ci < 5; $ci++): 
-                        $val_col = isset($r['scores'][$ci]) ? $r['scores'][$ci] : '';
+                <div class="title">
+                    REKAPITULASI PENILAIAN KINERJA<br>
+                    <?php echo htmlspecialchars(strtoupper($school_name)); ?><br>
+                    PERIODE : <?php 
+                        $sem_label = ($periode['semester'] == '1') ? 'GANJIL' : (($periode['semester'] == '2') ? 'GENAP' : strtoupper($periode['semester']));
+                        $nama_periode = strtoupper($periode['nama_periode'] ?? '');
+                        echo htmlspecialchars($nama_periode . ' (' . $periode['tahun_ajaran'] . ' (' . $sem_label . '))'); 
                     ?>
-                    <td class="text-center col-nowrap"><?php 
-                        if ($val_col === '') echo '';
-                        else echo number_format(round((float)$val_col), 0);
-                    ?></td>
-                    <?php endfor; ?>
-                    <td class="text-center col-nowrap"><b><?php echo number_format(round((float)$r['tot']), 0); ?></b></td>
-                    <td class="text-center col-nowrap"><b><?php echo $r['predikat']; ?></b></td>
-                    <td class="col-wrap" style="font-size: 8.5pt; text-align: justify;"><?php echo htmlspecialchars($r['deskripsi']); ?></td>
-                </tr>
-            </tbody>
-            <?php endforeach; ?>
-        </table>
+                </div>
+            <?php endif; ?>
 
-        <div class="signature-area clearfix">
-            <div class="signature-box">
-                Surabaya, <?php echo $tgl_ttd; ?><br>
-                Kepala Sekolah,
-                <br>
-                <img src="<?php echo $qr_url; ?>" alt="QR Code TTD" style="width: 65px; height: 65px; margin: 5px 0;">
-                <br>
-                <u><b><?php echo htmlspecialchars($nama_kepsek); ?></b></u>
+            <table class="main-table">
+                <colgroup>
+                    <col style="width: 4.5%;">
+                    <col style="width: 17%;">
+                    <col style="width: 12%;">
+                    <col style="width: 4%;">
+                    <col style="width: 4%;">
+                    <col style="width: 4%;">
+                    <col style="width: 4%;">
+                    <col style="width: 4%;">
+                    <col style="width: 5%;">
+                    <col style="width: 8.5%;">
+                    <col style="width: 33%;">
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th rowspan="2" class="col-nowrap">No</th>
+                        <th rowspan="2">Nama</th>
+                        <th rowspan="2">Jabatan</th>
+                        <th colspan="5">Penilaian</th>
+                        <th rowspan="2" class="col-nowrap">TOT</th>
+                        <th rowspan="2" class="col-nowrap">Predikat</th>
+                        <th rowspan="2">Deskripsi</th>
+                    </tr>
+                    <tr>
+                        <th class="col-nowrap">1</th>
+                        <th class="col-nowrap">2</th>
+                        <th class="col-nowrap">3</th>
+                        <th class="col-nowrap">4</th>
+                        <th class="col-nowrap">5</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($page_data['rows'] as $r): ?>
+                    <tr>
+                        <td class="text-center col-nowrap"><?php echo (int)$r['_no']; ?></td>
+                        <td class="col-wrap"><?php echo htmlspecialchars($r['nama']); ?></td>
+                        <td class="col-wrap"><?php echo htmlspecialchars($r['jabatan']); ?></td>
+                        <?php 
+                        // Tampilkan nilai 1 s.d 5
+                        for ($ci = 0; $ci < 5; $ci++): 
+                            $val_col = isset($r['scores'][$ci]) ? $r['scores'][$ci] : '';
+                        ?>
+                        <td class="text-center col-nowrap"><?php 
+                            if ($val_col === '') echo '';
+                            else echo number_format(round((float)$val_col), 0);
+                        ?></td>
+                        <?php endfor; ?>
+                        <td class="text-center col-nowrap"><b><?php echo number_format(round((float)$r['tot']), 0); ?></b></td>
+                        <td class="text-center col-nowrap"><b><?php echo $r['predikat']; ?></b></td>
+                        <td class="col-wrap" style="font-size: 8.5pt; text-align: justify;"><?php echo htmlspecialchars($r['deskripsi']); ?></td>
+                    </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+
+            <?php if ($p_idx === $last_idx && !$sig_on_new_page): ?>
+            <div class="signature-area clearfix">
+                <div class="signature-box">
+                    Surabaya, <?php echo $tgl_ttd; ?><br>
+                    Kepala Sekolah,
+                    <br>
+                    <img src="<?php echo $qr_url; ?>" alt="QR Code TTD" style="width: 65px; height: 65px; margin: 5px 0;">
+                    <br>
+                    <u><b><?php echo htmlspecialchars($nama_kepsek); ?></b></u>
+                </div>
+            </div>
+            <?php endif; ?>
+        </div>
+        <?php endforeach; ?>
+
+        <?php if ($sig_on_new_page): ?>
+        <div class="rekap-page">
+            <div class="signature-area clearfix">
+                <div class="signature-box">
+                    Surabaya, <?php echo $tgl_ttd; ?><br>
+                    Kepala Sekolah,
+                    <br>
+                    <img src="<?php echo $qr_url; ?>" alt="QR Code TTD" style="width: 65px; height: 65px; margin: 5px 0;">
+                    <br>
+                    <u><b><?php echo htmlspecialchars($nama_kepsek); ?></b></u>
+                </div>
             </div>
         </div>
+        <?php endif; ?>
     </div>
 <?php if (!$is_included_rekap): ?>
 </body>
