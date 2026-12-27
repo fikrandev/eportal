@@ -805,11 +805,18 @@ $school_icon_url = $school_icon ? BASE_URL . ltrim(str_replace('\\', '/', $schoo
             .topbar { padding: 11px 22px; gap: 12px; flex-shrink: 0; }
             .school-logo-box { width: 44px; height: 44px; border-radius: 13px; }
             .event-title { font-size: clamp(1.15rem, 1.9vw, 1.75rem); }
-            .kpi-strip { padding: 11px 22px 4px; gap: 12px; flex-shrink: 0; }
-            .kpi-card { padding: 11px 16px; border-radius: 16px; }
-            .kpi-val { font-size: clamp(1.55rem, 2.25vw, 2.2rem); }
-            .kpi-icon { width: 42px; height: 42px; border-radius: 12px; font-size: 1.15rem; }
-            .donut-wrap, .donut-svg { width: 58px; height: 58px; }
+            .kpi-strip { padding: 12px 22px 6px; gap: 14px; flex-shrink: 0; }
+            .kpi-card { padding: 14px 20px; border-radius: 18px; }
+            .kpi-label { font-size: 0.84rem; letter-spacing: 0.09em; }
+            .kpi-val {
+                font-size: clamp(2.4rem, 3.6vw, 3.75rem);
+                line-height: 1.02;
+                font-variant-numeric: tabular-nums;
+            }
+            .kpi-sub { font-size: 0.8rem; }
+            .kpi-icon { width: 48px; height: 48px; border-radius: 14px; font-size: 1.3rem; }
+            .donut-wrap, .donut-svg { width: 72px; height: 72px; }
+            .donut-center { font-size: 1rem; font-variant-numeric: tabular-nums; }
             .stage-main {
                 flex: 1;
                 min-height: 0;
@@ -817,7 +824,7 @@ $school_icon_url = $school_icon ? BASE_URL . ltrim(str_replace('\\', '/', $schoo
                 padding: 10px 22px 12px;
                 gap: 16px;
                 align-items: stretch;
-                grid-template-columns: minmax(0, 1fr) 340px;
+                grid-template-columns: minmax(0, 1fr) 350px;
             }
             .units-section {
                 display: flex;
@@ -831,7 +838,7 @@ $school_icon_url = $school_icon ? BASE_URL . ltrim(str_replace('\\', '/', $schoo
                 min-height: 0;
                 height: 100%;
                 overflow: hidden;
-                gap: 10px;
+                gap: 12px;
                 align-content: stretch;
             }
             .unit-card {
@@ -839,40 +846,80 @@ $school_icon_url = $school_icon ? BASE_URL . ltrim(str_replace('\\', '/', $schoo
                 flex-direction: column;
                 justify-content: space-between;
                 min-height: 0;
-                padding: 12px 14px;
-                border-radius: 16px;
+                padding: 14px 18px;
+                border-radius: 18px;
             }
-            .unit-grid.density-compact { gap: 9px; }
-            .unit-grid.density-compact .unit-card { padding: 10px 12px; border-radius: 14px; }
-            .unit-grid.density-compact .unit-top { margin-bottom: 6px; }
-            .unit-grid.density-compact .unit-name { font-size: 0.84rem; line-height: 1.18; }
-            .unit-grid.density-compact .unit-metrics { padding: 4px 0 6px; }
-            .unit-grid.density-compact .metric-num { font-size: clamp(1.4rem, 1.9vw, 2rem); }
-            .unit-grid.density-compact .unit-divider { height: 32px; }
-            .unit-grid.density-compact .unit-foot { margin-top: 5px; font-size: 0.66rem; }
+            .unit-top { margin-bottom: 6px; gap: 10px; align-items: center; }
+            .unit-name {
+                font-size: clamp(0.98rem, 1.12vw, 1.28rem);
+                line-height: 1.2;
+            }
+            .unit-pct-pill {
+                font-size: clamp(0.86rem, 0.96vw, 1.08rem);
+                padding: 4px 12px;
+                font-variant-numeric: tabular-nums;
+            }
+            .unit-metrics {
+                flex: 1;
+                display: grid;
+                grid-template-columns: 1fr 1px 1fr;
+                align-items: center;
+                gap: 12px;
+                padding: 4px 0;
+            }
+            .unit-divider { height: clamp(54px, 7vh, 92px); }
+            .metric-lbl {
+                font-size: clamp(0.76rem, 0.85vw, 0.95rem);
+                letter-spacing: 0.1em;
+                margin-bottom: 2px;
+            }
+            .metric-num {
+                font-size: clamp(3.1rem, 4.9vw, 5.5rem);
+                line-height: 1;
+                margin-top: 2px;
+                font-variant-numeric: tabular-nums;
+            }
+            .unit-progress-track { height: 10px; }
+            .unit-foot {
+                margin-top: 8px;
+                font-size: clamp(0.8rem, 0.9vw, 0.98rem);
+                font-variant-numeric: tabular-nums;
+            }
 
-            .unit-grid.density-dense { gap: 7px; }
-            .unit-grid.density-dense .unit-card { padding: 8px 10px; border-radius: 12px; }
+            .unit-grid.density-compact { gap: 10px; }
+            .unit-grid.density-compact .unit-card { padding: 11px 14px; border-radius: 15px; }
+            .unit-grid.density-compact .unit-top { margin-bottom: 4px; }
+            .unit-grid.density-compact .unit-name { font-size: clamp(0.86rem, 0.98vw, 1.08rem); line-height: 1.16; }
+            .unit-grid.density-compact .unit-pct-pill { font-size: 0.82rem; padding: 3px 9px; }
+            .unit-grid.density-compact .unit-metrics { padding: 2px 0; }
+            .unit-grid.density-compact .metric-lbl { font-size: 0.72rem; }
+            .unit-grid.density-compact .metric-num { font-size: clamp(2.25rem, 3.2vw, 3.5rem); }
+            .unit-grid.density-compact .unit-divider { height: 46px; }
+            .unit-grid.density-compact .unit-progress-track { height: 8px; }
+            .unit-grid.density-compact .unit-foot { margin-top: 6px; font-size: 0.76rem; }
+
+            .unit-grid.density-dense { gap: 8px; }
+            .unit-grid.density-dense .unit-card { padding: 8px 11px; border-radius: 12px; }
             .unit-grid.density-dense .unit-top { margin-bottom: 3px; gap: 6px; }
-            .unit-grid.density-dense .unit-name { font-size: 0.72rem; line-height: 1.12; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-            .unit-grid.density-dense .unit-pct-pill { font-size: 0.62rem; padding: 2px 6px; }
-            .unit-grid.density-dense .unit-metrics { padding: 2px 0 4px; gap: 6px; }
-            .unit-grid.density-dense .metric-lbl { font-size: 0.56rem; }
-            .unit-grid.density-dense .metric-num { font-size: clamp(1.1rem, 1.45vw, 1.55rem); }
-            .unit-grid.density-dense .unit-divider { height: 24px; }
-            .unit-grid.density-dense .unit-progress-track { height: 5px; }
-            .unit-grid.density-dense .unit-foot { margin-top: 3px; font-size: 0.6rem; }
+            .unit-grid.density-dense .unit-name { font-size: 0.76rem; line-height: 1.12; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+            .unit-grid.density-dense .unit-pct-pill { font-size: 0.7rem; padding: 2px 7px; }
+            .unit-grid.density-dense .unit-metrics { padding: 2px 0; gap: 6px; }
+            .unit-grid.density-dense .metric-lbl { font-size: 0.62rem; }
+            .unit-grid.density-dense .metric-num { font-size: clamp(1.65rem, 2.2vw, 2.45rem); }
+            .unit-grid.density-dense .unit-divider { height: 34px; }
+            .unit-grid.density-dense .unit-progress-track { height: 6px; }
+            .unit-grid.density-dense .unit-foot { margin-top: 4px; font-size: 0.66rem; }
 
             .unit-grid.density-ultra { gap: 6px; }
             .unit-grid.density-ultra .unit-card { padding: 6px 8px; border-radius: 10px; }
             .unit-grid.density-ultra .unit-top { margin-bottom: 2px; gap: 4px; }
-            .unit-grid.density-ultra .unit-name { font-size: 0.64rem; line-height: 1.08; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-            .unit-grid.density-ultra .unit-pct-pill { font-size: 0.56rem; padding: 1px 5px; }
+            .unit-grid.density-ultra .unit-name { font-size: 0.66rem; line-height: 1.08; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            .unit-grid.density-ultra .unit-pct-pill { font-size: 0.6rem; padding: 1px 6px; }
             .unit-grid.density-ultra .unit-metrics { padding: 1px 0 2px; gap: 4px; }
-            .unit-grid.density-ultra .metric-lbl { font-size: 0.5rem; letter-spacing: 0.04em; }
-            .unit-grid.density-ultra .metric-num { font-size: clamp(0.95rem, 1.15vw, 1.25rem); margin-top: 0; }
-            .unit-grid.density-ultra .unit-divider { height: 18px; }
-            .unit-grid.density-ultra .unit-progress-track { height: 4px; }
+            .unit-grid.density-ultra .metric-lbl { font-size: 0.54rem; letter-spacing: 0.04em; }
+            .unit-grid.density-ultra .metric-num { font-size: clamp(1.2rem, 1.55vw, 1.7rem); margin-top: 0; }
+            .unit-grid.density-ultra .unit-divider { height: 24px; }
+            .unit-grid.density-ultra .unit-progress-track { height: 5px; }
             .unit-grid.density-ultra .unit-foot { display: none; }
 
             .feed-column {
@@ -883,6 +930,7 @@ $school_icon_url = $school_icon ? BASE_URL . ltrim(str_replace('\\', '/', $schoo
                 gap: 10px;
             }
             .spotlight-card { padding: 14px 16px; border-radius: 18px; flex-shrink: 0; }
+            .spot-name { font-size: 1.32rem; }
             .feed-card {
                 flex: 1;
                 min-height: 0;
@@ -899,6 +947,8 @@ $school_icon_url = $school_icon ? BASE_URL . ltrim(str_replace('\\', '/', $schoo
                 gap: 6px;
             }
             .feed-item { padding: 8px 10px; }
+            .feed-name { font-size: 0.9rem; }
+            .feed-time { font-size: 0.78rem; font-variant-numeric: tabular-nums; }
             .statusbar { padding: 7px 22px; flex-shrink: 0; }
         }
         @media (max-width: 1120px) {
@@ -1153,12 +1203,13 @@ $school_icon_url = $school_icon ? BASE_URL . ltrim(str_replace('\\', '/', $schoo
                 grid.style.gridTemplateColumns = `repeat(${bestCols}, minmax(0, 1fr))`;
                 grid.style.gridTemplateRows = `repeat(${bestRows}, minmax(0, 1fr))`;
 
+                const estCardW = availW / bestCols;
                 const estCardH = availH / bestRows;
-                if (estCardH < 95 || n > 24) {
+                if (estCardH < 92) {
                     grid.classList.add('density-ultra');
-                } else if (estCardH < 135 || n > 12) {
+                } else if (estCardH < 128 || estCardW < 175) {
                     grid.classList.add('density-dense');
-                } else if (estCardH < 185 || n > 6) {
+                } else if (estCardH < 175 || estCardW < 230) {
                     grid.classList.add('density-compact');
                 }
             },
