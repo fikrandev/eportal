@@ -66,6 +66,10 @@ $rbac = $user['rbac'] ?? module_rbac_resolve('e-sarpras', $user);
                 'username' => $user['username'],
                 'nama_lengkap' => $user['nama_lengkap'],
                 'role' => $user['role'],
+                'is_student' => !empty($user['is_student']),
+                'student_id' => (int)($user['student_id'] ?? 0),
+                'nis' => $user['nis'] ?? '',
+                'kelas' => $user['kelas'] ?? '',
                 'avatar' => $user['avatar'] ?? '',
                 'sarpras_role' => $user['sarpras_role'] ?? 'viewer_sarpras',
                 'custom_role_name' => $user['custom_role_name'] ?? '',
@@ -139,9 +143,9 @@ $rbac = $user['rbac'] ?? module_rbac_resolve('e-sarpras', $user);
                     </div>
                 </div>
                 <div class="sp-topbar-right">
-                    <a href="<?php echo BASE_URL; ?>#/dashboard" class="sp-back-btn">
+                    <a href="<?php echo !empty($user['is_student']) ? (BASE_URL . 'siswa/') : (BASE_URL . '#/dashboard'); ?>" class="sp-back-btn">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
-                        <span>Portal</span>
+                        <span><?php echo !empty($user['is_student']) ? 'Portal Murid' : 'Portal'; ?></span>
                     </a>
                 </div>
             </header>
@@ -168,5 +172,6 @@ $rbac = $user['rbac'] ?? module_rbac_resolve('e-sarpras', $user);
     <script src="<?php echo BASE_URL; ?>assets/js/module-bell.js?v=<?php echo asset_ver('assets/js/module-bell.js'); ?>"></script>
     <script src="<?php echo BASE_URL; ?>assets/js/module-rbac.js?v=<?php echo asset_ver('assets/js/module-rbac.js'); ?>"></script>
     <script src="assets/js/sarpras.js?v=<?php echo asset_ver('modules/e-sarpras/assets/js/sarpras.js'); ?>"></script>
+    <script src="assets/js/pengadaan.js?v=<?php echo asset_ver('modules/e-sarpras/assets/js/pengadaan.js'); ?>"></script>
 </body>
 </html>

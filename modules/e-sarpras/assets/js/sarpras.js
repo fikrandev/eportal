@@ -92,6 +92,10 @@ const Sarpras = {
         peminjaman_manage: ['peminjaman_manage'],
         perbaikan_manage: ['perbaikan_manage'],
         penghapusan_manage: ['penghapusan_manage'],
+        sop_view: ['sop_view', 'sop_manage'],
+        sop_manage: ['sop_manage'],
+        pengadaan_view: ['pengadaan_view', 'pengadaan_manage'],
+        pengadaan_manage: ['pengadaan_manage'],
         report_view: ['report_view', 'laporan_view'],
         referensi_manage: ['referensi_manage'],
         roles_manage: ['roles_manage'],
@@ -137,6 +141,9 @@ const Sarpras = {
             roles: ['roles_manage'],
             penghapusan: ['penghapusan_manage', 'perbaikan_manage'],
             peminjaman: ['peminjaman_manage'],
+            sop: ['sop_view', 'sop_manage', 'dashboard_view'],
+            pengadaan: ['pengadaan_view', 'pengadaan_manage', 'dashboard_view'],
+            'laporan-pengadaan': ['pengadaan_view', 'pengadaan_manage', 'report_view', 'dashboard_view'],
             'settings-surat': ['settings_manage']
         };
 
@@ -208,6 +215,9 @@ const Sarpras = {
         const canPeminjaman = canV('peminjaman', this.hasPermission('peminjaman_manage'));
         const canPerbaikan = canV('perbaikan', this.hasPermission('perbaikan_manage'));
         const canPenghapusan = canV('penghapusan', this.hasAnyPermission(['penghapusan_manage', 'perbaikan_manage']));
+        const canSop = canV('sop', true);
+        const canPengadaan = canV('pengadaan', true);
+        const canLaporanPengadaan = canV('laporan-pengadaan', true);
         const canReport = canV('laporan', this.hasPermission('report_view'));
         const canReferensi = canV('referensi', this.hasPermission('referensi_manage'));
         const canRoles = hasRbac ? ModuleRBAC.canManageAccess() : this.hasPermission('roles_manage');
@@ -267,15 +277,15 @@ const Sarpras = {
                 <div class="sp-nav-label">Grup Aset Pintasan</div>
                 <button class="sp-nav-item" data-route="ahp-bhp">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 7h-9m0 0l-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"/></svg>
-                    AHP & BHP
+                    Alat
                 </button>
                 <button class="sp-nav-item" data-route="angkutan">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polyline points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
-                    Alat Angkutan
+                    Angkutan
                 </button>
                 <button class="sp-nav-item" data-route="buku">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                    Koleksi Buku
+                    Buku
                 </button>
             </div>
         `;
@@ -310,6 +320,31 @@ const Sarpras = {
             </div>
             ` : ''}
         `;
+        if (canSop || canPengadaan || canLaporanPengadaan) {
+            navHtml += `
+                <div class="sp-nav-group">
+                    <div class="sp-nav-label">S.O.P &amp; Pengadaan</div>
+                    ${canSop ? `
+                    <button class="sp-nav-item" data-route="sop">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                        S.O.P Sarpras
+                    </button>
+                    ` : ''}
+                    ${canPengadaan ? `
+                    <button class="sp-nav-item" data-route="pengadaan">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+                        Pengadaan Barang
+                    </button>
+                    ` : ''}
+                    ${canLaporanPengadaan ? `
+                    <button class="sp-nav-item" data-route="laporan-pengadaan">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                        Rekap Pengadaan
+                    </button>
+                    ` : ''}
+                </div>
+            `;
+        }
         navHtml += `
             ${(canReport || isPJ) ? `
             <div class="sp-nav-group">
@@ -416,6 +451,10 @@ const Sarpras = {
     },
 
     doLogout() {
+        if (this.state.user && this.state.user.is_student) {
+            window.location.href = this.state.baseUrl + 'siswa/';
+            return;
+        }
         EModal.confirm({
             title: 'Logout',
             message: 'Yakin ingin keluar dari E-Sarpras?',
@@ -551,17 +590,17 @@ const Sarpras = {
                 this.renderMasterSarpras($content);
                 break;
             case 'ahp-bhp':
-                $title.text('Manajemen Alat & Bahan (AHP-BHP)');
-                this.setBreadcrumbs([{ label: 'Grup Aset' }, { label: 'AHP-BHP' }]);
+                $title.text('Manajemen Alat');
+                this.setBreadcrumbs([{ label: 'Grup Aset' }, { label: 'Alat' }]);
                 this.renderAssetGroup($content, 'ahp-bhp');
                 break;
             case 'angkutan':
-                $title.text('Manajemen Alat Angkutan');
+                $title.text('Manajemen Angkutan');
                 this.setBreadcrumbs([{ label: 'Grup Aset' }, { label: 'Angkutan' }]);
                 this.renderAssetGroup($content, 'angkutan');
                 break;
             case 'buku':
-                $title.text('Manajemen Koleksi Buku');
+                $title.text('Manajemen Buku');
                 this.setBreadcrumbs([{ label: 'Grup Aset' }, { label: 'Buku' }]);
                 this.renderAssetGroup($content, 'buku');
                 break;
@@ -625,6 +664,21 @@ const Sarpras = {
                 $title.text('Data Peminjaman Barang');
                 this.setBreadcrumbs([{ label: 'Peminjaman' }]);
                 this.renderPeminjaman($content);
+                break;
+            case 'sop':
+                $title.text('S.O.P Sarpras');
+                this.setBreadcrumbs([{ label: 'S.O.P Sarpras' }]);
+                SarprasPengadaan.renderSop($content, params.tab || 'pengadaan');
+                break;
+            case 'pengadaan':
+                $title.text('Pengadaan Barang');
+                this.setBreadcrumbs([{ label: 'Pengadaan Barang' }]);
+                SarprasPengadaan.renderPengadaan($content, params.tab || 'fpb');
+                break;
+            case 'laporan-pengadaan':
+                $title.text('Laporan & Rekapitulasi Pengadaan');
+                this.setBreadcrumbs([{ label: 'Rekap Pengadaan' }]);
+                SarprasPengadaan.renderPengadaan($content, 'laporan');
                 break;
             case 'settings-surat':
                 $title.text('Pengaturan Surat');
@@ -763,47 +817,82 @@ const Sarpras = {
                 </div>
             `);
 
-            $('#totalAssetCounter').text(`${s.sarpras.total_unit} Unit`);
+            const baik = Number(s.sarpras.baik) || 0;
+            const rusakRingan = Number(s.sarpras.rusak_ringan) || 0;
+            const rusakBerat = Number(s.sarpras.rusak_berat) || 0;
+            const penghapusan = Number(s.sarpras.penghapusan) || 0;
+            const penghapusanItem = Number(s.sarpras.penghapusan_item) || 0;
+            const totalAktif = Number(s.sarpras.total_unit) || 0;
+            const totalSemua = baik + rusakRingan + rusakBerat + penghapusan;
+            const denom = totalSemua > 0 ? totalSemua : 1;
 
-            // Conditions Donut
-            const total = s.sarpras.total_unit || 1;
-            const pb = (s.sarpras.baik / total) * 100;
-            const prr = (s.sarpras.rusak_ringan / total) * 100;
-            const prb = (s.sarpras.rusak_berat / total) * 100;
+            $('#totalAssetCounter').text(`${this.formatNumber(totalAktif)} Unit Aktif${penghapusan > 0 ? ` • ${this.formatNumber(penghapusan)} Dihapus` : ''}`);
+
+            // Conditions Donut (4 segments: Baik, Rusak Ringan, Rusak Berat, Penghapusan)
+            const total = totalAktif || 1;
+            const pb = (baik / denom) * 100;
+            const prr = (rusakRingan / denom) * 100;
+            const prb = (rusakBerat / denom) * 100;
+            const ph = (penghapusan / denom) * 100;
+            const fmtPct = (v) => (totalSemua > 0 ? (Math.round(v * 10) / 10) : 0) + '%';
 
             $('#kondisiOverview').html(`
-                <div class="sp-kondisi-chart">
-                    <div class="sp-chart-main">
+                <div class="sp-kondisi-chart" style="align-items:center; gap:24px; flex-wrap:wrap;">
+                    <div class="sp-chart-main" style="flex-shrink:0;">
                         <div class="sp-donut">
-                            <svg viewBox="0 0 36 36">
-                              <circle cx="18" cy="18" r="16" fill="none" stroke="#FEE2E2" stroke-width="4"></circle>
-                              <circle cx="18" cy="18" r="16" fill="none" stroke="#FEF3C7" stroke-width="4" stroke-dasharray="${prr+pb} 100" stroke-dashoffset="-${pb}"></circle>
-                              <circle cx="18" cy="18" r="16" fill="none" stroke="#D1FAE5" stroke-width="4" stroke-dasharray="${pb} 100"></circle>
+                            <svg viewBox="0 0 36 36" style="transform:rotate(-90deg);">
+                              <circle cx="18" cy="18" r="15.9155" fill="none" stroke="#E2E8F0" stroke-width="4"></circle>
+                              ${pb > 0 ? `<circle cx="18" cy="18" r="15.9155" fill="none" stroke="#10B981" stroke-width="4" stroke-dasharray="${pb} ${100 - pb}" stroke-dashoffset="0"></circle>` : ''}
+                              ${prr > 0 ? `<circle cx="18" cy="18" r="15.9155" fill="none" stroke="#F59E0B" stroke-width="4" stroke-dasharray="${prr} ${100 - prr}" stroke-dashoffset="${-pb}"></circle>` : ''}
+                              ${prb > 0 ? `<circle cx="18" cy="18" r="15.9155" fill="none" stroke="#EF4444" stroke-width="4" stroke-dasharray="${prb} ${100 - prb}" stroke-dashoffset="${-(pb + prr)}"></circle>` : ''}
+                              ${ph > 0 ? `<circle cx="18" cy="18" r="15.9155" fill="none" stroke="#64748B" stroke-width="4" stroke-dasharray="${ph} ${100 - ph}" stroke-dashoffset="${-(pb + prr + prb)}"></circle>` : ''}
                             </svg>
                             <div class="sp-donut-center">
-                                <strong>${Math.round(pb)}%</strong>
+                                <strong>${totalSemua > 0 ? Math.round(pb) : 0}%</strong>
                                 <small>Kondisi Baik</small>
                             </div>
                         </div>
                     </div>
-                    <div class="sp-legend">
-                        <div class="sp-legend-item">
-                            <div class="sp-legend-label">
-                                <div class="sp-legend-dot" style="background:#10B981"></div>
-                                <div><strong>Kondisi Baik</strong><p>${s.sarpras.baik} Unit</p></div>
+                    <div style="flex:1; min-width:260px; display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px;">
+                        <div style="background:#ECFDF5; border:1px solid #A7F3D0; border-radius:12px; padding:14px 16px;">
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px;">
+                                <span style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; font-weight:700; color:#065F46;">
+                                    <span style="width:9px; height:9px; border-radius:50%; background:#10B981; display:inline-block;"></span>Baik
+                                </span>
+                                <span style="font-size:0.74rem; font-weight:700; color:#059669;">${fmtPct(pb)}</span>
                             </div>
+                            <div style="font-size:1.55rem; font-weight:800; color:#047857; line-height:1.15;">${this.formatNumber(baik)}</div>
+                            <div style="font-size:0.74rem; color:#065F46; opacity:0.8; margin-top:2px;">Unit</div>
                         </div>
-                        <div class="sp-legend-item">
-                            <div class="sp-legend-label">
-                                <div class="sp-legend-dot" style="background:#F59E0B"></div>
-                                <div><strong>Rusak Ringan</strong><p>${s.sarpras.rusak_ringan} Unit</p></div>
+                        <div style="background:#FFFBEB; border:1px solid #FDE68A; border-radius:12px; padding:14px 16px;">
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px;">
+                                <span style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; font-weight:700; color:#92400E;">
+                                    <span style="width:9px; height:9px; border-radius:50%; background:#F59E0B; display:inline-block;"></span>Rusak Ringan
+                                </span>
+                                <span style="font-size:0.74rem; font-weight:700; color:#D97706;">${fmtPct(prr)}</span>
                             </div>
+                            <div style="font-size:1.55rem; font-weight:800; color:#B45309; line-height:1.15;">${this.formatNumber(rusakRingan)}</div>
+                            <div style="font-size:0.74rem; color:#92400E; opacity:0.8; margin-top:2px;">Unit</div>
                         </div>
-                        <div class="sp-legend-item">
-                            <div class="sp-legend-label">
-                                <div class="sp-legend-dot" style="background:#EF4444"></div>
-                                <div><strong>Rusak Berat</strong><p>${s.sarpras.rusak_berat} Unit</p></div>
+                        <div style="background:#FEF2F2; border:1px solid #FECACA; border-radius:12px; padding:14px 16px;">
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px;">
+                                <span style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; font-weight:700; color:#991B1B;">
+                                    <span style="width:9px; height:9px; border-radius:50%; background:#EF4444; display:inline-block;"></span>Rusak Berat
+                                </span>
+                                <span style="font-size:0.74rem; font-weight:700; color:#DC2626;">${fmtPct(prb)}</span>
                             </div>
+                            <div style="font-size:1.55rem; font-weight:800; color:#B91C1C; line-height:1.15;">${this.formatNumber(rusakBerat)}</div>
+                            <div style="font-size:0.74rem; color:#991B1B; opacity:0.8; margin-top:2px;">Unit</div>
+                        </div>
+                        <div style="background:#F8FAFC; border:1px solid #CBD5E1; border-radius:12px; padding:14px 16px; ${this.canAccessRoute('penghapusan') ? 'cursor:pointer;' : ''}" ${this.canAccessRoute('penghapusan') ? `onclick="Sarpras.navigate('penghapusan')" title="Buka Data Penghapusan"` : ''}>
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px;">
+                                <span style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; font-weight:700; color:#334155;">
+                                    <span style="width:9px; height:9px; border-radius:50%; background:#64748B; display:inline-block;"></span>Penghapusan
+                                </span>
+                                <span style="font-size:0.74rem; font-weight:700; color:#475569;">${fmtPct(ph)}</span>
+                            </div>
+                            <div style="font-size:1.55rem; font-weight:800; color:#334155; line-height:1.15;">${this.formatNumber(penghapusan)}</div>
+                            <div style="font-size:0.74rem; color:#64748B; margin-top:2px;">Unit${penghapusanItem > 0 ? ` (${this.formatNumber(penghapusanItem)} data)` : ''}</div>
                         </div>
                     </div>
                 </div>
@@ -1878,13 +1967,19 @@ const Sarpras = {
                             <h3>Inventaris di ${r.nama}</h3>
                             ${pjHtml}
                         </div>
-                        <div class="sp-toolbar">
-                            <input type="text" id="ruangAssetLiveSearch" class="form-input form-input-sm" style="width:200px; padding: 6px 12px; height: 32px;" placeholder="Cari barang...">
+                        <div class="sp-toolbar" style="flex-wrap:wrap; gap:6px;">
+                            <input type="text" id="ruangAssetLiveSearch" class="form-input form-input-sm" style="width:185px; padding: 6px 12px; height: 32px;" placeholder="Cari barang...">
+                            <select id="ruangAssetPerPage" class="form-select" style="width:auto; height:32px; padding:4px 10px; font-size:0.8rem;" title="Jumlah baris per halaman">
+                                <option value="25">25 / hal</option>
+                                <option value="50">50 / hal</option>
+                                <option value="100" selected>100 / hal</option>
+                                <option value="500">Semua</option>
+                            </select>
                             ${canImportBuku ? `<button class="btn btn-secondary btn-sm" onclick="Sarpras.formImportBuku(${ruangId})">Import Buku</button>` : ''}
                             <button class="btn btn-secondary btn-sm" onclick="Sarpras.formCopySarpras(${ruangId})">Salin Aset</button>
                             
                             <button class="btn btn-primary btn-sm" onclick="Sarpras.formSarpras(null, ${ruangId})">+ Tambah Barang</button>
-                            <button class="btn btn-secondary btn-sm" onclick="Sarpras.formSarpras(null, ${ruangId}, 'ahp-bhp')">+ AHP/BHP</button>
+                            <button class="btn btn-secondary btn-sm" onclick="Sarpras.formSarpras(null, ${ruangId}, 'ahp-bhp')">+ Alat</button>
                             <button class="btn btn-secondary btn-sm" onclick="Sarpras.formSarpras(null, ${ruangId}, 'angkutan')">+ Angkutan</button>
                             <button class="btn btn-secondary btn-sm" onclick="Sarpras.formSarpras(null, ${ruangId}, 'buku')">+ Buku</button>
                         </div>
@@ -1900,7 +1995,10 @@ const Sarpras = {
                 clearTimeout(searchTimer);
                 searchTimer = setTimeout(() => {
                     this._loadRuangSarprasTable(ruangId, 1, $(e.target).val());
-                }, 500);
+                }, 400);
+            });
+            $('#ruangAssetPerPage').on('change', () => {
+                this._loadRuangSarprasTable(ruangId, 1, $('#ruangAssetLiveSearch').val() || '');
             });
             
             this._loadRuangSarprasTable(ruangId, 1, '');
@@ -1909,7 +2007,8 @@ const Sarpras = {
 
     _loadRuangSarprasTable(ruangId, page, searchKeyword = '') {
         $('#sarprasTable').html('<div class="skeleton" style="height:200px"></div>');
-        let apiEndpoint = `sarpras.php?action=list&ruang_id=${ruangId}&per_page=15&page=${page}`;
+        const perPage = parseInt($('#ruangAssetPerPage').val() || 100, 10) || 100;
+        let apiEndpoint = `sarpras.php?action=list&ruang_id=${ruangId}&per_page=${perPage}&page=${page}`;
         if (searchKeyword) {
             apiEndpoint += `&search=${encodeURIComponent(searchKeyword)}`;
         }
@@ -1982,18 +2081,18 @@ const Sarpras = {
      * Helper: Get asset group badge HTML based on grup_pintasan
      */
     getAssetGroupBadge(grupKode) {
-        if (grupKode === 'ahp-bhp') return '<div style="margin-top:3px"><span style="display:inline-block;font-size:0.65rem;padding:2px 8px;border-radius:20px;background:#FEF3C7;color:#92400E;font-weight:600;">AHP & BHP</span></div>';
-        if (grupKode === 'angkutan') return '<div style="margin-top:3px"><span style="display:inline-block;font-size:0.65rem;padding:2px 8px;border-radius:20px;background:#DBEAFE;color:#1E40AF;font-weight:600;">Alat Angkutan</span></div>';
-        if (grupKode === 'buku') return '<div style="margin-top:3px"><span style="display:inline-block;font-size:0.65rem;padding:2px 8px;border-radius:20px;background:#D1FAE5;color:#065F46;font-weight:600;">Koleksi Buku</span></div>';
+        if (grupKode === 'ahp-bhp') return '<div style="margin-top:3px"><span style="display:inline-block;font-size:0.65rem;padding:2px 8px;border-radius:20px;background:#FEF3C7;color:#92400E;font-weight:600;">Alat</span></div>';
+        if (grupKode === 'angkutan') return '<div style="margin-top:3px"><span style="display:inline-block;font-size:0.65rem;padding:2px 8px;border-radius:20px;background:#DBEAFE;color:#1E40AF;font-weight:600;">Angkutan</span></div>';
+        if (grupKode === 'buku') return '<div style="margin-top:3px"><span style="display:inline-block;font-size:0.65rem;padding:2px 8px;border-radius:20px;background:#D1FAE5;color:#065F46;font-weight:600;">Buku</span></div>';
         return '';
     },
 
     renderAssetGroup($container, group, page = 1) {
         let route = this.state.currentRoute;
         let title = '';
-        if (route === 'ahp-bhp') { title = 'Alat & Bahan Habis Pakai (AHP-BHP)'; }
-        else if (route === 'angkutan') { title = 'Alat Angkutan / Kendaraan'; }
-        else if (route === 'buku') { title = 'Koleksi Buku'; }
+        if (route === 'ahp-bhp') { title = 'Alat'; }
+        else if (route === 'angkutan') { title = 'Angkutan'; }
+        else if (route === 'buku') { title = 'Buku'; }
 
         const isAngkutan = route === 'angkutan';
         let needsLayout = $container.find('#groupTable').length === 0 || $container.find('.sp-card-header h3').text() !== title;
@@ -2098,7 +2197,7 @@ const Sarpras = {
                                 <button class="sp-btn-icon" title="Edit" onclick="Sarpras.formAngkutan(${s.id})">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                                 </button>
-                                <button class="sp-btn-icon danger" title="Hapus" onclick="Sarpras.delSarprasGroup(${s.id}, '${s.nama.replace(/'/g, "\\'")}')">
+                                <button class="sp-btn-icon danger" title="Hapus" onclick="Sarpras.delSarprasGroup(${s.id}, '${s.nama.replace(/'/g, "\\'")}', ${s.terpakai_batch || 0})">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                                 </button>
                             </div>
@@ -2135,7 +2234,7 @@ const Sarpras = {
                                 <button class="sp-btn-icon" title="Edit" onclick="Sarpras.formBuku(${s.id})">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                                 </button>
-                                <button class="sp-btn-icon danger" title="Hapus" onclick="Sarpras.delSarprasGroup(${s.id}, '${(s.judul_buku || s.nama).replace(/'/g, "\\'")}')">
+                                <button class="sp-btn-icon danger" title="Hapus" onclick="Sarpras.delSarprasGroup(${s.id}, '${(s.judul_buku || s.nama).replace(/'/g, "\\'")}', ${s.terpakai_batch || 0})">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                                 </button>
                             </div>
@@ -2175,7 +2274,7 @@ const Sarpras = {
                                 <button class="sp-btn-icon" title="Edit" onclick="Sarpras.formSarpras(${s.id}, null, '${route}')">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                                 </button>
-                                <button class="sp-btn-icon danger" title="Hapus" onclick="Sarpras.delSarprasGroup(${s.id}, '${s.nama.replace(/'/g, "\\'")}')">
+                                <button class="sp-btn-icon danger" title="Hapus" onclick="Sarpras.delSarprasGroup(${s.id}, '${s.nama.replace(/'/g, "\\'")}', ${s.terpakai_batch || 0})">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                                 </button>
                             </div>
@@ -2461,10 +2560,18 @@ const Sarpras = {
     /**
      * Delete aset dari halaman Grup Aset Pintasan, lalu refresh tabel grup
      */
-    delSarprasGroup(id, name) {
+    delSarprasGroup(id, name, terpakaiBatch = 0) {
+        if (parseInt(terpakaiBatch || 0, 10) > 0) {
+            EModal.alert({
+                title: 'Barang Sudah Terdistribusi',
+                type: 'warning',
+                message: `Data <strong>${this.escapeHtml(name)}</strong> sudah terdistribusi ke ruangan sebanyak <strong>${terpakaiBatch} unit</strong>.<br><br>Jika ingin menghapus barang yang sudah terdistribusi, silakan klik tombol <strong>Detail (ikon mata)</strong> untuk melihat lokasinya lalu hapus terlebih dahulu di masing-masing lokasi / ruangan.`
+            });
+            return;
+        }
         EModal.confirm({
             title: 'Hapus Barang',
-            message: `Yakin hapus <strong>${name}</strong>?`,
+            message: `Yakin hapus <strong>${this.escapeHtml(name)}</strong>?`,
             type: 'danger',
             confirmText: 'Ya, Hapus',
             onConfirm: () => {
@@ -2475,7 +2582,7 @@ const Sarpras = {
                     this.loadRouteFromHash(); // Refresh current group page
                 }).fail(xhr => {
                     EModal.close(loader);
-                    EModal.toast({ type: 'error', title: 'Gagal Menghapus', message: xhr.responseJSON?.message || 'Gagal menghapus data barang.' });
+                    EModal.alert({ title: 'Tidak Dapat Dihapus', type: 'warning', message: xhr.responseJSON?.message || 'Gagal menghapus data barang.' });
                 });
             }
         });
@@ -2487,9 +2594,12 @@ const Sarpras = {
     formAngkutan(id = null) {
         const isEdit = id !== null && id !== undefined;
 
-        // Fetch kategori silently for required kategori_id
-        this.api('manage.php?entity=kategori&action=list').done(resKat => {
-            const kData = resKat.data || [];
+        $.when(
+            this.api('manage.php?entity=kategori&action=list'),
+            this.api('referensi.php?action=list&kategori=asal_dana')
+        ).done((resKat, resAsal) => {
+            const kData = (resKat && resKat[0] && resKat[0].data) ? resKat[0].data : [];
+            const asalData = (resAsal && resAsal[0] && resAsal[0].data) ? resAsal[0].data : [];
             const jenisOptions = [
                 'Bis Sekolah',
                 'Mobil Bak Terbuka',
@@ -2502,8 +2612,8 @@ const Sarpras = {
             const jenisDropdown = jenisOptions.map(j => `<option value="${j}">${j}</option>`).join('');
             const katOptions = kData.map(k => `<option value="${k.id}">${k.nama}</option>`).join('');
 
-            // Source of funds options
-            const asalOptions = ['APBD', 'APBN', 'BOS', 'BOSDA', 'Hibah', 'Lainnya'].map(a => `<option value="${a}">${a}</option>`).join('');
+            const asalList = asalData.length ? asalData.map(a => a.nama) : ['Dana BOS', 'APBD', 'Dana Yayasan', 'Hibah / Donasi', 'Lainnya'];
+            const asalOptions = asalList.map(a => `<option value="${this.escapeHtml(a)}">${this.escapeHtml(a)}</option>`).join('');
 
             EModal.form({
                 title: isEdit ? 'Edit Data Kendaraan' : 'Tambah Kendaraan Baru',
@@ -2697,10 +2807,15 @@ const Sarpras = {
         const isEdit = id !== null && id !== undefined && !isAddMore;
         const isTemplate = isAddMore && id !== null;
 
-        this.api('referensi.php?action=list&kategori=klasifikasi_buku').done(resKat => {
-            const kData = resKat.data || [];
+        $.when(
+            this.api('referensi.php?action=list&kategori=klasifikasi_buku'),
+            this.api('referensi.php?action=list&kategori=asal_dana')
+        ).done((resKat, resAsal) => {
+            const kData = (resKat && resKat[0] && resKat[0].data) ? resKat[0].data : [];
+            const asalData = (resAsal && resAsal[0] && resAsal[0].data) ? resAsal[0].data : [];
             const katOptions = kData.map(k => `<option value="${k.nama}">${k.nama}</option>`).join('');
-            const asalOptions = ['APBD', 'APBN', 'BOS', 'BOSDA', 'Hibah', 'Lainnya'].map(a => `<option value="${a}">${a}</option>`).join('');
+            const asalList = asalData.length ? asalData.map(a => a.nama) : ['Dana BOS', 'APBD', 'Dana Yayasan', 'Hibah / Donasi', 'Lainnya'];
+            const asalOptions = asalList.map(a => `<option value="${this.escapeHtml(a)}">${this.escapeHtml(a)}</option>`).join('');
 
             EModal.form({
                 title: isEdit ? 'Edit Data Koleksi Buku' : (isAddMore ? 'Tambah Batch Buku' : 'Tambah Koleksi Buku Baru'),
@@ -3117,30 +3232,34 @@ const Sarpras = {
         const isEdit = id !== null && id !== undefined && !isAddMore;
         const isTemplate = isAddMore && id !== null;
 
-        // Fetch categories, master catalog, rooms, and warehouse items
+        // Fetch categories, master catalog, rooms, warehouse items (filtered by group), and asal_dana references
         const reqs = [
             this.api('manage.php?entity=kategori&action=list'),
-            this.api('master_sarpras.php?action=list' + (groupFilter && !isEdit ? `&grup=${groupFilter}` : '')),
+            this.api('master_sarpras.php?action=list' + (groupFilter && !isEdit ? `&grup=${encodeURIComponent(groupFilter)}` : '')),
             this.api('ruang.php?action=list'),
-            this.api('sarpras.php?action=list&ruang_id=0&per_page=500')
+            this.api('sarpras.php?action=list&ruang_id=0&per_page=500' + (groupFilter ? `&grup=${encodeURIComponent(groupFilter)}` : '')),
+            this.api('referensi.php?action=list&kategori=asal_dana')
         ];
 
-        $.when(...reqs).done((resKat, resCatalog, resRuang, resWarehouse) => {
+        $.when(...reqs).done((resKat, resCatalog, resRuang, resWarehouse, resAsal) => {
             const kData = (resKat && resKat[0] && resKat[0].data) ? resKat[0].data : [];
             const rData = (resRuang && resRuang[0] && resRuang[0].data) ? resRuang[0].data : [];
             const mData = (resCatalog && resCatalog[0] && resCatalog[0].data) ? resCatalog[0].data : [];
             const wData = (resWarehouse && resWarehouse[0] && resWarehouse[0].data) ? (resWarehouse[0].data.data || resWarehouse[0].data || []) : [];
+            const asalData = (resAsal && resAsal[0] && resAsal[0].data) ? resAsal[0].data : [];
+            const asalList = asalData.length ? asalData.map(a => a.nama) : ['Dana BOS', 'APBD', 'Dana Yayasan', 'Hibah / Donasi', 'Lainnya'];
             
-            const katOptions = kData.map(k => `<option value="${k.id}">${k.nama}</option>`).join('');
-            const ruangOptions = rData.map(r => `<option value="${r.id}">${r.nama} (${r.bangunan_nama || ''})</option>`).join('');
+            const katOptions = kData.map(k => `<option value="${k.id}">${this.escapeHtml(k.nama)}</option>`).join('');
+            const ruangOptions = rData.map(r => `<option value="${r.id}">${this.escapeHtml(r.nama)} (${this.escapeHtml(r.bangunan_nama || '')})</option>`).join('');
+            const asalOptions = asalList.map(a => `<option value="${this.escapeHtml(a)}">${this.escapeHtml(a)}</option>`).join('');
             
             let customSelectOptions = '';
             if (wData.length > 0) {
                 customSelectOptions += `<div style="font-size:0.75rem; font-weight:700; color:#1d4ed8; padding:8px 12px; background:#eff6ff; border-bottom:1px solid #bfdbfe; letter-spacing:0.5px;">STOK GUDANG (DISTRIBUSI KE RUANGAN)</div>`;
                 customSelectOptions += wData.map(w => `
-                    <div class="sp-cs-option" data-id="${w.id}" data-nama="${w.nama}" data-source-id="${w.id}" data-kat="${w.kategori_id}" data-kode="${w.kode_inventaris}" data-merk="${w.merk||''}" data-manfaat="${w.masa_manfaat_tahun||5}" data-harga="${w.harga_perolehan||0}" data-tgl="${w.tanggal_perolehan||''}" data-available="${w.jumlah}">
-                        <div class="cs-opt-m">${w.nama}</div>
-                        <div class="cs-opt-k">${w.kode_inventaris} | ${w.kategori_nama || ''} — <span style="color:#1d4ed8; font-weight:600;">Stok Gudang: ${w.jumlah}</span></div>
+                    <div class="sp-cs-option" data-id="${w.id}" data-nama="${this.escapeHtml(w.nama)}" data-source-id="${w.id}" data-kat="${w.kategori_id}" data-kode="${this.escapeHtml(w.kode_inventaris || '')}" data-merk="${this.escapeHtml(w.merk||'')}" data-manfaat="${w.masa_manfaat_tahun||5}" data-harga="${w.harga_perolehan||0}" data-tgl="${w.tanggal_perolehan||''}" data-asal="${this.escapeHtml(w.asal_perolehan||'')}" data-available="${w.jumlah}">
+                        <div class="cs-opt-m">${this.escapeHtml(w.nama)}</div>
+                        <div class="cs-opt-k">${this.escapeHtml(w.kode_inventaris || '')} | ${this.escapeHtml(w.kategori_nama || '')} — <span style="color:#1d4ed8; font-weight:600;">Stok Gudang: ${w.jumlah}</span></div>
                     </div>
                 `).join('');
             }
@@ -3149,9 +3268,9 @@ const Sarpras = {
                     customSelectOptions += `<div style="font-size:0.75rem; font-weight:700; color:#047857; padding:8px 12px; background:#ecfdf5; border-bottom:1px solid #a7f3d0; margin-top:6px; letter-spacing:0.5px;">KATALOG MASTER (PENGADAAN / BARANG BARU)</div>`;
                 }
                 customSelectOptions += mData.map(m => `
-                    <div class="sp-cs-option" data-id="${m.id}" data-nama="${m.nama}" data-kat="${m.kategori_id}" data-kode="${m.kode||''}" data-merk="${m.merk_default||''}" data-manfaat="${m.masa_manfaat_default||5}" data-harga="${m.harga_perolehan||0}" data-tgl="${m.tanggal_perolehan||''}">
-                        <div class="cs-opt-m">${m.nama}</div>
-                        <div class="cs-opt-k">${m.kategori_nama || ''} — <span style="color:#059669; font-weight:600;">Katalog Master</span></div>
+                    <div class="sp-cs-option" data-id="${m.id}" data-nama="${this.escapeHtml(m.nama)}" data-kat="${m.kategori_id}" data-kode="${this.escapeHtml(m.kode||'')}" data-merk="${this.escapeHtml(m.merk_default||'')}" data-manfaat="${m.masa_manfaat_default||5}" data-harga="${m.harga_perolehan||0}" data-tgl="${m.tanggal_perolehan||''}">
+                        <div class="cs-opt-m">${this.escapeHtml(m.nama)}</div>
+                        <div class="cs-opt-k">${this.escapeHtml(m.kategori_nama || '')} — <span style="color:#059669; font-weight:600;">Katalog Master</span></div>
                     </div>
                 `).join('');
             }
@@ -3160,9 +3279,9 @@ const Sarpras = {
                 `<div class="sp-cs-option" id="csCustomOption" style="display:none; background:#f8fafc; border-top:2px dashed #cbd5e1; color:var(--primary); font-weight:600; padding:12px 15px; cursor:pointer;">+ Gunakan "<span class="custom-name"></span>" sebagai barang baru manual</div>`;
 
             let formTitle = isEdit ? 'Edit Barang' : (isAddMore ? 'Tambah Batch Baru' : 'Tambah Barang Baru');
-            if (groupFilter === 'ahp-bhp') formTitle = 'Tambah Barang (AHP & BHP)';
-            else if (groupFilter === 'angkutan') formTitle = 'Tambah Alat Angkutan';
-            else if (groupFilter === 'buku') formTitle = 'Tambah Koleksi Buku';
+            if (groupFilter === 'ahp-bhp') formTitle = isEdit ? 'Edit Alat' : 'Tambah Alat';
+            else if (groupFilter === 'angkutan') formTitle = isEdit ? 'Edit Angkutan' : 'Tambah Angkutan';
+            else if (groupFilter === 'buku') formTitle = isEdit ? 'Edit Buku' : 'Tambah Buku';
 
             EModal.form({
                 title: formTitle,
@@ -3271,7 +3390,7 @@ const Sarpras = {
                         <div class="sp-layout-buku" style="display:none; background:#f0f9ff; padding:20px; border-radius:12px; margin-bottom:24px; border:1px solid #bae6fd;">
                             <div class="sp-form-section-title" style="color:#0369a1;">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                                Data Koleksi Buku
+                                Data Buku
                             </div>
                             <div class="form-group"><label>Judul Buku</label><input class="form-input" id="f_sJudulBuku" placeholder="Judul Buku Lengkap"></div>
                             <div class="sp-form-grid-2">
@@ -3290,7 +3409,14 @@ const Sarpras = {
                                 <div class="form-group"><label>Kode Inventaris</label><input class="form-input" id="f_sKode" placeholder="Otomatis dari sistem" style="background:#f8f9fa;"></div>
                                 <div class="form-group"><label>Merk / Model</label><input class="form-input" id="f_sMerk" placeholder="Contoh: Olympic, Honda, Sharp"></div>
                             </div>
-                            <div class="sp-form-grid-2">
+                            <div class="sp-form-grid-3">
+                                <div class="form-group">
+                                    <label>Asal Dana <span style="color:var(--danger)">*</span></label>
+                                    <select class="form-select" id="f_sAsal" required>
+                                        <option value="">-- Pilih Asal Dana --</option>
+                                        ${asalOptions}
+                                    </select>
+                                </div>
                                 <div class="form-group"><label>Tanggal Perolehan</label><input type="date" class="form-input" id="f_sTglPerolehan" value="${new Date().toISOString().split('T')[0]}"></div>
                                 <div class="form-group"><label>Masa Manfaat (Tahun)</label><input type="number" class="form-input" id="f_sManfaat" value="5"></div>
                             </div>
@@ -3305,16 +3431,19 @@ const Sarpras = {
                                     Kuantitas & Harga
                                 </div>
                                 <div class="sp-form-grid-2">
-                                    <div class="form-group"><label>Jumlah (Unit/Eksemplar) <span style="color:var(--danger)">*</span></label><input type="number" class="form-input" id="f_sJml" value="1" min="1"></div>
+                                    <div class="form-group"><label>Jumlah (Unit/Eksemplar) <span style="color:var(--danger)">*</span></label><input type="number" class="form-input" id="f_sJml" value="1" min="1" required></div>
                                     <div class="form-group"><label>Harga (Satuan)</label><input type="text" class="form-input sp-rupiah-input" id="f_sHarga" value="0"></div>
                                 </div>
                             </div>
                             
-                            <div class="sp-form-section-title" style="margin-top:10px; font-size:0.8rem; opacity:0.8;">Status Kondisi</div>
+                            <div class="sp-form-section-title" style="margin-top:10px; font-size:0.8rem; opacity:0.85;">Status Kondisi</div>
                             <div class="sp-form-grid-3">
-                                <div class="form-group"><label style="color:var(--success)">Kondisi Baik</label><input type="number" class="form-input" id="f_sBaik" value="1"></div>
-                                <div class="form-group"><label style="color:var(--warning)">Rusak Ringan</label><input type="number" class="form-input" id="f_sRR" value="0"></div>
-                                <div class="form-group"><label style="color:var(--danger)">Rusak Berat</label><input type="number" class="form-input" id="f_sRB" value="0"></div>
+                                <div class="form-group"><label style="color:var(--success)">Kondisi Baik <span style="color:var(--danger)">*</span></label><input type="number" class="form-input" id="f_sBaik" value="1" min="${isEdit ? 0 : 1}" required></div>
+                                <div class="form-group"><label style="color:var(--warning)">Rusak Ringan</label><input type="number" class="form-input" id="f_sRR" value="0" min="0" disabled style="background:#f1f5f9; cursor:not-allowed;" title="Hanya dapat berubah otomatis melalui menu Perbaikan / Penghapusan"></div>
+                                <div class="form-group"><label style="color:var(--danger)">Rusak Berat</label><input type="number" class="form-input" id="f_sRB" value="0" min="0" disabled style="background:#f1f5f9; cursor:not-allowed;" title="Hanya dapat berubah otomatis melalui menu Perbaikan / Penghapusan"></div>
+                            </div>
+                            <div style="font-size:0.78rem; color:#64748b; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 12px; margin-top:4px;">
+                                <strong>Catatan:</strong> Kondisi <em>Rusak Ringan</em> &amp; <em>Rusak Berat</em> dikunci pada input/edit dan hanya diperbarui secara otomatis melalui pengajuan <strong>Perbaikan</strong> atau <strong>Penghapusan</strong>.
                             </div>
                         </div>
 
@@ -3350,6 +3479,14 @@ const Sarpras = {
                             if (isBuku && !$('#f_sMerk').val()) { $('#f_sMerk').val('-'); }
                         };
                         $('#f_sKat').on('change', toggleSpecialLayouts);
+
+                        const setAsalValue = (val) => {
+                            if (!val) return;
+                            if ($('#f_sAsal option[value="' + val.replace(/"/g, '\\"') + '"]').length === 0) {
+                                $('#f_sAsal').append(`<option value="${Sarpras.escapeHtml(val)}">${Sarpras.escapeHtml(val)}</option>`);
+                            }
+                            $('#f_sAsal').val(val);
+                        };
                         
                         // Custom dropdown logic
                         $('#customSelectBtn').on('click', function(e) {
@@ -3402,7 +3539,7 @@ const Sarpras = {
                                     $('#f_sNamaHidden').val(val);
                                     $('#f_sMaster').val('custom');
                                     if (!$('#f_sKode').val()) $('#f_sKode').val('Otomatis');
-                                    $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${val}</div><div style="font-size:0.75rem; color:#64748b;">(Input Manual)</div>`);
+                                    $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${Sarpras.escapeHtml(val)}</div><div style="font-size:0.75rem; color:#64748b;">(Input Manual)</div>`);
                                     $('#customSelectDropdown').hide();
                                     $('#customSelectBtn').removeClass('active');
                                 }
@@ -3445,20 +3582,18 @@ const Sarpras = {
                             if (d.manfaat) $('#f_sManfaat').val(d.manfaat);
                             if (d.harga) $('#f_sHarga').val(Sarpras.formatNumber(d.harga));
                             if (d.tgl) $('#f_sTglPerolehan').val(d.tgl);
+                            if (d.asal) setAsalValue(String(d.asal));
                             
                             if (d.kat) {
                                 $('#f_sKat').val(d.kat).trigger('change');
                             }
 
-                            // Auto sync condition to match jumlah if condition is 0
-                            const currentJml = parseInt($('#f_sJml').val() || 1);
-                            const currentRR = parseInt($('#f_sRR').val() || 0);
-                            const currentRB = parseInt($('#f_sRB').val() || 0);
-                            if (currentRR === 0 && currentRB === 0) {
-                                $('#f_sBaik').val(currentJml);
-                            }
+                            const currentJml = parseInt($('#f_sJml').val() || 1, 10);
+                            const currentRR = parseInt($('#f_sRR').val() || 0, 10);
+                            const currentRB = parseInt($('#f_sRB').val() || 0, 10);
+                            $('#f_sBaik').val(Math.max(0, currentJml - currentRR - currentRB));
 
-                            $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${d.nama}</div><div style="font-size:0.75rem; color:#64748b;">${d.kode || ''}</div>`);
+                            $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${Sarpras.escapeHtml(d.nama)}</div><div style="font-size:0.75rem; color:#64748b;">${Sarpras.escapeHtml(d.kode || '')}</div>`);
                             $('#customSelectDropdown').hide();
                             $('#customSelectBtn').removeClass('active');
                         });
@@ -3472,29 +3607,25 @@ const Sarpras = {
                             $('#f_sKode').val('Otomatis');
                             $('#csStockLabel').hide();
 
-                            const currentJml = parseInt($('#f_sJml').val() || 1);
-                            const currentRR = parseInt($('#f_sRR').val() || 0);
-                            const currentRB = parseInt($('#f_sRB').val() || 0);
-                            if (currentRR === 0 && currentRB === 0) {
-                                $('#f_sBaik').val(currentJml);
-                            }
+                            const currentJml = parseInt($('#f_sJml').val() || 1, 10);
+                            const currentRR = parseInt($('#f_sRR').val() || 0, 10);
+                            const currentRB = parseInt($('#f_sRB').val() || 0, 10);
+                            $('#f_sBaik').val(Math.max(0, currentJml - currentRR - currentRB));
 
-                            $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${term}</div><div style="font-size:0.75rem; color:#64748b;">(Input Manual)</div>`);
+                            $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${Sarpras.escapeHtml(term)}</div><div style="font-size:0.75rem; color:#64748b;">(Input Manual)</div>`);
                             $('#customSelectDropdown').hide();
                             $('#customSelectBtn').removeClass('active');
                         });
 
-                        // Live sync: quantity to condition baik & check stock if sourceId exists
+                        // Live sync: quantity <-> kondisi baik (RR & RB always locked)
                         $('#f_sJml').on('input change', function() {
-                            const jml = parseInt($(this).val() || 0);
-                            const rr = parseInt($('#f_sRR').val() || 0);
-                            const rb = parseInt($('#f_sRB').val() || 0);
-                            if (rr === 0 && rb === 0 && jml > 0) {
-                                $('#f_sBaik').val(jml);
-                            }
+                            const jml = parseInt($(this).val() || 0, 10);
+                            const rr = parseInt($('#f_sRR').val() || 0, 10);
+                            const rb = parseInt($('#f_sRB').val() || 0, 10);
+                            $('#f_sBaik').val(Math.max(0, jml - rr - rb));
 
                             const sourceId = $('#f_sSourceId').val();
-                            const available = parseInt($('#f_sAvailable').val() || 0);
+                            const available = parseInt($('#f_sAvailable').val() || 0, 10);
                             const currentTgtRuang = ruangId || $('#f_sRuangIdSelect').val() || $('#f_sRuangId').val() || '';
                             if (sourceId && currentTgtRuang && jml > available) {
                                 if ($('#sJmlStockWarning').length === 0) {
@@ -3505,6 +3636,17 @@ const Sarpras = {
                             } else {
                                 $('#sJmlStockWarning').hide();
                             }
+                        });
+
+                        $('#f_sBaik').on('input change', function() {
+                            const baik = parseInt($(this).val() || 0, 10);
+                            const rr = parseInt($('#f_sRR').val() || 0, 10);
+                            const rb = parseInt($('#f_sRB').val() || 0, 10);
+                            if (baik >= 0) {
+                                const newJml = baik + rr + rb;
+                                if (newJml > 0) $('#f_sJml').val(newJml);
+                            }
+                            $('#f_sRR, #f_sRB').prop('disabled', true);
                         });
                         
                         if (ruangId) {
@@ -3518,7 +3660,7 @@ const Sarpras = {
                                 const matchedOpt = mData.find(m => m.nama === d.nama);
                                 if (matchedOpt) {
                                     $('#f_sMaster').val(matchedOpt.id);
-                                    $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${d.nama}</div><div style="font-size:0.75rem; color:#64748b;">${d.kode_inventaris}</div>`);
+                                    $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${Sarpras.escapeHtml(d.nama)}</div><div style="font-size:0.75rem; color:#64748b;">${Sarpras.escapeHtml(d.kode_inventaris || '')}</div>`);
                                 } else {
                                     $('#csSelectedText').text(d.judul_buku || d.nama).css('color', '#1e293b');
                                     $('#f_sMaster').val('custom');
@@ -3526,25 +3668,25 @@ const Sarpras = {
                                 
                                 $('#f_sKat').val(d.kategori_id).trigger('change');
                                 $('#f_sNamaHidden').val(d.nama); 
-                                $('#f_sKode').val(isAddMore ? d.kode_inventaris : d.kode_inventaris); // Maintain same code
+                                $('#f_sKode').val(d.kode_inventaris);
                                 $('#f_sJudulBuku').val(d.judul_buku);
                                 $('#f_sPengarang').val(d.pengarang);
                                 $('#f_sPenerbit').val(d.penerbit);
-                                $('#f_sMerk').val(d.merk); 
+                                $('#f_sMerk').val(d.merk);
+                                if (d.asal_perolehan) setAsalValue(d.asal_perolehan);
                                 
                                 if (!isAddMore) {
                                     $('#f_sJml').val(d.jumlah); 
                                     $('#f_sBaik').val(d.kondisi_baik);
-                                    $('#f_sRR').val(d.kondisi_rusak_ringan); 
-                                    $('#f_sRB').val(d.kondisi_rusak_berat);
+                                    $('#f_sRR').val(d.kondisi_rusak_ringan).prop('disabled', true); 
+                                    $('#f_sRB').val(d.kondisi_rusak_berat).prop('disabled', true);
                                     $('#f_sTglPerolehan').val(d.tanggal_perolehan);
                                     $('#f_sHarga').val(this.formatNumber(d.harga_perolehan));
                                 } else {
-                                    // Reset batch-specific fields for Add More
                                     $('#f_sJml').val(1);
                                     $('#f_sBaik').val(1);
-                                    $('#f_sRR').val(0);
-                                    $('#f_sRB').val(0);
+                                    $('#f_sRR').val(0).prop('disabled', true);
+                                    $('#f_sRB').val(0).prop('disabled', true);
                                     $('#f_sTglPerolehan').val(new Date().toISOString().split('T')[0]);
                                     $('#f_sHarga').val(this.formatNumber(d.harga_perolehan));
                                 }
@@ -3589,6 +3731,12 @@ const Sarpras = {
                             EModal.toast({type:'error', title:'Error', message:'Silakan pilih barang dari katalog atau isi nama barang'});
                             return false;
                         }
+
+                        const asalDana = ($('#f_sAsal').val() || '').trim();
+                        if (!asalDana) {
+                            EModal.toast({type:'error', title:'Error', message:'Asal Dana wajib dipilih'});
+                            return false;
+                        }
                         
                         let targetRuangId = '';
                         if (ruangId) {
@@ -3598,14 +3746,20 @@ const Sarpras = {
                         }
 
                         const sourceId = $('#f_sSourceId').val();
-                        const available = parseInt($('#f_sAvailable').val() || 0);
-                        const jml = parseInt($('#f_sJml').val() || 0);
-                        let baik = parseInt($('#f_sBaik').val() || 0);
-                        const rr = parseInt($('#f_sRR').val() || 0);
-                        const rb = parseInt($('#f_sRB').val() || 0);
+                        const available = parseInt($('#f_sAvailable').val() || 0, 10);
+                        const jml = parseInt($('#f_sJml').val() || 0, 10);
+                        const rawBaik = ($('#f_sBaik').val() || '').toString().trim();
+                        const baik = rawBaik === '' ? NaN : parseInt(rawBaik, 10);
+                        const rr = parseInt($('#f_sRR').val() || 0, 10);
+                        const rb = parseInt($('#f_sRB').val() || 0, 10);
 
                         if (jml <= 0) {
                             EModal.toast({type:'error', title:'Error', message:'Jumlah barang minimal 1'});
+                            return false;
+                        }
+
+                        if (Number.isNaN(baik) || (!isEdit && baik < 1) || (isEdit && baik < 0)) {
+                            EModal.toast({type:'error', title:'Error', message:'Kondisi Baik wajib diisi'});
                             return false;
                         }
 
@@ -3618,20 +3772,12 @@ const Sarpras = {
                             return false;
                         }
 
-                        if ((baik + rr + rb) === 0 && jml > 0) {
-                            baik = jml;
-                            $('#f_sBaik').val(jml);
-                        }
-
                         if ((baik + rr + rb) !== jml) {
                             EModal.toast({type:'error', title:'Error', message:`Total kondisi (${baik}+${rr}+${rb}) harus sama dengan Jumlah (${jml})`});
                             return false;
                         }
 
                         let katId = $('#f_sKat').val();
-                        if (!katId) {
-                            katId = $('#f_sKat option:first').val() || '';
-                        }
                         if (!katId && !['buku'].includes(this.state.currentRoute)) {
                             EModal.toast({type:'error', title:'Error', message:'Kategori wajib dipilih'});
                             return false;
@@ -3649,10 +3795,11 @@ const Sarpras = {
                         fd.append('kode_inventaris', $('#f_sKode').val() || 'Otomatis');
                         fd.append('merk', $('#f_sMerk').val() || '');
                         fd.append('spesifikasi', $('#f_sSpek').val() || '');
+                        fd.append('asal_perolehan', asalDana);
                         fd.append('jumlah', jml);
                         fd.append('kondisi_baik', baik);
-                        fd.append('kondisi_rusak_ringan', rr);
-                        fd.append('kondisi_rusak_berat', rb);
+                        fd.append('kondisi_rusak_ringan', isEdit ? rr : 0);
+                        fd.append('kondisi_rusak_berat', isEdit ? rb : 0);
                         fd.append('tanggal_perolehan', $('#f_sTglPerolehan').val() || new Date().toISOString().split('T')[0]);
                         const cleanedHarga = ($('#f_sHarga').val() || '0').replace(/\./g, '');
                         fd.append('harga_perolehan', cleanedHarga);
@@ -4484,6 +4631,33 @@ const Sarpras = {
             }
             bc.push({ label: s.nama || 'Detail' });
             this.setBreadcrumbs(bc);
+
+            const distribusi = Array.isArray(s.distribusi) ? s.distribusi : [];
+            const sisaGudang = s.sisa_gudang !== undefined ? s.sisa_gudang : (s.ruang_id ? 0 : (s.jumlah || 0));
+            const totalDist = s.total_terdistribusi !== undefined ? s.total_terdistribusi : distribusi.reduce((acc, d) => acc + parseInt(d.jumlah || 0, 10), 0);
+            const grupBadge = this.getAssetGroupBadge(s.grup_pintasan) || '<span class="badge" style="background:#f1f5f9; color:#475569;">Umum / Tanpa Grup</span>';
+            const editRuangArg = s.ruang_id ? s.ruang_id : 'null';
+            const editGrupArg = s.grup_pintasan ? `'${String(s.grup_pintasan).replace(/'/g, "\\'")}'` : 'null';
+
+            const distRows = distribusi.length ? distribusi.map((d, idx) => `
+                <tr>
+                    <td style="text-align:center;">${idx + 1}</td>
+                    <td><strong>${this.escapeHtml(d.ruang_nama || '-')}</strong></td>
+                    <td>${this.escapeHtml(d.bangunan_nama || '-')}</td>
+                    <td style="text-align:center;"><strong>${d.jumlah || 0}</strong> unit</td>
+                    <td style="text-align:center;">
+                        <span class="badge badge-success" style="font-size:0.75rem;">B: ${d.kondisi_baik || 0}</span>
+                        <span class="badge badge-warning" style="font-size:0.75rem;">RR: ${d.kondisi_rusak_ringan || 0}</span>
+                        <span class="badge badge-danger" style="font-size:0.75rem;">RB: ${d.kondisi_rusak_berat || 0}</span>
+                    </td>
+                    <td>
+                        <div class="sp-actions">
+                            <button class="btn btn-outline btn-sm" onclick="Sarpras.navigate('sarpras', {ruang_id: ${d.ruang_id}})">Buka Ruangan</button>
+                            ${d.id != s.id ? `<button class="btn btn-secondary btn-sm" onclick="Sarpras.navigate('sarpras-detail', {id: ${d.id}})">Detail</button>` : ''}
+                        </div>
+                    </td>
+                </tr>
+            `).join('') : '';
             
             $container.html(`
                 <div class="sp-dashboard-grid">
@@ -4492,7 +4666,8 @@ const Sarpras = {
                             <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg> ${this.escapeHtml(s.nama || '')}</h3>
                             ${(canSarpras || isPJ) ? `
                             <div class="sp-toolbar">
-                                <button class="btn btn-primary btn-sm" onclick="Sarpras.formSarpras(${s.id}, ${s.ruang_id})">Edit Data</button>
+                                <button class="btn btn-outline btn-sm" id="btnUbahGrupSarpras">Ubah Grup / Kategori</button>
+                                <button class="btn btn-primary btn-sm" onclick="Sarpras.formSarpras(${s.id}, ${editRuangArg}, ${editGrupArg})">Edit Data</button>
                                 <button class="btn btn-secondary btn-sm" onclick="Sarpras.printDetail(${s.id})">Cetak Label</button>
                             </div>` : ''}
                         </div>
@@ -4503,9 +4678,10 @@ const Sarpras = {
                                 </div>
                                 <div class="sp-info-details">
                                     <div class="sp-row"><span class="sp-label">Kode Inventaris</span><span class="sp-value">${this.escapeHtml(s.kode_inventaris || '-')}</span></div>
+                                    <div class="sp-row"><span class="sp-label">Grup Aset</span><span class="sp-value" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">${grupBadge}</span></div>
                                     <div class="sp-row"><span class="sp-label">Kategori</span><span class="sp-value">${this.escapeHtml(s.kategori_nama || '-')} (${this.escapeHtml(s.kategori_kode || '-')})</span></div>
                                     <div class="sp-row"><span class="sp-label">Merk / Spek</span><span class="sp-value">${this.escapeHtml(s.merk || '-')} / ${this.escapeHtml(s.spesifikasi || '-')}</span></div>
-                                    <div class="sp-row"><span class="sp-label">Lokasi</span><span class="sp-value">${this.escapeHtml(s.ruang_nama || '-')} &bull; ${this.escapeHtml(s.bangunan_nama || '-')} &bull; ${this.escapeHtml(s.tanah_nama || '-')}</span></div>
+                                    <div class="sp-row"><span class="sp-label">Lokasi</span><span class="sp-value">${s.ruang_id ? `${this.escapeHtml(s.ruang_nama || '-')} &bull; ${this.escapeHtml(s.bangunan_nama || '-')} &bull; ${this.escapeHtml(s.tanah_nama || '-')}` : 'Gudang / Induk Inventaris'}</span></div>
                                     <div class="sp-row"><span class="sp-label">Perolehan</span><span class="sp-value">${s.tanggal_perolehan ? this.formatDate(s.tanggal_perolehan) : '-'} &bull; Rp ${this.formatNumber(s.harga_perolehan)} (${this.escapeHtml(s.asal_perolehan || '-')})</span></div>
                                     <div class="sp-row"><span class="sp-label">Masa Manfaat</span><span class="sp-value">${s.masa_manfaat_tahun || 0} Tahun</span></div>
                                     
@@ -4515,6 +4691,35 @@ const Sarpras = {
                                         <div class="kondisi-item rb"><div class="num">${s.kondisi_rusak_berat || 0}</div><div class="lbl">R. BERAT</div></div>
                                     </div>
                                 </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="sp-card" style="grid-column: 1 / -1">
+                        <div class="sp-card-header" style="flex-wrap:wrap; gap:10px;">
+                            <h3>Distribusi Barang ke Ruangan</h3>
+                            <div style="display:flex; gap:8px; flex-wrap:wrap; font-size:0.82rem;">
+                                <span class="badge" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">Sisa Gudang: <strong>${sisaGudang}</strong> unit</span>
+                                <span class="badge" style="background:#ecfdf5; color:#047857; border:1px solid #a7f3d0;">Terdistribusi: <strong>${totalDist}</strong> unit (${distribusi.length} ruang)</span>
+                            </div>
+                        </div>
+                        <div class="sp-card-body">
+                            <div class="sp-table-wrapper">
+                                ${distribusi.length ? `
+                                    <table class="sp-table">
+                                        <thead>
+                                            <tr>
+                                                <th style="width:45px; text-align:center;">No</th>
+                                                <th>Nama Ruangan</th>
+                                                <th>Bangunan / Gedung</th>
+                                                <th style="text-align:center;">Jumlah</th>
+                                                <th style="text-align:center;">Kondisi</th>
+                                                <th>Aksi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>${distRows}</tbody>
+                                    </table>
+                                ` : '<div class="sp-empty">Barang ini belum terdistribusi ke ruangan mana pun (masih tersimpan di gudang).</div>'}
                             </div>
                         </div>
                     </div>
@@ -4530,6 +4735,8 @@ const Sarpras = {
                     </div>
                 </div>
             `);
+
+            $('#btnUbahGrupSarpras').on('click', () => this.formUbahGrupSarpras(s));
         }).fail(xhr => {
             $container.html(`
                 <div class="sp-empty" style="padding:40px;text-align:center;">
@@ -4538,6 +4745,67 @@ const Sarpras = {
                     <button class="btn btn-secondary btn-sm" onclick="window.history.back()">Kembali</button>
                 </div>
             `);
+        });
+    },
+
+    formUbahGrupSarpras(s) {
+        this.api('manage.php?entity=kategori&action=list').done(resKat => {
+            const kData = resKat.data || [];
+            const katOpts = kData.map(k => `<option value="${k.id}" ${k.id == s.kategori_id ? 'selected' : ''}>${this.escapeHtml(k.nama)}</option>`).join('');
+            const curGrup = s.grup_pintasan || '';
+
+            EModal.form({
+                title: 'Ubah Grup & Kategori Aset',
+                size: 'md',
+                form: `
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; margin-bottom:16px;">
+                        <div style="font-weight:700; color:#0f172a;">${this.escapeHtml(s.nama || '')}</div>
+                        <div style="font-size:0.8rem; color:#64748b;">Kode: ${this.escapeHtml(s.kode_inventaris || '-')}</div>
+                    </div>
+                    <div class="form-group">
+                        <label>Grup Pintasan Aset</label>
+                        <select class="form-select" id="f_ugGrup">
+                            <option value="ahp-bhp" ${curGrup === 'ahp-bhp' ? 'selected' : ''}>Alat</option>
+                            <option value="angkutan" ${curGrup === 'angkutan' ? 'selected' : ''}>Angkutan</option>
+                            <option value="buku" ${curGrup === 'buku' ? 'selected' : ''}>Buku</option>
+                            <option value="" ${curGrup === '' ? 'selected' : ''}>Umum (Tanpa Label Grup)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Kategori Inventaris</label>
+                        <select class="form-select" id="f_ugKat">
+                            ${katOpts}
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-top:12px;">
+                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:500;">
+                            <input type="checkbox" id="f_ugSyncBatch" checked>
+                            <span>Terapkan perubahan ke seluruh lokasi/ruangan dengan kode inventaris yang sama</span>
+                        </label>
+                    </div>
+                `,
+                onConfirm: () => {
+                    const payload = {
+                        id: s.id,
+                        grup_pintasan: $('#f_ugGrup').val(),
+                        kategori_id: $('#f_ugKat').val(),
+                        sync_batch: $('#f_ugSyncBatch').is(':checked') ? 1 : 0
+                    };
+                    const loader = EModal.loading('Memperbarui grup & kategori...');
+                    this.api('sarpras.php?action=update-grup', { method: 'POST', data: payload }).done(res => {
+                        EModal.close(loader);
+                        EModal.closeAll();
+                        EModal.toast({ type: 'success', title: 'Berhasil', message: res.message || 'Grup dan kategori berhasil diperbarui' });
+                        this.renderSarprasDetail($('#mainContent'), s.id);
+                    }).fail(xhr => {
+                        EModal.close(loader);
+                        EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal memperbarui grup.' });
+                    });
+                    return false;
+                }
+            });
+        }).fail(() => {
+            EModal.toast({ type: 'error', title: 'Gagal', message: 'Gagal memuat daftar kategori.' });
         });
     },
 
@@ -4606,7 +4874,10 @@ const Sarpras = {
                 <div class="sp-card">
                     <div class="sp-card-header" style="display:flex; justify-content:space-between; align-items:center;">
                         <h3>Data Perbaikan Aset</h3>
-                        <div class="sp-actions">
+                        <div class="sp-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+                            <button class="btn btn-secondary btn-sm" onclick="Sarpras.navigate('sop',{tab:'perbaikan'})">
+                                📖 S.O.P Perbaikan
+                            </button>
                             <button class="btn btn-secondary btn-sm" onclick="Sarpras.openRepairLogModal()">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px;"><path d="M6 9l6 6 6-6"/></svg>
                                 Cetak Log Perbaikan
@@ -4663,8 +4934,10 @@ const Sarpras = {
                 <div id="repairFormContainer">
                     <input type="hidden" id="f_rpId" value="${id || ''}">
                     <input type="hidden" id="f_rpSid" value="${sarprasId}">
+
+                    <div id="rpItemSummary" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:0.84rem;"></div>
                     
-                    <div class="sp-form-row" style="display:grid; grid-template-columns:1fr 1fr; gap:15px; margin-bottom:15px;">
+                    <div class="sp-form-row" style="display:grid; grid-template-columns:1fr 1fr 110px; gap:12px; margin-bottom:15px;">
                         <div class="form-group">
                             <label>Tanggal</label>
                             <input type="date" class="form-input" id="f_rpTgl" value="${new Date().toISOString().split('T')[0]}">
@@ -4675,10 +4948,21 @@ const Sarpras = {
                                 <option value="Diajukan">Diajukan</option>
                                 <option value="Proses">Dalam Proses</option>
                                 <option value="Selesai">Selesai</option>
-                                <option value="Dibatalkan">Dibatalkan</option>
+                                <option value="Batal">Dibatalkan</option>
                                 <option value="Penghapusan">Penghapusan Barang</option>
                             </select>
                         </div>
+                        <div class="form-group">
+                            <label>Jumlah Unit</label>
+                            <input type="number" class="form-input" id="f_rpJumlah" value="1" min="1">
+                        </div>
+                    </div>
+
+                    <div style="padding:9px 12px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; color:#1e40af; font-size:0.78rem; margin-bottom:14px; line-height:1.45;">
+                        <strong>Sinkronisasi Kondisi Otomatis:</strong>
+                        <em>Diajukan / Proses</em> &rarr; kondisi berubah ke <strong>Rusak Ringan</strong>;
+                        <em>Selesai / Dibatalkan</em> &rarr; kembali ke <strong>Baik</strong>;
+                        <em>Penghapusan</em> &rarr; barang dihapus dari ruangan tersebut.
                     </div>
 
                     <div class="form-group" style="margin-bottom:15px;">
@@ -4713,7 +4997,7 @@ const Sarpras = {
                     </div>
 
                     <div id="warn_hapus" style="display:none; padding:10px; background:#fff1f2; border:1px solid #fda4af; border-radius:6px; color:#991b1b; font-size:0.85rem; margin-top:15px;">
-                        <strong>Peringatan Penghapusan:</strong> Barang ini akan dipindahkan ke kategori "Dihapus" dan tidak akan muncul di inventaris aktif setelah disimpan.
+                        <strong>Peringatan Penghapusan:</strong> Barang ini akan dipindahkan ke kategori "Dihapus" dan otomatis hilang dari ruangan tersebut setelah disimpan.
                     </div>
 
                     <!-- RIWAYAT LOG -->
@@ -4727,7 +5011,7 @@ const Sarpras = {
                 const toggleFields = () => {
                     const status = $('#f_rpStat').val();
                     $('#row_selesai').toggle(status === 'Selesai');
-                    $('#row_batal').toggle(status === 'Dibatalkan');
+                    $('#row_batal').toggle(status === 'Batal');
                     $('#warn_hapus').toggle(status === 'Penghapusan');
                 };
                 
@@ -4736,13 +5020,28 @@ const Sarpras = {
                     const val = $(this).val().replace(/\./g, '');
                     $('#f_rpBiayaReal').val(val);
                 });
+
+                if (sarprasId) {
+                    this.api(`sarpras.php?action=get&id=${sarprasId}`).done(resItem => {
+                        const it = resItem.data;
+                        if (it) {
+                            const maxUnit = Math.max(1, parseInt(it.jumlah || 1, 10));
+                            $('#f_rpJumlah').attr('max', maxUnit);
+                            $('#rpItemSummary').html(
+                                `<strong>${this.escapeHtml(it.nama)}</strong> <span style="color:#64748b;">(${this.escapeHtml(it.ruang_nama || 'Gudang')})</span><br>` +
+                                `<span style="color:#475569;">Total: <strong>${it.jumlah}</strong> | Baik: <strong>${it.kondisi_baik}</strong> | RR: <strong>${it.kondisi_rusak_ringan}</strong> | RB: <strong>${it.kondisi_rusak_berat}</strong></span>`
+                            ).show();
+                        }
+                    });
+                }
                 
                 if (isEdit) {
                     this.api(`manage.php?entity=perbaikan&action=list`).done(res => {
                         const d = res.data.find(x => x.id == id);
                         if (d) { 
                             $('#f_rpTgl').val(d.tanggal); 
-                            $('#f_rpStat').val(d.status); 
+                            $('#f_rpStat').val(d.status === 'Dibatalkan' ? 'Batal' : d.status); 
+                            $('#f_rpJumlah').val(d.jumlah || 1);
                             $('#f_rpDesc').val(d.deskripsi); 
                             $('#f_rpBatal').val(d.alasan_batal);
                             $('#f_rpHarga').val(Sarpras.formatNumber(d.biaya || 0));
@@ -4780,6 +5079,7 @@ const Sarpras = {
                 formData.append('sarpras_id', $('#f_rpSid').val());
                 formData.append('tanggal', $('#f_rpTgl').val());
                 formData.append('status', $('#f_rpStat').val());
+                formData.append('jumlah', Math.max(1, parseInt($('#f_rpJumlah').val() || 1, 10)));
                 formData.append('deskripsi', $('#f_rpDesc').val());
                 formData.append('biaya', $('#f_rpBiayaReal').val());
                 formData.append('alasan_batal', $('#f_rpBatal').val());
@@ -6668,15 +6968,21 @@ const Sarpras = {
                 $('#peminjamanTable').html('<div class="sp-empty">Belum ada data peminjaman di status ini.</div>');
                 return;
             }
-            const rows = data.map(d => `
+            const rows = data.map(d => {
+                const batchCount = parseInt(d.batch_count || 1, 10);
+                const batchBadge = d.kode_peminjaman
+                    ? `<div style="margin-top:3px;"><span style="font-size:0.7rem; font-family:monospace; background:#eff6ff; color:#1d4ed8; padding:1px 6px; border-radius:4px; border:1px solid #bfdbfe;">${this.escapeHtml(d.kode_peminjaman)}</span>${batchCount > 1 ? ` <span class="badge badge-info" style="font-size:0.68rem;">${batchCount} barang</span>` : ''}</div>`
+                    : '';
+                return `
                 <tr>
                     <td>
-                        <strong>${d.nama_peminjam}</strong><br>
-                        <small style="color:var(--text-muted)">${d.jabatan || '-'}</small>
+                        <strong>${this.escapeHtml(d.nama_peminjam)}</strong><br>
+                        <small style="color:var(--text-muted)">${this.escapeHtml(d.jabatan || '-')}</small>
+                        ${batchBadge}
                     </td>
                     <td>
-                        <strong>${d.sarpras_nama}</strong><br>
-                        <small style="color:var(--text-muted)">${d.kode_inventaris}</small>
+                        <strong>${this.escapeHtml(d.sarpras_nama)}</strong><br>
+                        <small style="color:var(--text-muted)">${this.escapeHtml(d.kode_inventaris || '-')} &bull; ${this.escapeHtml(d.ruang_nama || 'Gudang')}</small>
                     </td>
                     <td style="text-align:center">
                         <div style="font-size:0.85em; background:#f1f5f9; padding:2px 6px; border-radius:4px; display:inline-block;">Pinjam: ${this.formatDate(d.tanggal_pinjam)}</div><br>
@@ -6695,19 +7001,20 @@ const Sarpras = {
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
                             </button>
                             ${d.status === 'Dipinjam' ? `
-                                <button class="sp-btn-icon" title="Pengembalian" onclick="Sarpras.formPengembalian(${d.id})">
+                                <button class="sp-btn-icon" title="Pengembalian" onclick="Sarpras.formPengembalian(${d.id}, ${batchCount})">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></svg>
                                 </button>
                             ` : ''}
                             ${this.hasPermission('peminjaman_manage') ? `
                             <button class="sp-btn-icon danger" title="Hapus" onclick="Sarpras.delPeminjaman(${d.id})">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2 2h4a2 2 0 0 1 2 2v2"/></svg>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                             </button>
                             ` : ''}
                         </div>
                     </td>
                 </tr>
-            `).join('');
+            `;
+            }).join('');
             
             $('#peminjamanTable').html(`
                 <table class="sp-table">
@@ -6730,31 +7037,42 @@ const Sarpras = {
             
             const ruangList = (resRuang[0].data || []);
             const guruList = (resGuru[0].data || []);
+            const ruangMap = { '0': 'Gudang / Tanpa Ruang' };
+            ruangList.forEach(r => { ruangMap[String(r.id)] = `${r.nama}${r.bangunan_nama ? ' (' + r.bangunan_nama + ')' : ''}`; });
 
-            const ruangOpts = ruangList.map(r => `<option value="${r.id}">${r.nama} (${r.bangunan_nama})</option>`).join('');
-
+            const ruangOpts = ruangList.map(r => `<option value="${r.id}">${this.escapeHtml(r.nama)} (${this.escapeHtml(r.bangunan_nama || '')})</option>`).join('');
 
             const guruCustomOpts = guruList.map(g => `
-                <div class="sp-cs-option" data-id="${g.id}" data-nama="${g.nama_lengkap}" data-jabatan="${g.jabatan || ''}">
-                    <div class="cs-opt-m">${g.nama_lengkap}</div>
-                    <div class="cs-opt-k">${g.jabatan || 'Guru/Pegawai'}</div>
+                <div class="sp-cs-option" data-id="${g.id}" data-nama="${this.escapeHtml(g.nama_lengkap)}" data-jabatan="${this.escapeHtml(g.jabatan || '')}">
+                    <div class="cs-opt-m">${this.escapeHtml(g.nama_lengkap)}</div>
+                    <div class="cs-opt-k">${this.escapeHtml(g.jabatan || 'Guru/Pegawai')}</div>
                 </div>
             `).join('');
 
+            let pjCart = [];
+            let currentRoomItems = [];
+
             EModal.form({
-                title: 'Peminjaman Barang Baru',
+                title: 'Peminjaman Barang (Multi-Barang & Multi-Lokasi)',
                 size: 'lg',
                 form: `
                     <style>
                         .sp-pinjam-form .sp-form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
                         @media (max-width: 768px) { .sp-pinjam-form .sp-form-grid-2 { grid-template-columns: 1fr !important; } }
-                        
+                        .sp-pj-box { background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:14px; margin-bottom:16px; }
+                        .sp-pj-room-list { max-height:220px; overflow-y:auto; border:1px solid #e2e8f0; border-radius:8px; background:#fff; }
+                        .sp-pj-room-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; border-bottom:1px solid #f1f5f9; }
+                        .sp-pj-room-row:last-child { border-bottom:none; }
+                        .sp-pj-room-row:hover { background:#f8fafc; }
+                        .sp-pj-cart-table { width:100%; border-collapse:collapse; font-size:0.84rem; background:#fff; border-radius:8px; overflow:hidden; border:1px solid #e2e8f0; }
+                        .sp-pj-cart-table th, .sp-pj-cart-table td { padding:7px 8px; border-bottom:1px solid #f1f5f9; text-align:left; vertical-align:middle; }
+                        .sp-pj-cart-table th { background:#eff6ff; color:#1e3a8a; font-weight:700; font-size:0.78rem; }
                         /* Custom Searchable Select Styling */
                         .sp-cs-container { position:relative; user-select:none; margin-bottom: 5px; }
                         .sp-cs-btn { 
                             cursor:pointer; display:flex; justify-content:space-between; align-items:center; 
                             background:#fff; border:1px solid #cbd5e1; border-radius:10px; padding:10px 15px;
-                            height:48px; transition: all 0.2s;
+                            height:46px; transition: all 0.2s;
                         }
                         .sp-cs-btn:hover { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,0.1); }
                         .sp-cs-btn.active { border-color: #3b82f6; }
@@ -6763,7 +7081,7 @@ const Sarpras = {
                             background:#fff; border:1px solid #cbd5e1; border-radius:10px; 
                             box-shadow:0 10px 25px rgba(0,0,0,0.1); z-index:9999; overflow:hidden;
                         }
-                        .sp-cs-option { padding: 12px 15px; cursor: pointer; border-bottom: 1px solid #f1f5f9; transition: background 0.2s; }
+                        .sp-cs-option { padding: 10px 14px; cursor: pointer; border-bottom: 1px solid #f1f5f9; transition: background 0.2s; }
                         .sp-cs-option:hover { background: #f1f5f9; }
                         .cs-opt-m { font-weight: 600; color: #1e293b; font-size: 0.9rem; line-height: 1.2; }
                         .cs-opt-k { font-size: 0.75rem; color: #64748b; margin-top: 3px; }
@@ -6772,32 +7090,49 @@ const Sarpras = {
                         .cs-options-list { max-height:220px; overflow-y:auto; }
                     </style>
                     <div class="sp-pinjam-form">
-                        <input type="hidden" id="f_pjSarprasId" value="">
                         <input type="hidden" id="f_pjGuruId" value="">
-                        
-                        <div class="form-group">
-                            <label>Pilih Ruangan (Lokasi Barang) <span style="color:var(--danger)">*</span></label>
-                            <select class="form-select" id="f_pjRuangId">
-                                <option value="">-- Pilih Ruangan --</option>
-                                <option value="0">Gudang / Tanpa Ruang</option>
-                                ${ruangOpts}
-                            </select>
+
+                        <!-- STEP 1: PILIH LOKASI & MULTI-BARANG -->
+                        <div class="sp-pj-box" id="pjPickerSection">
+                            <div style="font-weight:700; color:#1e3a8a; font-size:0.88rem; margin-bottom:10px;">
+                                1. Pilih Lokasi & Centang Barang yang Akan Dipinjam
+                            </div>
+                            <div class="form-group" style="margin-bottom:10px;">
+                                <label>Ruangan / Lokasi Barang <span style="color:var(--danger)">*</span></label>
+                                <select class="form-select" id="f_pjRuangId">
+                                    <option value="">-- Pilih Ruangan --</option>
+                                    <option value="0">Gudang / Tanpa Ruang</option>
+                                    ${ruangOpts}
+                                </select>
+                            </div>
+
+                            <div id="pjRoomItemsPanel" style="display:none;">
+                                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+                                    <input type="text" id="pjRoomItemSearch" class="form-input" placeholder="Cari barang di ruangan ini..." style="flex:1; min-width:180px; height:36px; margin:0;">
+                                    <button type="button" class="btn btn-primary btn-sm" id="btnAddPjItems">+ Tambahkan ke Daftar Pinjam</button>
+                                </div>
+                                <div class="sp-pj-room-list" id="pjRoomItemList"></div>
+                                <small style="color:#64748b; display:block; margin-top:6px;">Centang satu atau beberapa barang di ruangan ini lalu klik <strong>+ Tambahkan ke Daftar Pinjam</strong>. Untuk meminjam dari lokasi lain, cukup ganti pilihan ruangan di atas dan tambahkan lagi.</small>
+                            </div>
                         </div>
 
-                        <div class="form-group" id="pjItemWrapper" style="display:none">
-                            <label>Pilih Barang / Sarpras <span style="color:var(--danger)">*</span></label>
-                            <div class="sp-cs-container" id="csPjSarprasContainer">
-                                <div class="sp-cs-btn" id="csPjSarprasBtn">
-                                    <span id="csPjSarprasText" style="color:#64748b;">-- Cari barang yang dipinjam --</span>
-                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        <!-- STEP 2: DAFTAR BARANG YANG DIPINJAM (CART) -->
+                        <div class="sp-pj-box" style="background:#eff6ff; border-color:#bfdbfe;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+                                <div style="font-weight:700; color:#1e3a8a; font-size:0.88rem;">
+                                    2. Daftar Barang Dipinjam (<span id="pjCartCount">0</span> item)
                                 </div>
-                                <div class="sp-cs-dropdown" id="csPjSarprasDropdown">
-                                    <div class="cs-search-box"><input type="text" id="csPjSarprasSearch" placeholder="Ketik nama barang..." autocomplete="off"></div>
-                                    <div class="cs-options-list" id="pjItemOptions"></div>
+                                <button type="button" class="btn btn-outline btn-sm" id="btnPjAddOtherLoc" style="background:#fff;">+ Tambah Pinjam dari Lokasi Lain</button>
+                            </div>
+                            <div id="pjCartContainer">
+                                <div style="text-align:center; padding:14px; color:#64748b; font-size:0.85rem; background:#fff; border-radius:8px; border:1px dashed #93c5fd;">
+                                    Belum ada barang dipilih. Pilih ruangan di atas lalu centang barang untuk ditambahkan.
                                 </div>
                             </div>
                         </div>
 
+                        <!-- STEP 3: DATA PEMINJAM & JADWAL -->
+                        ${this.state.user && this.state.user.is_student ? '' : `
                         <div class="form-group">
                             <label>Peminjam (Pilih dari Data Guru/Pegawai)</label>
                             <div class="sp-cs-container" id="csPjGuruContainer">
@@ -6817,86 +7152,179 @@ const Sarpras = {
                                 </div>
                             </div>
                         </div>
+                        `}
 
                         <div class="sp-form-grid-2">
-                            <div class="form-group"><label>Nama Lengkap <span style="color:var(--danger)">*</span></label><input class="form-input" id="f_pjNama" required placeholder="Nama peminjam"></div>
-                            <div class="form-group"><label>Jabatan</label><input class="form-input" id="f_pjJabatan" placeholder="Jabatan peminjam"></div>
+                            <div class="form-group"><label>Nama Lengkap <span style="color:var(--danger)">*</span></label><input class="form-input" id="f_pjNama" required placeholder="Nama peminjam" value="${this.state.user && this.state.user.is_student ? this.escapeHtml(this.state.user.nama_lengkap || '') : ''}"></div>
+                            <div class="form-group"><label>Jabatan</label><input class="form-input" id="f_pjJabatan" placeholder="Jabatan peminjam" value="${this.state.user && this.state.user.is_student ? 'Siswa' : ''}"></div>
                         </div>
                         <div class="sp-form-grid-2">
                             <div class="form-group"><label>No. HP / WA</label><input class="form-input" id="f_pjHp" placeholder="08xxx"></div>
-                            <div class="form-group"><label>Asal Unit / Bagian</label><input class="form-input" id="f_pjUnit" placeholder="Cth: Kurikulum"></div>
-                        </div>
-                        <div class="sp-form-grid-2">
-                            <div class="form-group"><label>Jumlah Dipinjam <span style="color:var(--danger)">*</span></label><input type="number" class="form-input" id="f_pjJumlah" value="1" min="1" required></div>
-                            <div class="form-group"><label>Keperluan / Nama Kegiatan</label><input class="form-input" id="f_pjKegiatan" placeholder="Cth: Rapat OSIS"></div>
+                            <div class="form-group"><label>Asal Unit / Bagian</label><input class="form-input" id="f_pjUnit" placeholder="Cth: Kurikulum" value="${this.state.user && this.state.user.is_student ? this.escapeHtml(this.state.user.kelas ? ('Kelas ' + this.state.user.kelas) : 'Siswa') : ''}"></div>
                         </div>
                         <div class="sp-form-grid-2">
                             <div class="form-group"><label>Tanggal Pinjam <span style="color:var(--danger)">*</span></label><input type="date" class="form-input" id="f_pjTglPinjam" value="${today}" required></div>
                             <div class="form-group"><label>Rencana Kembali</label><input type="date" class="form-input" id="f_pjTglKembali"></div>
                         </div>
-                        <div class="form-group">
-                            <label>Catatan Kondisi Barang (Sebelum Dipinjam)</label>
-                            <textarea class="form-input" id="f_pjKondisi" rows="2" placeholder="Cth: Kondisi baik, lensa bersih"></textarea>
+                        <div class="sp-form-grid-2">
+                            <div class="form-group"><label>Keperluan / Nama Kegiatan</label><input class="form-input" id="f_pjKegiatan" placeholder="Cth: Rapat OSIS"></div>
+                            <div class="form-group"><label>Catatan Kondisi Umum (Default)</label><input class="form-input" id="f_pjKondisi" placeholder="Cth: Kondisi baik, lengkap"></div>
                         </div>
                     </div>
                 `,
                 onOpen: () => {
-                    // Logic for Room Selection
+                    const renderCart = () => {
+                        $('#pjCartCount').text(pjCart.length);
+                        if (!pjCart.length) {
+                            $('#pjCartContainer').html('<div style="text-align:center; padding:14px; color:#64748b; font-size:0.85rem; background:#fff; border-radius:8px; border:1px dashed #93c5fd;">Belum ada barang dipilih. Pilih ruangan di atas lalu centang barang untuk ditambahkan.</div>');
+                            return;
+                        }
+                        const rows = pjCart.map((it, idx) => `
+                            <tr>
+                                <td style="text-align:center; width:32px;">${idx + 1}</td>
+                                <td><strong>${Sarpras.escapeHtml(it.nama)}</strong><br><small style="color:#64748b;">${Sarpras.escapeHtml(it.kode || '-')}</small></td>
+                                <td><span style="font-size:0.8rem; color:#334155;">${Sarpras.escapeHtml(it.ruang_nama)}</span></td>
+                                <td style="width:76px;">
+                                    <input type="number" class="form-input pj-cart-qty" data-idx="${idx}" value="${it.jumlah}" min="1" max="${it.stok}" style="height:32px; padding:4px 6px; margin:0; text-align:center;">
+                                    <div style="font-size:0.68rem; color:#64748b; text-align:center;">maks ${it.stok}</div>
+                                </td>
+                                <td style="width:140px;">
+                                    <input type="text" class="form-input pj-cart-kond" data-idx="${idx}" value="${Sarpras.escapeHtml(it.kondisi_sebelum)}" placeholder="Baik" style="height:32px; padding:4px 8px; margin:0; font-size:0.8rem;">
+                                </td>
+                                <td style="width:36px; text-align:center;">
+                                    <button type="button" class="sp-btn-icon danger pj-cart-del" data-idx="${idx}" title="Hapus dari daftar">&times;</button>
+                                </td>
+                            </tr>
+                        `).join('');
+                        $('#pjCartContainer').html(`
+                            <table class="sp-pj-cart-table">
+                                <thead><tr><th style="text-align:center;">No</th><th>Barang</th><th>Lokasi / Ruang</th><th style="text-align:center;">Qty</th><th>Kondisi Awal</th><th></th></tr></thead>
+                                <tbody>${rows}</tbody>
+                            </table>
+                        `);
+                    };
+
+                    const renderRoomItems = (filterTerm = '') => {
+                        const term = filterTerm.trim().toLowerCase();
+                        const filtered = currentRoomItems.filter(s => !term || (`${s.nama} ${s.kode_inventaris || ''}`).toLowerCase().includes(term));
+                        if (!filtered.length) {
+                            $('#pjRoomItemList').html('<div style="padding:14px; text-align:center; color:#64748b; font-size:0.85rem;">Tidak ada barang yang cocok di ruangan ini.</div>');
+                            return;
+                        }
+                        const html = filtered.map(s => {
+                            const stok = parseInt(s.jumlah || 0, 10);
+                            const disabled = stok <= 0 ? 'disabled' : '';
+                            const inCart = pjCart.find(c => String(c.sarpras_id) === String(s.id));
+                            return `
+                                <div class="sp-pj-room-row">
+                                    <label style="display:flex; align-items:center; gap:10px; flex:1; cursor:${stok > 0 ? 'pointer' : 'not-allowed'}; margin:0;">
+                                        <input type="checkbox" class="pj-room-chk" value="${s.id}" ${disabled}>
+                                        <div>
+                                            <div style="font-weight:600; color:#1e293b; font-size:0.88rem;">${Sarpras.escapeHtml(s.nama)} ${inCart ? `<span class="badge badge-info" style="font-size:0.68rem;">Di daftar: ${inCart.jumlah}</span>` : ''}</div>
+                                            <div style="font-size:0.75rem; color:#64748b;">${Sarpras.escapeHtml(s.kode_inventaris || '-')} &bull; Tersedia: <strong>${stok}</strong></div>
+                                        </div>
+                                    </label>
+                                    <div style="display:flex; align-items:center; gap:6px;">
+                                        <span style="font-size:0.75rem; color:#64748b;">Qty:</span>
+                                        <input type="number" class="form-input pj-room-qty" data-sid="${s.id}" value="1" min="1" max="${Math.max(1, stok)}" ${disabled} style="width:66px; height:32px; padding:4px 6px; margin:0; text-align:center;">
+                                    </div>
+                                </div>
+                            `;
+                        }).join('');
+                        $('#pjRoomItemList').html(html);
+                    };
+
                     $('#f_pjRuangId').on('change', () => {
                         const rid = $('#f_pjRuangId').val();
                         if (rid === '') {
-                            $('#pjItemWrapper').hide();
+                            $('#pjRoomItemsPanel').hide();
+                            currentRoomItems = [];
                             return;
                         }
-                        
-                        // Fetch items in this room, excluding books
-                        $('#csPjSarprasText').text('Memuat barang...').css('color', '#64748b');
-                        $('#f_pjSarprasId').val('');
-                        
+                        $('#pjRoomItemsPanel').show();
+                        $('#pjRoomItemList').html('<div style="padding:14px; text-align:center; color:#64748b;">Memuat daftar barang...</div>');
                         this.api(`sarpras.php?action=list&ruang_id=${rid}&exclude_grup=buku&per_page=500`).done(res => {
-                            const items = res.data.data || [];
-                            if (items.length === 0) {
-                                $('#pjItemOptions').html('<div style="padding:15px; text-align:center; color:var(--danger);">Tidak ada barang yang bisa dipinjam di ruangan ini.</div>');
-                            } else {
-                                const opts = items.map(s => `
-                                    <div class="sp-cs-option" data-id="${s.id}" data-nama="${s.nama}" data-kode="${s.kode_inventaris}" data-stok="${s.jumlah}">
-                                        <div class="cs-opt-m">${s.nama}</div>
-                                        <div class="cs-opt-k">${s.kode_inventaris} — Tersedia: ${s.jumlah}</div>
-                                    </div>
-                                `).join('');
-                                $('#pjItemOptions').html(opts);
-                            }
-                            $('#csPjSarprasText').text('-- Cari barang yang dipinjam --');
-                            $('#pjItemWrapper').show();
+                            currentRoomItems = res.data?.data || [];
+                            $('#pjRoomItemSearch').val('');
+                            renderRoomItems('');
                         });
                     });
 
-                    // Logic for Sarpras Dropdown
-                    $('#csPjSarprasBtn').on('click', function(e) {
-                        e.stopPropagation();
-                        $(this).toggleClass('active');
-                        $('#csPjSarprasDropdown').toggle();
-                        if ($('#csPjSarprasDropdown').is(':visible')) $('#csPjSarprasSearch').val('').trigger('input').focus();
+                    $('#pjRoomItemSearch').on('input', function() {
+                        renderRoomItems($(this).val());
                     });
 
-                    $('#csPjSarprasSearch').on('input', function() {
-                        const term = $(this).val().toLowerCase();
-                        $('#csPjSarprasDropdown .sp-cs-option').each(function() {
-                            $(this).toggle($(this).text().toLowerCase().includes(term));
-                        });
-                    });
-
-                    $('#csPjSarprasDropdown').on('click', '.sp-cs-option', function() {
-                        const d = $(this).data();
-                        if (parseInt(d.stok) <= 0) {
-                            EModal.toast({type:'error', title:'Stok Habis', message:'Barang ini tidak memiliki stok tersedia di ruangan ini.'});
+                    $('#btnAddPjItems').on('click', () => {
+                        const rid = $('#f_pjRuangId').val();
+                        const ruangNama = ruangMap[String(rid)] || $('#f_pjRuangId option:selected').text();
+                        const checked = $('.pj-room-chk:checked');
+                        if (!checked.length) {
+                            EModal.toast({ type: 'warning', title: 'Pilih Barang', message: 'Centang minimal 1 barang terlebih dahulu.' });
                             return;
                         }
-                        $('#f_pjSarprasId').val(d.id);
-                        $('#f_pjJumlah').attr('max', d.stok);
-                        $('#csPjSarprasText').html(`<div style="font-weight:600; color:#1e293b;">${d.nama}</div><div style="font-size:0.7rem; color:#64748b;">${d.kode} — Tersedia: ${d.stok}</div>`);
-                        $('#csPjSarprasDropdown').hide();
-                        $('#csPjSarprasBtn').removeClass('active');
+                        let addedCount = 0;
+                        checked.each(function() {
+                            const sid = $(this).val();
+                            const itemObj = currentRoomItems.find(x => String(x.id) === String(sid));
+                            if (!itemObj) return;
+                            const stok = parseInt(itemObj.jumlah || 0, 10);
+                            const qty = Math.max(1, parseInt($(`.pj-room-qty[data-sid="${sid}"]`).val() || 1, 10));
+                            if (qty > stok) {
+                                EModal.toast({ type: 'error', title: 'Melebihi Stok', message: `Jumlah "${itemObj.nama}" (${qty}) melebihi stok tersedia (${stok}).` });
+                                return;
+                            }
+                            const existing = pjCart.find(c => String(c.sarpras_id) === String(sid));
+                            if (existing) {
+                                existing.jumlah = Math.min(stok, qty);
+                            } else {
+                                pjCart.push({
+                                    sarpras_id: parseInt(itemObj.id, 10),
+                                    nama: itemObj.nama,
+                                    kode: itemObj.kode_inventaris || '',
+                                    ruang_nama: ruangNama,
+                                    stok: stok,
+                                    jumlah: qty,
+                                    kondisi_sebelum: ($('#f_pjKondisi').val() || 'Baik').trim()
+                                });
+                            }
+                            addedCount++;
+                        });
+                        if (addedCount > 0) {
+                            renderCart();
+                            renderRoomItems($('#pjRoomItemSearch').val());
+                            EModal.toast({ type: 'success', title: 'Ditambahkan', message: `${addedCount} barang masuk ke daftar pinjam.` });
+                        }
+                    });
+
+                    $('#btnPjAddOtherLoc').on('click', () => {
+                        $('#f_pjRuangId').val('').trigger('change').focus();
+                        const el = document.getElementById('pjPickerSection');
+                        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    });
+
+                    $('#pjCartContainer').on('change input', '.pj-cart-qty', function() {
+                        const idx = parseInt($(this).data('idx'), 10);
+                        if (!pjCart[idx]) return;
+                        let v = parseInt($(this).val() || 1, 10);
+                        if (v < 1) v = 1;
+                        if (v > pjCart[idx].stok) {
+                            v = pjCart[idx].stok;
+                            $(this).val(v);
+                            EModal.toast({ type: 'warning', title: 'Batas Stok', message: `Maksimal stok tersedia: ${v}` });
+                        }
+                        pjCart[idx].jumlah = v;
+                    });
+
+                    $('#pjCartContainer').on('input', '.pj-cart-kond', function() {
+                        const idx = parseInt($(this).data('idx'), 10);
+                        if (pjCart[idx]) pjCart[idx].kondisi_sebelum = $(this).val();
+                    });
+
+                    $('#pjCartContainer').on('click', '.pj-cart-del', function() {
+                        const idx = parseInt($(this).data('idx'), 10);
+                        pjCart.splice(idx, 1);
+                        renderCart();
+                        if (currentRoomItems.length) renderRoomItems($('#pjRoomItemSearch').val());
                     });
 
                     // Logic for Guru Dropdown
@@ -6920,7 +7348,7 @@ const Sarpras = {
                         if (d.id) {
                             $('#f_pjNama').val(d.nama).prop('readonly', true);
                             $('#f_pjJabatan').val(d.jabatan);
-                            $('#csPjGuruText').html(`<div style="font-weight:600; color:#1e293b;">${d.nama}</div><div style="font-size:0.7rem; color:#64748b;">${d.jabatan || 'Guru/Pegawai'}</div>`);
+                            $('#csPjGuruText').html(`<div style="font-weight:600; color:#1e293b;">${Sarpras.escapeHtml(d.nama)}</div><div style="font-size:0.7rem; color:#64748b;">${Sarpras.escapeHtml(d.jabatan || 'Guru/Pegawai')}</div>`);
                         } else {
                             $('#f_pjNama').val('').prop('readonly', false);
                             $('#f_pjJabatan').val('');
@@ -6930,7 +7358,6 @@ const Sarpras = {
                         $('#csPjGuruBtn').removeClass('active');
                     });
 
-                    // Close dropdowns on outside click
                     $(document).on('click.csPjDropdown', function(e) {
                         if (!$(e.target).closest('.sp-cs-container').length) {
                             $('.sp-cs-dropdown').hide();
@@ -6939,11 +7366,17 @@ const Sarpras = {
                     });
                 },
                 onConfirm: () => {
-                    const sarprasId = $('#f_pjSarprasId').val();
                     const nama = $('#f_pjNama').val().trim();
-                    if (!sarprasId) { EModal.toast({type:'error', title:'Error', message:'Pilih barang yang dipinjam'}); return false; }
-                    if (!nama) { EModal.toast({type:'error', title:'Error', message:'Nama peminjam wajib diisi'}); return false; }
+                    if (!pjCart.length) {
+                        EModal.toast({ type: 'error', title: 'Error', message: 'Tambahkan minimal 1 barang ke daftar pinjam terlebih dahulu' });
+                        return false;
+                    }
+                    if (!nama) {
+                        EModal.toast({ type: 'error', title: 'Error', message: 'Nama peminjam wajib diisi' });
+                        return false;
+                    }
 
+                    const defaultKond = ($('#f_pjKondisi').val() || 'Baik').trim();
                     const payload = {
                         user_id: $('#f_pjGuruId').val() || null,
                         nama_peminjam: nama,
@@ -6951,21 +7384,27 @@ const Sarpras = {
                         no_hp: $('#f_pjHp').val(),
                         asal_unit: $('#f_pjUnit').val(),
                         nama_kegiatan: $('#f_pjKegiatan').val(),
-                        sarpras_id: sarprasId,
-                        jumlah: $('#f_pjJumlah').val() || 1,
-                        kondisi_sebelum: $('#f_pjKondisi').val(),
+                        kondisi_sebelum: defaultKond,
                         tanggal_pinjam: $('#f_pjTglPinjam').val() || today,
-                        tanggal_kembali_rencana: $('#f_pjTglKembali').val() || null
+                        tanggal_kembali_rencana: $('#f_pjTglKembali').val() || null,
+                        items: pjCart.map(it => ({
+                            sarpras_id: it.sarpras_id,
+                            jumlah: it.jumlah,
+                            kondisi_sebelum: (it.kondisi_sebelum || defaultKond).trim()
+                        }))
                     };
 
                     this.api('manage.php?entity=peminjaman&action=create', { method: 'POST', data: payload }).done(res => {
                         EModal.closeAll();
-                        $(document).off('click.csPjDropdown'); // Cleanup listener
-                        EModal.toast({ type: 'success', title: 'Berhasil', message: 'Data peminjaman berhasil dicatat' });
+                        $(document).off('click.csPjDropdown');
+                        EModal.toast({ type: 'success', title: 'Berhasil', message: res.message || 'Data peminjaman berhasil dicatat' });
                         this.fetchPeminjaman();
                         window.open(`${this.state.apiUrl}manage.php?entity=peminjaman&action=print&id=${res.data.id}&token=${this.state.token}`, '_blank');
-                    }).fail(xhr => EModal.toast({type:'error', title:'Gagal', message: xhr.responseJSON?.message || 'Gagal menyimpan data.'}));
+                    }).fail(xhr => EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal menyimpan data.' }));
                     return false;
+                },
+                onClose: () => {
+                    $(document).off('click.csPjDropdown');
                 }
             });
         }).fail(() => {
@@ -6974,7 +7413,7 @@ const Sarpras = {
         });
     },
 
-    formPengembalian(id) {
+    formPengembalian(id, batchCount = 1) {
         const today = new Date().toISOString().split('T')[0];
         EModal.form({
             title: 'Proses Pengembalian Barang',
@@ -6991,13 +7430,21 @@ const Sarpras = {
                     <label>Catatan Tambahan (Opsional)</label>
                     <textarea class="form-input" id="f_retCatatan" rows="1"></textarea>
                 </div>
+                ${batchCount > 1 ? `
+                <div class="form-group" style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 12px; margin-top:10px;">
+                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin:0; font-weight:600; color:#1e3a8a;">
+                        <input type="checkbox" id="f_retBatch" checked>
+                        <span>Kembalikan seluruh ${batchCount} barang dalam transaksi peminjaman ini sekaligus</span>
+                    </label>
+                </div>` : ''}
             `,
             onConfirm: () => {
                 const payload = {
                     id: id,
                     tanggal_kembali_aktual: $('#f_retTgl').val() || today,
                     kondisi_sesudah: $('#f_retKondisi').val(),
-                    catatan: $('#f_retCatatan').val()
+                    catatan: $('#f_retCatatan').val(),
+                    return_batch: $('#f_retBatch').is(':checked') ? 1 : 0
                 };
                 this.api('manage.php?entity=peminjaman&action=update', { method: 'POST', data: payload }).done(() => {
                     EModal.closeAll();

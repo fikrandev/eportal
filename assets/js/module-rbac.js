@@ -203,12 +203,14 @@ window.ModuleRBAC = {
                 </div>
                 <div class="mrbac-tabs">
                     <button type="button" class="mrbac-tab active" data-tab="matrix">Matriks Hak Akses Role</button>
-                    <button type="button" class="mrbac-tab" data-tab="users">Penetapan Role Akun</button>
+                    <button type="button" class="mrbac-tab" data-tab="users">Penetapan Role Akun (PTK)</button>
+                    <button type="button" class="mrbac-tab" data-tab="students" id="mrbacTabStudents" style="display:none;">Akses Murid <span id="mrbacStuCountBadge" style="background:#dbeafe; color:#1d4ed8; font-size:0.72rem; padding:1px 7px; border-radius:999px; margin-left:4px;">0</span></button>
                     ${extraTabLabel ? `<button type="button" class="mrbac-tab" data-tab="extra">${this._esc(extraTabLabel)}</button>` : ''}
                 </div>
                 <div class="mrbac-body">
                     <div id="mrbacPaneMatrix"><div style="padding:32px; text-align:center; color:#64748b;">Memuat matriks hak akses...</div></div>
                     <div id="mrbacPaneUsers" style="display:none;"></div>
+                    <div id="mrbacPaneStudents" style="display:none;"></div>
                     ${extraTabLabel ? `<div id="mrbacPaneExtra" style="display:none;">${extraTabHtml}</div>` : ''}
                 </div>
             </div>
@@ -220,6 +222,7 @@ window.ModuleRBAC = {
             $(this).addClass('active');
             $('#mrbacPaneMatrix').toggle(tab === 'matrix');
             $('#mrbacPaneUsers').toggle(tab === 'users');
+            $('#mrbacPaneStudents').toggle(tab === 'students');
             $('#mrbacPaneExtra').toggle(tab === 'extra');
             $('#mrbacBtnSaveMatrix').toggle(tab === 'matrix');
             if (tab === 'extra' && typeof onExtraTabOpen === 'function') {
@@ -244,6 +247,13 @@ window.ModuleRBAC = {
             $('#mrbacModName').text(res.data.module_name || self.moduleKey);
             self._renderMatrixTable();
             self._renderUsersTable();
+            if (res.data.supports_students) {
+                $('#mrbacTabStudents').show();
+                $('#mrbacStuCountBadge').text((res.data.students_assigned || []).length);
+                self._renderStudentsPane();
+            } else {
+                $('#mrbacTabStudents').hide();
+            }
         }).fail(xhr => {
             const msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Gagal memuat data akses role.';
             $('#mrbacPaneMatrix').html(`<div style="padding:24px; color:#b91c1c;">${self._esc(msg)}</div>`);
@@ -469,6 +479,184 @@ window.ModuleRBAC = {
             }).always(() => {
                 $sel.prop('disabled', false);
             });
+        });
+    },
+
+    _renderStudentsPane() {
+        const self = this;
+        const st = this._matrixState;
+        if (!st) return;
+        const roles = st.roles || [];
+        const assigned = st.students_assigned || [];
+        const defaultMuridRole = roles.find(r => r.slug === 'murid') || roles.find(r => !r.is_admin_role) || roles[0];
+        const defaultRoleId = defaultMuridRole ? defaultMuridRole.id : 0;
+
+        const roleOpts = (selectedId) => roles.map(r =>
+            `<option value="${r.id}" ${Number(selectedId) === Number(r.id) ? 'selected' : ''}>${self._esc(r.nama)}</option>`
+        ).join('');
+
+        const assignedRows = assigned.length ? assigned.map((s, idx) => `
+            <tr>
+                <td>${idx + 1}</td>
+                <td>
+                    <strong>${self._esc(s.nama)}</strong>
+                    <div style="font-size:0.78rem; color:#64748b;">NIS: ${self._esc(s.nis)}</div>
+                </td>
+                <td><span class="mrbac-pill-wali" style="background:#dbeafe; color:#1e40af;">${self._esc(s.kelas || '-')}</span></td>
+                <td>
+                    <select class="mrbac-user-role-sel mrbac-stu-role-sel" data-sid="${s.student_id}" data-nis="${self._esc(s.nis)}">
+                        ${roleOpts(s.assigned_role_id)}
+                    </select>
+                </td>
+                <td style="text-align:center;">
+                    <button type="button" class="mrbac-btn mrbac-btn-outline mrbac-stu-revoke" data-sid="${s.student_id}" data-nis="${self._esc(s.nis)}" data-nama="${self._esc(s.nama)}" style="padding:5px 10px; font-size:0.78rem; color:#dc2626; border-color:#fecaca;">Cabut Akses</button>
+                </td>
+            </tr>
+        `).join('') : `<tr><td colspan="5" style="text-align:center; padding:22px; color:#64748b;">Belum ada murid yang diberi akses modul ini. Cari nama murid di atas untuk menambahkan (misalnya Ketua Kelas).</td></tr>`;
+
+        $('#mrbacPaneStudents').html(`
+            <div class="mrbac-info-strip">
+                <strong>Akses Murid (Siswa):</strong> Tambahkan murid tertentu (misalnya <em>Ketua Kelas</em> / <em>Pengurus OSIS</em>) agar dapat mengakses modul ini melalui <strong>Portal Murid</strong>. Hak <strong>View</strong> dan <strong>Edit</strong> mengikuti pengaturan role yang dipilih pada tab <em>Matriks Hak Akses Role</em> (bisa memakai role <strong>Murid</strong> atau role kustom baru).
+            </div>
+
+            <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:14px; margin-bottom:18px;">
+                <div style="font-weight:700; color:#0f172a; font-size:0.9rem; margin-bottom:10px;">+ Tambah Akses Murid</div>
+                <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+                    <input type="text" id="mrbacStuSearchInp" class="mrbac-search-input" style="flex:1; min-width:220px;" placeholder="Ketik Nama Murid, NIS, atau Kelas (contoh: X-1)...">
+                    <select id="mrbacStuDefaultRole" class="mrbac-scope-select" style="width:220px; padding:8px 10px;">
+                        ${roleOpts(defaultRoleId)}
+                    </select>
+                    <button type="button" class="mrbac-btn mrbac-btn-primary" id="mrbacStuSearchBtn" style="background:#2563eb; border-color:#1d4ed8;">Cari Murid</button>
+                </div>
+                <div id="mrbacStuSearchResults" style="display:none; max-height:240px; overflow-y:auto; border:1px solid #e2e8f0; border-radius:8px; background:#fff;"></div>
+            </div>
+
+            <div style="margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
+                <div style="font-weight:700; color:#0f172a; font-size:0.92rem;">Daftar Murid yang Memiliki Akses (${assigned.length})</div>
+            </div>
+            <div class="mrbac-table-wrap">
+                <table class="mrbac-table">
+                    <thead>
+                        <tr>
+                            <th style="width:48px;">No</th>
+                            <th>Nama Murid &amp; NIS</th>
+                            <th style="width:140px;">Kelas</th>
+                            <th style="width:250px;">Role pada Modul Ini</th>
+                            <th style="width:130px; text-align:center;">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="mrbacStudentsTbody">${assignedRows}</tbody>
+                </table>
+            </div>
+        `);
+
+        const doSearchStudents = () => {
+            const q = ($('#mrbacStuSearchInp').val() || '').trim();
+            $('#mrbacStuSearchResults').show().html('<div style="padding:12px; text-align:center; color:#64748b; font-size:0.84rem;">Mencari data murid...</div>');
+            const url = `${self.baseUrl}api/module_rbac_api.php?module=${encodeURIComponent(self.moduleKey)}&action=search_students&q=${encodeURIComponent(q)}`;
+            $.ajax({
+                url,
+                method: 'GET',
+                headers: { 'Authorization': 'Bearer ' + self.token },
+                dataType: 'json'
+            }).done(res => {
+                const list = (res && res.data) ? res.data : [];
+                if (!list.length) {
+                    $('#mrbacStuSearchResults').html('<div style="padding:12px; text-align:center; color:#64748b; font-size:0.84rem;">Murid tidak ditemukan.</div>');
+                    return;
+                }
+                const html = list.map(s => `
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px; border-bottom:1px solid #f1f5f9;">
+                        <div>
+                            <div style="font-weight:700; color:#0f172a; font-size:0.86rem;">${self._esc(s.nama)} <span style="font-weight:600; color:#2563eb; font-size:0.78rem;">(${self._esc(s.kelas || '-')})</span></div>
+                            <div style="font-size:0.76rem; color:#64748b;">NIS: ${self._esc(s.nis)}${s.assigned_role_name ? ` • <strong style="color:#15803d;">Aktif: ${self._esc(s.assigned_role_name)}</strong>` : ''}</div>
+                        </div>
+                        <button type="button" class="mrbac-btn mrbac-btn-primary mrbac-stu-add-btn" data-sid="${s.student_id}" data-nis="${self._esc(s.nis)}" style="padding:5px 12px; font-size:0.78rem; white-space:nowrap;">${s.assigned_role_id ? 'Update Role' : '+ Beri Akses'}</button>
+                    </div>
+                `).join('');
+                $('#mrbacStuSearchResults').html(html);
+            }).fail(() => {
+                $('#mrbacStuSearchResults').html('<div style="padding:12px; text-align:center; color:#dc2626; font-size:0.84rem;">Gagal mencari data murid.</div>');
+            });
+        };
+
+        let stuSearchTimer;
+        $('#mrbacStuSearchBtn').on('click', doSearchStudents);
+        $('#mrbacStuSearchInp').on('input', function() {
+            clearTimeout(stuSearchTimer);
+            const val = ($(this).val() || '').trim();
+            if (val.length >= 2) {
+                stuSearchTimer = setTimeout(doSearchStudents, 300);
+            }
+        }).on('keydown', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                doSearchStudents();
+            }
+        });
+
+        $('#mrbacStuSearchResults').on('click', '.mrbac-stu-add-btn', function() {
+            const $btn = $(this);
+            const sid = Number($btn.data('sid'));
+            const nis = String($btn.data('nis') || '');
+            const roleId = Number($('#mrbacStuDefaultRole').val() || 0);
+            if (!roleId) {
+                self._toast('warning', 'Pilih Role', 'Silakan pilih role terlebih dahulu.');
+                return;
+            }
+            $btn.prop('disabled', true).text('Menyimpan...');
+            self._api('assign_student', { method: 'POST', data: { student_id: sid, nis, role_id: roleId } }).done(res => {
+                self._toast('success', 'Berhasil', res.message || 'Akses murid berhasil ditambahkan.');
+                self._loadMatrix();
+            }).fail(xhr => {
+                const msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Gagal menambah akses murid.';
+                self._toast('danger', 'Gagal', msg);
+                $btn.prop('disabled', false).text('+ Beri Akses');
+            });
+        });
+
+        $('#mrbacStudentsTbody').off('change.mrbacStu').on('change.mrbacStu', '.mrbac-stu-role-sel', function() {
+            const $sel = $(this);
+            const sid = Number($sel.data('sid'));
+            const nis = String($sel.data('nis') || '');
+            const roleId = Number($sel.val());
+            $sel.prop('disabled', true);
+            self._api('assign_student', { method: 'POST', data: { student_id: sid, nis, role_id: roleId } }).done(res => {
+                self._toast('success', 'Berhasil', res.message || 'Role murid diperbarui.');
+                self._loadMatrix();
+            }).fail(xhr => {
+                const msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Gagal mengubah role murid.';
+                self._toast('danger', 'Gagal', msg);
+                self._loadMatrix();
+            }).always(() => {
+                $sel.prop('disabled', false);
+            });
+        });
+
+        $('#mrbacStudentsTbody').off('click.mrbacStuRevoke').on('click.mrbacStuRevoke', '.mrbac-stu-revoke', function() {
+            const sid = Number($(this).data('sid'));
+            const nis = String($(this).data('nis') || '');
+            const nama = String($(this).data('nama') || 'murid ini');
+            const doRevoke = () => {
+                self._api('assign_student', { method: 'POST', data: { student_id: sid, nis, role_id: 0 } }).done(res => {
+                    self._toast('success', 'Dicabut', res.message || 'Akses murid dicabut.');
+                    self._loadMatrix();
+                }).fail(xhr => {
+                    const msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Gagal mencabut akses murid.';
+                    self._toast('danger', 'Gagal', msg);
+                });
+            };
+            if (window.EModal && typeof EModal.confirm === 'function') {
+                EModal.confirm({
+                    title: 'Cabut Akses Murid',
+                    message: `Yakin mencabut akses modul E-Sarpras dari <strong>${self._esc(nama)}</strong>?`,
+                    type: 'danger',
+                    confirmText: 'Ya, Cabut',
+                    onConfirm: doRevoke
+                });
+            } else if (confirm(`Cabut akses ${nama}?`)) {
+                doRevoke();
+            }
         });
     },
 

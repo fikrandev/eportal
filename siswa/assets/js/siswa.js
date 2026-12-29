@@ -805,6 +805,26 @@ const App = {
                     <!-- Background Web Push Status Card -->
                     <div id="siswaDashboardPushCard" style="margin-bottom: 12px;"></div>
 
+                    <!-- Akses E-Sarpras (Khusus Murid yang Diberi Akses di Akses Modul E-Sarpras) -->
+                    ${(data.sarpras_access && data.sarpras_access.enabled) ? `
+                    <div class="card" onclick="window.open('../modules/e-sarpras/index.php?token=' + encodeURIComponent(App.state.token || ''), '_blank')" style="margin-bottom: 12px; background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%); border: 1.5px solid #3b82f6; padding: 15px 16px; border-radius: 18px; cursor: pointer; box-shadow: 0 4px 14px rgba(59, 130, 246, 0.14);">
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+                            <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1;">
+                                <div style="width: 42px; height: 42px; border-radius: 12px; background: #2563eb; color: #ffffff; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9h1"/><path d="M9 13h1"/><path d="M9 17h1"/></svg>
+                                </div>
+                                <div style="min-width: 0;">
+                                    <div style="font-weight: 800; font-size: 0.94rem; color: #1e3a8a;">E-Sarpras</div>
+                                    <div style="font-size: 0.76rem; color: #1e40af; margin-top: 2px;">Akses Peminjaman &amp; Sarpras (${data.sarpras_access.role_name || 'Murid'})</div>
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-sm" onclick="event.stopPropagation(); window.open('../modules/e-sarpras/index.php?token=' + encodeURIComponent(App.state.token || ''), '_blank')" style="background: #2563eb; color: #ffffff; font-weight: 700; border-radius: 10px; border: none; padding: 8px 14px; white-space: nowrap; flex-shrink: 0; cursor: pointer;">
+                                Buka
+                            </button>
+                        </div>
+                    </div>
+                    ` : ''}
+
                     <!-- Pengingat Belum Isi E-Performance (Penilaian Guru) -->
                     ${(data.eperformance_reminder && data.eperformance_reminder.has_pending) ? `
                     <div class="card" onclick="App.openEPerformance()" style="margin-bottom: 12px; background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); border: 1.5px solid #f59e0b; padding: 15px 16px; border-radius: 18px; cursor: pointer; box-shadow: 0 4px 14px rgba(245, 158, 11, 0.16);">

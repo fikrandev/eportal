@@ -181,6 +181,22 @@ try {
         $eperfReminder = null;
     }
 
+    // Cek apakah murid diberi akses modul E-Sarpras (misal Ketua Kelas / Peminjaman)
+    $sarprasAccess = ['enabled' => false, 'role_name' => ''];
+    try {
+        require_once __DIR__ . '/../../api/module_rbac.php';
+        $spRbac = module_rbac_resolve_student('e-sarpras', $siswa);
+        if ($spRbac) {
+            $sarprasAccess = [
+                'enabled' => true,
+                'role_name' => (string)($spRbac['role_name'] ?? 'Murid'),
+                'can_edit_peminjaman' => !empty($spRbac['menus']['peminjaman']['edit']),
+            ];
+        }
+    } catch (Throwable $e) {
+        $sarprasAccess = ['enabled' => false, 'role_name' => ''];
+    }
+
     json_response(200, true, 'Dashboard loaded', [
         'student' => [
             'id' => (int)$siswa['id'],
@@ -203,7 +219,8 @@ try {
         'active_exams' => $active_exams,
         'calendar_data' => $calendar_data,
         'global_cbt_active' => $global_cbt_active,
-        'eperformance_reminder' => $eperfReminder
+        'eperformance_reminder' => $eperfReminder,
+        'sarpras_access' => $sarprasAccess
     ]);
 } catch (PDOException $e) {
     json_response(500, false, 'Database Error: ' . $e->getMessage());

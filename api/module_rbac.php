@@ -109,24 +109,28 @@ function module_rbac_catalog($moduleKey = null)
             'e-sarpras' => [
                 'name' => 'E-Sarpras',
                 'access_menu' => 'roles',
+                'supports_students' => true,
                 'menus' => [
-                    ['key' => 'dashboard',      'label' => 'Dashboard',          'group' => 'Utama',     'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'all']],
-                    ['key' => 'tanah',          'label' => 'Aset Tanah',         'group' => 'Aset',      'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
-                    ['key' => 'bangunan',       'label' => 'Aset Bangunan',      'group' => 'Aset',      'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
-                    ['key' => 'ruang',          'label' => 'Aset Ruangan',       'group' => 'Aset',      'scopes' => ['all', 'self'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'self'], 'hint' => 'Mode Diri Sendiri: hanya melihat ruangan yang menjadi tanggung jawab (PJ).'],
-                    ['key' => 'master-sarpras', 'label' => 'Master Sarpras',     'group' => 'Inventaris','scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
-                    ['key' => 'ahp-bhp',        'label' => 'AHP / BHP',          'group' => 'Inventaris','scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
-                    ['key' => 'angkutan',       'label' => 'Angkutan',           'group' => 'Inventaris','scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
-                    ['key' => 'buku',           'label' => 'Buku',               'group' => 'Inventaris','scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
-                    ['key' => 'peminjaman',     'label' => 'Peminjaman',         'group' => 'Transaksi', 'scopes' => ['all', 'self'], 'admin' => [1, 1, 'all'], 'guru' => [1, 1, 'self']],
-                    ['key' => 'perbaikan',      'label' => 'Perbaikan',          'group' => 'Transaksi', 'scopes' => ['all', 'self'], 'admin' => [1, 1, 'all'], 'guru' => [1, 1, 'self']],
-                    ['key' => 'penghapusan',    'label' => 'Penghapusan',        'group' => 'Transaksi', 'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
-                    ['key' => 'barcode',        'label' => 'Barcode & Label',    'group' => 'Utilitas',  'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
-                    ['key' => 'penyusutan',     'label' => 'Penyusutan',         'group' => 'Laporan',   'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
-                    ['key' => 'laporan',        'label' => 'Laporan',            'group' => 'Laporan',   'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
-                    ['key' => 'referensi',      'label' => 'Referensi',          'group' => 'Pengaturan','scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
-                    ['key' => 'settings-surat', 'label' => 'Pengaturan Surat',   'group' => 'Pengaturan','scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all']],
-                    ['key' => 'roles',          'label' => 'Akses Modul',        'group' => 'Sistem',    'scopes' => ['all'], 'admin' => [0, 0, 'all'], 'guru' => [0, 0, 'all']],
+                    ['key' => 'dashboard',      'label' => 'Dashboard',          'group' => 'Utama',     'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'all'], 'murid' => [1, 0, 'all']],
+                    ['key' => 'tanah',          'label' => 'Aset Tanah',         'group' => 'Aset',      'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all'], 'murid' => [0, 0, 'all']],
+                    ['key' => 'bangunan',       'label' => 'Aset Bangunan',      'group' => 'Aset',      'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all'], 'murid' => [0, 0, 'all']],
+                    ['key' => 'ruang',          'label' => 'Aset Ruangan',       'group' => 'Aset',      'scopes' => ['all', 'self'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'self'], 'murid' => [0, 0, 'all'], 'hint' => 'Mode Diri Sendiri: hanya melihat ruangan yang menjadi tanggung jawab (PJ).'],
+                    ['key' => 'master-sarpras', 'label' => 'Master Sarpras',     'group' => 'Inventaris','scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all'], 'murid' => [0, 0, 'all']],
+                    ['key' => 'ahp-bhp',        'label' => 'Alat',               'group' => 'Inventaris','scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all'], 'murid' => [0, 0, 'all']],
+                    ['key' => 'angkutan',       'label' => 'Angkutan',           'group' => 'Inventaris','scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all'], 'murid' => [0, 0, 'all']],
+                    ['key' => 'buku',           'label' => 'Buku',               'group' => 'Inventaris','scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all'], 'murid' => [0, 0, 'all']],
+                    ['key' => 'peminjaman',     'label' => 'Peminjaman',         'group' => 'Transaksi', 'scopes' => ['all', 'self'], 'admin' => [1, 1, 'all'], 'guru' => [1, 1, 'self'], 'murid' => [1, 1, 'self'], 'hint' => 'Mode Diri Sendiri: hanya melihat & mengelola peminjaman yang diajukan akun ini.'],
+                    ['key' => 'perbaikan',      'label' => 'Perbaikan',          'group' => 'Transaksi', 'scopes' => ['all', 'self'], 'admin' => [1, 1, 'all'], 'guru' => [1, 1, 'self'], 'murid' => [0, 0, 'self']],
+                    ['key' => 'penghapusan',    'label' => 'Penghapusan',        'group' => 'Transaksi', 'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all'], 'murid' => [0, 0, 'all']],
+                    ['key' => 'sop',            'label' => 'S.O.P Sarpras',      'group' => 'Pengadaan', 'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'all'], 'murid' => [1, 0, 'all']],
+                    ['key' => 'pengadaan',      'label' => 'Pengadaan Barang',   'group' => 'Pengadaan', 'scopes' => ['all', 'self'], 'admin' => [1, 1, 'all'], 'guru' => [1, 1, 'self'], 'murid' => [0, 0, 'self'], 'hint' => 'Mode Diri Sendiri: pengusul melihat & mengisi pengadaan miliknya sendiri.'],
+                    ['key' => 'laporan-pengadaan', 'label' => 'Laporan Pengadaan', 'group' => 'Pengadaan', 'scopes' => ['all', 'self'], 'admin' => [1, 1, 'all'], 'guru' => [1, 0, 'self'], 'murid' => [0, 0, 'self']],
+                    ['key' => 'barcode',        'label' => 'Barcode & Label',    'group' => 'Utilitas',  'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all'], 'murid' => [0, 0, 'all']],
+                    ['key' => 'penyusutan',     'label' => 'Penyusutan',         'group' => 'Laporan',   'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all'], 'murid' => [0, 0, 'all']],
+                    ['key' => 'laporan',        'label' => 'Laporan',            'group' => 'Laporan',   'scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all'], 'murid' => [0, 0, 'all']],
+                    ['key' => 'referensi',      'label' => 'Referensi',          'group' => 'Pengaturan','scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all'], 'murid' => [0, 0, 'all']],
+                    ['key' => 'settings-surat', 'label' => 'Pengaturan Surat',   'group' => 'Pengaturan','scopes' => ['all'], 'admin' => [1, 1, 'all'], 'guru' => [0, 0, 'all'], 'murid' => [0, 0, 'all']],
+                    ['key' => 'roles',          'label' => 'Akses Modul',        'group' => 'Sistem',    'scopes' => ['all'], 'admin' => [0, 0, 'all'], 'guru' => [0, 0, 'all'], 'murid' => [0, 0, 'all']],
                 ],
             ],
             'e-schedule' => [
@@ -246,13 +250,29 @@ function module_rbac_ensure_schema()
                 INDEX `idx_mrbac_mod_role` (`module_key`, `role_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
+
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `module_rbac_student_roles` (
+                `id` INT(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+                `module_key` VARCHAR(40) NOT NULL,
+                `student_id` INT(11) UNSIGNED NOT NULL,
+                `nis` VARCHAR(50) NOT NULL,
+                `role_id` INT(11) UNSIGNED NOT NULL,
+                `updated_by` INT(11) UNSIGNED NULL DEFAULT NULL,
+                `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uk_mrbac_mod_stu_nis` (`module_key`, `nis`),
+                INDEX `idx_mrbac_mod_stu_id` (`module_key`, `student_id`),
+                INDEX `idx_mrbac_mod_stu_role` (`module_key`, `role_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
     } catch (Exception $e) {
         error_log('module_rbac_ensure_schema error: ' . $e->getMessage());
     }
 }
 
 /**
- * Seed default Admin & Guru roles and permissions for a module if missing.
+ * Seed default Admin & Guru (plus Murid for modules supporting student access) roles and permissions if missing.
  */
 function module_rbac_ensure_seeded($moduleKey)
 {
@@ -274,6 +294,9 @@ function module_rbac_ensure_seeded($moduleKey)
             'admin' => ['nama' => 'Admin', 'deskripsi' => 'Admin pengelola modul ' . $def['name'], 'is_admin_role' => 1],
             'guru'  => ['nama' => 'Guru',  'deskripsi' => 'Guru / PTK pada modul ' . $def['name'], 'is_admin_role' => 0],
         ];
+        if (!empty($def['supports_students'])) {
+            $defaults['murid'] = ['nama' => 'Murid', 'deskripsi' => 'Murid / Ketua Kelas pada modul ' . $def['name'], 'is_admin_role' => 0];
+        }
 
         $insRole = $pdo->prepare("
             INSERT IGNORE INTO module_rbac_roles (module_key, slug, nama, deskripsi, is_admin_role, is_locked)
@@ -576,4 +599,96 @@ function module_rbac_require_edit($rbac, $menuKey, $message = 'Akses ditolak. An
     if (!module_rbac_can_edit($rbac, $menuKey)) {
         json_response(403, false, $message);
     }
+}
+
+/**
+ * Resolve complete RBAC matrix for a student (murid) assigned to a module.
+ * Returns null if the student has not been granted access to this module.
+ */
+function module_rbac_resolve_student($moduleKey, $student)
+{
+    $def = module_rbac_catalog($moduleKey);
+    if (!$def || empty($def['supports_students']) || !$student) {
+        return null;
+    }
+
+    module_rbac_ensure_seeded($moduleKey);
+
+    $nis = trim((string)($student['nis'] ?? ''));
+    $studentId = (int)($student['id'] ?? $student['student_id'] ?? 0);
+    if ($nis === '' && $studentId <= 0) {
+        return null;
+    }
+
+    $pdo = db();
+    $st = $pdo->prepare("
+        SELECT r.id, r.slug, r.nama, r.is_admin_role
+        FROM module_rbac_student_roles sr
+        JOIN module_rbac_roles r ON r.id = sr.role_id
+        WHERE sr.module_key = ? AND (sr.nis = ? OR sr.student_id = ?)
+        LIMIT 1
+    ");
+    $st->execute([$moduleKey, $nis, $studentId]);
+    $roleRow = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$roleRow) {
+        return null;
+    }
+
+    $roleId = (int)$roleRow['id'];
+    $permMap = [];
+    $stP = $pdo->prepare("SELECT menu_key, can_view, can_edit, data_scope FROM module_rbac_permissions WHERE role_id = ?");
+    $stP->execute([$roleId]);
+    foreach ($stP->fetchAll(PDO::FETCH_ASSOC) as $pr) {
+        $permMap[$pr['menu_key']] = $pr;
+    }
+
+    $menusOut = [];
+    foreach ($def['menus'] as $m) {
+        $k = $m['key'];
+        $pr = $permMap[$k] ?? ['can_view' => 0, 'can_edit' => 0, 'data_scope' => 'all'];
+        $rawEdit = !empty($pr['can_edit']);
+        $rawView = !empty($pr['can_view']) || $rawEdit;
+        $scope = in_array($pr['data_scope'] ?? 'all', ['all', 'self', 'homeroom'], true) ? $pr['data_scope'] : 'all';
+
+        // Students cannot be homeroom teachers
+        if ($scope === 'homeroom') {
+            $effView = false;
+            $effEdit = false;
+        } else {
+            $effView = $rawView;
+            $effEdit = $rawEdit;
+        }
+
+        $menusOut[$k] = [
+            'view'     => $effView,
+            'edit'     => $effEdit,
+            'scope'    => $scope,
+            'raw_view' => $rawView,
+            'raw_edit' => $rawEdit,
+        ];
+    }
+
+    return [
+        'module_key'        => $moduleKey,
+        'role_id'           => $roleId,
+        'role_slug'         => (string)($roleRow['slug'] ?? 'murid'),
+        'role_name'         => (string)($roleRow['nama'] ?? 'Murid'),
+        'is_superadmin'     => false,
+        'is_admin'          => !empty($roleRow['is_admin_role']),
+        'is_student'        => true,
+        'is_homeroom'       => false,
+        'homeroom_classes'  => [],
+        'homeroom_acad_ids' => [],
+        'homeroom_sch_ids'  => [],
+        'can_manage_rbac'   => false,
+        'menus'             => $menusOut,
+    ];
+}
+
+/**
+ * Quick check whether a student has an active assignment in a module.
+ */
+function module_rbac_student_has_access($moduleKey, $student)
+{
+    return module_rbac_resolve_student($moduleKey, $student) !== null;
 }

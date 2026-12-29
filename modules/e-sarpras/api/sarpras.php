@@ -22,6 +22,7 @@ switch ($action) {
     case 'import_koleksi_buku': importKoleksiBuku(); break;
     case 'import_buku': importBuku(); break;
     case 'template_buku': templateBuku(); break;
+    case 'update-grup': updateSarprasGrup(); break;
     default: json_response(400, false, 'Invalid action');
 }
 
@@ -40,10 +41,10 @@ function consolidateDuplicateSarpras($grup = null) {
         $whereGrup = $grup ? "AND s1.grup_pintasan = " . db()->quote($grup) : "";
         
         $sql = "
-            SELECT LOWER(TRIM(s1.nama)) as norm_name, s1.kategori_id, COUNT(*) as cnt, MIN(s1.id) as primary_id
+            SELECT LOWER(TRIM(s1.nama)) as norm_name, s1.kategori_id, COALESCE(s1.grup_pintasan, '') as grup_norm, COUNT(*) as cnt, MIN(s1.id) as primary_id
             FROM sarpras s1
             WHERE s1.ruang_id IS NULL AND s1.is_hapus = 0 $whereGrup
-            GROUP BY LOWER(TRIM(s1.nama)), s1.kategori_id
+            GROUP BY LOWER(TRIM(s1.nama)), s1.kategori_id, COALESCE(s1.grup_pintasan, '')
             HAVING cnt > 1
         ";
         $dupGroups = db()->query($sql)->fetchAll(PDO::FETCH_ASSOC);
@@ -51,9 +52,10 @@ function consolidateDuplicateSarpras($grup = null) {
         foreach ($dupGroups as $grp) {
             $normName = $grp['norm_name'];
             $katId = (int)$grp['kategori_id'];
+            $grupNorm = (string)$grp['grup_norm'];
             
-            $stmt = db()->prepare("SELECT * FROM sarpras WHERE LOWER(TRIM(nama)) = ? AND kategori_id = ? AND ruang_id IS NULL AND is_hapus = 0 ORDER BY id ASC");
-            $stmt->execute([$normName, $katId]);
+            $stmt = db()->prepare("SELECT * FROM sarpras WHERE LOWER(TRIM(nama)) = ? AND kategori_id = ? AND COALESCE(grup_pintasan, '') = ? AND ruang_id IS NULL AND is_hapus = 0 ORDER BY id ASC");
+            $stmt->execute([$normName, $katId, $grupNorm]);
             $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
             if (count($items) <= 1) continue;
             
@@ -139,12 +141,29 @@ function listSarpras() {
     $search = $_GET['search'] ?? '';
     $kondisi = $_GET['kondisi'] ?? '';
     $page = max(1,(int)($_GET['page'] ?? 1));
-    $perPage = min(50,max(1,(int)($_GET['per_page'] ?? 20)));
+    $perPage = min(1000,max(1,(int)($_GET['per_page'] ?? 20)));
     $grup = $_GET['grup'] ?? '';
     $excludeGrup = $_GET['exclude_grup'] ?? '';
 
     $isWarehouseView = ((isset($_GET['ruang_id']) && (int)$_GET['ruang_id'] === 0) || ($grup && $ruangId === 0));
     if ($isWarehouseView) {
+        // Fix misclassified non-vehicle items (e.g., Perlengkapan Kelas) accidentally tagged as 'angkutan'
+        if ($grup === 'angkutan') {
+            try {
+                db()->exec("
+                    UPDATE sarpras s
+                    JOIN kategori_sarpras k ON s.kategori_id = k.id
+                    SET s.grup_pintasan = 'ahp-bhp'
+                    WHERE s.grup_pintasan = 'angkutan'
+                      AND s.is_hapus = 0
+                      AND (s.no_polisi IS NULL OR TRIM(s.no_polisi) = '')
+                      AND (s.no_bpkb IS NULL OR TRIM(s.no_bpkb) = '')
+                      AND LOWER(k.nama) NOT LIKE '%kendaraan%'
+                      AND LOWER(k.nama) NOT LIKE '%angkut%'
+                      AND LOWER(COALESCE(s.jenis_sarana, '')) NOT IN ('bis sekolah','mobil bak terbuka','mobil dinas','mobil truk','motor','perahu','sepeda')
+                ");
+            } catch (Exception $e) {}
+        }
         consolidateDuplicateSarpras($grup ?: null);
         if ($grup) {
             syncWarehouseRecords($grup);
@@ -194,7 +213,7 @@ function listSarpras() {
     
     $offset = ($page - 1) * $perPage;
     
-    // Custom query for warehouse view to include Terpakai/Sisa calculations
+    // Custom query for warehouse view to include Terpakai/Sisa calculations (sorted A-Z by nama)
     if ($isWarehouseView) {
         $stmt = db()->prepare("SELECT s.*, k.nama as kategori_nama, k.kode as kategori_kode, 
             (SELECT SUM(jumlah) FROM sarpras WHERE kode_inventaris = s.kode_inventaris AND is_hapus=0) as total_batch,
@@ -204,7 +223,7 @@ function listSarpras() {
             FROM sarpras s 
             JOIN kategori_sarpras k ON s.kategori_id=k.id 
             $where AND s.ruang_id IS NULL
-            ORDER BY k.kode ASC, s.nama ASC LIMIT $perPage OFFSET $offset");
+            ORDER BY s.nama ASC, k.kode ASC LIMIT $perPage OFFSET $offset");
     } else {
         $stmt = db()->prepare("SELECT s.*, k.nama as kategori_nama, k.kode as kategori_kode, k.nama as jenis_kategori, r.nama as ruang_nama, r.kode_ruang, b.nama as bangunan_nama, t.nama as tanah_nama,
             (SELECT COUNT(*) FROM sarpras_foto WHERE sarpras_id=s.id) as jumlah_foto,
@@ -214,7 +233,7 @@ function listSarpras() {
             LEFT JOIN ruang r ON s.ruang_id=r.id 
             LEFT JOIN bangunan b ON r.bangunan_id=b.id 
             LEFT JOIN tanah t ON b.tanah_id=t.id 
-            $where ORDER BY k.kode ASC, s.nama ASC LIMIT $perPage OFFSET $offset");
+            $where ORDER BY s.nama ASC, k.kode ASC LIMIT $perPage OFFSET $offset");
     }
     $stmt->execute($params);
     
@@ -257,6 +276,24 @@ function getSarpras() {
     // Photos
     $f = db()->prepare("SELECT * FROM sarpras_foto WHERE sarpras_id=? ORDER BY urutan"); $f->execute([$id]);
     $data['fotos'] = $f->fetchAll();
+
+    // Distribution across rooms (for same kode_inventaris)
+    $distStmt = db()->prepare("
+        SELECT s.id, s.ruang_id, s.jumlah, s.kondisi_baik, s.kondisi_rusak_ringan, s.kondisi_rusak_berat,
+               r.nama as ruang_nama, r.kode_ruang, b.nama as bangunan_nama
+        FROM sarpras s
+        JOIN ruang r ON s.ruang_id = r.id
+        LEFT JOIN bangunan b ON r.bangunan_id = b.id
+        WHERE s.kode_inventaris = ? AND s.ruang_id IS NOT NULL AND s.is_hapus = 0
+        ORDER BY r.nama ASC
+    ");
+    $distStmt->execute([$data['kode_inventaris']]);
+    $data['distribusi'] = $distStmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $whStmt = db()->prepare("SELECT COALESCE(SUM(jumlah), 0) FROM sarpras WHERE kode_inventaris = ? AND ruang_id IS NULL AND is_hapus = 0");
+    $whStmt->execute([$data['kode_inventaris']]);
+    $data['sisa_gudang'] = (int)$whStmt->fetchColumn();
+    $data['total_terdistribusi'] = array_sum(array_map(fn($x) => (int)$x['jumlah'], $data['distribusi']));
     
     // Periodik history
     $p = db()->prepare("SELECT p.*, u.nama_lengkap as updated_by_name FROM sarpras_periodik p JOIN users u ON p.updated_by=u.id WHERE p.sarpras_id=? ORDER BY p.tahun DESC, FIELD(p.periode,'Q4','Q3','Q2','Q1')");
@@ -338,15 +375,28 @@ function createSarpras() {
     $source_id = (int)($d['source_id'] ?? 0);
     $jumlah = max(1, (int)($d['jumlah'] ?? 1));
     $baik = (int)($d['kondisi_baik'] ?? 0);
-    $rr = (int)($d['kondisi_rusak_ringan'] ?? 0);
-    $rb = (int)($d['kondisi_rusak_berat'] ?? 0);
+    // Kondisi Rusak Ringan & Rusak Berat hanya berubah melalui proses Perbaikan / Penghapusan
+    $rr = 0;
+    $rb = 0;
 
-    // Validation: If conditions are all 0 or empty, default all to Baik
-    if (($baik + $rr + $rb) === 0) {
-        $baik = $jumlah;
-    } elseif (($baik + $rr + $rb) !== $jumlah) {
-        json_response(400, false, "Total kondisi ($baik+$rr+$rb) harus sama dengan Jumlah ($jumlah)");
+    if ($baik <= 0) {
+        json_response(400, false, 'Kondisi Baik wajib diisi minimal 1 unit.');
     }
+    if ($baik !== $jumlah) {
+        json_response(400, false, "Kondisi Baik ($baik) harus sama dengan Jumlah ($jumlah). Kondisi Rusak Ringan/Berat hanya diperbarui melalui menu Perbaikan atau Penghapusan.");
+    }
+
+    // Resolve Asal Dana from input or Referensi Portal (no blind APBD override)
+    $asalPerolehan = trim(sanitize($d['asal_perolehan'] ?? ''));
+    if ($asalPerolehan === '') {
+        try {
+            $refAsal = db()->query("SELECT nama FROM sarpras_referensi WHERE kategori = 'asal_dana' ORDER BY id ASC LIMIT 1")->fetchColumn();
+            $asalPerolehan = $refAsal ? (string)$refAsal : 'Dana BOS';
+        } catch (Exception $e) {
+            $asalPerolehan = 'Dana BOS';
+        }
+    }
+    $d['asal_perolehan'] = $asalPerolehan;
 
     if ($source_id > 0 && $ruang_id > 0) {
         // DISTRIBUTION LOGIC
@@ -451,14 +501,15 @@ function createSarpras() {
         }
         
         if (!$existingWarehouse && !empty($nama)) {
+            $reqGrup = trim((string)($d['grup_pintasan'] ?? ''));
             if ($kategori_id > 0) {
-                $stmt = db()->prepare("SELECT * FROM sarpras WHERE LOWER(TRIM(nama)) = LOWER(TRIM(?)) AND kategori_id = ? AND ruang_id IS NULL AND is_hapus = 0 ORDER BY id ASC LIMIT 1");
-                $stmt->execute([$nama, $kategori_id]);
+                $stmt = db()->prepare("SELECT * FROM sarpras WHERE LOWER(TRIM(nama)) = LOWER(TRIM(?)) AND kategori_id = ? AND COALESCE(grup_pintasan, '') = ? AND ruang_id IS NULL AND is_hapus = 0 ORDER BY id ASC LIMIT 1");
+                $stmt->execute([$nama, $kategori_id, $reqGrup]);
                 $existingWarehouse = $stmt->fetch();
             }
             if (!$existingWarehouse) {
-                $stmt = db()->prepare("SELECT * FROM sarpras WHERE LOWER(TRIM(nama)) = LOWER(TRIM(?)) AND ruang_id IS NULL AND is_hapus = 0 ORDER BY id ASC LIMIT 1");
-                $stmt->execute([$nama]);
+                $stmt = db()->prepare("SELECT * FROM sarpras WHERE LOWER(TRIM(nama)) = LOWER(TRIM(?)) AND COALESCE(grup_pintasan, '') = ? AND ruang_id IS NULL AND is_hapus = 0 ORDER BY id ASC LIMIT 1");
+                $stmt->execute([$nama, $reqGrup]);
                 $existingWarehouse = $stmt->fetch();
             }
         }
@@ -607,12 +658,14 @@ function updateSarpras() {
     }
     if ($id <= 0) json_response(400, false, 'ID tidak valid');
 
+    $checkStmt = db()->prepare("SELECT * FROM sarpras WHERE id=?");
+    $checkStmt->execute([$id]);
+    $existing = $checkStmt->fetch();
+    if (!$existing) json_response(404, false, 'Data sarpras tidak ditemukan');
+
     // Scoping check for PJ (check existing record)
     if (!empty($user['is_room_scoped'])) {
-        $check = db()->prepare("SELECT ruang_id FROM sarpras WHERE id=?");
-        $check->execute([$id]);
-        $existing = $check->fetch();
-        if ($existing && !sp_can_access_ruang($user, $existing['ruang_id'])) {
+        if (!sp_can_access_ruang($user, $existing['ruang_id'])) {
             json_response(403, false, 'Anda tidak memiliki akses untuk mengubah aset ini');
         }
         if ($ruang_id > 0 && !sp_can_access_ruang($user, $ruang_id)) {
@@ -620,30 +673,73 @@ function updateSarpras() {
         }
     }
 
-    $jumlah = max(1, (int)($d['jumlah'] ?? 1));
-    $baik = (int)($d['kondisi_baik'] ?? 0);
-    $rr = (int)($d['kondisi_rusak_ringan'] ?? 0);
-    $rb = (int)($d['kondisi_rusak_berat'] ?? 0);
-    if (($baik + $rr + $rb) === 0) {
-        $baik = $jumlah;
-    } elseif (($baik + $rr + $rb) !== $jumlah) {
-        json_response(400, false, "Total kondisi ($baik+$rr+$rb) harus sama dengan Jumlah ($jumlah)");
+    // Kondisi Rusak Ringan & Rusak Berat terkunci pada Edit — hanya berubah via Perbaikan / Penghapusan
+    $jumlah = max(1, (int)($d['jumlah'] ?? $existing['jumlah'] ?? 1));
+    $rr = max(0, (int)($existing['kondisi_rusak_ringan'] ?? 0));
+    $rb = max(0, (int)($existing['kondisi_rusak_berat'] ?? 0));
+    if ($jumlah < ($rr + $rb)) {
+        json_response(400, false, "Jumlah ($jumlah) tidak boleh kurang dari total unit Rusak Ringan + Rusak Berat (" . ($rr + $rb) . ").");
     }
+    $baik = $jumlah - $rr - $rb;
 
     $rawDate = trim((string)($d['tanggal_perolehan'] ?? ''));
-    $tanggal_perolehan = !empty($rawDate) ? sanitize($rawDate) : date('Y-m-d');
+    $tanggal_perolehan = !empty($rawDate) ? sanitize($rawDate) : ($existing['tanggal_perolehan'] ?: date('Y-m-d'));
     $tahun_str = explode('-', $tanggal_perolehan)[0];
     if (strlen($tahun_str) !== 4 || !is_numeric($tahun_str)) {
         $tanggal_perolehan = date('Y-m-d');
     }
 
+    $asalVal = array_key_exists('asal_perolehan', $d) && trim((string)$d['asal_perolehan']) !== ''
+        ? sanitize($d['asal_perolehan'])
+        : ($existing['asal_perolehan'] ?: 'Dana BOS');
+    $grupVal = array_key_exists('grup_pintasan', $d)
+        ? (trim((string)$d['grup_pintasan']) !== '' ? sanitize($d['grup_pintasan']) : null)
+        : $existing['grup_pintasan'];
+
     try {
         $set = "ruang_id=?,kategori_id=?,nama=?,kode_inventaris=?,merk=?,spesifikasi=?,jumlah=?,kondisi_baik=?,kondisi_rusak_ringan=?,kondisi_rusak_berat=?,tanggal_perolehan=?,harga_perolehan=?,asal_perolehan=?,masa_manfaat_tahun=?,keterangan=?,judul_buku=?,pengarang=?,penerbit=?,grup_pintasan=?,no_polisi=?,no_bpkb=?,alamat=?,kepemilikan=?,jenis_sarana=?";
         $stmt = db()->prepare("UPDATE sarpras SET $set WHERE id=?");
         $stmt->execute([
-            $ruang_id, (int)($d['kategori_id']??0), sanitize($d['nama']??''), sanitize($d['kode_inventaris']??''), sanitize($d['merk']??''), sanitize($d['spesifikasi']??''), $jumlah, $baik, $rr, $rb, $tanggal_perolehan, floatval($d['harga_perolehan']??0), sanitize($d['asal_perolehan']??'APBD'), (int)($d['masa_manfaat_tahun']??5), sanitize($d['keterangan']??''), sanitize($d['judul_buku']??null), sanitize($d['pengarang']??null), sanitize($d['penerbit']??null), sanitize($d['grup_pintasan']??null),
-            sanitize($d['no_polisi']??''), sanitize($d['no_bpkb']??''), sanitize($d['alamat']??''), sanitize($d['kepemilikan']??''), sanitize($d['jenis_sarana']??null), $id
+            $ruang_id,
+            $kategori_id > 0 ? $kategori_id : (int)$existing['kategori_id'],
+            sanitize($d['nama'] ?? $existing['nama']),
+            sanitize($d['kode_inventaris'] ?? $existing['kode_inventaris']),
+            sanitize($d['merk'] ?? $existing['merk']),
+            sanitize($d['spesifikasi'] ?? $existing['spesifikasi']),
+            $jumlah, $baik, $rr, $rb, $tanggal_perolehan,
+            floatval($d['harga_perolehan'] ?? $existing['harga_perolehan']),
+            $asalVal,
+            (int)($d['masa_manfaat_tahun'] ?? $existing['masa_manfaat_tahun'] ?? 5),
+            sanitize($d['keterangan'] ?? $existing['keterangan']),
+            sanitize($d['judul_buku'] ?? $existing['judul_buku']),
+            sanitize($d['pengarang'] ?? $existing['pengarang']),
+            sanitize($d['penerbit'] ?? $existing['penerbit']),
+            $grupVal,
+            sanitize($d['no_polisi'] ?? $existing['no_polisi']),
+            sanitize($d['no_bpkb'] ?? $existing['no_bpkb']),
+            sanitize($d['alamat'] ?? $existing['alamat']),
+            sanitize($d['kepemilikan'] ?? $existing['kepemilikan']),
+            sanitize($d['jenis_sarana'] ?? $existing['jenis_sarana']),
+            $id
         ]);
+
+        // Sinkronkan ruang_id pada riwayat barang masuk jika barang dipindahkan dari gudang ke ruangan
+        if (!empty($ruang_id)) {
+            try {
+                db()->prepare("UPDATE sarpras_riwayat_masuk SET ruang_id = ? WHERE sarpras_id = ? AND ruang_id IS NULL")
+                    ->execute([$ruang_id, $id]);
+            } catch (Exception $e) {}
+        }
+
+        // Sinkronkan harga_perolehan ke baris lain berkode sama yang masih 0 agar Rekap Nilai Aset konsisten
+        $updatedHarga = floatval($d['harga_perolehan'] ?? $existing['harga_perolehan']);
+        $updatedKode = sanitize($d['kode_inventaris'] ?? $existing['kode_inventaris']);
+        if ($updatedHarga > 0 && $updatedKode !== '') {
+            try {
+                db()->prepare("UPDATE sarpras SET harga_perolehan = ? WHERE kode_inventaris = ? AND is_hapus = 0 AND (harga_perolehan IS NULL OR harga_perolehan = 0)")
+                    ->execute([$updatedHarga, $updatedKode]);
+            } catch (Exception $e) {}
+        }
         
         processFotoUpload($id);
         
@@ -654,18 +750,76 @@ function updateSarpras() {
     }
 }
 
+function updateSarprasGrup() {
+    $user = sp_auth(); sp_require_any($user, ['sarpras_manage', 'ruang_manage'], 'Akses ditolak');
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed');
+    $d = get_input();
+    $id = (int)($d['id'] ?? 0);
+    if ($id <= 0) json_response(400, false, 'ID tidak valid');
+
+    $st = db()->prepare("SELECT id, ruang_id, kode_inventaris, kategori_id FROM sarpras WHERE id = ? LIMIT 1");
+    $st->execute([$id]);
+    $row = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$row) json_response(404, false, 'Data barang tidak ditemukan');
+    if (!empty($user['is_room_scoped']) && !sp_can_access_ruang($user, $row['ruang_id'])) {
+        json_response(403, false, 'Anda tidak memiliki akses untuk mengubah aset ini');
+    }
+
+    $grup = trim((string)($d['grup_pintasan'] ?? ''));
+    if (!in_array($grup, ['', 'ahp-bhp', 'angkutan', 'buku'], true)) {
+        json_response(400, false, 'Grup aset tidak valid.');
+    }
+    $grupDb = $grup !== '' ? $grup : null;
+    $katId = !empty($d['kategori_id']) ? (int)$d['kategori_id'] : (int)$row['kategori_id'];
+    $syncAll = !empty($d['sync_batch']);
+
+    if ($syncAll && !empty($row['kode_inventaris']) && empty($user['is_room_scoped'])) {
+        db()->prepare("UPDATE sarpras SET grup_pintasan = ?, kategori_id = ? WHERE kode_inventaris = ? AND is_hapus = 0")
+            ->execute([$grupDb, $katId, $row['kode_inventaris']]);
+    } else {
+        db()->prepare("UPDATE sarpras SET grup_pintasan = ?, kategori_id = ? WHERE id = ?")
+            ->execute([$grupDb, $katId, $id]);
+    }
+    json_response(200, true, 'Grup & kategori barang berhasil diperbarui.');
+}
+
 function deleteSarpras() {
     $user = sp_auth(); sp_require_any($user, ['sarpras_manage'], 'Akses ditolak');
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed');
     $d = get_input(); $id = (int)($d['id'] ?? 0);
 
+    $check = db()->prepare("SELECT id, ruang_id, kode_inventaris, nama FROM sarpras WHERE id=?");
+    $check->execute([$id]);
+    $existing = $check->fetch(PDO::FETCH_ASSOC);
+    if (!$existing) json_response(404, false, 'Data barang tidak ditemukan');
+
     // Scoping check for PJ
     if (!empty($user['is_room_scoped'])) {
-        $check = db()->prepare("SELECT ruang_id FROM sarpras WHERE id=?");
-        $check->execute([$id]);
-        $existing = $check->fetch();
-        if ($existing && !sp_can_access_ruang($user, $existing['ruang_id'])) {
+        if (!sp_can_access_ruang($user, $existing['ruang_id'])) {
             json_response(403, false, 'Anda tidak memiliki akses untuk menghapus aset ini');
+        }
+    }
+
+    // Jika ini data gudang (Alat / Angkutan / Buku) dan sudah terdistribusi ke ruang, TOLAK hapus!
+    if (empty($existing['ruang_id']) && !empty($existing['kode_inventaris'])) {
+        $distStmt = db()->prepare("
+            SELECT s.jumlah, r.nama AS ruang_nama
+            FROM sarpras s
+            JOIN ruang r ON s.ruang_id = r.id
+            WHERE s.kode_inventaris = ? AND s.ruang_id IS NOT NULL AND s.is_hapus = 0
+            ORDER BY r.nama ASC
+        ");
+        $distStmt->execute([$existing['kode_inventaris']]);
+        $distRows = $distStmt->fetchAll(PDO::FETCH_ASSOC);
+        if (!empty($distRows)) {
+            $locList = array_map(fn($x) => $x['ruang_nama'] . ' (' . (int)$x['jumlah'] . ' unit)', $distRows);
+            $totalDist = array_sum(array_map(fn($x) => (int)$x['jumlah'], $distRows));
+            json_response(
+                400,
+                false,
+                "Data \"{$existing['nama']}\" sudah terdistribusi ke ruang (" . implode(', ', $locList) . " — total {$totalDist} unit). Untuk menghapus barang yang sudah terdistribusi, silakan hapus terlebih dahulu di masing-masing lokasi / ruangan.",
+                ['distributed' => true, 'locations' => $distRows]
+            );
         }
     }
 

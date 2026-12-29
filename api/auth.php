@@ -112,6 +112,23 @@ function handleLogin() {
                 $expectedPassword = $tsDob ? date('dmY', $tsDob) : '';
                 
                 if ($expectedPassword !== '' && $password === $expectedPassword) {
+                    // Check if intended module is e-sarpras
+                    if (strpos($intended_module, 'e-sarpras') !== false) {
+                        require_once __DIR__ . '/module_rbac.php';
+                        $spRbac = module_rbac_resolve_student('e-sarpras', $student);
+                        if ($spRbac) {
+                            $stuSig = hash_hmac('sha256', $student['nis'] . '|' . $student['tanggal_lahir'], app_secret('siswa_auth'));
+                            $stuToken = base64_encode($student['nis'] . ':' . $stuSig);
+                            json_response(200, true, 'Login Siswa E-Sarpras Berhasil', [
+                                'is_student_perf' => true,
+                                'nama' => $student['nama'],
+                                'redirect_url' => 'modules/e-sarpras/index.php?token=' . urlencode($stuToken)
+                            ]);
+                        } else {
+                            json_response(403, false, 'Akun murid Anda belum diberi akses ke modul E-Sarpras.');
+                        }
+                    }
+
                     // Check if intended module is e-performance
                     if (strpos($intended_module, 'e-performance') !== false) {
                         require_once __DIR__ . '/../modules/e-performance/api/config_perf.php';

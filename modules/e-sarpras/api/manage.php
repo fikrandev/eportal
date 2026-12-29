@@ -130,6 +130,82 @@ function handleKategori($action) {
 }
 
 // ==================== PERBAIKAN ====================
+function sp_apply_perbaikan_condition($sid, $oldStatus, $newStatus, $oldQty, $newQty) {
+    $st = db()->prepare("SELECT id, jumlah, kondisi_baik, kondisi_rusak_ringan, kondisi_rusak_berat, is_hapus FROM sarpras WHERE id = ? LIMIT 1");
+    $st->execute([$sid]);
+    $item = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$item) return;
+
+    $totalJml = max(1, (int)$item['jumlah']);
+    $baik = max(0, (int)$item['kondisi_baik']);
+    $rr = max(0, (int)$item['kondisi_rusak_ringan']);
+    $rb = max(0, (int)$item['kondisi_rusak_berat']);
+
+    $activeRepairStatuses = ['Diajukan', 'Proses'];
+    $wasRepair = in_array((string)$oldStatus, $activeRepairStatuses, true);
+    $isRepair = in_array((string)$newStatus, $activeRepairStatuses, true);
+
+    $qOld = max(1, min($totalJml, (int)($oldQty ?: $totalJml)));
+    $qNew = max(1, min($totalJml, (int)($newQty ?: $totalJml)));
+
+    if ($newStatus === 'Penghapusan') {
+        // Jika seluruh jumlah dihapus (atau tidak ada pengurangan parsial), hilangkan barang dari ruang (is_hapus=1)
+        if ($qNew >= $totalJml) {
+            db()->prepare("UPDATE sarpras SET is_hapus = 1, tanggal_hapus = ?, kondisi_baik = 0, kondisi_rusak_ringan = 0, kondisi_rusak_berat = 0 WHERE id = ?")
+                ->execute([date('Y-m-d'), $sid]);
+        } else {
+            // Hapus parsial: kurangi dari RR dulu, lalu RB, lalu Baik
+            $rem = $qNew;
+            $takeRR = min($rr, $rem); $rr -= $takeRR; $rem -= $takeRR;
+            $takeRB = min($rb, $rem); $rb -= $takeRB; $rem -= $takeRB;
+            $takeB = min($baik, $rem); $baik -= $takeB; $rem -= $takeB;
+            $newJml = max(0, $totalJml - $qNew);
+            if ($newJml <= 0) {
+                db()->prepare("UPDATE sarpras SET is_hapus = 1, tanggal_hapus = ?, jumlah = 0, kondisi_baik = 0, kondisi_rusak_ringan = 0, kondisi_rusak_berat = 0 WHERE id = ?")
+                    ->execute([date('Y-m-d'), $sid]);
+            } else {
+                db()->prepare("UPDATE sarpras SET jumlah = ?, kondisi_baik = ?, kondisi_rusak_ringan = ?, kondisi_rusak_berat = ? WHERE id = ?")
+                    ->execute([$newJml, $baik, $rr, $rb, $sid]);
+            }
+        }
+        return;
+    }
+
+    if (!$wasRepair && $isRepair) {
+        // Masuk proses perbaikan: pindahkan dari Baik -> Rusak Ringan
+        $shift = min($qNew, $baik);
+        if ($shift > 0) {
+            $baik -= $shift;
+            $rr += $shift;
+        }
+        db()->prepare("UPDATE sarpras SET kondisi_baik = ?, kondisi_rusak_ringan = ?, kondisi_rusak_berat = ? WHERE id = ?")
+            ->execute([$baik, $rr, $rb, $sid]);
+    } elseif ($wasRepair && !$isRepair) {
+        // Selesai atau Batal: kembalikan dari Rusak Ringan -> Baik
+        $shift = min($qOld, $rr);
+        if ($shift > 0) {
+            $rr -= $shift;
+            $baik += $shift;
+        }
+        db()->prepare("UPDATE sarpras SET kondisi_baik = ?, kondisi_rusak_ringan = ?, kondisi_rusak_berat = ? WHERE id = ?")
+            ->execute([$baik, $rr, $rb, $sid]);
+    } elseif ($wasRepair && $isRepair && $qOld !== $qNew) {
+        // Jumlah unit diperbaiki berubah selama perbaikan berlangsung
+        $diff = $qNew - $qOld;
+        if ($diff > 0) {
+            $shift = min($diff, $baik);
+            $baik -= $shift;
+            $rr += $shift;
+        } else {
+            $shift = min(abs($diff), $rr);
+            $rr -= $shift;
+            $baik += $shift;
+        }
+        db()->prepare("UPDATE sarpras SET kondisi_baik = ?, kondisi_rusak_ringan = ?, kondisi_rusak_berat = ? WHERE id = ?")
+            ->execute([$baik, $rr, $rb, $sid]);
+    }
+}
+
 function handlePerbaikan($action) {
     $user = sp_auth();
     sp_require_any($user, ['perbaikan_manage'], 'Akses ditolak');
@@ -140,7 +216,7 @@ function handlePerbaikan($action) {
             $where = "WHERE s.is_hapus = 0 AND p.status != 'Penghapusan'"; $params = [];
             $where .= sp_scope_where($user, 's', 'ruang_id');
             if ($status) { $where .= " AND p.status=?"; $params[] = $status; }
-            $stmt = db()->prepare("SELECT p.*, s.nama as sarpras_nama, s.kode_inventaris, r.nama as ruang_nama, u.nama_lengkap as pelapor FROM sarpras_perbaikan p JOIN sarpras s ON p.sarpras_id=s.id LEFT JOIN ruang r ON s.ruang_id=r.id LEFT JOIN users u ON p.updated_by=u.id $where ORDER BY p.created_at DESC");
+            $stmt = db()->prepare("SELECT p.*, s.nama as sarpras_nama, s.kode_inventaris, s.jumlah as sarpras_jumlah, r.nama as ruang_nama, u.nama_lengkap as pelapor FROM sarpras_perbaikan p JOIN sarpras s ON p.sarpras_id=s.id LEFT JOIN ruang r ON s.ruang_id=r.id LEFT JOIN users u ON p.updated_by=u.id $where ORDER BY p.created_at DESC");
             $stmt->execute($params);
             json_response(200, true, 'OK', $stmt->fetchAll());
             break;
@@ -148,16 +224,23 @@ function handlePerbaikan($action) {
             $d = get_input();
             $sid = (int)($d['sarpras_id']??0);
             $status = sanitize($d['status']??'Diajukan');
+            if ($status === 'Dibatalkan') $status = 'Batal';
             if (!$sid) json_response(400, false, 'ID Barang tidak valid');
+
+            $stS = db()->prepare("SELECT jumlah FROM sarpras WHERE id = ? LIMIT 1");
+            $stS->execute([$sid]);
+            $maxQty = max(1, (int)($stS->fetchColumn() ?: 1));
+            $reqQty = isset($d['jumlah']) && (int)$d['jumlah'] > 0 ? min($maxQty, (int)$d['jumlah']) : ($status === 'Penghapusan' ? $maxQty : 1);
             
             try {
-                $stmt = db()->prepare("INSERT INTO sarpras_perbaikan (sarpras_id,tanggal,tanggal_selesai,deskripsi,biaya,vendor,no_spk,status,alasan_batal,catatan,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
+                $stmt = db()->prepare("INSERT INTO sarpras_perbaikan (sarpras_id,tanggal,tanggal_selesai,deskripsi,biaya,jumlah,vendor,no_spk,status,alasan_batal,catatan,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)");
                 $stmt->execute([
                     $sid, 
                     !empty($d['tanggal']) ? $d['tanggal'] : date('Y-m-d'), 
-                    !empty($d['tanggal_selesai']) ? $d['tanggal_selesai'] : null, 
+                    !empty($d['tanggal_selesai']) ? $d['tanggal_selesai'] : ($status === 'Selesai' ? date('Y-m-d') : null), 
                     sanitize($d['deskripsi']??''), 
-                    floatval($d['biaya']??0), 
+                    floatval($d['biaya']??0),
+                    $reqQty,
                     sanitize($d['vendor']??''), 
                     sanitize($d['no_spk']??''), 
                     $status, 
@@ -177,9 +260,8 @@ function handlePerbaikan($action) {
                     $user['user_id']
                 ]);
 
-                if ($status === 'Penghapusan') {
-                    db()->prepare("UPDATE sarpras SET is_hapus=1, tanggal_hapus=? WHERE id=?")->execute([date('Y-m-d'), $sid]);
-                }
+                // Otomatis sinkron kondisi sarpras (Baik <-> Rusak Ringan, atau Penghapusan -> hilang dari ruang)
+                sp_apply_perbaikan_condition($sid, '', $status, 0, $reqQty);
 
                 try {
                     $stItem = db()->prepare("SELECT s.nama, r.nama AS ruang_nama, pj.user_id AS pj_user_id FROM sarpras s LEFT JOIN ruang r ON s.ruang_id = r.id LEFT JOIN sarpras_pj pj ON r.pj_id = pj.id WHERE s.id = ? LIMIT 1");
@@ -210,17 +292,30 @@ function handlePerbaikan($action) {
         case 'update':
             $d = get_input();
             $id = (int)($d['id']??0);
-            $sid = (int)($d['sarpras_id']??0);
             $status = sanitize($d['status']??'Diajukan');
+            if ($status === 'Dibatalkan') $status = 'Batal';
             if (!$id) json_response(400, false, 'ID Perbaikan tidak valid');
+
+            $oldSt = db()->prepare("SELECT sarpras_id, status, jumlah FROM sarpras_perbaikan WHERE id = ? LIMIT 1");
+            $oldSt->execute([$id]);
+            $oldRow = $oldSt->fetch(PDO::FETCH_ASSOC);
+            if (!$oldRow) json_response(404, false, 'Data perbaikan tidak ditemukan');
+            $sid = (int)($d['sarpras_id'] ?: $oldRow['sarpras_id']);
+            $oldStatus = (string)$oldRow['status'];
+            $oldQty = max(1, (int)($oldRow['jumlah'] ?: 1));
+            $stS = db()->prepare("SELECT jumlah FROM sarpras WHERE id = ? LIMIT 1");
+            $stS->execute([$sid]);
+            $maxQty = max(1, (int)($stS->fetchColumn() ?: 1));
+            $newQty = isset($d['jumlah']) && (int)$d['jumlah'] > 0 ? min($maxQty, (int)$d['jumlah']) : ($status === 'Penghapusan' ? $maxQty : $oldQty);
             
             try {
-                $stmt = db()->prepare("UPDATE sarpras_perbaikan SET tanggal=?,tanggal_selesai=?,deskripsi=?,biaya=?,vendor=?,no_spk=?,status=?,alasan_batal=?,catatan=?,updated_by=? WHERE id=?");
+                $stmt = db()->prepare("UPDATE sarpras_perbaikan SET tanggal=?,tanggal_selesai=?,deskripsi=?,biaya=?,jumlah=?,vendor=?,no_spk=?,status=?,alasan_batal=?,catatan=?,updated_by=? WHERE id=?");
                 $stmt->execute([
                     !empty($d['tanggal']) ? $d['tanggal'] : date('Y-m-d'), 
-                    !empty($d['tanggal_selesai']) ? $d['tanggal_selesai'] : null, 
+                    !empty($d['tanggal_selesai']) ? $d['tanggal_selesai'] : ($status === 'Selesai' ? date('Y-m-d') : null), 
                     sanitize($d['deskripsi']??''), 
-                    floatval($d['biaya']??0), 
+                    floatval($d['biaya']??0),
+                    $newQty,
                     sanitize($d['vendor']??''), 
                     sanitize($d['no_spk']??''), 
                     $status, 
@@ -240,9 +335,8 @@ function handlePerbaikan($action) {
                     $user['user_id']
                 ]);
 
-                if ($status === 'Penghapusan') {
-                    db()->prepare("UPDATE sarpras SET is_hapus=1, tanggal_hapus=? WHERE id=?")->execute([date('Y-m-d'), $sid]);
-                }
+                // Otomatis sinkron kondisi sarpras (Baik <-> Rusak Ringan, atau Penghapusan -> hilang dari ruang)
+                sp_apply_perbaikan_condition($sid, $oldStatus, $status, $oldQty, $newQty);
 
                 try {
                     $stItem = db()->prepare("SELECT s.nama, r.nama AS ruang_nama, pj.user_id AS pj_user_id FROM sarpras_perbaikan pb JOIN sarpras s ON pb.sarpras_id = s.id LEFT JOIN ruang r ON s.ruang_id = r.id LEFT JOIN sarpras_pj pj ON r.pj_id = pj.id WHERE pb.id = ? LIMIT 1");
@@ -1029,32 +1123,185 @@ function handleLaporan($action) {
         // REKAP NILAI ASET
         // ============================
         case 'rekap-nilai':
-            // (Same as above, wrap existing rekap-nilai logic in the new style)
-            // For brevity, I'll focus on the requested detail-per-ruang.
+            sp_ensure_riwayat_masuk_table();
             $scope = sp_scope_where($user, 's', 'ruang_id');
-            $stmt = db()->query("SELECT k.id, k.nama as kategori, k.kode, COALESCE(SUM(s.jumlah),0) as total_unit, COALESCE(SUM(s.harga_perolehan * s.jumlah),0) as total_perolehan FROM kategori_sarpras k LEFT JOIN sarpras s ON s.kategori_id = k.id AND s.is_hapus=0 $scope GROUP BY k.id ORDER BY k.kode");
-            $data = $stmt->fetchAll();
-            $rows = ''; $no = 1; $grandUnit = 0; $grandNilai = 0;
-            foreach ($data as $d) {
-                $grandUnit += $d['total_unit']; $grandNilai += $d['total_perolehan'];
-                $rows .= '<tr><td class="center">'.$no++.'</td><td>'.$d['kategori'].'</td><td class="center">'.$d['kode'].'</td><td class="right">'.number_format($d['total_unit']).'</td><td class="right">'.number_format($d['total_perolehan'], 0, ',', '.').'</td></tr>';
+
+            // Ambil detail seluruh item aktif yang valid (jumlah > 0 dan lokasi gudang atau ruang aktif)
+            // Resolve harga efektif dari baris sendiri -> kode_inventaris yang sama -> riwayat barang masuk
+            $riwayatHargaByKode = [];
+            try {
+                $stRm = db()->query("SELECT kode_inventaris, MAX(harga_satuan) AS max_harga FROM sarpras_riwayat_masuk WHERE kode_inventaris IS NOT NULL AND kode_inventaris <> '' AND harga_satuan > 0 GROUP BY kode_inventaris");
+                foreach ($stRm->fetchAll(PDO::FETCH_ASSOC) as $rmr) {
+                    $riwayatHargaByKode[trim((string)$rmr['kode_inventaris'])] = floatval($rmr['max_harga']);
+                }
+            } catch (Exception $e) {}
+
+            $stmtItems = db()->query("
+                SELECT
+                    s.id,
+                    s.kategori_id,
+                    k.nama AS kategori,
+                    k.kode AS kategori_kode,
+                    s.kode_inventaris,
+                    s.nama AS nama_barang,
+                    s.ruang_id,
+                    r.nama AS ruang_nama,
+                    s.jumlah,
+                    COALESCE(
+                        NULLIF(s.harga_perolehan, 0),
+                        (SELECT MAX(s2.harga_perolehan)
+                           FROM sarpras s2
+                          WHERE s2.kode_inventaris = s.kode_inventaris
+                            AND s2.kode_inventaris IS NOT NULL
+                            AND s2.kode_inventaris <> ''
+                            AND s2.is_hapus = 0
+                            AND s2.harga_perolehan > 0),
+                        0
+                    ) AS harga_efektif
+                FROM sarpras s
+                JOIN kategori_sarpras k ON s.kategori_id = k.id
+                LEFT JOIN ruang r ON s.ruang_id = r.id
+                WHERE s.is_hapus = 0
+                  AND s.jumlah > 0
+                  AND (s.ruang_id IS NULL OR r.id IS NOT NULL)
+                  $scope
+                ORDER BY k.kode ASC, s.nama ASC, r.nama ASC
+            ");
+            $allItems = $stmtItems->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($allItems as &$ait) {
+                if (floatval($ait['harga_efektif']) <= 0) {
+                    $kInv = trim((string)($ait['kode_inventaris'] ?? ''));
+                    if ($kInv !== '' && isset($riwayatHargaByKode[$kInv])) {
+                        $ait['harga_efektif'] = $riwayatHargaByKode[$kInv];
+                    }
+                }
+            }
+            unset($ait);
+
+            $allCats = db()->query("SELECT id, nama AS kategori, kode FROM kategori_sarpras ORDER BY kode ASC, nama ASC")->fetchAll(PDO::FETCH_ASSOC);
+            $catMap = [];
+            foreach ($allCats as $c) {
+                $catMap[(int)$c['id']] = [
+                    'id' => (int)$c['id'],
+                    'kategori' => $c['kategori'],
+                    'kode' => $c['kode'],
+                    'unit_ruang' => 0,
+                    'unit_gudang' => 0,
+                    'total_unit' => 0,
+                    'total_perolehan' => 0.0,
+                    'zero_price_items' => 0,
+                    'items' => [],
+                ];
+            }
+
+            foreach ($allItems as $it) {
+                $cid = (int)$it['kategori_id'];
+                if (!isset($catMap[$cid])) {
+                    $catMap[$cid] = [
+                        'id' => $cid,
+                        'kategori' => $it['kategori'],
+                        'kode' => $it['kategori_kode'],
+                        'unit_ruang' => 0,
+                        'unit_gudang' => 0,
+                        'total_unit' => 0,
+                        'total_perolehan' => 0.0,
+                        'zero_price_items' => 0,
+                        'items' => [],
+                    ];
+                }
+                $qty = (int)$it['jumlah'];
+                $hrg = floatval($it['harga_efektif']);
+                $sub = $qty * $hrg;
+                if (!empty($it['ruang_id'])) {
+                    $catMap[$cid]['unit_ruang'] += $qty;
+                } else {
+                    $catMap[$cid]['unit_gudang'] += $qty;
+                }
+                $catMap[$cid]['total_unit'] += $qty;
+                $catMap[$cid]['total_perolehan'] += $sub;
+                if ($hrg <= 0) {
+                    $catMap[$cid]['zero_price_items']++;
+                }
+                $it['subtotal'] = $sub;
+                $catMap[$cid]['items'][] = $it;
+            }
+
+            $rows = '';
+            $detailHtml = '';
+            $no = 1;
+            $grandRuang = 0;
+            $grandGudang = 0;
+            $grandUnit = 0;
+            $grandNilai = 0.0;
+            $grandZeroItems = 0;
+
+            foreach ($catMap as $d) {
+                $grandRuang += $d['unit_ruang'];
+                $grandGudang += $d['unit_gudang'];
+                $grandUnit += $d['total_unit'];
+                $grandNilai += $d['total_perolehan'];
+                $grandZeroItems += $d['zero_price_items'];
+
+                $warnNote = $d['zero_price_items'] > 0
+                    ? ' <span style="font-size:8pt; color:#b45309;">(' . $d['zero_price_items'] . ' item harga Rp 0)</span>'
+                    : '';
+
+                $rows .= '<tr>'
+                    . '<td class="center">' . $no++ . '</td>'
+                    . '<td>' . htmlspecialchars($d['kategori']) . $warnNote . '</td>'
+                    . '<td class="center">' . htmlspecialchars($d['kode']) . '</td>'
+                    . '<td class="right">' . number_format($d['unit_ruang'], 0, ',', '.') . '</td>'
+                    . '<td class="right">' . number_format($d['unit_gudang'], 0, ',', '.') . '</td>'
+                    . '<td class="right bold">' . number_format($d['total_unit'], 0, ',', '.') . '</td>'
+                    . '<td class="right bold">' . number_format($d['total_perolehan'], 0, ',', '.') . '</td>'
+                    . '</tr>';
+
+                if (!empty($d['items'])) {
+                    $detailHtml .= '<tr class="group-row"><td colspan="6">' . htmlspecialchars($d['kategori']) . ' (' . htmlspecialchars($d['kode']) . ') — Total: ' . number_format($d['total_unit'], 0, ',', '.') . ' unit | Rp ' . number_format($d['total_perolehan'], 0, ',', '.') . '</td></tr>';
+                    $dNo = 1;
+                    foreach ($d['items'] as $it) {
+                        $loc = !empty($it['ruang_nama']) ? htmlspecialchars($it['ruang_nama']) : 'Gudang Utama';
+                        $detailHtml .= '<tr>'
+                            . '<td class="center">' . $dNo++ . '</td>'
+                            . '<td>' . htmlspecialchars($it['nama_barang']) . ' <span style="font-size:8pt; color:#555;">[' . htmlspecialchars($it['kode_inventaris'] ?: '-') . ']</span></td>'
+                            . '<td>' . $loc . '</td>'
+                            . '<td class="right">' . number_format((int)$it['jumlah'], 0, ',', '.') . '</td>'
+                            . '<td class="right">' . number_format(floatval($it['harga_efektif']), 0, ',', '.') . '</td>'
+                            . '<td class="right">' . number_format(floatval($it['subtotal']), 0, ',', '.') . '</td>'
+                            . '</tr>';
+                    }
+                }
             }
             $school_kepala = trim(global_kepala_sekolah('')) ?: '.............................';
             $school_waka = trim(get_setting('sarpras_waka_sarpras', '')) ?: '.............................';
 
-            echo '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Rekap Nilai Aset</title>'.$css.'</head><body>';
+            echo '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Rekap Nilai Aset</title>' . $css . '
+            <style>
+                .btn-toggle-detail { position: fixed; top: 15px; right: 120px; padding: 8px 14px; background: #1d4ed8; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; z-index: 999; }
+                @media print { .btn-toggle-detail { display: none; } }
+            </style>
+            </head><body>';
+            echo '<button class="btn-toggle-detail" id="btnToggleDetail" onclick="var el=document.getElementById(\'rekapDetailBox\'); el.style.display=(el.style.display===\'none\'?\'block\':\'none\'); this.textContent=(el.style.display===\'none\'?\'📋 Tampilkan Rincian Item\':\'📋 Sembunyikan Rincian\');">📋 Tampilkan Rincian Item</button>';
             echo '<button class="btn-print" onclick="window.print()">🖨️ Cetak</button>';
             echo '<div class="sp-report-page">';
             echo $headerHtml;
             echo '<div class="report-section-title" style="text-align:center">LAPORAN REKAP NILAI ASET</div>';
-            echo '<table><thead><tr><th>NO</th><th>KATEGORI</th><th>KODE</th><th>TOTAL UNIT</th><th>NILAI PEROLEHAN (RP)</th></tr></thead><tbody>'.$rows.'</tbody><tfoot><tr class="group-row"><td colspan="3" class="center">TOTAL</td><td class="right">'.number_format($grandUnit).'</td><td class="right">'.number_format($grandNilai, 0, ',', '.').'</td></tr></tfoot></table>';
+            if ($grandZeroItems > 0) {
+                echo '<div style="margin-bottom:10px; padding:6px 10px; background:#fffbeb; border:1px solid #f59e0b; font-size:9pt; color:#92400e;">Catatan: Terdapat <strong>' . $grandZeroItems . '</strong> item inventaris aktif yang harga perolehannya belum diisi (Rp 0). Klik <em>Tampilkan Rincian Item</em> di kanan atas untuk menelusuri item secara detail.</div>';
+            }
+            echo '<table><thead><tr><th>NO</th><th>KATEGORI</th><th>KODE</th><th>DI RUANG</th><th>DI GUDANG</th><th>TOTAL UNIT</th><th>NILAI PEROLEHAN (RP)</th></tr></thead><tbody>' . $rows . '</tbody><tfoot><tr class="group-row"><td colspan="3" class="center">TOTAL</td><td class="right">' . number_format($grandRuang, 0, ',', '.') . '</td><td class="right">' . number_format($grandGudang, 0, ',', '.') . '</td><td class="right">' . number_format($grandUnit, 0, ',', '.') . '</td><td class="right">' . number_format($grandNilai, 0, ',', '.') . '</td></tr></tfoot></table>';
+
+            echo '<div id="rekapDetailBox" style="display:none; margin-top:18px;">';
+            echo '<div class="report-section-title" style="text-align:center; font-size:11pt;">RINCIAN PENELUSURAN INVENTARIS PER KATEGORI</div>';
+            echo '<table><thead><tr><th style="width:35px;">NO</th><th>NAMA BARANG / KODE</th><th>LOKASI</th><th style="width:65px;">QTY</th><th style="width:110px;">HARGA SATUAN</th><th style="width:120px;">TOTAL NILAI</th></tr></thead><tbody>' . ($detailHtml ?: '<tr><td colspan="6" class="center">Tidak ada data inventaris aktif.</td></tr>') . '</tbody></table>';
+            echo '</div>';
             
             echo '<div class="ttd-wrapper">';
-            echo '  <div class="ttd"><div class="label">MENGETAHUI,<br>WAKA. SARANA PRASARANA</div><div class="nama">'.$school_waka.'</div></div>';
-            echo '  <div class="ttd"><div class="label">'.global_kota().', '.date('d F Y').'<br>PETUGAS INVENTARIS</div><div class="nama">.............................</div></div>';
+            echo '  <div class="ttd"><div class="label">MENGETAHUI,<br>WAKA. SARANA PRASARANA</div><div class="nama">' . $school_waka . '</div></div>';
+            echo '  <div class="ttd"><div class="label">' . global_kota() . ', ' . date('d F Y') . '<br>PETUGAS INVENTARIS</div><div class="nama">.............................</div></div>';
             echo '</div>';
             echo '<div class="ttd-center">';
-            echo '  <div class="ttd"><div class="label">MENGETAHUI,<br>KEPALA SEKOLAH</div><div class="nama">'.$school_kepala.'</div></div>';
+            echo '  <div class="ttd"><div class="label">MENGETAHUI,<br>KEPALA SEKOLAH</div><div class="nama">' . $school_kepala . '</div></div>';
             echo '</div>';
 
             echo '<p class="footer-note">Data telah diperbarui pertanggal ' . date('d F Y') . '</p>';
@@ -1248,11 +1495,13 @@ function handleLaporan($action) {
             $sql = "
                 SELECT rm.*, 
                        COALESCE(k.nama, 'Lainnya') as kategori_nama,
-                       r.nama as ruang_nama
+                       r.nama as ruang_nama,
+                       s.ruang_id as current_ruang_id,
+                       s.jumlah as current_sisa_gudang
                 FROM sarpras_riwayat_masuk rm
                 LEFT JOIN sarpras s ON rm.sarpras_id = s.id
                 LEFT JOIN kategori_sarpras k ON rm.kategori_id = k.id
-                LEFT JOIN ruang r ON rm.ruang_id = r.id
+                LEFT JOIN ruang r ON COALESCE(rm.ruang_id, s.ruang_id) = r.id
                 WHERE $whereSql
                 ORDER BY rm.tanggal ASC, rm.id ASC
             ";
@@ -1260,11 +1509,35 @@ function handleLaporan($action) {
             $stmt->execute($params);
             $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+            // Preload lokasi penempatan aktual (distribusi ke ruangan) berdasarkan kode_inventaris
+            $distByKode = [];
+            $kodeList = array_values(array_unique(array_filter(array_map(function($x) {
+                return trim((string)($x['kode_inventaris'] ?? ''));
+            }, $items))));
+            if (!empty($kodeList)) {
+                $inPh = implode(',', array_fill(0, count($kodeList), '?'));
+                $stDist = db()->prepare("
+                    SELECT s.kode_inventaris, r.nama AS ruang_nama, SUM(s.jumlah) AS qty_ruang
+                    FROM sarpras s
+                    JOIN ruang r ON s.ruang_id = r.id
+                    WHERE s.kode_inventaris IN ($inPh)
+                      AND s.ruang_id IS NOT NULL
+                      AND s.is_hapus = 0
+                      AND s.jumlah > 0
+                    GROUP BY s.kode_inventaris, r.id, r.nama
+                    ORDER BY r.nama ASC
+                ");
+                $stDist->execute($kodeList);
+                foreach ($stDist->fetchAll(PDO::FETCH_ASSOC) as $dr) {
+                    $distByKode[$dr['kode_inventaris']][] = $dr;
+                }
+            }
+
             // Group Label for title
             $grupLabel = 'SEMUA SARANA & PRASARANA';
-            if ($grup === 'ahp-bhp') $grupLabel = 'ALAT & BAHAN HABIS PAKAI (AHP-BHP)';
-            elseif ($grup === 'angkutan') $grupLabel = 'ALAT ANGKUTAN / KENDARAAN';
-            elseif ($grup === 'buku') $grupLabel = 'KOLEKSI BUKU / PUSTAKA';
+            if ($grup === 'ahp-bhp') $grupLabel = 'ALAT';
+            elseif ($grup === 'angkutan') $grupLabel = 'ANGKUTAN';
+            elseif ($grup === 'buku') $grupLabel = 'BUKU';
 
             // Periode label
             if ($mode === 'single' || $start_date === $end_date) {
@@ -1300,7 +1573,22 @@ function handleLaporan($action) {
                     $totalNilai += $subtotal;
 
                     $tglIndo = sp_format_indo_date($r['tanggal']);
-                    $lokasi = !empty($r['ruang_nama']) ? htmlspecialchars($r['ruang_nama']) : '<span style="color:#15803d; font-weight:600;">Gudang Utama</span>';
+                    $kodeInv = trim((string)($r['kode_inventaris'] ?? ''));
+                    if (!empty($r['ruang_nama'])) {
+                        $lokasi = htmlspecialchars($r['ruang_nama']);
+                    } elseif ($kodeInv !== '' && !empty($distByKode[$kodeInv])) {
+                        $parts = [];
+                        foreach ($distByKode[$kodeInv] as $dr) {
+                            $parts[] = htmlspecialchars($dr['ruang_nama']) . ' (' . (int)$dr['qty_ruang'] . ')';
+                        }
+                        $sisaGdg = (int)($r['current_sisa_gudang'] ?? 0);
+                        if ($sisaGdg > 0) {
+                            $parts[] = '<span style="color:#15803d;">Gudang Utama (' . $sisaGdg . ')</span>';
+                        }
+                        $lokasi = implode(', ', $parts);
+                    } else {
+                        $lokasi = '<span style="color:#15803d; font-weight:600;">Gudang Utama</span>';
+                    }
                     
                     $jenisBadge = ($r['jenis_transaksi'] === 'restock') 
                         ? '<span style="display:inline-block; font-size:8pt; padding:1px 6px; border-radius:10px; background:#dbeafe; color:#1e40af; font-weight:bold;">Restock</span>'
@@ -1519,9 +1807,26 @@ function handlePenghapusan($action) {
 }
 
 // ==================== PEMINJAMAN ====================
+function sp_ensure_peminjaman_batch_col() {
+    static $checked = false;
+    if ($checked) return;
+    $checked = true;
+    try {
+        $chk = db()->query("SHOW COLUMNS FROM sarpras_peminjaman LIKE 'kode_peminjaman'");
+        if ($chk && !$chk->fetch()) {
+            db()->exec("ALTER TABLE sarpras_peminjaman ADD COLUMN kode_peminjaman VARCHAR(50) NULL DEFAULT NULL AFTER id, ADD INDEX idx_pjm_kode (kode_peminjaman)");
+        }
+    } catch (Exception $e) {}
+}
+
 function handlePeminjaman($action) {
     $user = sp_auth();
     sp_require_any($user, ['peminjaman_manage'], 'Akses ditolak');
+    sp_ensure_peminjaman_batch_col();
+
+    $pjmRbac = $user['rbac'] ?? null;
+    $pjmScopeSelf = ($pjmRbac && empty($pjmRbac['is_superadmin']) && empty($pjmRbac['is_admin']) && module_rbac_scope($pjmRbac, 'peminjaman') === 'self');
+    $actorId = (int)($user['user_id'] ?? 0);
 
     switch ($action) {
         case 'list':
@@ -1530,21 +1835,26 @@ function handlePeminjaman($action) {
             
             $where = "WHERE 1=1" . sp_scope_where($user, 's', 'ruang_id');
             $params = [];
+            if ($pjmScopeSelf && $actorId !== 0) {
+                $where .= " AND (p.created_by = ? OR p.user_id = ?)";
+                $params[] = $actorId;
+                $params[] = $actorId;
+            }
             if ($status) {
                 $where .= " AND p.status = ?";
                 $params[] = $status;
             }
             if ($search) {
-                $where .= " AND (p.nama_peminjam LIKE ? OR s.nama LIKE ? OR s.kode_inventaris LIKE ? OR p.nama_kegiatan LIKE ?)";
+                $where .= " AND (p.nama_peminjam LIKE ? OR s.nama LIKE ? OR s.kode_inventaris LIKE ? OR p.nama_kegiatan LIKE ? OR p.kode_peminjaman LIKE ?)";
                 $sParam = "%$search%";
-                $params[] = $sParam;
-                $params[] = $sParam;
-                $params[] = $sParam;
-                $params[] = $sParam;
+                array_push($params, $sParam, $sParam, $sParam, $sParam, $sParam);
             }
             
             $stmt = db()->prepare("
-                SELECT p.*, s.nama as sarpras_nama, s.kode_inventaris, r.nama as ruang_nama
+                SELECT p.*, s.nama as sarpras_nama, s.kode_inventaris, r.nama as ruang_nama,
+                       CASE WHEN p.kode_peminjaman IS NOT NULL AND p.kode_peminjaman <> ''
+                            THEN (SELECT COUNT(*) FROM sarpras_peminjaman p2 WHERE p2.kode_peminjaman = p.kode_peminjaman)
+                            ELSE 1 END AS batch_count
                 FROM sarpras_peminjaman p
                 JOIN sarpras s ON p.sarpras_id = s.id
                 LEFT JOIN ruang r ON s.ruang_id = r.id
@@ -1560,82 +1870,138 @@ function handlePeminjaman($action) {
         case 'create':
             $d = get_input();
             
-            // Validate
-            $sarprasId = (int)($d['sarpras_id'] ?? 0);
+            // Support multi-item borrowing (same room OR multiple rooms) as well as legacy single-item payload
             $namaPeminjam = sanitize($d['nama_peminjam'] ?? '');
-            if (!$sarprasId || !$namaPeminjam) json_response(400, false, 'Barang dan Nama Peminjam wajib diisi');
+            $rawItems = is_array($d['items'] ?? null) ? $d['items'] : [];
+            if (empty($rawItems) && !empty($d['sarpras_id'])) {
+                $rawItems[] = [
+                    'sarpras_id' => (int)$d['sarpras_id'],
+                    'jumlah' => max(1, (int)($d['jumlah'] ?? 1)),
+                    'kondisi_sebelum' => $d['kondisi_sebelum'] ?? '',
+                ];
+            }
+            $cleanItems = [];
+            foreach ($rawItems as $ri) {
+                $sid = (int)($ri['sarpras_id'] ?? 0);
+                if ($sid <= 0) continue;
+                $cleanItems[] = [
+                    'sarpras_id' => $sid,
+                    'jumlah' => max(1, (int)($ri['jumlah'] ?? 1)),
+                    'kondisi_sebelum' => sanitize($ri['kondisi_sebelum'] ?? ($d['kondisi_sebelum'] ?? '')),
+                ];
+            }
+            if (empty($cleanItems) || !$namaPeminjam) {
+                json_response(400, false, 'Minimal 1 barang dan Nama Peminjam wajib diisi');
+            }
             
+            $kodeBatch = 'PJM-' . date('Ymd-His') . '-' . strtoupper(substr(bin2hex(random_bytes(2)), 0, 4));
             try {
+                db()->beginTransaction();
                 $q = "INSERT INTO sarpras_peminjaman 
-                      (user_id, nama_peminjam, jabatan, no_hp, asal_unit, nama_kegiatan, sarpras_id, jumlah, kondisi_sebelum, tanggal_pinjam, tanggal_kembali_rencana, created_by, updated_by) 
-                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-                db()->prepare($q)->execute([
-                    !empty($d['user_id']) ? (int)$d['user_id'] : null,
-                    $namaPeminjam,
-                    sanitize($d['jabatan'] ?? ''),
-                    sanitize($d['no_hp'] ?? ''),
-                    sanitize($d['asal_unit'] ?? ''),
-                    sanitize($d['nama_kegiatan'] ?? ''),
-                    $sarprasId,
-                    (int)($d['jumlah'] ?? 1),
-                    sanitize($d['kondisi_sebelum'] ?? ''),
-                    sanitize($d['tanggal_pinjam'] ?? date('Y-m-d')),
-                    !empty($d['tanggal_kembali_rencana']) ? sanitize($d['tanggal_kembali_rencana']) : null,
-                    $user['user_id'],
-                    $user['user_id']
-                ]);
-                $lastId = db()->lastInsertId();
-                try {
+                      (kode_peminjaman, user_id, nama_peminjam, jabatan, no_hp, asal_unit, nama_kegiatan, sarpras_id, jumlah, kondisi_sebelum, tanggal_pinjam, tanggal_kembali_rencana, created_by, updated_by) 
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                $ins = db()->prepare($q);
+                $firstId = 0;
+                $itemSummaries = [];
+                foreach ($cleanItems as $ci) {
+                    $ins->execute([
+                        $kodeBatch,
+                        (!empty($user['is_student'])) ? null : (!empty($d['user_id']) ? (int)$d['user_id'] : null),
+                        $namaPeminjam,
+                        sanitize($d['jabatan'] ?? (!empty($user['is_student']) ? 'Siswa' : '')),
+                        sanitize($d['no_hp'] ?? ''),
+                        sanitize($d['asal_unit'] ?? (!empty($user['kelas']) ? 'Kelas ' . $user['kelas'] : '')),
+                        sanitize($d['nama_kegiatan'] ?? ''),
+                        $ci['sarpras_id'],
+                        $ci['jumlah'],
+                        $ci['kondisi_sebelum'],
+                        sanitize($d['tanggal_pinjam'] ?? date('Y-m-d')),
+                        !empty($d['tanggal_kembali_rencana']) ? sanitize($d['tanggal_kembali_rencana']) : null,
+                        $actorId,
+                        $actorId
+                    ]);
+                    $insertedId = (int)db()->lastInsertId();
+                    if ($firstId === 0) $firstId = $insertedId;
                     $stB = db()->prepare("SELECT nama FROM sarpras WHERE id = ? LIMIT 1");
-                    $stB->execute([$sarprasId]);
-                    $namaB = (string)($stB->fetchColumn() ?: 'Barang Sarpras');
-                    $peminjamUserId = !empty($d['user_id']) ? (int)$d['user_id'] : 0;
-                    $targets = notif_resolve_module_managers('e-sarpras', (int)($user['user_id'] ?? 0));
+                    $stB->execute([$ci['sarpras_id']]);
+                    $itemSummaries[] = ((string)($stB->fetchColumn() ?: 'Barang')) . " ({$ci['jumlah']} unit)";
+                }
+                db()->commit();
+
+                try {
+                    $peminjamUserId = (!empty($user['is_student']) || empty($d['user_id'])) ? 0 : (int)$d['user_id'];
+                    $notifActor = !empty($user['is_student']) ? null : ($actorId > 0 ? $actorId : null);
+                    $targets = notif_resolve_module_managers('e-sarpras', (int)($notifActor ?: 0));
                     if ($peminjamUserId > 0) $targets[] = $peminjamUserId;
                     if (!empty($targets)) {
                         notif_emit_safe([
                             'title' => '📦 Peminjaman Sarpras Dicatat',
-                            'message' => "{$namaPeminjam} meminjam {$namaB} (" . ((int)($d['jumlah'] ?? 1)) . " unit).",
+                            'message' => "{$namaPeminjam} meminjam: " . implode(', ', $itemSummaries) . '.',
                             'link_url' => 'modules/e-sarpras/#/peminjaman',
                             'link_label' => 'Lihat Peminjaman',
                             'source_module' => 'e-sarpras',
                             'send_modal' => $peminjamUserId > 0 ? 1 : 0,
                             'send_push' => 1,
                             'push_portal' => $peminjamUserId > 0 ? 'guru' : 'eportal'
-                        ], array_values(array_unique($targets)), [], (int)($user['user_id'] ?? 0) ?: null);
+                        ], array_values(array_unique($targets)), [], $notifActor);
                     }
                 } catch (Exception $ex) {}
-                json_response(201, true, 'Data peminjaman berhasil dicatat', ['id' => $lastId]);
+                json_response(201, true, count($cleanItems) . ' barang peminjaman berhasil dicatat', ['id' => $firstId, 'kode_peminjaman' => $kodeBatch, 'count' => count($cleanItems)]);
             } catch (PDOException $e) {
+                if (db()->inTransaction()) db()->rollBack();
                 json_response(500, false, 'Error: ' . $e->getMessage());
             }
             break;
             
         case 'update':
-            // Can be used to return item
+            // Can return a single item or all items sharing kode_peminjaman
             $d = get_input();
             
             $id = (int)($d['id'] ?? 0);
             if (!$id) json_response(400, false, 'ID tidak valid');
+            $returnBatch = !empty($d['return_batch']);
             
             try {
-                $q = "UPDATE sarpras_peminjaman 
-                      SET tanggal_kembali_aktual = ?, kondisi_sesudah = ?, catatan = ?, status = 'Dikembalikan', updated_by = ? 
-                      WHERE id = ?";
-                db()->prepare($q)->execute([
-                    sanitize($d['tanggal_kembali_aktual'] ?? date('Y-m-d')),
-                    sanitize($d['kondisi_sesudah'] ?? ''),
-                    sanitize($d['catatan'] ?? ''),
-                    $user['user_id'],
-                    $id
-                ]);
+                $stCur = db()->prepare("SELECT kode_peminjaman, created_by, user_id FROM sarpras_peminjaman WHERE id = ? LIMIT 1");
+                $stCur->execute([$id]);
+                $curRow = $stCur->fetch(PDO::FETCH_ASSOC);
+                if (!$curRow) json_response(404, false, 'Data peminjaman tidak ditemukan');
+                if ($pjmScopeSelf && (int)($curRow['created_by'] ?? 0) !== $actorId && (int)($curRow['user_id'] ?? 0) !== $actorId) {
+                    json_response(403, false, 'Anda hanya dapat memperbarui data peminjaman milik Anda sendiri.');
+                }
+                $kodeBatch = trim((string)($curRow['kode_peminjaman'] ?? ''));
+
+                if ($returnBatch && $kodeBatch !== '') {
+                    $q = "UPDATE sarpras_peminjaman 
+                          SET tanggal_kembali_aktual = ?, kondisi_sesudah = ?, catatan = ?, status = 'Dikembalikan', updated_by = ? 
+                          WHERE kode_peminjaman = ? AND status = 'Dipinjam'";
+                    db()->prepare($q)->execute([
+                        sanitize($d['tanggal_kembali_aktual'] ?? date('Y-m-d')),
+                        sanitize($d['kondisi_sesudah'] ?? ''),
+                        sanitize($d['catatan'] ?? ''),
+                        $actorId,
+                        $kodeBatch
+                    ]);
+                } else {
+                    $q = "UPDATE sarpras_peminjaman 
+                          SET tanggal_kembali_aktual = ?, kondisi_sesudah = ?, catatan = ?, status = 'Dikembalikan', updated_by = ? 
+                          WHERE id = ?";
+                    db()->prepare($q)->execute([
+                        sanitize($d['tanggal_kembali_aktual'] ?? date('Y-m-d')),
+                        sanitize($d['kondisi_sesudah'] ?? ''),
+                        sanitize($d['catatan'] ?? ''),
+                        $actorId,
+                        $id
+                    ]);
+                }
                 try {
                     $stPm = db()->prepare("SELECT p.user_id, p.nama_peminjam, s.nama AS barang_nama FROM sarpras_peminjaman p JOIN sarpras s ON p.sarpras_id = s.id WHERE p.id = ? LIMIT 1");
                     $stPm->execute([$id]);
                     $pm = $stPm->fetch(PDO::FETCH_ASSOC);
                     if ($pm) {
-                        $targets = notif_resolve_module_managers('e-sarpras', (int)($user['user_id'] ?? 0));
-                        if (!empty($pm['user_id'])) $targets[] = (int)$pm['user_id'];
+                        $notifActor = !empty($user['is_student']) ? null : ($actorId > 0 ? $actorId : null);
+                        $targets = notif_resolve_module_managers('e-sarpras', (int)($notifActor ?: 0));
+                        if (!empty($pm['user_id']) && (int)$pm['user_id'] > 0) $targets[] = (int)$pm['user_id'];
                         if (!empty($targets)) {
                             notif_emit_safe([
                                 'title' => '✅ Pengembalian Sarpras Selesai',
@@ -1645,7 +2011,7 @@ function handlePeminjaman($action) {
                                 'source_module' => 'e-sarpras',
                                 'send_modal' => 0,
                                 'send_push' => 1
-                            ], array_values(array_unique($targets)), [], (int)($user['user_id'] ?? 0) ?: null);
+                            ], array_values(array_unique($targets)), [], $notifActor);
                         }
                     }
                 } catch (Exception $ex) {}
@@ -1657,8 +2023,17 @@ function handlePeminjaman($action) {
             
         case 'delete':
             $d = get_input();
+            $id = (int)($d['id'] ?? 0);
             try {
-                db()->prepare("DELETE FROM sarpras_peminjaman WHERE id=?")->execute([(int)($d['id'] ?? 0)]);
+                if ($pjmScopeSelf) {
+                    $stChk = db()->prepare("SELECT created_by, user_id FROM sarpras_peminjaman WHERE id = ? LIMIT 1");
+                    $stChk->execute([$id]);
+                    $cRow = $stChk->fetch(PDO::FETCH_ASSOC);
+                    if ($cRow && (int)($cRow['created_by'] ?? 0) !== $actorId && (int)($cRow['user_id'] ?? 0) !== $actorId) {
+                        json_response(403, false, 'Anda hanya dapat menghapus data peminjaman milik Anda sendiri.');
+                    }
+                }
+                db()->prepare("DELETE FROM sarpras_peminjaman WHERE id=?")->execute([$id]);
                 json_response(200, true, 'Data peminjaman dihapus');
             } catch (PDOException $e) {
                 json_response(500, false, 'Error: ' . $e->getMessage());
@@ -1669,9 +2044,9 @@ function handlePeminjaman($action) {
             $id = (int)($_GET['id'] ?? 0);
             if (!$id) die("ID Invalid");
             
-            // Get Peminjaman data
+            // Get Peminjaman data (and all sibling items in same batch if kode_peminjaman is set)
             $stmt = db()->prepare("
-                SELECT p.*, s.nama as sarpras_nama, s.kode_inventaris, r.nama as ruang_nama
+                SELECT p.*, s.nama as sarpras_nama, s.kode_inventaris, COALESCE(r.nama, 'Gudang') as ruang_nama
                 FROM sarpras_peminjaman p
                 JOIN sarpras s ON p.sarpras_id = s.id
                 LEFT JOIN ruang r ON s.ruang_id = r.id
@@ -1680,73 +2055,91 @@ function handlePeminjaman($action) {
             $stmt->execute([$id]);
             $pData = $stmt->fetch();
             if (!$pData) die("Data peminjaman tidak ditemukan");
+
+            $batchItems = [$pData];
+            if (!empty($pData['kode_peminjaman'])) {
+                $stBatch = db()->prepare("
+                    SELECT p.*, s.nama as sarpras_nama, s.kode_inventaris, COALESCE(r.nama, 'Gudang') as ruang_nama
+                    FROM sarpras_peminjaman p
+                    JOIN sarpras s ON p.sarpras_id = s.id
+                    LEFT JOIN ruang r ON s.ruang_id = r.id
+                    WHERE p.kode_peminjaman = ?
+                    ORDER BY p.id ASC
+                ");
+                $stBatch->execute([$pData['kode_peminjaman']]);
+                $rowsBatch = $stBatch->fetchAll();
+                if (!empty($rowsBatch)) $batchItems = $rowsBatch;
+            }
             
             // Get settings for Kop and Signature
-            $kop = global_kop_surat_path();
             $namaWaka = get_setting('sarpras_waka_sarpras', '..........................');
-            
-            // HTML untuk Print
             $jenisSurat = ($pData['status'] == 'Dikembalikan') ? "SURAT BUKTI PENGEMBALIAN BARANG" : "SURAT BUKTI PEMINJAMAN BARANG";
             
-            $html = "<!DOCTYPE html><html><head><title>Cetak Peminjaman</title>";
+            $html = "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Cetak Peminjaman</title>";
             $html .= "<style>
-                body { font-family: 'Times New Roman', Times, serif; font-size: 11pt; max-width: 800px; margin: 0 auto; line-height: 1.4; color: #000; }
-                .sp-print-kop { text-align: center; margin-bottom: 20px; padding-bottom: 10px; }
-                .sp-print-kop img { max-width: 100%; max-height: 120px; }
-                .sp-print-header { text-align: center; margin-bottom: 20px; }
-                .sp-print-header h2 { margin: 0; font-size: 14pt; font-weight: bold; text-transform: uppercase; text-decoration: underline; }
-                .sp-print-table { width: 100%; border-collapse: collapse; margin: 15px 0; }
-                .sp-print-table td { padding: 4px; vertical-align: top; }
-                .sp-print-table td:first-child { width: 30%; }
-                .sp-print-table td:nth-child(2) { width: 5%; text-align: center; }
-                .sp-signature-container { margin-top: 40px; display: table; width: 100%; }
+                @page { size: A4 portrait; margin: 14mm 16mm; }
+                body { font-family: 'Times New Roman', Times, serif; font-size: 11pt; max-width: 780px; margin: 0 auto; line-height: 1.42; color: #000; background: #fff; }
+                .sp-print-kop { width: 100%; text-align: center; margin: 0 0 14px 0; padding: 0; }
+                .sp-print-kop img { width: 100%; max-width: 100%; height: auto; max-height: 135px; object-fit: contain; display: block; margin: 0 auto; }
+                .sp-print-header { text-align: center; margin-bottom: 16px; }
+                .sp-print-header h2 { margin: 0; font-size: 13.5pt; font-weight: bold; text-transform: uppercase; text-decoration: underline; }
+                .sp-print-table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; }
+                .sp-print-table td { padding: 3px 4px; vertical-align: top; }
+                .sp-print-table td:first-child { width: 28%; }
+                .sp-print-table td:nth-child(2) { width: 4%; text-align: center; }
+                .sp-items-grid { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 10pt; }
+                .sp-items-grid th, .sp-items-grid td { border: 1px solid #000; padding: 5px 6px; vertical-align: top; }
+                .sp-items-grid th { background: #f1f5f9; text-align: center; font-weight: bold; }
+                .sp-signature-container { margin-top: 32px; display: table; width: 100%; page-break-inside: avoid; }
                 .sp-signature-box { display: table-cell; width: 50%; text-align: center; vertical-align: bottom; }
-                .sp-signature-space { height: 70px; }
+                .sp-signature-space { height: 68px; }
                 @media print { 
-                    body { padding: 0; max-width: 100%; background: none; margin: 0.5cm; } 
-                    @page { size: A4 portrait; margin: 1.5cm; } 
+                    body { padding: 0; max-width: 100%; margin: 0; } 
                     .no-print { display: none; }
                 }
             </style>";
             $html .= "</head><body onload='window.print()'>";
             
-            // Render KOP if exists
+            // Render KOP proporsional
             $kopUrl = global_kop_surat_url();
             if ($kopUrl) {
-                $html .= "<div class='sp-print-kop'><img src='{$kopUrl}' onerror=\"this.style.display='none'\"></div>";
+                $html .= "<div class='sp-print-kop'><img src='{$kopUrl}' alt='Kop Surat' onerror=\"this.style.display='none'\"></div>";
             } else {
-                $html .= "<div class='sp-print-kop' style='border-bottom:2px solid #000; padding: 10px 0;'>Header Sekolah</div>";
+                $html .= "<div class='sp-print-kop' style='border-bottom:2px solid #000; padding: 10px 0; font-weight:bold;'>" . htmlspecialchars(get_setting('nama_sekolah', 'Sekolah')) . "</div>";
             }
             
-            $html .= "<div class='sp-print-header'><h2>{$jenisSurat}</h2></div>";
+            $html .= "<div class='sp-print-header'><h2>{$jenisSurat}</h2>" . (!empty($pData['kode_peminjaman']) ? "<div style='font-size:9.5pt;margin-top:3px;'>Kode: " . htmlspecialchars($pData['kode_peminjaman']) . "</div>" : "") . "</div>";
             
-            $html .= "<p>Yang bertanda tangan di bawah ini:</p>";
+            $html .= "<p style='margin:6px 0;'>Yang bertanda tangan di bawah ini:</p>";
             $html .= "<table class='sp-print-table'>";
-            $html .= "<tr><td>Nama</td><td>:</td><td>{$pData['nama_peminjam']}</td></tr>";
-            $html .= "<tr><td>Jabatan</td><td>:</td><td>" . ($pData['jabatan'] ?: '-') . "</td></tr>";
-            $html .= "<tr><td>No. HP</td><td>:</td><td>" . ($pData['no_hp'] ?: '-') . "</td></tr>";
-            $html .= "<tr><td>Asal Unit</td><td>:</td><td>" . ($pData['asal_unit'] ?: '-') . "</td></tr>";
+            $html .= "<tr><td>Nama</td><td>:</td><td>" . htmlspecialchars($pData['nama_peminjam']) . "</td></tr>";
+            $html .= "<tr><td>Jabatan</td><td>:</td><td>" . htmlspecialchars($pData['jabatan'] ?: '-') . "</td></tr>";
+            $html .= "<tr><td>No. HP</td><td>:</td><td>" . htmlspecialchars($pData['no_hp'] ?: '-') . "</td></tr>";
+            $html .= "<tr><td>Asal Unit</td><td>:</td><td>" . htmlspecialchars($pData['asal_unit'] ?: '-') . "</td></tr>";
+            $html .= "<tr><td>Keperluan Kegiatan</td><td>:</td><td>" . htmlspecialchars($pData['nama_kegiatan'] ?: '-') . "</td></tr>";
+            $html .= "<tr><td>Tanggal Pinjam</td><td>:</td><td>" . date('d/m/Y', strtotime($pData['tanggal_pinjam'])) . "</td></tr>";
+            if ($pData['status'] == 'Dikembalikan') {
+                $html .= "<tr><td>Tanggal Kembali Aktual</td><td>:</td><td>" . ($pData['tanggal_kembali_aktual'] ? date('d/m/Y', strtotime($pData['tanggal_kembali_aktual'])) : '-') . "</td></tr>";
+            } elseif (!empty($pData['tanggal_kembali_rencana'])) {
+                $html .= "<tr><td>Rencana Kembali</td><td>:</td><td>" . date('d/m/Y', strtotime($pData['tanggal_kembali_rencana'])) . "</td></tr>";
+            }
             $html .= "</table>";
             
             $txt1 = ($pData['status'] == 'Dikembalikan') ? "Telah mengembalikan" : "Dengan ini meminjam";
-            
-            $html .= "<p>{$txt1} Barang/Aset Sekolah dengan rincian sebagai berikut:</p>";
-            $html .= "<table class='sp-print-table'>";
-            $html .= "<tr><td>Nama Barang</td><td>:</td><td><b>{$pData['sarpras_nama']}</b></td></tr>";
-            $html .= "<tr><td>Kode Inventaris</td><td>:</td><td>{$pData['kode_inventaris']}</td></tr>";
-            $html .= "<tr><td>Lokasi / Ruang</td><td>:</td><td>" . ($pData['ruang_nama'] ?: '-') . "</td></tr>";
-            $html .= "<tr><td>Jumlah</td><td>:</td><td>{$pData['jumlah']} Unit</td></tr>";
-            $html .= "<tr><td>Keperluan Kegiatan</td><td>:</td><td>" . ($pData['nama_kegiatan'] ?: '-') . "</td></tr>";
-            if ($pData['status'] == 'Dikembalikan') {
-                $html .= "<tr><td>Tanggal Pinjam</td><td>:</td><td>" . date('d/m/Y', strtotime($pData['tanggal_pinjam'])) . "</td></tr>";
-                $html .= "<tr><td>Tanggal Kembali Aktual</td><td>:</td><td>" . date('d/m/Y', strtotime($pData['tanggal_kembali_aktual'])) . "</td></tr>";
-                $html .= "<tr><td>Kondisi Dikembalikan</td><td>:</td><td>" . nl2br($pData['kondisi_sesudah'] ?: 'Baik') . "</td></tr>";
-            } else {
-                $html .= "<tr><td>Tanggal Pinjam</td><td>:</td><td>" . date('d/m/Y', strtotime($pData['tanggal_pinjam'])) . "</td></tr>";
-                if ($pData['tanggal_kembali_rencana']) $html .= "<tr><td>Rencana Kembali</td><td>:</td><td>" . date('d/m/Y', strtotime($pData['tanggal_kembali_rencana'])) . "</td></tr>";
-                $html .= "<tr><td>Kondisi Dipinjam</td><td>:</td><td>" . nl2br($pData['kondisi_sebelum'] ?: 'Baik') . "</td></tr>";
+            $html .= "<p style='margin:6px 0;'>{$txt1} Barang/Aset Sekolah dengan rincian sebagai berikut:</p>";
+            $html .= "<table class='sp-items-grid'><thead><tr><th style='width:6%;'>No</th><th style='width:28%;'>Nama Barang</th><th style='width:18%;'>Kode Inventaris</th><th style='width:18%;'>Lokasi / Ruang</th><th style='width:10%;'>Jumlah</th><th style='width:20%;'>Kondisi</th></tr></thead><tbody>";
+            foreach ($batchItems as $idx => $bi) {
+                $kond = ($bi['status'] == 'Dikembalikan') ? ($bi['kondisi_sesudah'] ?: 'Baik') : ($bi['kondisi_sebelum'] ?: 'Baik');
+                $html .= "<tr>
+                    <td style='text-align:center;'>" . ($idx + 1) . "</td>
+                    <td><b>" . htmlspecialchars($bi['sarpras_nama']) . "</b></td>
+                    <td style='text-align:center;'>" . htmlspecialchars($bi['kode_inventaris']) . "</td>
+                    <td>" . htmlspecialchars($bi['ruang_nama'] ?: '-') . "</td>
+                    <td style='text-align:center;'>" . (int)$bi['jumlah'] . " Unit</td>
+                    <td>" . nl2br(htmlspecialchars($kond)) . "</td>
+                </tr>";
             }
-            $html .= "</table>";
+            $html .= "</tbody></table>";
             
             $txt2 = ($pData['status'] == 'Dikembalikan') ? "Demikian bukti pengembalian ini dibuat untuk digunakan sebagaimana mestinya." : "Demikian berita acara peminjaman ini dibuat. Peminjam bertanggung jawab atas kondisi barang tersebut selama masa peminjaman.";
             $html .= "<p>{$txt2}</p>";
@@ -1761,7 +2154,7 @@ function handlePeminjaman($action) {
             $html .= "</div>";
             $html .= "<div class='sp-signature-box'>";
             $kotaTitle = ucfirst(strtolower(global_kota()));
-            $html .= "{$kotaTitle}, {$todayDate}<br>Yang ".($pData['status'] == 'Dikembalikan' ? 'mengembalikan' : 'meminjam')."<br><div class='sp-signature-space'></div><b>{$pData['nama_peminjam']}</b>";
+            $html .= "{$kotaTitle}, {$todayDate}<br>Yang ".($pData['status'] == 'Dikembalikan' ? 'mengembalikan' : 'meminjam')."<br><div class='sp-signature-space'></div><b>" . htmlspecialchars($pData['nama_peminjam']) . "</b>";
             $html .= "</div>";
             $html .= "</div>";
             

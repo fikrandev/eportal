@@ -54,9 +54,41 @@ function getStats() {
         $s = db()->query("SELECT COUNT(*) as total FROM ruang r WHERE 1=1 $scopeRuang");
         $stats['ruang'] = $s->fetch();
 
-        // Total sarpras
-        $s = db()->query("SELECT COUNT(*) as total_jenis, COALESCE(SUM(jumlah),0) as total_unit, COALESCE(SUM(harga_perolehan*jumlah),0) as total_nilai, COALESCE(SUM(kondisi_baik),0) as baik, COALESCE(SUM(kondisi_rusak_ringan),0) as rusak_ringan, COALESCE(SUM(kondisi_rusak_berat),0) as rusak_berat FROM sarpras s WHERE is_hapus=0 $scopeSarpras");
+        // Total sarpras (selaras dengan Laporan Rekap Nilai Aset: jumlah > 0, lokasi valid, fallback harga)
+        $s = db()->query("
+            SELECT COUNT(*) as total_jenis,
+                   COALESCE(SUM(s.jumlah),0) as total_unit,
+                   COALESCE(SUM(
+                       COALESCE(
+                           NULLIF(s.harga_perolehan, 0),
+                           (SELECT MAX(s2.harga_perolehan) FROM sarpras s2 WHERE s2.kode_inventaris = s.kode_inventaris AND s2.kode_inventaris IS NOT NULL AND s2.kode_inventaris <> '' AND s2.is_hapus = 0 AND s2.harga_perolehan > 0),
+                           0
+                       ) * s.jumlah
+                   ),0) as total_nilai,
+                   COALESCE(SUM(s.kondisi_baik),0) as baik,
+                   COALESCE(SUM(s.kondisi_rusak_ringan),0) as rusak_ringan,
+                   COALESCE(SUM(s.kondisi_rusak_berat),0) as rusak_berat
+            FROM sarpras s
+            LEFT JOIN ruang r ON s.ruang_id = r.id
+            WHERE s.is_hapus=0 AND s.jumlah > 0 AND (s.ruang_id IS NULL OR r.id IS NOT NULL) $scopeSarpras
+        ");
         $stats['sarpras'] = $s->fetch();
+
+        // Total penghapusan (selaras dengan menu Data Penghapusan)
+        $sHapus = db()->query("
+            SELECT COUNT(*) as total_item,
+                   COALESCE(SUM(COALESCE(NULLIF(p.jumlah, 0), s.jumlah, 1)), 0) as total_unit
+            FROM sarpras_perbaikan p
+            JOIN sarpras s ON p.sarpras_id = s.id
+            WHERE p.status = 'Penghapusan' $scopeSarpras
+        ");
+        $hapusRow = $sHapus->fetch();
+        $stats['sarpras']['penghapusan'] = (int)($hapusRow['total_unit'] ?? 0);
+        $stats['sarpras']['penghapusan_item'] = (int)($hapusRow['total_item'] ?? 0);
+        $stats['penghapusan'] = [
+            'total_unit' => (int)($hapusRow['total_unit'] ?? 0),
+            'total_item' => (int)($hapusRow['total_item'] ?? 0),
+        ];
 
         // 5 perbaikan terbaru (Excluding disposals)
         $s = db()->query("SELECT p.*, s.nama as nama_sarpras, s.kode_inventaris FROM sarpras_perbaikan p JOIN sarpras s ON p.sarpras_id=s.id WHERE p.status != 'Penghapusan' $scopeSarpras ORDER BY p.created_at DESC LIMIT 5");
@@ -68,8 +100,24 @@ function getStats() {
         $s->execute([$currentYear]);
         $stats['aset_habis_manfaat'] = $s->fetchAll();
 
-        // Data per kategori
-        $s = db()->query("SELECT k.nama as kategori, SUM(s.jumlah) as jumlah_unit, SUM(s.harga_perolehan * s.jumlah) as total_nilai FROM sarpras s JOIN kategori_sarpras k ON s.kategori_id=k.id WHERE s.is_hapus=0 $scopeSarpras GROUP BY k.id ORDER BY jumlah_unit DESC");
+        // Data per kategori (selaras dengan Laporan Rekap Nilai Aset)
+        $s = db()->query("
+            SELECT k.nama as kategori,
+                   SUM(s.jumlah) as jumlah_unit,
+                   SUM(
+                       COALESCE(
+                           NULLIF(s.harga_perolehan, 0),
+                           (SELECT MAX(s2.harga_perolehan) FROM sarpras s2 WHERE s2.kode_inventaris = s.kode_inventaris AND s2.kode_inventaris IS NOT NULL AND s2.kode_inventaris <> '' AND s2.is_hapus = 0 AND s2.harga_perolehan > 0),
+                           0
+                       ) * s.jumlah
+                   ) as total_nilai
+            FROM sarpras s
+            JOIN kategori_sarpras k ON s.kategori_id=k.id
+            LEFT JOIN ruang r ON s.ruang_id = r.id
+            WHERE s.is_hapus=0 AND s.jumlah > 0 AND (s.ruang_id IS NULL OR r.id IS NOT NULL) $scopeSarpras
+            GROUP BY k.id
+            ORDER BY jumlah_unit DESC
+        ");
         $stats['per_kategori'] = $s->fetchAll();
 
         json_response(200, true, 'Dashboard stats', $stats);

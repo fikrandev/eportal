@@ -15,6 +15,10 @@ function sp_permission_aliases() {
         'peminjaman_manage' => ['peminjaman_manage'],
         'perbaikan_manage' => ['perbaikan_manage'],
         'penghapusan_manage' => ['penghapusan_manage'],
+        'sop_view' => ['sop_view', 'sop_manage'],
+        'sop_manage' => ['sop_manage'],
+        'pengadaan_manage' => ['pengadaan_manage'],
+        'pengadaan_view' => ['pengadaan_view', 'pengadaan_manage'],
         'report_view' => ['report_view', 'laporan_view'],
         'referensi_manage' => ['referensi_manage'],
         'roles_manage' => ['roles_manage'],
@@ -70,10 +74,13 @@ function sp_default_permissions_for_role($sarprasRole) {
                 'peminjaman_manage',
                 'perbaikan_manage',
                 'penghapusan_manage',
+                'sop_view',
+                'pengadaan_view',
+                'pengadaan_manage',
                 'report_view',
             ];
         default:
-            return ['dashboard_view'];
+            return ['dashboard_view', 'sop_view', 'pengadaan_view', 'pengadaan_manage'];
     }
 }
 
@@ -113,6 +120,11 @@ function sp_permissions_from_rbac($rbac, $isWriteRequest = false) {
     if ($allow('peminjaman')) $perms[] = 'peminjaman_manage';
     if ($allow('perbaikan')) $perms[] = 'perbaikan_manage';
     if ($allow('penghapusan')) $perms[] = 'penghapusan_manage';
+    if ($allow('sop', false)) $perms[] = 'sop_view';
+    if ($allow('sop', true)) $perms[] = 'sop_manage';
+    if ($allow('pengadaan', false)) $perms[] = 'pengadaan_view';
+    if ($allow('pengadaan', true)) $perms[] = 'pengadaan_manage';
+    if ($allow('laporan-pengadaan', false)) $perms[] = 'pengadaan_view';
     if ($allow('penyusutan', false) || $allow('laporan', false)) $perms[] = 'report_view';
     if ($allow('referensi')) $perms[] = 'referensi_manage';
     if ($allow('settings-surat')) $perms[] = 'settings_manage';
@@ -143,6 +155,54 @@ function sp_apply_pj_room_scope(&$user, $forceScopedEvenIfEmpty = false) {
     }
 }
 
+function sp_resolve_student_by_token($token) {
+    $token = trim((string)$token);
+    if ($token === '') return null;
+    $decoded = base64_decode($token, true);
+    if (!$decoded || strpos($decoded, ':') === false) return null;
+
+    list($nis, $hash) = explode(':', $decoded, 2);
+    $nis = trim((string)$nis);
+    if ($nis === '' || $hash === '') return null;
+
+    try {
+        $activeYear = get_active_academic_year();
+        $activeYearId = (int)($activeYear['id'] ?? 0);
+
+        $sql = "SELECT * FROM students WHERE nis = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '')";
+        $params = [$nis];
+        if ($activeYearId > 0) {
+            $sql .= " AND academic_year_id = ? ORDER BY id DESC LIMIT 1";
+            $params[] = $activeYearId;
+        } else {
+            $sql .= " ORDER BY academic_year_id DESC, id DESC LIMIT 1";
+        }
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        $student = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$student && $activeYearId > 0) {
+            $stmt2 = db()->prepare("SELECT * FROM students WHERE nis = ? AND status = 1 AND (status_siswa = 'Aktif' OR status_siswa IS NULL OR status_siswa = '') ORDER BY academic_year_id DESC, id DESC LIMIT 1");
+            $stmt2->execute([$nis]);
+            $student = $stmt2->fetch(PDO::FETCH_ASSOC);
+        }
+
+        if (!$student) return null;
+
+        $expectedHmac = hash_hmac('sha256', $student['nis'] . '|' . $student['tanggal_lahir'], app_secret('siswa_auth'));
+        if (hash_equals($expectedHmac, (string)$hash)) {
+            return $student;
+        }
+        $legacyHash = md5($student['nis'] . $student['tanggal_lahir'] . 'SISWA_APP_SECRET_2026');
+        if (hash_equals($legacyHash, (string)$hash)) {
+            return $student;
+        }
+    } catch (Exception $e) {
+        return null;
+    }
+    return null;
+}
+
 function sp_resolve_user_by_token($token, $jsonOnFail = true) {
     $token = trim((string) $token);
     if ($token === '') {
@@ -163,6 +223,45 @@ function sp_resolve_user_by_token($token, $jsonOnFail = true) {
     $user = $stmt->fetch();
 
     if (!$user) {
+        // Fallback: Check if token belongs to a student (Murid) granted explicit access in module_rbac_student_roles
+        $student = sp_resolve_student_by_token($token);
+        if ($student) {
+            $rbac = module_rbac_resolve_student('e-sarpras', $student);
+            if (!$rbac) {
+                if ($jsonOnFail) json_response(403, false, 'Akses ditolak. Akun murid Anda belum diberi akses ke modul E-Sarpras.');
+                return [
+                    'access_denied' => true,
+                    'is_student' => true,
+                    'message' => 'Akun murid Anda belum memiliki izin akses untuk modul E-Sarpras. Hubungi admin sarpras.',
+                ];
+            }
+
+            $reqMethod = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+            $isWriteRequest = in_array($reqMethod, ['POST', 'PUT', 'PATCH', 'DELETE'], true);
+            $stuId = (int)$student['id'];
+
+            $stuUser = [
+                'user_id'          => -$stuId, // Negative unique actor ID so created_by never collides with users.id
+                'student_id'       => $stuId,
+                'is_student'       => true,
+                'nis'              => (string)($student['nis'] ?? ''),
+                'kelas'            => (string)($student['kelas'] ?? ''),
+                'username'         => (string)($student['nis'] ?? ''),
+                'nama_lengkap'     => (string)($student['nama'] ?? 'Murid'),
+                'role'             => 'siswa',
+                'avatar'           => (string)($student['foto_path'] ?? ''),
+                'portal_role_id'   => 0,
+                'sarpras_role'     => !empty($rbac['is_admin']) ? 'admin_sarpras' : 'viewer_sarpras',
+                'custom_role_id'   => (int)($rbac['role_id'] ?? 0),
+                'custom_role_name' => trim((string)($rbac['role_name'] ?? 'Murid')),
+                'scoped_ruang_ids' => [],
+                'is_room_scoped'   => false,
+                'rbac'             => $rbac,
+                'permissions'      => sp_permissions_from_rbac($rbac, $isWriteRequest),
+            ];
+            return $stuUser;
+        }
+
         if ($jsonOnFail) json_response(401, false, 'Session expired or user inactive');
         return null;
     }

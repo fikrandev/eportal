@@ -64,6 +64,12 @@ switch ($action) {
     case 'assign_user':
         mrbac_assign_user($moduleKey, $user);
         break;
+    case 'search_students':
+        mrbac_search_students($moduleKey, $catalog);
+        break;
+    case 'assign_student':
+        mrbac_assign_student($moduleKey, $catalog, $user);
+        break;
     default:
         json_response(400, false, 'Action tidak valid.');
 }
@@ -73,10 +79,12 @@ function mrbac_get_matrix($moduleKey, $catalog)
     try {
         module_rbac_ensure_seeded($moduleKey);
         $pdo = db();
+        $supportsStudents = !empty($catalog['supports_students']);
 
         $stR = $pdo->prepare("
             SELECT r.*,
-                   (SELECT COUNT(*) FROM module_rbac_user_roles ur WHERE ur.role_id = r.id) AS user_count
+                   (SELECT COUNT(*) FROM module_rbac_user_roles ur WHERE ur.role_id = r.id)
+                   + (SELECT COUNT(*) FROM module_rbac_student_roles sr WHERE sr.role_id = r.id) AS user_count
             FROM module_rbac_roles r
             WHERE r.module_key = ?
             ORDER BY r.is_locked DESC, r.is_admin_role DESC, r.id ASC
@@ -144,12 +152,49 @@ function mrbac_get_matrix($moduleKey, $catalog)
         }
         unset($u);
 
+        $studentsAssigned = [];
+        if ($supportsStudents) {
+            try {
+                $activeYear = get_active_academic_year();
+                $activeYearId = (int)($activeYear['id'] ?? 0);
+                $stS = $pdo->prepare("
+                    SELECT sr.student_id, sr.nis, sr.role_id AS assigned_role_id,
+                           mr.nama AS assigned_role_name, mr.slug AS assigned_role_slug,
+                           COALESCE(s_cur.id, s_any.id, sr.student_id) AS resolved_student_id,
+                           COALESCE(s_cur.nama, s_any.nama, sr.nis) AS nama,
+                           COALESCE(s_cur.kelas, s_any.kelas, '-') AS kelas
+                    FROM module_rbac_student_roles sr
+                    JOIN module_rbac_roles mr ON mr.id = sr.role_id
+                    LEFT JOIN students s_cur ON s_cur.nis = sr.nis AND s_cur.academic_year_id = ? AND s_cur.status = 1
+                    LEFT JOIN students s_any ON s_any.id = (
+                        SELECT s2.id FROM students s2 WHERE s2.nis = sr.nis ORDER BY s2.academic_year_id DESC, s2.id DESC LIMIT 1
+                    )
+                    WHERE sr.module_key = ?
+                    ORDER BY kelas ASC, nama ASC
+                ");
+                $stS->execute([$activeYearId, $moduleKey]);
+                foreach ($stS->fetchAll(PDO::FETCH_ASSOC) as $sr) {
+                    $studentsAssigned[] = [
+                        'student_id'         => (int)$sr['resolved_student_id'],
+                        'nis'                => (string)$sr['nis'],
+                        'nama'               => (string)$sr['nama'],
+                        'kelas'              => (string)$sr['kelas'],
+                        'assigned_role_id'   => (int)$sr['assigned_role_id'],
+                        'assigned_role_name' => (string)$sr['assigned_role_name'],
+                        'assigned_role_slug' => (string)$sr['assigned_role_slug'],
+                    ];
+                }
+            } catch (Exception $e) {}
+        }
+
         json_response(200, true, 'OK', [
-            'module_key'  => $moduleKey,
-            'module_name' => $catalog['name'],
-            'menus'       => $catalog['menus'],
-            'roles'       => $roles,
-            'users'       => $users,
+            'module_key'        => $moduleKey,
+            'module_name'       => $catalog['name'],
+            'menus'             => $catalog['menus'],
+            'roles'             => $roles,
+            'users'             => $users,
+            'supports_students' => $supportsStudents,
+            'students_assigned' => $studentsAssigned,
         ]);
     } catch (PDOException $e) {
         json_response(500, false, 'Database error: ' . $e->getMessage());
@@ -304,6 +349,7 @@ function mrbac_delete_role($moduleKey)
 
         $pdo->beginTransaction();
         $pdo->prepare("DELETE FROM module_rbac_user_roles WHERE role_id = ? AND module_key = ?")->execute([$id, $moduleKey]);
+        $pdo->prepare("DELETE FROM module_rbac_student_roles WHERE role_id = ? AND module_key = ?")->execute([$id, $moduleKey]);
         $pdo->prepare("DELETE FROM module_rbac_permissions WHERE role_id = ?")->execute([$id]);
         $pdo->prepare("DELETE FROM module_rbac_roles WHERE id = ? AND module_key = ?")->execute([$id, $moduleKey]);
         $pdo->commit();
@@ -352,6 +398,125 @@ function mrbac_assign_user($moduleKey, $actor)
         ")->execute([$moduleKey, $targetUserId, $roleId, (int) $actor['user_id']]);
 
         json_response(200, true, "Role pengguna berhasil diubah menjadi {$r['nama']}.");
+    } catch (PDOException $e) {
+        json_response(500, false, 'Database error: ' . $e->getMessage());
+    }
+}
+
+function mrbac_search_students($moduleKey, $catalog)
+{
+    if (empty($catalog['supports_students'])) {
+        json_response(400, false, 'Modul ini tidak mendukung akses murid.');
+    }
+
+    $q = trim((string)($_GET['q'] ?? ''));
+    $kelas = trim((string)($_GET['kelas'] ?? ''));
+
+    try {
+        module_rbac_ensure_schema();
+        $pdo = db();
+        $activeYear = get_active_academic_year();
+        $activeYearId = (int)($activeYear['id'] ?? 0);
+
+        $where = ["s.status = 1", "(s.status_siswa = 'Aktif' OR s.status_siswa IS NULL OR s.status_siswa = '')"];
+        $params = [$moduleKey];
+        if ($activeYearId > 0) {
+            $where[] = "s.academic_year_id = ?";
+            $params[] = $activeYearId;
+        }
+        if ($kelas !== '') {
+            $where[] = "s.kelas = ?";
+            $params[] = $kelas;
+        }
+        if ($q !== '') {
+            $where[] = "(s.nama LIKE ? OR s.nis LIKE ? OR s.kelas LIKE ?)";
+            $like = '%' . $q . '%';
+            array_push($params, $like, $like, $like);
+        }
+
+        $sql = "
+            SELECT s.id AS student_id, s.nis, s.nama, s.kelas,
+                   sr.role_id AS assigned_role_id,
+                   mr.nama AS assigned_role_name
+            FROM students s
+            LEFT JOIN module_rbac_student_roles sr ON sr.nis = s.nis AND sr.module_key = ?
+            LEFT JOIN module_rbac_roles mr ON mr.id = sr.role_id
+            WHERE " . implode(' AND ', $where) . "
+            ORDER BY s.kelas ASC, s.nama ASC
+            LIMIT 40
+        ";
+        $st = $pdo->prepare($sql);
+        $st->execute($params);
+        $rows = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        foreach ($rows as &$row) {
+            $row['student_id'] = (int)$row['student_id'];
+            $row['assigned_role_id'] = $row['assigned_role_id'] ? (int)$row['assigned_role_id'] : null;
+        }
+        unset($row);
+
+        json_response(200, true, 'OK', $rows);
+    } catch (PDOException $e) {
+        json_response(500, false, 'Database error: ' . $e->getMessage());
+    }
+}
+
+function mrbac_assign_student($moduleKey, $catalog, $actor)
+{
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        json_response(405, false, 'Method not allowed.');
+    }
+    if (empty($catalog['supports_students'])) {
+        json_response(400, false, 'Modul ini tidak mendukung akses murid.');
+    }
+
+    $input = get_input();
+    $studentId = (int)($input['student_id'] ?? 0);
+    $nis = trim((string)($input['nis'] ?? ''));
+    $roleId = (int)($input['role_id'] ?? 0);
+
+    try {
+        module_rbac_ensure_schema();
+        $pdo = db();
+
+        if ($nis === '' && $studentId > 0) {
+            $stN = $pdo->prepare("SELECT nis FROM students WHERE id = ? LIMIT 1");
+            $stN->execute([$studentId]);
+            $nis = trim((string)($stN->fetchColumn() ?: ''));
+        }
+        if ($nis === '') {
+            json_response(400, false, 'Data murid (NIS) tidak valid.');
+        }
+
+        if ($roleId <= 0) {
+            $pdo->prepare("DELETE FROM module_rbac_student_roles WHERE module_key = ? AND nis = ?")
+                ->execute([$moduleKey, $nis]);
+            json_response(200, true, 'Akses modul untuk murid telah dicabut.');
+        }
+
+        $chk = $pdo->prepare("SELECT id, nama FROM module_rbac_roles WHERE id = ? AND module_key = ? LIMIT 1");
+        $chk->execute([$roleId, $moduleKey]);
+        $r = $chk->fetch(PDO::FETCH_ASSOC);
+        if (!$r) {
+            json_response(404, false, 'Role tidak ditemukan pada modul ini.');
+        }
+
+        if ($studentId <= 0) {
+            $stId = $pdo->prepare("SELECT id FROM students WHERE nis = ? ORDER BY academic_year_id DESC, id DESC LIMIT 1");
+            $stId->execute([$nis]);
+            $studentId = (int)($stId->fetchColumn() ?: 0);
+        }
+
+        $pdo->prepare("
+            INSERT INTO module_rbac_student_roles (module_key, student_id, nis, role_id, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, ?, NOW())
+            ON DUPLICATE KEY UPDATE
+                student_id = VALUES(student_id),
+                role_id = VALUES(role_id),
+                updated_by = VALUES(updated_by),
+                updated_at = NOW()
+        ")->execute([$moduleKey, $studentId, $nis, $roleId, (int)$actor['user_id']]);
+
+        json_response(200, true, "Akses murid berhasil ditetapkan sebagai {$r['nama']}.");
     } catch (PDOException $e) {
         json_response(500, false, 'Database error: ' . $e->getMessage());
     }
