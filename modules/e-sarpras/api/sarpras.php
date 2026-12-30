@@ -825,31 +825,53 @@ function createSarpras() {
             
             $newHarga = floatval($d['harga_perolehan'] ?? 0);
             $newTgl = trim((string)($d['tanggal_perolehan'] ?? ''));
-            if ($newTgl === '' || $newTgl === '0000-00-00') $newTgl = date('Y-m-d');
+            if ($newTgl === '' || $newTgl === '0000-00-00' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $newTgl)) {
+                $newTgl = date('Y-m-d');
+            }
             $newMerk = sanitize($d['merk'] ?? '');
             $newSpek = sanitize($d['spesifikasi'] ?? '');
             $newAsal = sanitize($d['asal_perolehan'] ?? '');
-            
+
             // Pertahankan tanggal_perolehan, merk, & spesifikasi asli pada baris induk;
             // detail setiap penerimaan (2025, 2026, dst.) disimpan terpisah di sarpras_riwayat_masuk.
-            $upd = db()->prepare("UPDATE sarpras SET 
-                jumlah = ?,
-                kondisi_baik = ?,
-                kondisi_rusak_ringan = ?,
-                kondisi_rusak_berat = ?,
-                harga_perolehan = CASE WHEN (harga_perolehan IS NULL OR harga_perolehan = 0) AND ? > 0 THEN ? ELSE harga_perolehan END,
-                tanggal_perolehan = CASE WHEN (tanggal_perolehan IS NULL OR tanggal_perolehan = '' OR tanggal_perolehan = '0000-00-00') AND ? != '' THEN ? ELSE tanggal_perolehan END,
-                merk = CASE WHEN ? != '' AND (merk IS NULL OR merk = '' OR merk = '-') THEN ? ELSE merk END,
-                spesifikasi = CASE WHEN ? != '' AND (spesifikasi IS NULL OR spesifikasi = '') THEN ? ELSE spesifikasi END
-                WHERE id = ?");
-            $upd->execute([
-                $newWarehouseStock, $newBaik, $newRR, $newRB,
-                $newHarga, $newHarga,
-                $newTgl, $newTgl,
-                $newMerk, $newMerk,
-                $newSpek, $newSpek,
-                $existingWarehouse['id']
-            ]);
+            // Hitung nilai akhir di PHP (hindari perbandingan kolom DATE dengan '' / '0000-00-00' di MySQL strict mode).
+            $existingHarga = floatval($existingWarehouse['harga_perolehan'] ?? 0);
+            $finalHarga = ($existingHarga <= 0 && $newHarga > 0) ? $newHarga : $existingHarga;
+
+            $existingTgl = trim((string)($existingWarehouse['tanggal_perolehan'] ?? ''));
+            $finalTgl = ($existingTgl === '' || $existingTgl === '0000-00-00' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $existingTgl))
+                ? $newTgl
+                : $existingTgl;
+
+            $existingMerk = trim((string)($existingWarehouse['merk'] ?? ''));
+            $finalMerk = ($newMerk !== '' && ($existingMerk === '' || $existingMerk === '-'))
+                ? $newMerk
+                : (string)($existingWarehouse['merk'] ?? '');
+
+            $existingSpek = trim((string)($existingWarehouse['spesifikasi'] ?? ''));
+            $finalSpek = ($newSpek !== '' && $existingSpek === '')
+                ? $newSpek
+                : (string)($existingWarehouse['spesifikasi'] ?? '');
+
+            try {
+                $upd = db()->prepare("UPDATE sarpras SET
+                    jumlah = ?,
+                    kondisi_baik = ?,
+                    kondisi_rusak_ringan = ?,
+                    kondisi_rusak_berat = ?,
+                    harga_perolehan = ?,
+                    tanggal_perolehan = ?,
+                    merk = ?,
+                    spesifikasi = ?
+                    WHERE id = ?");
+                $upd->execute([
+                    $newWarehouseStock, $newBaik, $newRR, $newRB,
+                    $finalHarga, $finalTgl, $finalMerk, $finalSpek,
+                    (int)$existingWarehouse['id']
+                ]);
+            } catch (PDOException $e) {
+                json_response(500, false, 'Gagal menambah stok: ' . $e->getMessage());
+            }
             
             processFotoUpload($existingWarehouse['id']);
             

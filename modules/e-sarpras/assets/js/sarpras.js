@@ -2595,11 +2595,20 @@ const Sarpras = {
                     const savingLoader = EModal.loading('Menambahkan stok barang ke gudang...');
                     this.api('sarpras.php?action=create', { method: 'POST', data: postData }).done(res => {
                         EModal.close(savingLoader);
+                        if (!res || res.success === false) {
+                            EModal.toast({
+                                type: 'error',
+                                title: 'Gagal Menambah Stok',
+                                message: (res && res.message) ? res.message : 'Gagal menyimpan penambahan stok.'
+                            });
+                            return;
+                        }
                         EModal.closeAll();
                         EModal.toast({ 
                             type: 'success', 
                             title: 'Berhasil Beli / Tambah Stok', 
-                            message: res.message || `Stok "${item.nama}" berhasil ditambahkan ke gudang.` 
+                            message: res.message || `Stok "${item.nama}" berhasil ditambahkan ke gudang.`,
+                            duration: 4000
                         });
                         this.loadRouteFromHash();
                     }).fail(xhr => {
