@@ -357,9 +357,67 @@ function listSarpras() {
             $where ORDER BY s.nama ASC, COALESCE(k.kode, '') ASC LIMIT $perPage OFFSET $offset");
     }
     $stmt->execute($params);
+    $rows = $stmt->fetchAll();
+
+    // Attach batch/receipt count & years per warehouse item (separate PHP query to avoid collation issues)
+    if ($isWarehouseView && !empty($rows)) {
+        sp_ensure_riwayat_masuk_table();
+        try {
+            $rowIds = array_values(array_unique(array_filter(array_map(fn($r) => (int)($r['id'] ?? 0), $rows))));
+            $rowKodes = array_values(array_unique(array_filter(array_map(function($r) {
+                $k = trim((string)($r['kode_inventaris'] ?? ''));
+                return isPlaceholderKode($k) ? '' : $k;
+            }, $rows))));
+
+            $byId = [];
+            $byKode = [];
+            $conds = [];
+            $rmParams = [];
+            if (!empty($rowIds)) {
+                $phIds = implode(',', array_fill(0, count($rowIds), '?'));
+                $conds[] = "sarpras_id IN ($phIds)";
+                $rmParams = array_merge($rmParams, $rowIds);
+            }
+            if (!empty($rowKodes)) {
+                $phKodes = implode(',', array_fill(0, count($rowKodes), '?'));
+                $conds[] = "kode_inventaris IN ($phKodes)";
+                $rmParams = array_merge($rmParams, $rowKodes);
+            }
+
+            if (!empty($conds)) {
+                $rmStmt = db()->prepare("SELECT id, sarpras_id, kode_inventaris, tanggal FROM sarpras_riwayat_masuk WHERE " . implode(' OR ', $conds));
+                $rmStmt->execute($rmParams);
+                $seenByRow = [];
+                foreach ($rmStmt->fetchAll(PDO::FETCH_ASSOC) as $rm) {
+                    $rmId = (int)$rm['id'];
+                    $sid = (int)($rm['sarpras_id'] ?? 0);
+                    $kd = trim((string)($rm['kode_inventaris'] ?? ''));
+                    $yr = '';
+                    if (!empty($rm['tanggal']) && $rm['tanggal'] !== '0000-00-00') {
+                        $y = substr((string)$rm['tanggal'], 0, 4);
+                        if (is_numeric($y) && (int)$y >= 1900) $yr = $y;
+                    }
+                    if ($sid > 0) $byId[$sid][$rmId] = $yr;
+                    if ($kd !== '') $byKode[$kd][$rmId] = $yr;
+                }
+                foreach ($rows as &$r) {
+                    $sid = (int)($r['id'] ?? 0);
+                    $kd = trim((string)($r['kode_inventaris'] ?? ''));
+                    $merged = [];
+                    if (isset($byId[$sid])) $merged += $byId[$sid];
+                    if ($kd !== '' && !isPlaceholderKode($kd) && isset($byKode[$kd])) $merged += $byKode[$kd];
+                    $r['jumlah_penerimaan'] = count($merged);
+                    $yrs = array_values(array_unique(array_filter(array_values($merged))));
+                    sort($yrs);
+                    $r['tahun_penerimaan'] = $yrs;
+                }
+                unset($r);
+            }
+        } catch (Exception $e) {}
+    }
     
     json_response(200, true, 'OK', [
-        'data' => $stmt->fetchAll(),
+        'data' => $rows,
         'total' => (int)$total,
         'page' => $page,
         'per_page' => $perPage,
@@ -431,6 +489,54 @@ function getSarpras() {
     $pb = db()->prepare("SELECT * FROM sarpras_perbaikan WHERE sarpras_id=? ORDER BY tanggal DESC LIMIT 10");
     $pb->execute([$id]);
     $data['perbaikan'] = $pb->fetchAll();
+
+    // Riwayat Penerimaan / Batch Perolehan (separate query to avoid collation mismatch)
+    sp_ensure_riwayat_masuk_table();
+    $riwayatMasuk = [];
+    try {
+        if (!isPlaceholderKode($data['kode_inventaris'] ?? '')) {
+            $rmStmt = db()->prepare("
+                SELECT id, sarpras_id, kode_inventaris, nama_barang, tanggal, jumlah, harga_satuan, total_harga,
+                       asal_perolehan, merk, spesifikasi, keterangan, jenis_transaksi, created_at
+                FROM sarpras_riwayat_masuk
+                WHERE sarpras_id = ? OR kode_inventaris = ?
+                ORDER BY tanggal DESC, id DESC
+            ");
+            $rmStmt->execute([$id, $data['kode_inventaris']]);
+            $riwayatMasuk = $rmStmt->fetchAll(PDO::FETCH_ASSOC);
+        } else {
+            $rmStmt = db()->prepare("
+                SELECT id, sarpras_id, kode_inventaris, nama_barang, tanggal, jumlah, harga_satuan, total_harga,
+                       asal_perolehan, merk, spesifikasi, keterangan, jenis_transaksi, created_at
+                FROM sarpras_riwayat_masuk
+                WHERE sarpras_id = ?
+                ORDER BY tanggal DESC, id DESC
+            ");
+            $rmStmt->execute([$id]);
+            $riwayatMasuk = $rmStmt->fetchAll(PDO::FETCH_ASSOC);
+        }
+    } catch (Exception $e) {}
+
+    if (empty($riwayatMasuk)) {
+        $fallbackQty = max((int)($data['jumlah'] ?? 0), (int)($data['sisa_gudang'] ?? 0) + (int)($data['total_terdistribusi'] ?? 0));
+        $riwayatMasuk[] = [
+            'id' => 0,
+            'sarpras_id' => (int)$data['id'],
+            'kode_inventaris' => $data['kode_inventaris'],
+            'nama_barang' => $data['nama'],
+            'tanggal' => ($data['tanggal_perolehan'] && $data['tanggal_perolehan'] !== '0000-00-00') ? $data['tanggal_perolehan'] : substr((string)($data['created_at'] ?? date('Y-m-d')), 0, 10),
+            'jumlah' => $fallbackQty,
+            'harga_satuan' => (float)($data['harga_perolehan'] ?? 0),
+            'total_harga' => (float)($data['harga_perolehan'] ?? 0) * $fallbackQty,
+            'asal_perolehan' => $data['asal_perolehan'] ?? '-',
+            'merk' => $data['merk'] ?? '',
+            'spesifikasi' => $data['spesifikasi'] ?? '',
+            'keterangan' => $data['keterangan'] ?? 'Data awal inventaris',
+            'jenis_transaksi' => 'tambah_baru',
+            'created_at' => $data['created_at'] ?? null,
+        ];
+    }
+    $data['riwayat_masuk'] = $riwayatMasuk;
     
     json_response(200, true, 'OK', $data);
 }
@@ -678,6 +784,40 @@ function createSarpras() {
         }
 
         if ($existingWarehouse) {
+            sp_ensure_riwayat_masuk_table();
+
+            // Pastikan penerimaan awal barang yang sudah ada tercatat sebelum stok digabung
+            // agar tahun perolehan & spesifikasi lama TIDAK pernah hilang/melebur dengan batch baru.
+            try {
+                $chkRm = db()->prepare("SELECT COUNT(*) FROM sarpras_riwayat_masuk WHERE sarpras_id = ? OR (kode_inventaris = ? AND kode_inventaris != '')");
+                $chkRm->execute([(int)$existingWarehouse['id'], (string)($existingWarehouse['kode_inventaris'] ?? '')]);
+                if ((int)$chkRm->fetchColumn() === 0 && (int)$existingWarehouse['jumlah'] > 0) {
+                    $origTgl = (!empty($existingWarehouse['tanggal_perolehan']) && $existingWarehouse['tanggal_perolehan'] !== '0000-00-00')
+                        ? $existingWarehouse['tanggal_perolehan']
+                        : substr((string)($existingWarehouse['created_at'] ?? date('Y-m-d')), 0, 10);
+                    $origHarga = floatval($existingWarehouse['harga_perolehan'] ?? 0);
+                    $origJml = (int)$existingWarehouse['jumlah'];
+                    sp_log_barang_masuk([
+                        'sarpras_id' => $existingWarehouse['id'],
+                        'kode_inventaris' => $existingWarehouse['kode_inventaris'],
+                        'nama_barang' => $existingWarehouse['nama'],
+                        'kategori_id' => $existingWarehouse['kategori_id'],
+                        'grup_pintasan' => $existingWarehouse['grup_pintasan'],
+                        'ruang_id' => null,
+                        'tanggal' => $origTgl,
+                        'jumlah' => $origJml,
+                        'harga_satuan' => $origHarga,
+                        'total_harga' => $origHarga * $origJml,
+                        'asal_perolehan' => $existingWarehouse['asal_perolehan'] ?: 'Dana BOS',
+                        'merk' => $existingWarehouse['merk'] ?? '',
+                        'spesifikasi' => $existingWarehouse['spesifikasi'] ?? '',
+                        'keterangan' => $existingWarehouse['keterangan'] ?: 'Penerimaan Awal',
+                        'jenis_transaksi' => 'tambah_baru',
+                        'created_by' => $user['user_id'] ?? null
+                    ]);
+                }
+            } catch (Exception $e) {}
+
             $newWarehouseStock = max(0, (int)$existingWarehouse['jumlah']) + $jumlah;
             $newBaik = max(0, (int)$existingWarehouse['kondisi_baik']) + $baik;
             $newRR = max(0, (int)$existingWarehouse['kondisi_rusak_ringan']) + $rr;
@@ -685,16 +825,20 @@ function createSarpras() {
             
             $newHarga = floatval($d['harga_perolehan'] ?? 0);
             $newTgl = trim((string)($d['tanggal_perolehan'] ?? ''));
+            if ($newTgl === '' || $newTgl === '0000-00-00') $newTgl = date('Y-m-d');
             $newMerk = sanitize($d['merk'] ?? '');
             $newSpek = sanitize($d['spesifikasi'] ?? '');
+            $newAsal = sanitize($d['asal_perolehan'] ?? '');
             
+            // Pertahankan tanggal_perolehan, merk, & spesifikasi asli pada baris induk;
+            // detail setiap penerimaan (2025, 2026, dst.) disimpan terpisah di sarpras_riwayat_masuk.
             $upd = db()->prepare("UPDATE sarpras SET 
                 jumlah = ?,
                 kondisi_baik = ?,
                 kondisi_rusak_ringan = ?,
                 kondisi_rusak_berat = ?,
-                harga_perolehan = CASE WHEN ? > 0 THEN ? ELSE harga_perolehan END,
-                tanggal_perolehan = CASE WHEN ? != '' THEN ? ELSE tanggal_perolehan END,
+                harga_perolehan = CASE WHEN (harga_perolehan IS NULL OR harga_perolehan = 0) AND ? > 0 THEN ? ELSE harga_perolehan END,
+                tanggal_perolehan = CASE WHEN (tanggal_perolehan IS NULL OR tanggal_perolehan = '' OR tanggal_perolehan = '0000-00-00') AND ? != '' THEN ? ELSE tanggal_perolehan END,
                 merk = CASE WHEN ? != '' AND (merk IS NULL OR merk = '' OR merk = '-') THEN ? ELSE merk END,
                 spesifikasi = CASE WHEN ? != '' AND (spesifikasi IS NULL OR spesifikasi = '') THEN ? ELSE spesifikasi END
                 WHERE id = ?");
@@ -709,7 +853,7 @@ function createSarpras() {
             
             processFotoUpload($existingWarehouse['id']);
             
-            // Catat ke riwayat barang masuk (restock)
+            // Catat batch penerimaan baru ke riwayat barang masuk (restock) dengan spesifikasi & tanggal sendiri
             sp_log_barang_masuk([
                 'sarpras_id' => $existingWarehouse['id'],
                 'kode_inventaris' => $existingWarehouse['kode_inventaris'],
@@ -717,19 +861,20 @@ function createSarpras() {
                 'kategori_id' => $existingWarehouse['kategori_id'],
                 'grup_pintasan' => $existingWarehouse['grup_pintasan'],
                 'ruang_id' => null,
-                'tanggal' => $newTgl ?: date('Y-m-d'),
+                'tanggal' => $newTgl,
                 'jumlah' => $jumlah,
                 'harga_satuan' => $newHarga > 0 ? $newHarga : floatval($existingWarehouse['harga_perolehan']),
                 'total_harga' => ($newHarga > 0 ? $newHarga : floatval($existingWarehouse['harga_perolehan'])) * $jumlah,
-                'asal_perolehan' => sanitize($d['asal_perolehan'] ?? ($existingWarehouse['asal_perolehan'] ?: 'APBD')),
-                'merk' => $newMerk ?: $existingWarehouse['merk'],
-                'spesifikasi' => $newSpek ?: $existingWarehouse['spesifikasi'],
-                'keterangan' => sanitize($d['keterangan'] ?? 'Beli Lagi / Tambah Stok Gudang'),
+                'asal_perolehan' => $newAsal !== '' ? $newAsal : ($existingWarehouse['asal_perolehan'] ?: 'Dana BOS'),
+                'merk' => $newMerk,
+                'spesifikasi' => $newSpek,
+                'keterangan' => sanitize($d['keterangan'] ?? 'Penerimaan Tambahan / Restock'),
                 'jenis_transaksi' => 'restock',
                 'created_by' => $user['user_id'] ?? null
             ]);
             
-            json_response(200, true, "Stok '{$existingWarehouse['nama']}' di gudang berhasil ditambahkan sebanyak {$jumlah} unit (Total Gudang: {$newWarehouseStock} unit).", [
+            $newYear = substr($newTgl, 0, 4);
+            json_response(200, true, "Penerimaan baru '{$existingWarehouse['nama']}' (th. {$newYear}) sebanyak {$jumlah} unit berhasil dicatat terpisah di Riwayat Penerimaan. Total Gudang: {$newWarehouseStock} unit.", [
                 'id' => (int)$existingWarehouse['id'],
                 'kode_inventaris' => $existingWarehouse['kode_inventaris'],
                 'sisa_gudang' => $newWarehouseStock,

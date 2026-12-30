@@ -2227,8 +2227,9 @@ const Sarpras = {
                             <div style="display:flex; align-items:center; gap:10px;">
                                 ${this.renderPhotoThumb(s.foto_utama, s.nama)}
                                 <div>
-                                    <strong>${s.nama}</strong><br>
-                                    <small style="color:var(--text-muted)">${s.kode_inventaris}</small>
+                                    <strong>${this.escapeHtml(s.nama)}</strong><br>
+                                    <small style="color:var(--text-muted)">${this.escapeHtml(s.kode_inventaris)}</small>
+                                    ${(parseInt(s.jumlah_penerimaan || 0, 10) > 1) ? `<div><a href="javascript:void(0)" onclick="Sarpras.navigate('sarpras-detail', {id: ${s.id}})" style="display:inline-block;margin-top:3px;font-size:0.68rem;font-weight:700;padding:1px 7px;border-radius:999px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;text-decoration:none;">${s.jumlah_penerimaan} penerimaan${(Array.isArray(s.tahun_penerimaan) && s.tahun_penerimaan.length) ? ' (' + s.tahun_penerimaan.join(', ') + ')' : ''}</a></div>` : ''}
                                 </div>
                             </div>
                         </td>
@@ -2304,8 +2305,9 @@ const Sarpras = {
                             <div style="display:flex; align-items:center; gap:10px;">
                                 ${this.renderPhotoThumb(s.foto_utama, s.nama)}
                                 <div>
-                                    <strong>${s.nama}</strong><br>
-                                    <small style="color:var(--text-muted)">${s.kode_inventaris}</small>
+                                    <strong>${this.escapeHtml(s.nama)}</strong><br>
+                                    <small style="color:var(--text-muted)">${this.escapeHtml(s.kode_inventaris)}</small>
+                                    ${(parseInt(s.jumlah_penerimaan || 0, 10) > 1) ? `<div><a href="javascript:void(0)" onclick="Sarpras.navigate('sarpras-detail', {id: ${s.id}})" style="display:inline-block;margin-top:3px;font-size:0.68rem;font-weight:700;padding:1px 7px;border-radius:999px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;text-decoration:none;">${s.jumlah_penerimaan} penerimaan${(Array.isArray(s.tahun_penerimaan) && s.tahun_penerimaan.length) ? ' (' + s.tahun_penerimaan.join(', ') + ')' : ''}</a></div>` : ''}
                                 </div>
                             </div>
                         </td>
@@ -2534,6 +2536,22 @@ const Sarpras = {
                         </div>
                     </div>
 
+                    <div class="sp-form-row">
+                        <div class="form-group">
+                            <label>Merk / Model (Batch Ini)</label>
+                            <input type="text" class="form-input" id="f_rsMerk" value="${this.escapeHtml(item.merk || '')}" placeholder="Cth: Samsung, BenQ, dll">
+                        </div>
+                        <div class="form-group">
+                            <label>Asal Dana (Batch Ini)</label>
+                            <input type="text" class="form-input" id="f_rsAsal" value="${this.escapeHtml(item.asal_perolehan || 'Dana BOS')}" placeholder="Cth: Dana BOS, APBD, Hibah">
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Spesifikasi (Batch Ini)</label>
+                        <textarea class="form-input" id="f_rsSpek" rows="2" placeholder="Spesifikasi penerimaan ini (boleh berbeda dari penerimaan sebelumnya)...">${this.escapeHtml(item.spesifikasi || '')}</textarea>
+                    </div>
+
                     <div class="form-group">
                         <label>Catatan / Keterangan Pembelian</label>
                         <input type="text" class="form-input" id="f_rsKet" placeholder="Cth: Pengadaan baru, Pembelian tambahan BOS, dll">
@@ -2561,8 +2579,9 @@ const Sarpras = {
                         kategori_id: item.kategori_id,
                         nama: item.nama,
                         kode_inventaris: item.kode_inventaris,
-                        merk: item.merk || '',
-                        spesifikasi: item.spesifikasi || '',
+                        merk: ($('#f_rsMerk').val() || '').trim(),
+                        spesifikasi: ($('#f_rsSpek').val() || '').trim(),
+                        asal_perolehan: ($('#f_rsAsal').val() || '').trim(),
                         jumlah: jml,
                         kondisi_baik: parseInt($('#f_rsBaik').val() || jml),
                         kondisi_rusak_ringan: 0,
@@ -4774,11 +4793,46 @@ const Sarpras = {
             this.setBreadcrumbs(bc);
 
             const distribusi = Array.isArray(s.distribusi) ? s.distribusi : [];
+            const riwayatMasuk = Array.isArray(s.riwayat_masuk) ? s.riwayat_masuk : [];
+            const totalMasukUnit = riwayatMasuk.reduce((acc, rm) => acc + parseInt(rm.jumlah || 0, 10), 0);
+            const tahunList = Array.from(new Set(riwayatMasuk.map(rm => {
+                const t = String(rm.tanggal || '');
+                return (t.length >= 4 && t !== '0000-00-00') ? t.substring(0, 4) : '';
+            }).filter(Boolean))).sort();
             const sisaGudang = s.sisa_gudang !== undefined ? s.sisa_gudang : (s.ruang_id ? 0 : (s.jumlah || 0));
             const totalDist = s.total_terdistribusi !== undefined ? s.total_terdistribusi : distribusi.reduce((acc, d) => acc + parseInt(d.jumlah || 0, 10), 0);
             const grupBadge = this.getAssetGroupBadge(s.grup_pintasan) || '<span class="badge" style="background:#f1f5f9; color:#475569;">Umum / Tanpa Grup</span>';
             const editRuangArg = s.ruang_id ? s.ruang_id : 'null';
             const editGrupArg = s.grup_pintasan ? `'${String(s.grup_pintasan).replace(/'/g, "\\'")}'` : 'null';
+
+            const riwayatMasukRows = riwayatMasuk.length ? riwayatMasuk.map((rm, idx) => {
+                const tglStr = (rm.tanggal && rm.tanggal !== '0000-00-00') ? this.formatDate(rm.tanggal) : '-';
+                const thnStr = (rm.tanggal && rm.tanggal !== '0000-00-00') ? String(rm.tanggal).substring(0, 4) : '-';
+                const isRestock = rm.jenis_transaksi === 'restock';
+                const jenisBadge = isRestock
+                    ? '<span class="badge" style="background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;font-size:0.72rem;">Penerimaan Tambahan</span>'
+                    : '<span class="badge badge-success" style="font-size:0.72rem;">Pengadaan Awal</span>';
+                const merkSpek = [rm.merk ? `<strong>${this.escapeHtml(rm.merk)}</strong>` : '', rm.spesifikasi ? this.escapeHtml(rm.spesifikasi) : ''].filter(Boolean).join(' &bull; ') || '-';
+                return `
+                    <tr>
+                        <td style="text-align:center;">${idx + 1}</td>
+                        <td>
+                            <span style="display:inline-block;background:#eff6ff;color:#1d4ed8;font-weight:700;font-size:0.72rem;padding:1px 7px;border-radius:6px;margin-right:4px;">${this.escapeHtml(thnStr)}</span>
+                            <span>${this.escapeHtml(tglStr)}</span>
+                        </td>
+                        <td>${jenisBadge}</td>
+                        <td style="text-align:center;"><strong>${parseInt(rm.jumlah || 0, 10)}</strong> unit</td>
+                        <td style="max-width:260px;">${merkSpek}</td>
+                        <td style="text-align:right;white-space:nowrap;">Rp ${this.formatNumber(rm.harga_satuan || 0)}<br><small style="color:var(--text-muted);">Total: Rp ${this.formatNumber(rm.total_harga || 0)}</small></td>
+                        <td>${this.escapeHtml(rm.asal_perolehan || '-')}</td>
+                        <td>${this.escapeHtml(rm.keterangan || '-')}</td>
+                    </tr>
+                `;
+            }).join('') : '';
+
+            const perolehanSummaryHtml = riwayatMasuk.length > 1
+                ? `<strong>${riwayatMasuk.length} Penerimaan</strong>${tahunList.length ? ` (${tahunList.join(', ')})` : ''} &bull; Total ${totalMasukUnit} unit <small style="color:#1d4ed8;">(lihat rincian di bawah)</small>`
+                : `${s.tanggal_perolehan && s.tanggal_perolehan !== '0000-00-00' ? this.formatDate(s.tanggal_perolehan) : '-'} &bull; Rp ${this.formatNumber(s.harga_perolehan)} (${this.escapeHtml(s.asal_perolehan || '-')})`;
 
             const distRows = distribusi.length ? distribusi.map((d, idx) => `
                 <tr>
@@ -4823,7 +4877,7 @@ const Sarpras = {
                                     <div class="sp-row"><span class="sp-label">Kategori</span><span class="sp-value">${this.escapeHtml(s.kategori_nama || '-')} (${this.escapeHtml(s.kategori_kode || '-')})</span></div>
                                     <div class="sp-row"><span class="sp-label">Merk / Spek</span><span class="sp-value">${this.escapeHtml(s.merk || '-')} / ${this.escapeHtml(s.spesifikasi || '-')}</span></div>
                                     <div class="sp-row"><span class="sp-label">Lokasi</span><span class="sp-value">${s.ruang_id ? `${this.escapeHtml(s.ruang_nama || '-')} &bull; ${this.escapeHtml(s.bangunan_nama || '-')} &bull; ${this.escapeHtml(s.tanah_nama || '-')}` : 'Gudang / Induk Inventaris'}</span></div>
-                                    <div class="sp-row"><span class="sp-label">Perolehan</span><span class="sp-value">${s.tanggal_perolehan ? this.formatDate(s.tanggal_perolehan) : '-'} &bull; Rp ${this.formatNumber(s.harga_perolehan)} (${this.escapeHtml(s.asal_perolehan || '-')})</span></div>
+                                    <div class="sp-row"><span class="sp-label">Perolehan</span><span class="sp-value">${perolehanSummaryHtml}</span></div>
                                     <div class="sp-row"><span class="sp-label">Masa Manfaat</span><span class="sp-value">${s.masa_manfaat_tahun || 0} Tahun</span></div>
                                     
                                     <div class="kondisi-grid" style="margin-top:20px">
@@ -4832,6 +4886,38 @@ const Sarpras = {
                                         <div class="kondisi-item rb"><div class="num">${s.kondisi_rusak_berat || 0}</div><div class="lbl">R. BERAT</div></div>
                                     </div>
                                 </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="sp-card" style="grid-column: 1 / -1">
+                        <div class="sp-card-header" style="flex-wrap:wrap; gap:10px;">
+                            <h3>Riwayat Penerimaan / Batch Perolehan</h3>
+                            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:0.82rem;">
+                                <span class="badge" style="background:#eef2ff; color:#4338ca; border:1px solid #c7d2fe;"><strong>${riwayatMasuk.length}</strong> Penerimaan</span>
+                                <span class="badge" style="background:#ecfdf5; color:#047857; border:1px solid #a7f3d0;">Total Diterima: <strong>${totalMasukUnit}</strong> unit</span>
+                                ${(canSarpras && !s.ruang_id) ? `<button class="btn btn-primary btn-sm" onclick="Sarpras.formRestock(${s.id})">+ Tambah Penerimaan</button>` : ''}
+                            </div>
+                        </div>
+                        <div class="sp-card-body">
+                            <div class="sp-table-wrapper">
+                                ${riwayatMasuk.length ? `
+                                    <table class="sp-table no-pagination" data-no-paginate="true">
+                                        <thead>
+                                            <tr>
+                                                <th style="width:45px; text-align:center;">No</th>
+                                                <th>Tahun / Tanggal</th>
+                                                <th>Jenis</th>
+                                                <th style="text-align:center;">Jumlah</th>
+                                                <th>Merk / Spesifikasi</th>
+                                                <th style="text-align:right;">Harga Satuan / Total</th>
+                                                <th>Asal Dana</th>
+                                                <th>Keterangan</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>${riwayatMasukRows}</tbody>
+                                    </table>
+                                ` : '<div class="sp-empty">Belum ada riwayat penerimaan barang.</div>'}
                             </div>
                         </div>
                     </div>
