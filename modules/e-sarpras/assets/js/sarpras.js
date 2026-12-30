@@ -6332,9 +6332,16 @@ const Sarpras = {
     renderReferensi($container) {
         $container.html(`
             <div class="sp-card">
-                <div class="sp-card-header">
-                    <h3>Data Referensi E-Sarpras</h3>
-                    <button class="btn btn-primary btn-sm" onclick="Sarpras.formActiveTab()">+ Tambah</button>
+                <div class="sp-card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                    <h3 style="margin:0;">Data Referensi E-Sarpras</h3>
+                    <div class="sp-toolbar" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                        <div class="sp-search-box" style="position:relative;">
+                            <input type="text" id="referensiSearch" placeholder="Cari data..." autocomplete="off" style="padding:6px 30px 6px 32px; border-radius:20px; border:1px solid #cbd5e1; font-size:13px; width:260px; max-width:100%; outline:none; transition:border-color 0.2s;">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="position:absolute; left:10px; top:50%; transform:translateY(-50%); width:14px; height:14px; color:#94a3b8; pointer-events:none;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <button type="button" id="referensiSearchClear" title="Hapus pencarian" style="display:none; position:absolute; right:8px; top:50%; transform:translateY(-50%); border:none; background:none; color:#94a3b8; cursor:pointer; font-size:16px; line-height:1; padding:0;">&times;</button>
+                        </div>
+                        <button class="btn btn-primary btn-sm" onclick="Sarpras.formActiveTab()">+ Tambah</button>
+                    </div>
                 </div>
                 <div class="sp-card-body" style="padding-top:0;">
                     <div class="sp-tabs" id="referensiTabs">
@@ -6349,15 +6356,70 @@ const Sarpras = {
             </div>
         `);
         
+        $('#referensiSearch').on('input', (e) => {
+            this.filterReferensiTable($(e.target).val());
+        });
+
+        $('#referensiSearchClear').on('click', () => {
+            $('#referensiSearch').val('').trigger('input').focus();
+        });
+
         $('.sp-tab').on('click', function() {
             $('.sp-tab').removeClass('active');
             $(this).addClass('active');
-            Sarpras.loadReferensiData($(this).data('tab'));
+            const tab = $(this).data('tab');
+            const placeholders = {
+                penanggung_jawab: 'Cari nama, NIP, jabatan, atau ruangan...',
+                kategori: 'Cari nama atau kode kategori...',
+                asal_dana: 'Cari asal dana...',
+                klasifikasi_buku: 'Cari kode atau klasifikasi buku...',
+                jenis_ruang: 'Cari tipe ruangan...'
+            };
+            $('#referensiSearch').val('').attr('placeholder', placeholders[tab] || 'Cari data...');
+            $('#referensiSearchClear').hide();
+            Sarpras.loadReferensiData(tab);
         });
 
         // Set default based on route params or fallback to kategori
         const defaultTab = this.state.params.tab || 'kategori';
         $(`.sp-tab[data-tab="${defaultTab}"]`).click();
+    },
+
+    filterReferensiTable(query = '') {
+        const raw = String(query || '').trim();
+        const q = raw.toLowerCase();
+        $('#referensiSearchClear').toggle(q.length > 0);
+        const $table = $('#referensiTable table.sp-table');
+        if (!$table.length) return;
+        const $tbody = $table.find('tbody');
+        $tbody.find('tr.ref-empty-search').remove();
+        const $rows = $tbody.find('> tr');
+        let visibleCount = 0;
+
+        $rows.each(function() {
+            const text = $(this).text().toLowerCase();
+            const match = !q || text.includes(q);
+            if (match) {
+                $(this).removeAttr('data-search-hidden').show();
+                visibleCount++;
+            } else {
+                $(this).attr('data-search-hidden', 'true').hide();
+            }
+        });
+
+        $table.attr('data-current-page', 1);
+        if (visibleCount === 0 && q) {
+            const tableId = $table.attr('id');
+            if (tableId) {
+                $table.parent().children(`.table-pagination-wrapper[data-for="${tableId}"]`).remove();
+            }
+            $table.next('.table-pagination-wrapper').remove();
+            $table.removeAttr('data-paginated').attr('data-row-count', 0);
+            const colCount = $table.find('thead th').length || 1;
+            $tbody.append(`<tr class="ref-empty-search no-paginate"><td colspan="${colCount}" style="text-align:center; padding:24px; color:var(--text-muted);">Tidak ada data yang cocok dengan "<strong>${this.escapeHtml(raw)}</strong>".</td></tr>`);
+        } else if (typeof window.applyTablePagination === 'function') {
+            window.applyTablePagination($table[0]);
+        }
     },
 
     loadReferensiData(tab) {
@@ -6379,6 +6441,7 @@ const Sarpras = {
                     </td>
                 </tr>`).join('');
                 $('#referensiTable').html(`<table class="sp-table"><thead><tr><th>Nama Kategori</th><th>Kode</th><th>Jumlah Aset</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
+                this.filterReferensiTable($('#referensiSearch').val() || '');
             });
         } else if (tab === 'penanggung_jawab') {
             this.api('pj.php?action=list').done(res => {
@@ -6398,6 +6461,7 @@ const Sarpras = {
                     </td>
                 </tr>`).join('');
                 $('#referensiTable').html(`<table class="sp-table"><thead><tr><th>Nama / NIP</th><th>Jabatan</th><th>Ruang Tanggung Jawab</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
+                this.filterReferensiTable($('#referensiSearch').val() || '');
             });
         } else {
             this.api(`referensi.php?action=list&kategori=${tab}`).done(res => {
@@ -6435,6 +6499,7 @@ const Sarpras = {
                     </tr>`;
                 }).join('');
                 $('#referensiTable').html(`<table class="sp-table"><thead>${headerHtml}</thead><tbody>${rows}</tbody></table>`);
+                this.filterReferensiTable($('#referensiSearch').val() || '');
             });
         }
     },
