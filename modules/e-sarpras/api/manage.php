@@ -498,7 +498,7 @@ function handlePenyusutan($action) {
                     * { margin:0; padding:0; box-sizing:border-box; }
                     body { font-family: "Times New Roman", Times, serif; font-size: 10pt; color: #000; padding: 20px; background: white; line-height: 1.3; }
                     .kop-surat { width: 100%; padding-bottom: 10px; margin-bottom: 20px; text-align: center; }
-                    .kop-surat img { max-width: 100%; height: auto; }
+                    .kop-surat img { width: 100%; max-width: 100%; height: auto; display: block; margin: 0 auto; }
                     .header { width: 100%; text-align: center; margin-bottom: 20px; }
                     .header h1 { font-size: 14pt; margin: 0; text-transform: uppercase; }
                     .header p { font-size: 11pt; margin: 5px 0 0; font-weight: bold; }
@@ -778,7 +778,7 @@ function handlePrintLaporan($type) {
         <style>
             @page { size: A4; margin: 15mm 20mm; }
             body { font-family: 'Times New Roman', serif; font-size: 12pt; color: #000; margin: 0; padding: 20px; }
-            .kop-img { width: 100%; max-height: 120px; object-fit: contain; }
+            .kop-img { width: 100%; max-width: 100%; height: auto; display: block; margin: 0 auto; }
             .kop-line { margin-bottom: 20px; padding-bottom: 5px; }
             table.data { width: 100%; border-collapse: collapse; margin-top: 15px; }
             table.data th, table.data td { border: 1px solid #000; padding: 6px 8px; font-size: 11pt; }
@@ -874,7 +874,7 @@ function handlePrintLaporan($type) {
             * { margin: 0; padding: 0; box-sizing: border-box; }
             body { font-family: 'Times New Roman', serif; font-size: 11pt; color: #000; padding: 10px 20px; line-height: 1.1; }
             .kop-wrapper { text-align: center; margin-bottom: 2px; }
-            .kop-img { max-width: 100%; max-height: 120px; }
+            .kop-img { width: 100%; max-width: 100%; height: auto; display: block; margin: 0 auto; }
             .kop-line { margin-bottom: 10px; padding-bottom: 2px; }
             .judul { text-align: center; margin-bottom: 10px; }
             .judul h3 { font-size: 12pt; letter-spacing: 1px; margin-bottom: 1px; }
@@ -997,7 +997,7 @@ function handleLaporan($action) {
         
         /* Header Style */
         .kop-surat { width: 100%; padding-bottom: 6px; margin-bottom: 10px; text-align: center; }
-        .kop-surat img { width: 100%; max-width: 100%; height: auto; max-height: 120px; object-fit: contain; display: block; margin: 0 auto; }
+        .kop-surat img { width: 100%; max-width: 100%; height: auto; display: block; margin: 0 auto; }
         
         .school-title { text-align: center; margin-bottom: 12px; }
         .school-title h2 { font-size: 13pt; font-weight: bold; text-transform: uppercase; margin: 0; }
@@ -2082,7 +2082,7 @@ function handlePeminjaman($action) {
                 @page { size: A4 portrait; margin: 14mm 16mm; }
                 body { font-family: 'Times New Roman', Times, serif; font-size: 11pt; max-width: 780px; margin: 0 auto; line-height: 1.42; color: #000; background: #fff; }
                 .sp-print-kop { width: 100%; text-align: center; margin: 0 0 14px 0; padding: 0; }
-                .sp-print-kop img { width: 100%; max-width: 100%; height: auto; max-height: 135px; object-fit: contain; display: block; margin: 0 auto; }
+                .sp-print-kop img { width: 100%; max-width: 100%; height: auto; display: block; margin: 0 auto; }
                 .sp-print-header { text-align: center; margin-bottom: 16px; }
                 .sp-print-header h2 { margin: 0; font-size: 13.5pt; font-weight: bold; text-transform: uppercase; text-decoration: underline; }
                 .sp-print-table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; }

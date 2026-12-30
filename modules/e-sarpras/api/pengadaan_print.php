@@ -38,7 +38,7 @@ function pg_print_head(string $title, string $pageSize = '215.9mm 330.2mm'): voi
         body { font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000; background: #fff; margin: 0; padding: 0; line-height: 1.38; }
         .sheet { max-width: 780px; margin: 0 auto; }
         .kop { text-align: center; margin-bottom: 10px; }
-        .kop img { max-width: 100%; max-height: 120px; object-fit: contain; }
+        .kop img { width: 100%; max-width: 100%; height: auto; display: block; margin: 0 auto; }
         .doc-title { text-align: center; font-weight: bold; font-size: 12.5pt; margin: 6px 0 14px; text-transform: uppercase; line-height: 1.35; }
         .meta { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 10.5pt; }
         .meta td { padding: 2px 4px; vertical-align: top; }
