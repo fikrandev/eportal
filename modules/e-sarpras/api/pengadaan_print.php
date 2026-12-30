@@ -90,7 +90,7 @@ function pg_print_footer(string $kodeReg, string $schoolName, string $portalHost
 }
 
 // =========================================================
-// SOP PRINT
+// SOP PRINT (Tata Letak Sama Persis dengan PDF Resmi)
 // =========================================================
 if ($type === 'sop') {
     $kode = trim((string) ($_GET['kode'] ?? 'pengadaan'));
@@ -98,20 +98,72 @@ if ($type === 'sop') {
     $st->execute([$kode]);
     $sop = $st->fetch(PDO::FETCH_ASSOC);
     if (!$sop) die('SOP tidak ditemukan.');
-    pg_print_head($sop['judul']);
-    pg_print_kop($kopUrl);
-    echo '<div class="doc-title">' . nl2br(htmlspecialchars($sop['judul'])) . '<br>TAHUN ' . htmlspecialchars($sop['tahun']) . '</div>';
-    echo '<table class="grid" style="margin-bottom:14px;">
-        <tr><td style="width:28%;"><b>Instansi</b></td><td>' . htmlspecialchars($sop['instansi']) . '</td></tr>
-        <tr><td><b>Unit Kerja</b></td><td>' . htmlspecialchars($sop['unit_kerja']) . '</td></tr>
-        <tr><td><b>Nomor Dokumen</b></td><td>' . htmlspecialchars($sop['nomor_dokumen']) . '</td></tr>
-        <tr><td><b>Tanggal Terbit</b></td><td>' . htmlspecialchars($sop['tanggal_terbit']) . '</td></tr>
-        <tr><td><b>Status Revisi</b></td><td>' . htmlspecialchars($sop['status_revisi']) . '</td></tr>
-        <tr><td><b>Disusun Oleh</b></td><td>' . htmlspecialchars($sop['disusun_oleh']) . '</td></tr>
-        <tr><td><b>Disetujui Oleh</b></td><td>' . htmlspecialchars($sop['disetujui_oleh']) . '</td></tr>
-    </table>';
-    echo '<div style="font-size:10.5pt;line-height:1.5;">' . $sop['konten_html'] . '</div>';
-    pg_print_footer('SOP/' . strtoupper($kode) . '/' . $sop['tahun'], $schoolName, $portalHost, 'No. Dok: ' . $sop['nomor_dokumen']);
+
+    $rawJudul = trim((string) ($sop['judul'] ?? ''));
+    $headerLines = [];
+    if (preg_match('/^(STANDAR OPERASIONAL PROSEDUR\s*\(SOP\))\s+(.+)$/i', $rawJudul, $m)) {
+        $headerLines[] = strtoupper($m[1]);
+        $headerLines[] = strtoupper($m[2]);
+    } else {
+        $headerLines[] = strtoupper($rawJudul);
+    }
+    if (trim((string) $sop['instansi']) !== '') $headerLines[] = strtoupper(trim((string) $sop['instansi']));
+    if (trim((string) $sop['tahun']) !== '') $headerLines[] = 'TAHUN ' . strtoupper(trim((string) $sop['tahun']));
+
+    echo '<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>' . htmlspecialchars($rawJudul, ENT_QUOTES, 'UTF-8') . '</title>
+    <style>
+        @page { size: A4 portrait; margin: 18mm 20mm 18mm 20mm; }
+        body { font-family: "Bookman Old Style", "URW Bookman", Georgia, "Times New Roman", serif; font-size: 10.8pt; color: #000; background: #fff; margin: 0; padding: 0; line-height: 1.42; }
+        .no-print { text-align: center; padding: 12px; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; margin-bottom: 18px; font-family: Arial, sans-serif; }
+        .no-print button { padding: 8px 18px; border: none; border-radius: 6px; background: #1d4ed8; color: #fff; font-weight: bold; cursor: pointer; margin: 0 4px; }
+        .no-print button.close { background: #fff; color: #334155; border: 1px solid #cbd5e1; }
+        .sop-sheet { max-width: 720px; margin: 0 auto; padding: 8px 0; }
+        .sop-pdf-header { text-align: left; text-transform: uppercase; font-weight: 400; font-size: 11pt; line-height: 1.42; margin-bottom: 16px; }
+        .sop-pdf-meta { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 10.8pt; line-height: 1.42; }
+        .sop-pdf-meta td { padding: 1.5px 4px 1.5px 0; vertical-align: top; border: none; }
+        .sop-pdf-meta td.sop-meta-lbl { width: 145px; white-space: nowrap; }
+        .sop-doc-body .sop-sec { display: flex; align-items: flex-start; margin-bottom: 13px; }
+        .sop-doc-body .sop-sec-pengesahan { margin-bottom: 8px; }
+        .sop-doc-body .sop-sec-num { width: 42px; flex-shrink: 0; padding-left: 8px; box-sizing: border-box; }
+        .sop-doc-body .sop-sec-body { flex: 1; min-width: 0; }
+        .sop-doc-body .sop-sec-title { font-weight: 400; margin: 0 0 2px 0; }
+        .sop-doc-body p { margin: 0 0 4px 0; text-align: justify; }
+        .sop-doc-body ul.sop-dash-list { list-style: none; margin: 2px 0 4px 0; padding-left: 38px; }
+        .sop-doc-body ul.sop-dash-list > li { position: relative; margin-bottom: 2px; text-align: justify; }
+        .sop-doc-body ul.sop-dash-list > li::before { content: "-"; position: absolute; left: -20px; top: 0; }
+        .sop-doc-body ol.sop-num-list { margin: 2px 0 4px 0; padding-left: 36px; list-style-type: decimal; }
+        .sop-doc-body ol.sop-num-list > li { margin-bottom: 3px; padding-left: 3px; text-align: justify; }
+        .sop-doc-body ol.sop-num-list ul.sop-dash-list { padding-left: 36px; margin-top: 2px; margin-bottom: 3px; }
+        .sop-doc-body table.sop-pengesahan-table { width: 100%; border-collapse: collapse; margin-top: 8px; table-layout: fixed; page-break-inside: avoid; break-inside: avoid; }
+        .sop-doc-body table.sop-pengesahan-table td { border: 1.2pt solid #000; width: 33.33%; vertical-align: top; padding: 7px 9px 5px; text-align: left; }
+        .sop-doc-body .sop-pgs-lbl { margin-bottom: 52px; }
+        .sop-doc-body table.sop-alur-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 10.2pt; line-height: 1.38; }
+        .sop-doc-body table.sop-alur-table th, .sop-doc-body table.sop-alur-table td { border: 1px solid #999; padding: 8px 8px; vertical-align: middle; background: #fff; color: #000; font-weight: 400; }
+        .sop-doc-body table.sop-alur-table th { text-align: center; }
+        .sop-doc-body table.sop-alur-table tr { page-break-inside: avoid; break-inside: avoid; }
+        @media print { .no-print { display: none !important; } .sop-sheet { max-width: none; padding: 0; } }
+    </style></head><body>
+    <div class="no-print">
+        <button onclick="window.print()">Cetak / Simpan PDF</button>
+        <button class="close" onclick="window.close()">Tutup</button>
+    </div>
+    <div class="sop-sheet">
+        <div class="sop-pdf-header">';
+    foreach ($headerLines as $hl) {
+        echo '<div>' . htmlspecialchars($hl, ENT_QUOTES, 'UTF-8') . '</div>';
+    }
+    echo '</div>
+        <table class="sop-pdf-meta">
+            <tr><td class="sop-meta-lbl">Instansi</td><td>' . htmlspecialchars($sop['instansi'], ENT_QUOTES, 'UTF-8') . '</td></tr>
+            <tr><td class="sop-meta-lbl">Unit Kerja</td><td>' . htmlspecialchars($sop['unit_kerja'], ENT_QUOTES, 'UTF-8') . '</td></tr>
+            <tr><td class="sop-meta-lbl">Nomor Dokumen</td><td>' . htmlspecialchars($sop['nomor_dokumen'], ENT_QUOTES, 'UTF-8') . '</td></tr>
+            <tr><td class="sop-meta-lbl">Tanggal Terbit</td><td>' . htmlspecialchars($sop['tanggal_terbit'], ENT_QUOTES, 'UTF-8') . '</td></tr>
+            <tr><td class="sop-meta-lbl">Status Revisi</td><td>' . htmlspecialchars($sop['status_revisi'], ENT_QUOTES, 'UTF-8') . '</td></tr>
+            <tr><td class="sop-meta-lbl">Disusun Oleh</td><td>' . htmlspecialchars($sop['disusun_oleh'], ENT_QUOTES, 'UTF-8') . '</td></tr>
+            <tr><td class="sop-meta-lbl">Disetujui Oleh</td><td>' . htmlspecialchars($sop['disetujui_oleh'], ENT_QUOTES, 'UTF-8') . '</td></tr>
+        </table>
+        <div>' . $sop['konten_html'] . '</div>
+    </div></body></html>';
     exit;
 }
 

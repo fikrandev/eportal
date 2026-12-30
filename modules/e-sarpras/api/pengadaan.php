@@ -192,6 +192,46 @@ switch ($action) {
         json_response(200, true, 'Dokumen SOP berhasil diperbarui.');
         break;
 
+    case 'sop_reset':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
+        if (!$canEditSop) json_response(403, false, 'Akses ditolak. Hanya Admin / Waka. Sarpras yang dapat mereset SOP.');
+        $d = get_input();
+        $kode = trim((string) ($d['kode'] ?? ''));
+        if (!in_array($kode, ['pengadaan', 'perbaikan'], true)) {
+            json_response(400, false, 'Kode SOP tidak valid.');
+        }
+        $def = sp_pg_default_sop_data($kode);
+        $stOld = $pdo->prepare("SELECT * FROM sp_sop_dokumen WHERE kode = ? LIMIT 1");
+        $stOld->execute([$kode]);
+        $old = $stOld->fetch(PDO::FETCH_ASSOC);
+        if ($old) {
+            $pdo->prepare("INSERT INTO sp_sop_revisi (sop_kode, tahun, nomor_dokumen, status_revisi, konten_html, catatan_revisi, saved_by, saved_by_name) VALUES (?,?,?,?,?,?,?,?)")
+                ->execute([
+                    $kode,
+                    $old['tahun'],
+                    $old['nomor_dokumen'],
+                    $old['status_revisi'],
+                    $old['konten_html'],
+                    'Reset ke format resmi PDF',
+                    $userId,
+                    (string) ($user['nama_lengkap'] ?? ''),
+                ]);
+        }
+        $pdo->prepare("
+            UPDATE sp_sop_dokumen
+            SET judul = ?, tahun = ?, instansi = ?, unit_kerja = ?, nomor_dokumen = ?,
+                tanggal_terbit = ?, status_revisi = ?, disusun_oleh = ?, disetujui_oleh = ?,
+                konten_html = ?, updated_by = ?
+            WHERE kode = ?
+        ")->execute([
+            $def['judul'], $def['tahun'], $def['instansi'], $def['unit_kerja'],
+            $def['nomor_dokumen'], $def['tanggal_terbit'], $def['status_revisi'],
+            $def['disusun_oleh'], $def['disetujui_oleh'], $def['konten_html'],
+            $userId, $kode,
+        ]);
+        json_response(200, true, 'Format SOP berhasil dikembalikan sesuai template resmi PDF.');
+        break;
+
     // =========================================================
     // PENGADAAN LIST & DETAIL (WITH WORKFLOW GATING)
     // =========================================================

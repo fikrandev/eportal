@@ -92,7 +92,187 @@ const SarprasPengadaan = {
         this.loadSop(kode);
     },
 
+    ensureSopStyles() {
+        if (document.getElementById('spSopPdfStyles')) return;
+        const css = `
+        .sop-pdf-sheet {
+            max-width: 820px;
+            margin: 0 auto;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            box-shadow: 0 2px 14px rgba(15, 23, 42, 0.06);
+            padding: 46px 56px 52px;
+            font-family: "Bookman Old Style", "URW Bookman", Georgia, "Times New Roman", serif;
+            font-size: 14.5px;
+            line-height: 1.48;
+            color: #111;
+        }
+        .sop-pdf-header {
+            text-align: left;
+            text-transform: uppercase;
+            font-weight: 400;
+            font-size: 15px;
+            line-height: 1.45;
+            margin-bottom: 18px;
+            color: #111;
+        }
+        .sop-pdf-meta {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 24px;
+            font-size: 14.5px;
+            line-height: 1.45;
+        }
+        .sop-pdf-meta td {
+            padding: 2px 4px 2px 0;
+            vertical-align: top;
+            border: none;
+            color: #111;
+        }
+        .sop-pdf-meta td.sop-meta-lbl {
+            width: 168px;
+            white-space: nowrap;
+        }
+        .sop-doc-body {
+            font-family: "Bookman Old Style", "URW Bookman", Georgia, "Times New Roman", serif;
+            font-size: 14.5px;
+            line-height: 1.48;
+            color: #111;
+        }
+        .sop-doc-body .sop-sec {
+            display: flex;
+            align-items: flex-start;
+            margin-bottom: 16px;
+        }
+        .sop-doc-body .sop-sec-pengesahan {
+            margin-bottom: 10px;
+        }
+        .sop-doc-body .sop-sec-num {
+            width: 46px;
+            flex-shrink: 0;
+            text-align: left;
+            padding-left: 10px;
+            box-sizing: border-box;
+        }
+        .sop-doc-body .sop-sec-body {
+            flex: 1;
+            min-width: 0;
+        }
+        .sop-doc-body .sop-sec-title {
+            font-weight: 400;
+            margin: 0 0 2px 0;
+        }
+        .sop-doc-body p {
+            margin: 0 0 6px 0;
+            text-align: justify;
+        }
+        .sop-doc-body ul.sop-dash-list {
+            list-style: none;
+            margin: 2px 0 6px 0;
+            padding-left: 44px;
+        }
+        .sop-doc-body ul.sop-dash-list > li {
+            position: relative;
+            margin-bottom: 2px;
+            text-align: justify;
+        }
+        .sop-doc-body ul.sop-dash-list > li::before {
+            content: "-";
+            position: absolute;
+            left: -24px;
+            top: 0;
+        }
+        .sop-doc-body ol.sop-num-list {
+            margin: 2px 0 6px 0;
+            padding-left: 42px;
+            list-style-type: decimal;
+        }
+        .sop-doc-body ol.sop-num-list > li {
+            margin-bottom: 3px;
+            padding-left: 4px;
+            text-align: justify;
+        }
+        .sop-doc-body ol.sop-num-list ul.sop-dash-list {
+            padding-left: 42px;
+            margin-top: 2px;
+            margin-bottom: 4px;
+        }
+        .sop-doc-body table.sop-pengesahan-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+            table-layout: fixed;
+        }
+        .sop-doc-body table.sop-pengesahan-table td {
+            border: 1.5px solid #000;
+            width: 33.33%;
+            vertical-align: top;
+            padding: 8px 10px 6px;
+            text-align: left;
+        }
+        .sop-doc-body .sop-pgs-lbl {
+            margin-bottom: 58px;
+        }
+        .sop-doc-body .sop-pgs-name {
+            margin: 0;
+        }
+        .sop-doc-body table.sop-alur-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+            font-size: 13.8px;
+            line-height: 1.4;
+        }
+        .sop-doc-body table.sop-alur-table th,
+        .sop-doc-body table.sop-alur-table td {
+            border: 1px solid #9ca3af;
+            padding: 10px 10px;
+            vertical-align: middle;
+            background: #fff;
+            color: #111;
+            font-weight: 400;
+        }
+        .sop-doc-body table.sop-alur-table th {
+            text-align: center;
+        }
+        .sop-doc-body table.sop-alur-table td {
+            text-align: left;
+        }
+        @media (max-width: 768px) {
+            .sop-pdf-sheet { padding: 22px 18px; font-size: 13.5px; }
+            .sop-pdf-meta td.sop-meta-lbl { width: 130px; }
+            .sop-doc-body .sop-sec-num { width: 34px; padding-left: 2px; }
+            .sop-doc-body ul.sop-dash-list { padding-left: 26px; }
+            .sop-doc-body ul.sop-dash-list > li::before { left: -16px; }
+            .sop-doc-body ol.sop-num-list { padding-left: 26px; }
+        }
+        `;
+        const styleEl = document.createElement('style');
+        styleEl.id = 'spSopPdfStyles';
+        styleEl.textContent = css;
+        document.head.appendChild(styleEl);
+    },
+
+    formatSopHeaderLines(s) {
+        const rawJudul = String(s.judul || '').trim();
+        const lines = [];
+        const m = rawJudul.match(/^(STANDAR OPERASIONAL PROSEDUR\s*\(SOP\))\s+(.+)$/i);
+        if (m) {
+            lines.push(m[1].toUpperCase());
+            lines.push(m[2].toUpperCase());
+        } else {
+            lines.push(rawJudul.toUpperCase());
+        }
+        const inst = String(s.instansi || '').trim();
+        if (inst) lines.push(inst.toUpperCase());
+        const thn = String(s.tahun || '').trim();
+        if (thn) lines.push('TAHUN ' + thn.toUpperCase());
+        return lines.map(l => `<div>${this.esc(l)}</div>`).join('');
+    },
+
     loadSop(kode) {
+        this.ensureSopStyles();
         $('#sopBody').html('<div class="skeleton" style="height:280px;border-radius:12px;"></div>');
         this.api(`action=sop_get&kode=${encodeURIComponent(kode)}`).done(res => {
             if (!res.success) {
@@ -107,7 +287,7 @@ const SarprasPengadaan = {
             `);
 
             const revHtml = (s.revisions || []).length ? `
-                <details style="margin-top:20px;border-top:1px solid #e2e8f0;padding-top:12px;">
+                <details style="max-width:820px;margin:20px auto 0;border-top:1px solid #e2e8f0;padding-top:12px;">
                     <summary style="cursor:pointer;font-weight:700;color:#475569;font-size:0.86rem;">Riwayat Revisi SOP (${s.revisions.length})</summary>
                     <div class="sp-table-wrapper" style="margin-top:10px;">
                         <table class="sp-table">
@@ -126,34 +306,33 @@ const SarprasPengadaan = {
             ` : '';
 
             $('#sopBody').html(`
-                <div style="max-width:900px;margin:0 auto;">
-                    <div style="text-align:center;margin-bottom:16px;">
-                        <h2 style="margin:0;font-size:1.15rem;color:#0f172a;">${this.esc(s.judul)}</h2>
-                        <div style="color:#475569;font-size:0.88rem;margin-top:4px;font-weight:600;">TAHUN ${this.esc(s.tahun)}</div>
-                    </div>
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;font-size:0.85rem;margin-bottom:18px;">
-                        <div><span style="color:#64748b;">Instansi:</span><br><strong>${this.esc(s.instansi)}</strong></div>
-                        <div><span style="color:#64748b;">Unit Kerja:</span><br><strong>${this.esc(s.unit_kerja)}</strong></div>
-                        <div><span style="color:#64748b;">Nomor Dokumen:</span><br><strong>${this.esc(s.nomor_dokumen)}</strong></div>
-                        <div><span style="color:#64748b;">Tanggal Terbit:</span><br><strong>${this.esc(s.tanggal_terbit)}</strong></div>
-                        <div><span style="color:#64748b;">Status Revisi:</span><br><strong>${this.esc(s.status_revisi)}</strong></div>
-                        <div><span style="color:#64748b;">Disusun / Disetujui:</span><br><strong>${this.esc(s.disusun_oleh)}</strong> / <strong>${this.esc(s.disetujui_oleh)}</strong></div>
-                    </div>
-                    <div class="sop-rendered-content" style="font-size:0.93rem;line-height:1.65;color:#1e293b;">${s.konten_html || ''}</div>
-                    ${revHtml}
+                <div class="sop-pdf-sheet">
+                    <div class="sop-pdf-header">${this.formatSopHeaderLines(s)}</div>
+                    <table class="sop-pdf-meta">
+                        <tr><td class="sop-meta-lbl">Instansi</td><td>${this.esc(s.instansi)}</td></tr>
+                        <tr><td class="sop-meta-lbl">Unit Kerja</td><td>${this.esc(s.unit_kerja)}</td></tr>
+                        <tr><td class="sop-meta-lbl">Nomor Dokumen</td><td>${this.esc(s.nomor_dokumen)}</td></tr>
+                        <tr><td class="sop-meta-lbl">Tanggal Terbit</td><td>${this.esc(s.tanggal_terbit)}</td></tr>
+                        <tr><td class="sop-meta-lbl">Status Revisi</td><td>${this.esc(s.status_revisi)}</td></tr>
+                        <tr><td class="sop-meta-lbl">Disusun Oleh</td><td>${this.esc(s.disusun_oleh)}</td></tr>
+                        <tr><td class="sop-meta-lbl">Disetujui Oleh</td><td>${this.esc(s.disetujui_oleh)}</td></tr>
+                    </table>
+                    <div class="sop-rendered-content">${s.konten_html || ''}</div>
                 </div>
+                ${revHtml}
             `);
         });
     },
 
     openSopEditor() {
+        this.ensureSopStyles();
         const s = this._currentSop;
         if (!s) return;
         const modalId = 'emodal-sop-edit';
         $('#' + modalId).remove();
         const html = `
         <div class="emodal-overlay show" id="${modalId}" style="z-index:99990;">
-            <div class="emodal-card" style="max-width:900px;width:96%;max-height:92vh;display:flex;flex-direction:column;background:#fff;border-radius:16px;overflow:hidden;">
+            <div class="emodal-card" style="max-width:920px;width:96%;max-height:92vh;display:flex;flex-direction:column;background:#fff;border-radius:16px;overflow:hidden;">
                 <div style="padding:16px 20px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;">
                     <h3 style="margin:0;font-size:1.05rem;">Edit SOP ${s.kode === 'perbaikan' ? 'Perbaikan Barang' : 'Pengadaan Barang'}</h3>
                     <button type="button" style="border:none;background:none;font-size:1.4rem;cursor:pointer;color:#64748b;" onclick="EModal.close(this.closest('.emodal-overlay'))">&times;</button>
@@ -170,17 +349,18 @@ const SarprasPengadaan = {
                         <div class="form-group" style="margin:0;"><label>Disusun Oleh</label><input class="form-input" id="sopDisusun" value="${this.esc(s.disusun_oleh)}"></div>
                         <div class="form-group" style="margin:0;"><label>Disetujui Oleh</label><input class="form-input" id="sopDisetujui" value="${this.esc(s.disetujui_oleh)}"></div>
                     </div>
-                    <div style="margin-bottom:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                        <strong style="font-size:0.84rem;margin-right:6px;">Isi SOP:</strong>
-                        <button type="button" class="btn btn-xs btn-secondary" onclick="document.execCommand('bold')"><b>B</b></button>
-                        <button type="button" class="btn btn-xs btn-secondary" onclick="document.execCommand('italic')"><i>I</i></button>
-                        <button type="button" class="btn btn-xs btn-secondary" onclick="document.execCommand('underline')"><u>U</u></button>
-                        <button type="button" class="btn btn-xs btn-secondary" onclick="document.execCommand('insertUnorderedList')">• List</button>
-                        <button type="button" class="btn btn-xs btn-secondary" onclick="document.execCommand('insertOrderedList')">1. List</button>
-                        <button type="button" class="btn btn-xs btn-secondary" onclick="document.execCommand('formatBlock',false,'h4')">Heading</button>
-                        <button type="button" class="btn btn-xs btn-secondary" onclick="document.execCommand('formatBlock',false,'p')">Paragraf</button>
+                    <div style="margin-bottom:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                            <strong style="font-size:0.84rem;margin-right:6px;">Isi SOP:</strong>
+                            <button type="button" class="btn btn-xs btn-secondary" onclick="document.execCommand('bold')"><b>B</b></button>
+                            <button type="button" class="btn btn-xs btn-secondary" onclick="document.execCommand('italic')"><i>I</i></button>
+                            <button type="button" class="btn btn-xs btn-secondary" onclick="document.execCommand('underline')"><u>U</u></button>
+                            <button type="button" class="btn btn-xs btn-secondary" onclick="document.execCommand('insertUnorderedList')">• List</button>
+                            <button type="button" class="btn btn-xs btn-secondary" onclick="document.execCommand('insertOrderedList')">1. List</button>
+                        </div>
+                        <button type="button" class="btn btn-xs btn-secondary" onclick="SarprasPengadaan.resetSopToPdf()" title="Kembalikan tata letak &amp; isi persis seperti PDF resmi">🔄 Reset Format PDF</button>
                     </div>
-                    <div id="sopEditorArea" contenteditable="true" style="min-height:280px;border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;font-size:0.9rem;line-height:1.6;outline:none;background:#fff;">${s.konten_html || ''}</div>
+                    <div id="sopEditorArea" contenteditable="true" style="min-height:300px;border:1px solid #cbd5e1;border-radius:10px;padding:18px 22px;outline:none;background:#fff;">${s.konten_html || ''}</div>
                     <div class="form-group" style="margin-top:10px;margin-bottom:0;">
                         <label>Catatan Revisi (opsional, untuk riwayat)</label>
                         <input class="form-input" id="sopCatatanRev" placeholder="Cth: Penyesuaian batas skala pembelian tahun 2027">
@@ -193,6 +373,27 @@ const SarprasPengadaan = {
             </div>
         </div>`;
         (document.getElementById('modalContainer') || document.body).insertAdjacentHTML('beforeend', html);
+    },
+
+    resetSopToPdf() {
+        const s = this._currentSop;
+        if (!s) return;
+        EModal.confirm({
+            title: 'Reset Format SOP',
+            message: 'Kembalikan seluruh isi dan tata letak SOP ini agar sama persis dengan dokumen PDF resmi? Versi sebelumnya akan tetap tersimpan di riwayat revisi.',
+            confirmText: 'Ya, Reset',
+            onConfirm: () => {
+                this.api('action=sop_reset', { method: 'POST', data: { kode: s.kode } }).done(res => {
+                    if (res.success) {
+                        EModal.closeAll();
+                        EModal.toast({ type: 'success', title: 'Berhasil', message: res.message });
+                        this.loadSop(s.kode);
+                    } else {
+                        EModal.toast({ type: 'error', title: 'Gagal', message: res.message });
+                    }
+                }).fail(xhr => EModal.toast({ type: 'error', title: 'Gagal', message: xhr.responseJSON?.message || 'Gagal mereset SOP.' }));
+            }
+        });
     },
 
     saveSop() {

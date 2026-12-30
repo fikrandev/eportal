@@ -6384,17 +6384,20 @@ const Sarpras = {
             this.api('pj.php?action=list').done(res => {
                 if (!res.data.length) { $('#referensiTable').html('<div class="sp-empty">Belum ada data Penanggung Jawab. Klik "+ Tambah" untuk menambahkan.</div>'); return; }
                 const rows = res.data.map(r => `<tr>
-                    <td><strong>${r.nama}</strong>${r.nip ? `<br><small style="color:var(--text-muted)">NIP: ${r.nip}</small>` : ''}</td>
-                    <td>${r.keterangan || '-'}</td>
-                    <td><span class="badge badge-info">${r.jumlah_ruang || 0} Ruang</span></td>
+                    <td><strong>${this.escapeHtml(r.nama)}</strong>${r.nip ? `<br><small style="color:var(--text-muted)">NIP: ${this.escapeHtml(r.nip)}</small>` : ''}</td>
+                    <td>${this.escapeHtml(r.keterangan || '-')}</td>
+                    <td>
+                        <span class="badge badge-info">${r.jumlah_ruang || 0} Ruang</span>
+                        ${r.ruang_names ? `<div style="font-size:0.78rem; color:#475569; margin-top:4px; max-width:300px;">${this.escapeHtml(r.ruang_names)}</div>` : ''}
+                    </td>
                     <td>
                         <div class="sp-actions">
                             <button class="sp-btn-icon" onclick="Sarpras.formPjRef(${r.id})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
-                            <button class="sp-btn-icon danger" onclick="Sarpras.deletePjRef(${r.id}, '${r.nama}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+                            <button class="sp-btn-icon danger" onclick="Sarpras.deletePjRef(${r.id}, '${String(r.nama || '').replace(/'/g, "\\'")}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
                         </div>
                     </td>
                 </tr>`).join('');
-                $('#referensiTable').html(`<table class="sp-table"><thead><tr><th>Nama / NIP</th><th>Jabatan</th><th>Ruang</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
+                $('#referensiTable').html(`<table class="sp-table"><thead><tr><th>Nama / NIP</th><th>Jabatan</th><th>Ruang Tanggung Jawab</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
             });
         } else {
             this.api(`referensi.php?action=list&kategori=${tab}`).done(res => {
@@ -6497,6 +6500,8 @@ const Sarpras = {
 
     /**
      * PJ Management via Referensi page (uses pj.php API)
+     * Mendukung jabatan referensi (termasuk Wali Kelas) dan penugasan multi-ruangan
+     * sehingga guru yang menjadi Wali Kelas tetap bisa menjadi PJ di ruangan lain.
      */
     formPjRef(id = null) {
         const isEdit = id !== null;
@@ -6517,13 +6522,20 @@ const Sarpras = {
                     .sp-ruang-cs-opt:hover { background:#f1f5f9; }
                     .sp-ruang-cs-opt .r-n { font-weight:600; color:#1e293b; font-size:0.9rem; }
                     .sp-ruang-cs-opt .r-b { font-size:0.75rem; color:#64748b; margin-top:1px; }
-                    .sp-ruang-cs-opt.none { color:#94a3b8; font-style:italic; font-size:0.85rem; }
+                    .sp-pj-chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+                    .sp-pj-chip { display:inline-flex; align-items:center; gap:6px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:999px; padding:3px 10px; font-size:0.78rem; font-weight:600; }
+                    .sp-pj-chip button { border:none; background:none; color:#1d4ed8; cursor:pointer; font-size:0.95rem; line-height:1; padding:0; }
+                    .sp-pj-room-box { border:1px solid #cbd5e1; border-radius:10px; overflow:hidden; background:#fff; }
+                    .sp-pj-room-list { max-height:190px; overflow-y:auto; }
+                    .sp-pj-room-item { display:flex; align-items:flex-start; gap:10px; padding:8px 12px; border-bottom:1px solid #f1f5f9; cursor:pointer; margin:0; }
+                    .sp-pj-room-item:hover { background:#f8fafc; }
+                    .sp-pj-room-item input[type="checkbox"] { margin-top:3px; flex-shrink:0; }
                 </style>
                 <div class="form-group">
                     <label>Pilih Data Guru (Dari Portal)</label>
                     <div class="sp-ruang-cs" id="guruSelectContainer">
                         <div class="sp-ruang-cs-btn" id="guruSelectBtn" style="height:44px; padding:10px 15px;">
-                            <span id="guruSelectedText" style="color:#94a3b8;">-- Cari & Pilih Nama Guru --</span>
+                            <span id="guruSelectedText" style="color:#94a3b8;">-- Cari &amp; Pilih Nama Guru --</span>
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="6 9 12 15 18 9"/></svg>
                         </div>
                         <div class="sp-ruang-cs-dd" id="guruDropdown">
@@ -6547,54 +6559,143 @@ const Sarpras = {
                     </select>
                 </div>
                 
-                <input type="hidden" id="f_pjrRuangId" value="">
                 <div class="form-group" id="ruangSelectWrapper">
-                    <label id="ruangSelectLabel">Pilih Ruangan</label>
-                    <div class="sp-ruang-cs" id="ruangSelectContainer">
-                        <div class="sp-ruang-cs-btn" id="ruangSelectBtn">
-                            <span id="ruangSelectedText" style="color:#94a3b8; font-size:0.9rem;">-- Pilih Ruangan --</span>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="6 9 12 15 18 9"/></svg>
+                    <label id="ruangSelectLabel">Pilih Ruangan <small style="color:#64748b; font-weight:400;">(Bisa pilih lebih dari 1 ruangan, termasuk Ruang Kelas &amp; Ruang Lainnya)</small></label>
+                    <div class="sp-pj-chips" id="pjSelectedChips"></div>
+                    <div class="sp-pj-room-box">
+                        <div class="sp-ruang-cs-search" style="background:#f8fafc;">
+                            <input type="text" id="ruangSearchInput" placeholder="Cari ruangan (Ruang Kelas, Lab, Perpus, dll)...">
                         </div>
-                        <div class="sp-ruang-cs-dd" id="ruangDropdown">
-                            <div class="sp-ruang-cs-search"><input type="text" id="ruangSearchInput" placeholder="Cari ruangan..."></div>
-                            <div class="sp-ruang-cs-list" id="ruangOptionsList"></div>
+                        <div class="sp-pj-room-list" id="ruangOptionsList">
+                            <div style="padding:12px; color:#94a3b8; font-size:0.85rem;">Memuat daftar ruangan...</div>
                         </div>
                     </div>
+                    <small style="color:#64748b; font-size:0.76rem; display:block; margin-top:5px;">Guru yang menjadi <strong>Wali Kelas</strong> tetap bisa ditugaskan sebagai PJ di ruangan lain (pilih langsung beberapa ruangan di atas, atau tambahkan penugasan baru dengan jabatan berbeda).</small>
                 </div>
             `,
             onOpen: () => {
+                const selectedRoomIds = new Set();
+                let allRooms = [];
+
+                const ensureJabatanOption = (val) => {
+                    const clean = String(val || '').trim();
+                    if (!clean) return;
+                    const exists = $('#f_pjrKet option').toArray().some(o => String(o.value).trim().toLowerCase() === clean.toLowerCase());
+                    if (!exists) {
+                        $('#f_pjrKet').append(`<option value="${Sarpras.escapeHtml(clean)}">${Sarpras.escapeHtml(clean)}</option>`);
+                    }
+                };
+
+                const selectJabatanValue = (val) => {
+                    const clean = String(val || '').trim();
+                    if (!clean) {
+                        $('#f_pjrKet').val('');
+                        return;
+                    }
+                    ensureJabatanOption(clean);
+                    const matched = $('#f_pjrKet option').toArray().find(o => String(o.value).trim().toLowerCase() === clean.toLowerCase());
+                    if (matched) $('#f_pjrKet').val(matched.value);
+                };
+
+                const renderChips = () => {
+                    const ids = Array.from(selectedRoomIds);
+                    if (!ids.length) {
+                        $('#pjSelectedChips').html('<span style="font-size:0.78rem; color:#94a3b8; font-style:italic;">Belum ada ruangan dipilih</span>');
+                        return;
+                    }
+                    const html = ids.map(rid => {
+                        const r = allRooms.find(x => parseInt(x.id, 10) === rid);
+                        const lbl = r ? r.nama : (`Ruang #${rid}`);
+                        return `<span class="sp-pj-chip">${Sarpras.escapeHtml(lbl)} <button type="button" data-remove-rid="${rid}" title="Hapus">&times;</button></span>`;
+                    }).join('');
+                    $('#pjSelectedChips').html(html);
+                };
+
+                const renderRoomList = () => {
+                    const jab = ($('#f_pjrKet').val() || '').toLowerCase();
+                    const isWali = jab.includes('wali kelas');
+                    const q = ($('#ruangSearchInput').val() || '').trim().toLowerCase();
+
+                    // Sort matching category to the top for convenience, WITHOUT hiding any other rooms
+                    const sorted = [...allRooms].sort((a, b) => {
+                        const aRK = (a.jenis_ruang || '').toLowerCase() === 'ruang kelas' ? 0 : 1;
+                        const bRK = (b.jenis_ruang || '').toLowerCase() === 'ruang kelas' ? 0 : 1;
+                        if (isWali && aRK !== bRK) return aRK - bRK;
+                        return String(a.nama || '').localeCompare(String(b.nama || ''), 'id');
+                    });
+
+                    const visible = sorted.filter(r => {
+                        if (!q) return true;
+                        const hay = `${r.nama || ''} ${r.jenis_ruang || ''} ${r.bangunan_nama || ''} ${r.tanah_nama || ''}`.toLowerCase();
+                        return hay.includes(q);
+                    });
+
+                    if (!visible.length) {
+                        $('#ruangOptionsList').html('<div style="padding:12px; color:#94a3b8; font-size:0.85rem;">Ruangan tidak ditemukan.</div>');
+                        return;
+                    }
+
+                    const optHtml = visible.map(r => {
+                        const rid = parseInt(r.id, 10);
+                        const checked = selectedRoomIds.has(rid) ? 'checked' : '';
+                        const otherPj = (r.pj_id && parseInt(r.pj_id, 10) !== parseInt(id || 0, 10) && r.pj_nama)
+                            ? `<span style="color:#d97706;"> • PJ saat ini: ${Sarpras.escapeHtml(r.pj_nama)}</span>`
+                            : '';
+                        return `<label class="sp-pj-room-item">
+                            <input type="checkbox" class="pj-room-cb" value="${rid}" ${checked}>
+                            <div style="min-width:0; flex:1;">
+                                <div class="r-n" style="font-weight:600; font-size:0.88rem; color:#1e293b;">${Sarpras.escapeHtml(r.nama)} <span style="font-size:0.72rem; font-weight:600; color:#475569; background:#f1f5f9; padding:1px 6px; border-radius:4px; margin-left:4px;">${Sarpras.escapeHtml(r.jenis_ruang || 'Umum')}</span></div>
+                                <div class="r-b" style="font-size:0.75rem; color:#64748b;">${Sarpras.escapeHtml(r.bangunan_nama || '-')} - ${Sarpras.escapeHtml(r.tanah_nama || '-')}${otherPj}</div>
+                            </div>
+                        </label>`;
+                    }).join('');
+                    $('#ruangOptionsList').html(optHtml);
+                };
+
+                $('#ruangOptionsList').on('change', '.pj-room-cb', function() {
+                    const rid = parseInt($(this).val(), 10);
+                    if ($(this).is(':checked')) selectedRoomIds.add(rid);
+                    else selectedRoomIds.delete(rid);
+                    renderChips();
+                });
+
+                $('#pjSelectedChips').on('click', 'button[data-remove-rid]', function() {
+                    const rid = parseInt($(this).data('remove-rid'), 10);
+                    selectedRoomIds.delete(rid);
+                    $(`.pj-room-cb[value="${rid}"]`).prop('checked', false);
+                    renderChips();
+                });
+
+                $('#ruangSearchInput').on('input', renderRoomList);
+                $('#f_pjrKet').on('change', renderRoomList);
+
                 // Load Guru from Portal
                 this.api('pj.php?action=guru_list').done(res => {
                     const gList = res.data || [];
                     let gHtml = '';
                     gList.forEach(g => {
                         const nipText = g.nip ? g.nip : '-';
-                        gHtml += `<div class="sp-ruang-cs-opt sg-opt" data-id="${g.id}" data-nama="${g.nama_lengkap}" data-nip="${g.nip}" data-jabatan="${g.jabatan||''}">
-                            <div class="r-n">${g.nama_lengkap}</div>
-                            <div class="r-b">NIP/User: ${nipText} ${g.jabatan ? '— ' + g.jabatan : ''}</div>
+                        gHtml += `<div class="sp-ruang-cs-opt sg-opt" data-id="${g.id}" data-nama="${Sarpras.escapeHtml(g.nama_lengkap)}" data-nip="${Sarpras.escapeHtml(g.nip || '')}" data-jabatan="${Sarpras.escapeHtml(g.jabatan || '')}">
+                            <div class="r-n">${Sarpras.escapeHtml(g.nama_lengkap)}</div>
+                            <div class="r-b">NIP/User: ${Sarpras.escapeHtml(nipText)} ${g.jabatan ? '— ' + Sarpras.escapeHtml(g.jabatan) : ''}</div>
                         </div>`;
                     });
                     $('#guruOptionsList').html(gHtml);
 
-                    // Direct binding to ensure clicks always register
                     $('#guruOptionsList .sg-opt').off('click').on('click', function(e) {
                         e.stopPropagation();
-                        const nama = $(this).data('nama') || '';
-                        const nip = $(this).data('nip') || '';
-                        const jabatan = $(this).data('jabatan') || '';
+                        const nama = String($(this).data('nama') || '');
+                        const nip = String($(this).data('nip') || '');
+                        const jabatan = String($(this).data('jabatan') || '');
 
                         if (nama) {
                             $('#f_pjrNama').val(nama);
                             $('#f_pjrUserId').val($(this).data('id'));
-                            if(nip && nip.toString().toLowerCase() !== 'admin') $('#f_pjrNip').val(nip);
+                            $('#f_pjrNip').val(nip && nip.toLowerCase() !== 'admin' ? nip : '');
                             $('#guruSelectedText').text(nama).css('color', '#1e293b');
-                            
-                            if(jabatan){
-                                if($('#f_pjrKet option[value="'+jabatan+'"]').length > 0) {
-                                    $('#f_pjrKet').val(jabatan).trigger('change');
-                                } else {
-                                    $('#f_pjrKet').append(`<option value="${jabatan}">${jabatan}</option>`).val(jabatan).trigger('change');
-                                }
+                            if (jabatan) {
+                                selectJabatanValue(jabatan);
+                                $('#f_pjrKet').trigger('change');
                             }
                         } else {
                             $('#f_pjrNama').val('');
@@ -6603,7 +6704,6 @@ const Sarpras = {
                             $('#f_pjrKet').val('').trigger('change');
                             $('#guruSelectedText').text('-- Cari & Pilih Nama Guru --').css('color', '#94a3b8');
                         }
-                        
                         $('#guruDropdown').hide();
                         $('#guruSelectBtn').removeClass('active');
                     });
@@ -6623,11 +6723,10 @@ const Sarpras = {
                     const q = $(this).val().toLowerCase();
                     $('#guruOptionsList .sg-opt').each(function() {
                         const nama = ($(this).data('nama') || '').toString().toLowerCase();
-                        $(this).toggle(nama.includes(q) || $(this).hasClass('none'));
+                        $(this).toggle(nama.includes(q));
                     });
                 });
 
-                // Global click listener to close dropdown
                 $(document).off('click.closeGuru').on('click.closeGuru', function(e) {
                     if (!$(e.target).closest('#guruSelectContainer').length) {
                         $('#guruDropdown').hide();
@@ -6635,142 +6734,87 @@ const Sarpras = {
                     }
                 });
 
-                // Fetch Jabatan 
-                $.ajax({
-                    url: this.state.baseUrl + 'api/referensi.php?action=list&kategori=jabatan',
-                    method: 'GET',
-                    success: function(resJab) {
-                        if(resJab.data) {
-                            resJab.data.forEach(r => $('#f_pjrKet').append(`<option value="${r.nama}">${r.nama}</option>`));
-                        }
-                    }
-                }).always(() => {
+                // Fetch Jabatan using authenticated E-Sarpras API + ensure essential defaults (including Wali Kelas)
+                const reqJab = this.api('referensi.php?action=list&kategori=jabatan');
+                const reqTup = this.api('referensi.php?action=list&kategori=tupoksi');
+                const reqRooms = this.api('ruang.php?action=list');
+
+                $.when(reqJab, reqTup, reqRooms).always((resJabArg, resTupArg, resRoomsArg) => {
+                    const jabRows = (resJabArg && resJabArg[0] && resJabArg[0].data) ? resJabArg[0].data : [];
+                    const tupRows = (resTupArg && resTupArg[0] && resTupArg[0].data) ? resTupArg[0].data : [];
+                    allRooms = (resRoomsArg && resRoomsArg[0] && resRoomsArg[0].data) ? resRoomsArg[0].data : [];
+
+                    // Ensure Wali Kelas & common PJ roles are always selectable even if missing from referensi
+                    ['Wali Kelas', 'Kepala Laboratorium', 'Kepala Perpustakaan', 'Penanggung Jawab Ruangan'].forEach(ensureJabatanOption);
+                    jabRows.forEach(r => ensureJabatanOption(r.nama));
+                    tupRows.forEach(r => ensureJabatanOption(r.nama));
+
                     if (isEdit) {
                         this.api(`pj.php?action=get&id=${id}`).done(res => {
-                            if(res.success) {
-                                $('#f_pjrNama').val(res.data.nama);
+                            if (res.success && res.data) {
+                                $('#f_pjrNama').val(res.data.nama || '');
                                 $('#f_pjrUserId').val(res.data.user_id || '');
-                                $('#f_pjrNip').val(res.data.nip);
-                                $('#guruSelectedText').text(res.data.nama).css('color', '#1e293b');
-                                $('#f_pjrKet').val(res.data.keterangan).trigger('change');
-                                
-                                if (res.data.ruang_id) {
-                                    $('#f_pjrRuangId').val(res.data.ruang_id);
-                                    this.api(`ruang.php?action=get&id=${res.data.ruang_id}`).done(rres => {
-                                        if (rres.success && rres.data) {
-                                            $('#ruangSelectedText').text(rres.data.nama).css('color', '#1e293b');
-                                        }
-                                    });
-                                }
+                                $('#f_pjrNip').val(res.data.nip || '');
+                                $('#guruSelectedText').text(res.data.nama || '-- Cari & Pilih Nama Guru --').css('color', '#1e293b');
+                                selectJabatanValue(res.data.keterangan || '');
+
+                                const rIds = Array.isArray(res.data.ruang_ids) && res.data.ruang_ids.length
+                                    ? res.data.ruang_ids
+                                    : (res.data.ruang_id ? [parseInt(res.data.ruang_id, 10)] : []);
+                                rIds.forEach(rid => { if (rid > 0) selectedRoomIds.add(parseInt(rid, 10)); });
                             }
+                            renderChips();
+                            renderRoomList();
                         });
-                    }
-                });
-
-
-                let allRooms = [];
-                const renderRoomList = () => {
-                    const jab = ($('#f_pjrKet').val() || '').toLowerCase();
-                    const isWali = jab.includes('wali kelas');
-                    
-                    $('#ruangSelectLabel').text(isWali ? 'Pilih Ruang Kelas (Wajib)' : 'Pilih Ruangan (Selain Ruang Kelas)');
-                    
-                    const filtered = allRooms.filter(r => {
-                        const isRK = (r.jenis_ruang || '').toLowerCase() === 'ruang kelas';
-                        return isWali ? isRK : !isRK;
-                    });
-
-                    let optHtml = `<div class="sp-ruang-cs-opt none" data-id="">— Tanpa Ruang —</div>`;
-                    filtered.forEach(r => {
-                        optHtml += `<div class="sp-ruang-cs-opt" data-id="${r.id}" data-nama="${r.nama}">
-                            <div class="r-n">${r.nama}</div>
-                            <div class="r-b">${r.bangunan_nama} - ${r.tanah_nama}</div>
-                        </div>`;
-                    });
-                    $('#ruangOptionsList').html(optHtml);
-                };
-
-                // Load All Rooms
-                this.api('ruang.php?action=list').done(res => {
-                    allRooms = res.data || [];
-                    renderRoomList();
-                });
-
-                // Update room list on Jabatan change
-                $('#f_pjrKet').on('change', () => {
-                    renderRoomList();
-                });
-
-                // Ruang dropdown toggle
-                $('#ruangSelectBtn').on('click', function(e) {
-                    e.stopPropagation();
-                    const dd = $('#ruangDropdown');
-                    const isOpen = dd.is(':visible');
-                    dd.toggle(!isOpen);
-                    $(this).toggleClass('active', !isOpen);
-                    if (!isOpen) { $('#ruangSearchInput').val('').focus(); $('#ruangOptionsList .sp-ruang-cs-opt').show(); }
-                });
-
-                // Search filter
-                $(document).on('input.ruangSearch', '#ruangSearchInput', function() {
-                    const q = $(this).val().toLowerCase();
-                    $('#ruangOptionsList .sp-ruang-cs-opt').each(function() {
-                        const nama = ($(this).data('nama') || '').toString().toLowerCase();
-                        $(this).toggle(nama.includes(q) || $(this).hasClass('none'));
-                    });
-                });
-
-                // Ruang option click
-                $(document).on('click.ruangSelect', '.sp-ruang-cs-opt', function(e) {
-                    e.stopPropagation();
-                    const rid = $(this).data('id');
-                    const rnama = $(this).data('nama') || '';
-                    
-                    $('#f_pjrRuangId').val(rid || '');
-                    
-                    if (rid) {
-                        $('#ruangSelectedText').text(rnama).css('color', '#1e293b');
                     } else {
-                        $('#ruangSelectedText').text('-- Pilih Ruang Kelas --').css('color', '#94a3b8');
-                    }
-                    
-                    $('#ruangDropdown').hide();
-                    $('#ruangSelectBtn').removeClass('active');
-                });
-
-                // Close dropdown on outside click
-                $(document).on('click.ruangClose', function(e) {
-                    if (!$(e.target).closest('#ruangSelectContainer').length) {
-                        $('#ruangDropdown').hide();
-                        $('#ruangSelectBtn').removeClass('active');
-                    }
-                    if (!$(e.target).closest('#guruSelectContainer').length) {
-                        $('#guruDropdown').hide();
-                        $('#guruSelectBtn').removeClass('active');
+                        renderChips();
+                        renderRoomList();
                     }
                 });
             },
             onConfirm: () => {
-                $(document).off('input.ruangSearch').off('click.ruangSelect').off('click.ruangClose')
-                           .off('input.guruSearch').off('click.guruSelect');
+                const ruangIds = [];
+                $('#ruangOptionsList .pj-room-cb:checked').each(function() {
+                    const v = parseInt($(this).val(), 10);
+                    if (v > 0) ruangIds.push(v);
+                });
+                // Also capture checked rooms currently filtered out by search via chips
+                $('#pjSelectedChips button[data-remove-rid]').each(function() {
+                    const v = parseInt($(this).data('remove-rid'), 10);
+                    if (v > 0 && !ruangIds.includes(v)) ruangIds.push(v);
+                });
+
                 const data = {
                     id,
-                    bangunan_id: 0, // PJ is now global, not tied to specific bangunan
-                    nama: $('#f_pjrNama').val(),
-                    user_id: $('#f_pjrUserId').val() || null,
-                    nip: $('#f_pjrNip').val(),
-                    keterangan: $('#f_pjrKet').val(),
-                    ruang_id: $('#f_pjrRuangId').val() || null
+                    bangunan_id: 0,
+                    nama: ($('#f_pjrNama').val() || '').trim(),
+                    user_id: $('#f_pjrUserId').val() || '',
+                    nip: $('#f_pjrNip').val() || '',
+                    keterangan: $('#f_pjrKet').val() || '',
+                    ruang_ids: JSON.stringify(ruangIds),
+                    ruang_id: ruangIds[0] || ''
                 };
-                if (!data.nama) { EModal.toast({type:'error', title:'Error', message:'Nama wajib diisi'}); return false; }
+                if (!data.nama) {
+                    EModal.toast({type:'error', title:'Error', message:'Silakan pilih nama guru terlebih dahulu'});
+                    return false;
+                }
+                if (!data.keterangan) {
+                    EModal.toast({type:'error', title:'Error', message:'Silakan pilih jabatan terlebih dahulu'});
+                    return false;
+                }
                 this.api(`pj.php?action=${isEdit ? 'update' : 'create'}`, { method: 'POST', data }).done(() => {
+                    $(document).off('click.closeGuru');
                     EModal.closeAll();
+                    EModal.toast({type:'success', title:'Berhasil', message: isEdit ? 'Penanggung Jawab berhasil diperbarui' : 'Penanggung Jawab berhasil ditambahkan'});
                     this.loadReferensiData('penanggung_jawab');
                 }).fail(err => {
                     const msg = err.responseJSON && err.responseJSON.message ? err.responseJSON.message : 'Terjadi kesalahan sistem';
                     EModal.toast({type:'error', title:'Gagal Disimpan', message: msg, duration: 5000});
                 });
                 return false;
+            },
+            onClose: () => {
+                $(document).off('click.closeGuru');
             }
         });
     },

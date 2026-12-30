@@ -380,144 +380,290 @@ function sp_pg_ensure_schema($pdo = null): void {
     } catch (Exception $e) {}
 }
 
-function sp_pg_seed_default_sops($pdo): void {
-    $schoolName = get_setting('nama_sekolah', 'SMA Wachid Hasyim 1 Surabaya');
-    $portalHost = (isset($_SERVER['HTTP_HOST']) ? ((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http') . '://' . $_SERVER['HTTP_HOST'] . BASE_URL) : 'https://portal.sma-waha1.sch.id/');
+function sp_pg_default_sop_data(string $kode): array {
+    if ($kode === 'perbaikan') {
+        $htmlPerbaikan = <<<'HTML'
+<div class="sop-doc-body">
+  <div class="sop-sec">
+    <div class="sop-sec-num">I.</div>
+    <div class="sop-sec-body">
+      <div class="sop-sec-title">Tujuan</div>
+      <p>Memastikan seluruh proses pelaporan, pemantauan, perbaikan, hingga penghapusan barang inventaris di lingkungan SMA Wachid Hasyim 1 Surabaya berjalan secara tertib, cepat, transparan, dan terintegrasi melalui Portal Sarana dan Prasarana sehingga data kondisi aset sekolah selalu akurat dan real-time.</p>
+    </div>
+  </div>
 
-    $cnt = (int) $pdo->query("SELECT COUNT(*) FROM sp_sop_dokumen WHERE kode = 'pengadaan'")->fetchColumn();
-    if ($cnt === 0) {
-        $htmlPengadaan = <<<HTML
-<h4>I. Tujuan</h4>
-<p>SOP ini bertujuan untuk memastikan seluruh proses pengadaan barang sarana dan prasarana di lingkungan {$schoolName} berjalan secara tertib, transparan, akuntabel, efisien, tepat guna, dan sesuai dengan anggaran yang telah ditetapkan dalam Rencana Kegiatan dan Anggaran Sekolah (RKAS).</p>
+  <div class="sop-sec">
+    <div class="sop-sec-num">II.</div>
+    <div class="sop-sec-body">
+      <div class="sop-sec-title">Ruang Lingkup</div>
+      <p>Berlaku untuk seluruh aset dan barang inventaris sekolah yang tercatat di dalam Portal Sarana dan Prasarana, baik peralatan elektronik/IT, mebeler, perlengkapan ruang kelas, alat laboratorium, maupun fasilitas pendukung pembelajaran lainnya.</p>
+    </div>
+  </div>
 
-<h4>II. Ruang Lingkup</h4>
-<p>Prosedur ini berlaku untuk seluruh pengadaan barang habis pakai (ATK, bahan praktik laboratorium, perlengkapan kebersihan) maupun barang modal/aset tetap (peralatan IT, mebeler, perlengkapan kelas, alat olahraga/kesenian, dan fasilitas pendukung lainnya), baik yang bersumber dari Dana BOS, Dana Komite, maupun Dana Yayasan.</p>
+  <div class="sop-sec">
+    <div class="sop-sec-num">III.</div>
+    <div class="sop-sec-body">
+      <div class="sop-sec-title">Pihak yang Terkait (Peran &amp; Tanggung Jawab)</div>
+      <ul class="sop-dash-list">
+        <li>Penanggung Jawab Barang/Ruangan: Mengakses Portal Sarpras untuk melaporkan barang yang rusak dan mengajukan permohonan perbaikan.</li>
+        <li>Wakasek Sarpras: Memantau status laporan di portal, memverifikasi kondisi fisik barang, menindaklanjuti perbaikan (atau merekomendasikan penghapusan), serta memperbarui status dan laporan hasil perbaikan di portal.</li>
+        <li>Teknisi/Vendor Eksternal: Melaksanakan proses perbaikan barang sesuai instruksi Wakasek Sarpras.</li>
+        <li>Kepala Sekolah &amp; Bendahara: Memberikan persetujuan anggaran perbaikan (jika membutuhkan biaya eksternal/suku cadang) atau persetujuan penghapusan barang.</li>
+      </ul>
+    </div>
+  </div>
 
-<h4>III. Definisi</h4>
-<ul>
-  <li><strong>Pengadaan Barang:</strong> Kegiatan memperoleh barang untuk memenuhi kebutuhan operasional dan pembelajaran sekolah melalui pembelian langsung atau kerja sama dengan penyedia/vendor.</li>
-  <li><strong>User / Unit Pengusul:</strong> Guru, wali kelas, kepala laboratorium, staf tata usaha, atau unit kerja lain yang membutuhkan barang.</li>
-  <li><strong>BAST (Berita Acara Serah Terima):</strong> Dokumen resmi bukti penyerahan dan pemeriksaan kondisi barang antara penyedia/tim pengadaan dan sekolah.</li>
-  <li><strong>Inventarisasi:</strong> Proses pencatatan, pemberian kode aset, dan pendataan barang melalui portal sarana dan prasarana ({$portalHost}).</li>
-</ul>
+  <div class="sop-sec">
+    <div class="sop-sec-num">IV.</div>
+    <div class="sop-sec-body">
+      <div class="sop-sec-title">Prosedur Pelaksanaan (Alur Portal Sarpras)</div>
+      <ol class="sop-num-list">
+        <li>Pelaporan Kerusakan via Portal Apabila ditemukan barang rusak, Penanggung Jawab masuk (<em>login</em>) ke Portal Sarana dan Prasarana, memilih barang yang rusak dari daftar inventaris, lalu mengajukan laporan kerusakan untuk dilakukan perbaikan.</li>
+        <li>Pemantauan &amp; Verifikasi oleh Wakasek Sarpras Wakasek Sarpras membuka Portal Sarpras untuk melihat laporan dan status barang yang masuk, kemudian melakukan pengecekan fisik guna menentukan apakah barang tersebut masih layak diperbaiki atau sudah tidak memungkinkan untuk diperbaiki.</li>
+        <li>Tindak Lanjut Perbaikan / Penghapusan
+          <ul class="sop-dash-list">
+            <li>Jika Dapat Diperbaiki: Barang diproses untuk diperbaiki oleh teknisi internal maupun vendor eksternal. <em>(Apabila membutuhkan biaya suku cadang atau jasa servis pihak ketiga, diajukan persetujuan anggaran ke Bendahara dan Kepala Sekolah).</em></li>
+            <li>Jika Tidak Mungkin Diperbaiki: Apabila kerusakan bersifat permanen atau biaya perbaikan tidak ekonomis, Wakasek Sarpras menindaklanjuti dengan prosedur Penghapusan Barang dengan berita acara dari data inventaris sekolah (dilampirkan berita acara penghapusan dan persetujuan Kepala Sekolah/Yayasan sesuai ketentuan internal).</li>
+          </ul>
+        </li>
+        <li>Pelaporan Hasil Perbaikan Setelah perbaikan selesai dan barang dipastikan berfungsi normal, pihak pelaksana/Wakasek Sarpras melaporkan hasil perbaikan ke dalam Portal Sarana dan Prasarana (mencakup keterangan tindakan perbaikan, tanggal selesai, dan biaya bila ada).</li>
+        <li>Pembaruan Status &amp; Sinkronisasi Data Inventaris Wakasek Sarpras mengubah status perbaikan pada portal menjadi Selesai. Secara otomatis, kondisi barang pada data inventaris di Portal Sarpras akan kembali menjadi Baik dan siap digunakan.</li>
+      </ol>
+    </div>
+  </div>
 
-<h4>IV. Pihak yang Terkait (Tugas &amp; Tanggung Jawab)</h4>
-<ul>
-  <li><strong>Unit Pengusul (Guru/Staf/Kepala Lab):</strong> Mengajukan kebutuhan barang secara tertulis disertai spesifikasi dan alasan kebutuhan.</li>
-  <li><strong>Wakasek Sarpras / Tim Pengadaan:</strong> Memverifikasi kebutuhan, memeriksa ketersediaan stok, melakukan survei harga, melaksanakan pembelian, serta memeriksa kelayakan barang.</li>
-  <li><strong>Bendahara Sekolah:</strong> Memverifikasi ketersediaan anggaran di RKAS, memproses pencairan dana, pembayaran, dan memastikan kelengkapan bukti pajak/keuangan.</li>
-  <li><strong>Kepala Sekolah:</strong> Memberikan persetujuan (<em>approval</em>) atas usulan pengadaan dan penandatanganan dokumen kontrak/PO/SPK (jika diperlukan).</li>
-  <li><strong>Pengurus Barang / Tata Usaha:</strong> Melakukan pencatatan aset ke dalam daftar inventaris sekolah melalui portal sarana dan prasarana dan mendistribusikan barang kepada unit pengusul.</li>
-</ul>
-
-<h4>V. Prosedur Pelaksanaan Pengadaan Barang</h4>
-<ol>
-  <li><strong>Pengajuan Kebutuhan:</strong> Unit pengusul mengisi Formulir Permintaan Barang (FPB) yang memuat jenis barang, spesifikasi teknis, jumlah, perkiraan waktu pemakaian, dan urgensi kebutuhan, lalu menyerahkannya kepada Wakasek Sarpras.</li>
-  <li><strong>Verifikasi Kebutuhan &amp; Cek Stok:</strong> Wakasek Sarpras memeriksa apakah barang yang diminta masih tersedia di gudang atau inventaris sekolah. Jika tidak tersedia atau perlu peremajaan, Wakasek Sarpras mengecek kesesuaiannya dengan program kerja dan RKAS tahun berjalan.</li>
-  <li><strong>Survei Harga &amp; Pemilihan Penyedia:</strong> Tim Pengadaan melakukan survei harga pasar untuk mendapatkan kualitas terbaik dengan harga yang wajar:
-    <ul>
-      <li><strong>Pembelian Skala Kecil (&le; Rp 5 Juta) / Rutin:</strong> Dapat dilakukan secara langsung ke penyedia/toko langganan yang terpercaya.</li>
-      <li><strong>Pembelian Skala Menengah (&gt; Rp 5 Juta s.d. &le; Rp 25 Juta) hingga Besar (&gt; Rp 25 Juta):</strong> Wajib menyertakan minimal 2&ndash;3 pembanding harga (quotation/penawaran) dari penyedia berbeda untuk menjaga transparansi dan efisiensi anggaran.</li>
-    </ul>
-  </li>
-  <li><strong>Verifikasi Anggaran &amp; Persetujuan:</strong> Wakasek Sarpras menyusun Rencana Anggaran Biaya (RAB) pembelian dan menyerahkannya kepada Bendahara Sekolah (kecukupan dana BOS/Komite/Yayasan) dan Kepala Sekolah untuk tanda tangan persetujuan pengadaan.</li>
-  <li><strong>Pemesanan dan Pelaksanaan Pengadaan:</strong> Setelah persetujuan diterbitkan, Tim Pengadaan menerbitkan Surat Pesanan / Surat Perintah Kerja (SPK) untuk skala menengah/besar atau melakukan pembelian langsung sesuai spesifikasi dan harga yang telah disetujui.</li>
-  <li><strong>Penerimaan &amp; Pemeriksaan Barang:</strong> Saat barang tiba, Wakasek Sarpras bersama Pengurus Barang dan perwakilan Unit Pengusul melakukan pemeriksaan kesesuaian jumlah &amp; spesifikasi teknis, kondisi fisik barang, kelengkapan garansi/manual/faktur. Jika tidak sesuai ditolak/diretur; jika sesuai ditandatangani Berita Acara Serah Terima (BAST).</li>
-  <li><strong>Pencatatan Inventaris &amp; Distribusi:</strong> Pengurus Barang mencatat barang modal/aset tetap ke dalam Buku Induk Inventaris, memberikan label kode aset, dan mencatat Kartu Inventaris Ruangan (KIR). Barang diserahkan kepada Unit Pengusul dengan bukti tanda terima distribusi.</li>
-  <li><strong>Pembayaran &amp; Pengarsipan SPJ:</strong> Bendahara memproses pelunasan pembayaran berdasarkan kelengkapan dokumen SPJ, kemudian seluruh berkas pengadaan diarsipkan secara rapi oleh bagian Keuangan dan Sarpras.</li>
-</ol>
-
-<h4>VI. Daftar Dokumen &amp; Formulir Terkait</h4>
-<ul>
-  <li><strong>FPB:</strong> Formulir Permintaan Barang</li>
-  <li><strong>Dokumen Survei Harga:</strong> Daftar perbandingan harga / surat penawaran dari penyedia</li>
-  <li><strong>PO / SPK:</strong> Surat Pesanan / Surat Perintah Kerja (untuk pembelian skala menengah/besar)</li>
-  <li><strong>BAST:</strong> Berita Acara Serah Terima Barang</li>
-  <li><strong>Bukti Pembayaran:</strong> Nota/Faktur asli, Kwitansi bermeterai (sesuai ketentuan nilai transaksi), dan bukti potong/setor pajak (bila menggunakan dana pemerintah/BOS)</li>
-  <li><strong>KIR &amp; Buku Induk Inventaris:</strong> Dokumen pencatatan aset sekolah</li>
-</ul>
+  <div class="sop-sec">
+    <div class="sop-sec-num">V.</div>
+    <div class="sop-sec-body">
+      <div class="sop-sec-title">Ringkasan Alur Kerja di Portal Sarpras</div>
+      <table class="sop-alur-table">
+        <thead>
+          <tr>
+            <th style="width:7%;">No</th>
+            <th style="width:17%;">Tahapan Kegiatan</th>
+            <th style="width:24%;">Pelaksana</th>
+            <th style="width:29%;">Aksi di Portal / Status</th>
+            <th style="width:23%;">Output</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td>Pelaporan Kerusakan</td>
+            <td>Penanggung Jawab</td>
+            <td>Login portal &rarr; pilih barang rusak &rarr; ajukan perbaikan</td>
+            <td>Laporan masuk di portal</td>
+          </tr>
+          <tr>
+            <td>2</td>
+            <td>Verifikasi Status</td>
+            <td>Wakasek Sarpras</td>
+            <td>Cek status &amp; verifikasi kondisi fisik barang</td>
+            <td>Keputusan: Diperbaiki / Dihapus</td>
+          </tr>
+          <tr>
+            <td>3a</td>
+            <td>Proses Perbaikan</td>
+            <td>Teknisi / Vendor &amp; Sarpras</td>
+            <td>Perbaikan dilaksanakan</td>
+            <td>Barang berfungsi kembali</td>
+          </tr>
+          <tr>
+            <td>3b</td>
+            <td>Penghapusan Barang</td>
+            <td>Wakasek Sarpras &amp; Kepsek</td>
+            <td><em>Jika tidak mungkin diperbaiki</em> &rarr; proses penghapusan</td>
+            <td>Barang dihapus dari inventaris dan Berita Acara</td>
+          </tr>
+          <tr>
+            <td>4</td>
+            <td>Laporan Hasil</td>
+            <td>Wakasek Sarpras</td>
+            <td>Input hasil perbaikan &amp; ubah status menjadi Selesai</td>
+            <td>Data inventaris kembali Baik</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
 HTML;
-        $st = $pdo->prepare("INSERT INTO sp_sop_dokumen (kode, judul, tahun, instansi, unit_kerja, nomor_dokumen, tanggal_terbit, status_revisi, disusun_oleh, disetujui_oleh, konten_html) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
-        $st->execute([
-            'pengadaan',
-            'STANDAR OPERASIONAL PROSEDUR (SOP) PENGADAAN BARANG SARANA DAN PRASARANA',
-            '2026',
-            'SMA Wachid Hasyim 1 Surabaya',
-            'Wakil Kepala Sekolah Bidang Sarana & Prasarana (Sarpras)',
-            '065 / I.04.1 / SMA.WH1 / SK / I / 2026',
-            '03 Januari 2026',
-            '-',
-            'Wakasek Sarana dan Prasarana',
-            'Kepala SMA Wachid Hasyim 1 Surabaya',
-            $htmlPengadaan
-        ]);
+        return [
+            'kode' => 'perbaikan',
+            'judul' => 'STANDAR OPERASIONAL PROSEDUR (SOP) PERBAIKAN BARANG MELALUI PORTAL SARANA DAN PRASARANA',
+            'tahun' => '2026',
+            'instansi' => 'SMA Wachid Hasyim 1 Surabaya',
+            'unit_kerja' => 'Wakil Kepala Sekolah Bidang Sarana & Prasarana (Sarpras)',
+            'nomor_dokumen' => '067 / I.04.1 / SMA.WH1 / SK / I / 2026',
+            'tanggal_terbit' => '03 Januari 2026',
+            'status_revisi' => '-',
+            'disusun_oleh' => 'Wakasek Sarana dan Prasarana',
+            'disetujui_oleh' => 'Kepala SMA Wachid Hasyim 1 Surabaya',
+            'konten_html' => $htmlPerbaikan,
+        ];
     }
 
-    $cnt2 = (int) $pdo->query("SELECT COUNT(*) FROM sp_sop_dokumen WHERE kode = 'perbaikan'")->fetchColumn();
-    if ($cnt2 === 0) {
-        $htmlPerbaikan = <<<HTML
-<h4>I. Tujuan</h4>
-<p>Memastikan seluruh proses pelaporan, pemantauan, perbaikan, hingga penghapusan barang inventaris di lingkungan {$schoolName} berjalan secara tertib, cepat, transparan, dan terintegrasi melalui Portal Sarana dan Prasarana sehingga data kondisi aset sekolah selalu akurat dan <em>real-time</em>.</p>
+    $htmlPengadaan = <<<'HTML'
+<div class="sop-doc-body">
+  <div class="sop-sec">
+    <div class="sop-sec-num">I.</div>
+    <div class="sop-sec-body">
+      <div class="sop-sec-title">Tujuan</div>
+      <p>SOP ini bertujuan untuk memastikan seluruh proses pengadaan barang sarana dan prasarana di lingkungan SMA Wachid Hasyim 1 Surabaya berjalan secara tertib, transparan, akuntabel, efisien, tepat guna, dan sesuai dengan anggaran yang telah ditetapkan dalam Rencana Kegiatan dan Anggaran Sekolah (RKAS).</p>
+    </div>
+  </div>
 
-<h4>II. Ruang Lingkup</h4>
-<p>Berlaku untuk seluruh aset dan barang inventaris sekolah yang tercatat di dalam Portal Sarana dan Prasarana, baik peralatan elektronik/IT, mebeler, perlengkapan ruang kelas, alat laboratorium, maupun fasilitas pendukung pembelajaran lainnya.</p>
+  <div class="sop-sec">
+    <div class="sop-sec-num">II.</div>
+    <div class="sop-sec-body">
+      <div class="sop-sec-title">Ruang Lingkup</div>
+      <p>Prosedur ini berlaku untuk seluruh pengadaan barang habis pakai (ATK, bahan praktik laboratorium, perlengkapan kebersihan) maupun barang modal/aset tetap (peralatan IT, mebeler, perlengkapan kelas, alat olahraga/kesenian, dan fasilitas pendukung lainnya), baik yang bersumber dari Dana BOS, Dana Komite, maupun Dana Yayasan.</p>
+    </div>
+  </div>
 
-<h4>III. Pihak yang Terkait (Peran &amp; Tanggung Jawab)</h4>
-<ul>
-  <li><strong>Penanggung Jawab Barang/Ruangan:</strong> Mengakses Portal Sarpras untuk melaporkan barang yang rusak dan mengajukan permohonan perbaikan.</li>
-  <li><strong>Wakasek Sarpras:</strong> Memantau status laporan di portal, memverifikasi kondisi fisik barang, menindaklanjuti perbaikan (atau merekomendasikan penghapusan), serta memperbarui status dan laporan hasil perbaikan di portal.</li>
-  <li><strong>Teknisi/Vendor Eksternal:</strong> Melaksanakan proses perbaikan barang sesuai instruksi Wakasek Sarpras.</li>
-  <li><strong>Kepala Sekolah &amp; Bendahara:</strong> Memberikan persetujuan anggaran perbaikan (jika membutuhkan biaya eksternal/suku cadang) atau persetujuan penghapusan barang.</li>
-</ul>
+  <div class="sop-sec">
+    <div class="sop-sec-num">III.</div>
+    <div class="sop-sec-body">
+      <div class="sop-sec-title">Definisi</div>
+      <ul class="sop-dash-list">
+        <li>Pengadaan Barang<br>Kegiatan memperoleh barang untuk memenuhi kebutuhan operasional dan pembelajaran sekolah melalui pembelian langsung atau kerja sama dengan penyedia/vendor.</li>
+        <li>User / Unit Pengusul<br>Guru, wali kelas, kepala laboratorium, staf tata usaha, atau unit kerja lain di SMA Wachid Hasyim 1 Surabaya yang membutuhkan barang.</li>
+        <li>BAST (Berita Acara Serah Terima)<br>Dokumen resmi bukti penyerahan dan pemeriksaan kondisi barang antara penyedia/tim pengadaan dan sekolah.</li>
+        <li>Inventarisasi<br>Proses pencatatan, pemberian kode aset, dan pendataan barang melalui portal sarana dan prasarana https://portal.sma-waha1.sch.id/</li>
+      </ul>
+    </div>
+  </div>
 
-<h4>IV. Prosedur Pelaksanaan (Alur Portal Sarpras)</h4>
-<ol>
-  <li><strong>Pelaporan Kerusakan via Portal:</strong> Apabila ditemukan barang rusak, Penanggung Jawab login ke Portal Sarana dan Prasarana, memilih barang yang rusak dari daftar inventaris, lalu mengajukan laporan kerusakan untuk dilakukan perbaikan.</li>
-  <li><strong>Pemantauan &amp; Verifikasi oleh Wakasek Sarpras:</strong> Wakasek Sarpras membuka Portal Sarpras untuk melihat laporan dan status barang yang masuk, kemudian melakukan pengecekan fisik guna menentukan apakah barang masih layak diperbaiki atau tidak memungkinkan diperbaiki.</li>
-  <li><strong>Tindak Lanjut Perbaikan / Penghapusan:</strong>
-    <ul>
-      <li><strong>Jika Dapat Diperbaiki:</strong> Barang diproses oleh teknisi internal maupun vendor eksternal (apabila membutuhkan biaya suku cadang/servis pihak ketiga, diajukan persetujuan anggaran ke Bendahara dan Kepala Sekolah).</li>
-      <li><strong>Jika Tidak Mungkin Diperbaiki:</strong> Apabila kerusakan permanen atau biaya tidak ekonomis, Wakasek Sarpras menindaklanjuti dengan prosedur Penghapusan Barang dengan Berita Acara dari data inventaris sekolah dan persetujuan Kepala Sekolah/Yayasan.</li>
-    </ul>
-  </li>
-  <li><strong>Pelaporan Hasil Perbaikan:</strong> Setelah perbaikan selesai dan barang berfungsi normal, pelaksana/Wakasek Sarpras melaporkan hasil perbaikan ke dalam Portal Sarpras (tindakan perbaikan, tanggal selesai, dan biaya bila ada).</li>
-  <li><strong>Pembaruan Status &amp; Sinkronisasi Data Inventaris:</strong> Wakasek Sarpras mengubah status perbaikan menjadi <strong>Selesai</strong>. Secara otomatis, kondisi barang pada data inventaris kembali menjadi <strong>Baik</strong> dan siap digunakan.</li>
-</ol>
+  <div class="sop-sec">
+    <div class="sop-sec-num">IV.</div>
+    <div class="sop-sec-body">
+      <div class="sop-sec-title">Pihak yang Terkait (Tugas &amp; Tanggung Jawab)</div>
+      <ul class="sop-dash-list">
+        <li>Unit Pengusul (Guru/Staf/Kepala Lab)<br>Mengajukan kebutuhan barang secara tertulis disertai spesifikasi dan alasan kebutuhan.</li>
+        <li>Wakasek Sarpras / Tim Pengadaan<br>Memverifikasi kebutuhan, memeriksa ketersediaan stok, melakukan survei harga, melaksanakan pembelian, serta memeriksa kelayakan barang.</li>
+        <li>Bendahara Sekolah<br>Memverifikasi ketersediaan anggaran di RKAS, memproses pencairan dana, pembayaran, dan memastikan kelengkapan bukti pajak/keuangan.</li>
+        <li>Kepala Sekolah<br>Memberikan persetujuan (<em>approval</em>) atas usulan pengadaan dan penandatanganan dokumen kontrak/PO (jika diperlukan).</li>
+        <li>Pengurus Barang / Tata Usaha<br>Melakukan pencatatan aset ke dalam daftar inventaris sekolah melalui portal sarana dan prasarana https://portal.sma-waha1.sch.id/ dan mendistribusikan barang kepada unit pengusul.</li>
+      </ul>
+    </div>
+  </div>
 
-<h4>V. Ringkasan Alur Kerja di Portal Sarpras</h4>
-<table border="1" cellpadding="6" cellspacing="0" style="width:100%; border-collapse:collapse; font-size:0.9em;">
-  <thead>
-    <tr style="background:#f1f5f9;">
-      <th style="width:6%; text-align:center;">No</th>
-      <th style="width:18%;">Tahapan Kegiatan</th>
-      <th style="width:20%;">Pelaksana</th>
-      <th style="width:32%;">Aksi di Portal / Status</th>
-      <th style="width:24%;">Output</th>
+  <div class="sop-sec">
+    <div class="sop-sec-num">V.</div>
+    <div class="sop-sec-body">
+      <div class="sop-sec-title">Prosedur Pelaksanaan Pengadaan Barang</div>
+      <ol class="sop-num-list">
+        <li>Pengajuan Kebutuhan Unit pengusul mengisi Formulir Permintaan Barang (FPB) yang memuat jenis barang, spesifikasi teknis, jumlah, perkiraan waktu pemakaian, dan urgensi kebutuhan, lalu menyerahkannya kepada Wakasek Sarpras.</li>
+        <li>Verifikasi Kebutuhan &amp; Cek Stok Wakasek Sarpras memeriksa apakah barang yang diminta masih tersedia di gudang atau inventaris sekolah. Jika barang tidak tersedia atau perlu peremajaan, Wakasek Sarpras mengecek kesesuaiannya dengan program kerja dan RKAS tahun berjalan.</li>
+        <li>Survei Harga &amp; Pemilihan Penyedia Tim Pengadaan melakukan survei harga pasar untuk mendapatkan kualitas terbaik dengan harga yang wajar:
+          <ul class="sop-dash-list">
+            <li>Pembelian Skala Kecil / Rutin: Dapat dilakukan secara langsung ke penyedia/toko langganan yang terpercaya.</li>
+            <li>Pembelian Skala Menengah hingga Besar: Wajib menyertakan minimal 2&ndash;3 pembanding harga (<em>quotation</em>/penawaran) dari penyedia berbeda untuk menjaga transparansi dan efisiensi anggaran.</li>
+          </ul>
+        </li>
+        <li>Verifikasi Anggaran &amp; Persetujuan Wakasek Sarpras menyusun Rencana Anggaran Biaya (RAB) pembelian dan menyerahkannya kepada:
+          <ul class="sop-dash-list">
+            <li>Bendahara Sekolah untuk memastikan kecukupan dana dan pos anggaran (BOS/Komite/Yayasan).</li>
+            <li>Kepala Sekolah untuk mendapatkan tanda tangan persetujuan pengadaan. <em>(Catatan: Untuk pengadaan nilai besar sesuai kebijakan internal, persetujuan dapat diteruskan ke Pengurus Yayasan).</em></li>
+          </ul>
+        </li>
+        <li>Pemesanan dan Pelaksanaan Pengadaan Setelah persetujuan diterbitkan, Tim Pengadaan menerbitkan Surat Pesanan / <em>Purchase Order</em> (PO) atau melakukan pembelian langsung sesuai spesifikasi dan harga yang telah disetujui.</li>
+        <li>Penerimaan &amp; Pemeriksaan Barang Saat barang tiba, Wakasek Sarpras bersama Pengurus Barang (dan perwakilan Unit Pengusul jika barang bersifat teknis) melakukan pemeriksaan meliputi:
+          <ul class="sop-dash-list">
+            <li>Kesesuaian jumlah dan spesifikasi teknis.</li>
+            <li>Kondisi fisik barang (tidak rusak/cacat).</li>
+            <li>Kelengkapan garansi, buku manual, dan faktur pembelian.</li>
+            <li>Jika tidak sesuai, barang ditolak/diretur kepada penyedia. Jika sesuai, ditandatangani Berita Acara Serah Terima (BAST).</li>
+          </ul>
+        </li>
+        <li>Pencatatan Inventaris &amp; Distribusi
+          <ul class="sop-dash-list">
+            <li>Pengurus Barang mencatat barang modal/aset tetap ke dalam Buku Induk Inventaris, memberikan label kode aset SMA Wachid Hasyim 1 Surabaya, dan mencatat Kartu Inventaris Ruangan (KIR).</li>
+            <li>Barang diserahkan kepada Unit Pengusul dengan bukti tanda terima distribusi.</li>
+          </ul>
+        </li>
+        <li>Pembayaran &amp; Pengarsipan SPJ Bendahara memproses pelunasan pembayaran berdasarkan kelengkapan dokumen Surat Pertanggungjawaban (SPJ), kemudian seluruh berkas pengadaan diarsipkan secara rapi oleh bagian Keuangan dan Sarpras.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="sop-sec">
+    <div class="sop-sec-num">VI.</div>
+    <div class="sop-sec-body">
+      <div class="sop-sec-title">Daftar Dokumen &amp; Formulir Terkait</div>
+      <ul class="sop-dash-list">
+        <li>FPB: Formulir Permintaan Barang</li>
+        <li>Dokumen Survei Harga: Daftar perbandingan harga / surat penawaran dari penyedia</li>
+        <li>PO / SPK: Surat Pesanan / Surat Perintah Kerja <em>(untuk pembelian skala menengah/besar)</em></li>
+        <li>BAST: Berita Acara Serah Terima Barang</li>
+        <li>Bukti Pembayaran: Nota/Faktur asli, Kwitansi bermeterai (sesuai ketentuan nilai transaksi), dan bukti potong/setor pajak (bila menggunakan dana pemerintah/BOS)</li>
+        <li>KIR &amp; Buku Induk Inventaris: Dokumen pencatatan aset sekolah</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="sop-sec sop-sec-pengesahan">
+    <div class="sop-sec-num">VII.</div>
+    <div class="sop-sec-body">
+      <div class="sop-sec-title">Lembar Pengesahan</div>
+    </div>
+  </div>
+  <table class="sop-pengesahan-table">
+    <tr>
+      <td>
+        <div class="sop-pgs-lbl">Disusun Oleh,</div>
+        <div class="sop-pgs-name"><u>Waka. Sarpras</u></div>
+      </td>
+      <td>
+        <div class="sop-pgs-lbl">Diperiksa Oleh,</div>
+        <div class="sop-pgs-name"><u>Bendahara</u></div>
+      </td>
+      <td>
+        <div class="sop-pgs-lbl">Disetujui Oleh,</div>
+        <div class="sop-pgs-name"><u>Kepala Sekolah</u></div>
+      </td>
     </tr>
-  </thead>
-  <tbody>
-    <tr><td style="text-align:center;">1</td><td>Pelaporan Kerusakan</td><td>Penanggung Jawab</td><td>Login portal &rarr; pilih barang rusak &rarr; ajukan perbaikan</td><td>Laporan masuk di portal</td></tr>
-    <tr><td style="text-align:center;">2</td><td>Verifikasi Status</td><td>Wakasek Sarpras</td><td>Cek status &amp; verifikasi kondisi fisik barang</td><td>Keputusan: Diperbaiki / Dihapus</td></tr>
-    <tr><td style="text-align:center;">3a</td><td>Proses Perbaikan</td><td>Teknisi / Vendor &amp; Sarpras</td><td>Perbaikan dilaksanakan</td><td>Barang berfungsi kembali</td></tr>
-    <tr><td style="text-align:center;">3b</td><td>Penghapusan Barang</td><td>Wakasek Sarpras &amp; Kepsek</td><td>Jika tidak mungkin diperbaiki &rarr; proses penghapusan</td><td>Barang dihapus dari inventaris &amp; Berita Acara</td></tr>
-    <tr><td style="text-align:center;">4</td><td>Laporan Hasil</td><td>Wakasek Sarpras</td><td>Input hasil perbaikan &amp; ubah status menjadi Selesai</td><td>Data inventaris kembali Baik</td></tr>
-  </tbody>
-</table>
+  </table>
+</div>
 HTML;
-        $st = $pdo->prepare("INSERT INTO sp_sop_dokumen (kode, judul, tahun, instansi, unit_kerja, nomor_dokumen, tanggal_terbit, status_revisi, disusun_oleh, disetujui_oleh, konten_html) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
-        $st->execute([
-            'perbaikan',
-            'STANDAR OPERASIONAL PROSEDUR (SOP) PERBAIKAN BARANG MELALUI PORTAL SARANA DAN PRASARANA',
-            '2026',
-            'SMA Wachid Hasyim 1 Surabaya',
-            'Wakil Kepala Sekolah Bidang Sarana & Prasarana (Sarpras)',
-            '067 / I.04.1 / SMA.WH1 / SK / I / 2026',
-            '03 Januari 2026',
-            '-',
-            'Wakasek Sarana dan Prasarana',
-            'Kepala SMA Wachid Hasyim 1 Surabaya',
-            $htmlPerbaikan
-        ]);
+    return [
+        'kode' => 'pengadaan',
+        'judul' => 'STANDAR OPERASIONAL PROSEDUR (SOP) PENGADAAN BARANG SARANA DAN PRASARANA',
+        'tahun' => '2026',
+        'instansi' => 'SMA Wachid Hasyim 1 Surabaya',
+        'unit_kerja' => 'Wakil Kepala Sekolah Bidang Sarana & Prasarana (Sarpras)',
+        'nomor_dokumen' => '065 / I.04.1 / SMA.WH1 / SK / I / 2026',
+        'tanggal_terbit' => '03 Januari 2026',
+        'status_revisi' => '-',
+        'disusun_oleh' => 'Wakasek Sarana dan Prasarana',
+        'disetujui_oleh' => 'Kepala SMA Wachid Hasyim 1 Surabaya',
+        'konten_html' => $htmlPengadaan,
+    ];
+}
+
+function sp_pg_seed_default_sops($pdo): void {
+    foreach (['pengadaan', 'perbaikan'] as $kode) {
+        $def = sp_pg_default_sop_data($kode);
+        $stChk = $pdo->prepare("SELECT id, updated_by, konten_html FROM sp_sop_dokumen WHERE kode = ? LIMIT 1");
+        $stChk->execute([$kode]);
+        $existing = $stChk->fetch(PDO::FETCH_ASSOC);
+
+        if (!$existing) {
+            $st = $pdo->prepare("INSERT INTO sp_sop_dokumen (kode, judul, tahun, instansi, unit_kerja, nomor_dokumen, tanggal_terbit, status_revisi, disusun_oleh, disetujui_oleh, konten_html) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
+            $st->execute([
+                $def['kode'], $def['judul'], $def['tahun'], $def['instansi'], $def['unit_kerja'],
+                $def['nomor_dokumen'], $def['tanggal_terbit'], $def['status_revisi'],
+                $def['disusun_oleh'], $def['disetujui_oleh'], $def['konten_html'],
+            ]);
+        } elseif ($existing['updated_by'] === null && strpos((string) ($existing['konten_html'] ?? ''), 'sop-doc-body') === false) {
+            // Auto-upgrade legacy unedited seed to exact PDF layout
+            $stUp = $pdo->prepare("UPDATE sp_sop_dokumen SET judul=?, tahun=?, instansi=?, unit_kerja=?, nomor_dokumen=?, tanggal_terbit=?, status_revisi=?, disusun_oleh=?, disetujui_oleh=?, konten_html=? WHERE id=?");
+            $stUp->execute([
+                $def['judul'], $def['tahun'], $def['instansi'], $def['unit_kerja'],
+                $def['nomor_dokumen'], $def['tanggal_terbit'], $def['status_revisi'],
+                $def['disusun_oleh'], $def['disetujui_oleh'], $def['konten_html'], (int) $existing['id'],
+            ]);
+        }
     }
 }
 

@@ -664,11 +664,10 @@ function handleRoles($action) {
             $stmt = db()->query("
                 SELECT u.id, u.username, u.nama_lengkap, u.nik, u.role as portal_role, 
                        sr.role as sarpras_role_legacy, sr.custom_role_id, rd.nama as custom_role_nama,
-                       pj.nama as pj_name
+                       (SELECT GROUP_CONCAT(DISTINCT nama SEPARATOR ', ') FROM sarpras_pj WHERE user_id = u.id) as pj_name
                 FROM users u 
                 LEFT JOIN sarpras_roles sr ON u.id = sr.user_id 
                 LEFT JOIN sarpras_roles_def rd ON sr.custom_role_id = rd.id
-                LEFT JOIN sarpras_pj pj ON u.id = pj.user_id
                 WHERE u.status = 1 AND u.role NOT IN ('siswa', 'orangtua')
                 ORDER BY u.nama_lengkap ASC
             ");

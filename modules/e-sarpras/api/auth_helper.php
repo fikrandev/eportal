@@ -135,13 +135,14 @@ function sp_permissions_from_rbac($rbac, $isWriteRequest = false) {
 
 function sp_apply_pj_room_scope(&$user, $forceScopedEvenIfEmpty = false) {
     try {
-        $pjStmt = db()->prepare("SELECT id FROM sarpras_pj WHERE user_id = ? OR nip = ? LIMIT 1");
+        $pjStmt = db()->prepare("SELECT id FROM sarpras_pj WHERE user_id = ? OR (nip IS NOT NULL AND nip != '' AND nip = ?)");
         $pjStmt->execute([$user['user_id'], $user['username']]);
-        $pjId = $pjStmt->fetchColumn();
+        $pjIds = array_values(array_filter(array_map('intval', $pjStmt->fetchAll(PDO::FETCH_COLUMN))));
 
-        if ($pjId) {
-            $ruangStmt = db()->prepare("SELECT id FROM ruang WHERE pj_id = ?");
-            $ruangStmt->execute([$pjId]);
+        if (!empty($pjIds)) {
+            $in = implode(',', array_fill(0, count($pjIds), '?'));
+            $ruangStmt = db()->prepare("SELECT DISTINCT id FROM ruang WHERE pj_id IN ($in)");
+            $ruangStmt->execute($pjIds);
             $user['scoped_ruang_ids'] = array_map('intval', $ruangStmt->fetchAll(PDO::FETCH_COLUMN));
             $user['is_room_scoped'] = true;
         } elseif ($forceScopedEvenIfEmpty) {
