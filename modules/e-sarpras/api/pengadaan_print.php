@@ -194,10 +194,15 @@ if ($type === 'fpb') {
     </table>';
     echo '<p style="margin:6px 0;">Dengan ini mengajukan permintaan barang dengan rincian sebagai berikut:</p>';
     echo '<table class="grid"><thead><tr><th style="width:4%;">No</th><th style="width:19%;">Nama Barang</th><th style="width:20%;">Spesifikasi / Tipe / Merk</th><th style="width:11%;">Jumlah</th><th style="width:14%;">Estimasi Harga Satuan</th><th style="width:14%;">Total Estimasi</th><th style="width:18%;">Alasan</th></tr></thead><tbody>';
+    $distinctLocs = array_values(array_unique(array_filter(array_map(function($x) { return trim((string)($x['lokasi_penempatan'] ?? '')); }, $items))));
+    $showItemLoc = count($distinctLocs) > 1;
     foreach ($items as $i => $it) {
+        $locSub = ($showItemLoc && !empty($it['lokasi_penempatan']))
+            ? '<br><span style="font-size:8.5pt;color:#444;">Lokasi: ' . htmlspecialchars($it['lokasi_penempatan']) . '</span>'
+            : '';
         echo '<tr>
             <td class="tc">' . ($i + 1) . '</td>
-            <td>' . htmlspecialchars($it['nama_barang']) . '</td>
+            <td>' . htmlspecialchars($it['nama_barang']) . $locSub . '</td>
             <td>' . htmlspecialchars($it['spesifikasi'] ?: '-') . '</td>
             <td class="tc">' . rtrim(rtrim(number_format((float) $it['jumlah'], 2, '.', ''), '0'), '.') . ' ' . htmlspecialchars($it['satuan']) . '</td>
             <td class="tr">' . pg_rupiah($it['estimasi_harga']) . '</td>

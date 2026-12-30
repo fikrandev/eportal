@@ -1969,12 +1969,6 @@ const Sarpras = {
                         </div>
                         <div class="sp-toolbar" style="flex-wrap:wrap; gap:6px;">
                             <input type="text" id="ruangAssetLiveSearch" class="form-input form-input-sm" style="width:185px; padding: 6px 12px; height: 32px;" placeholder="Cari barang...">
-                            <select id="ruangAssetPerPage" class="form-select" style="width:auto; height:32px; padding:4px 10px; font-size:0.8rem;" title="Jumlah baris per halaman">
-                                <option value="25">25 / hal</option>
-                                <option value="50">50 / hal</option>
-                                <option value="100" selected>100 / hal</option>
-                                <option value="500">Semua</option>
-                            </select>
                             ${canImportBuku ? `<button class="btn btn-secondary btn-sm" onclick="Sarpras.formImportBuku(${ruangId})">Import Buku</button>` : ''}
                             <button class="btn btn-secondary btn-sm" onclick="Sarpras.formCopySarpras(${ruangId})">Salin Aset</button>
                             
@@ -1991,26 +1985,95 @@ const Sarpras = {
             `);
             
             let searchTimer;
-            $('#ruangAssetLiveSearch').on('keyup', (e) => {
+            $('#ruangAssetLiveSearch').on('input', (e) => {
                 clearTimeout(searchTimer);
                 searchTimer = setTimeout(() => {
                     this._loadRuangSarprasTable(ruangId, 1, $(e.target).val());
-                }, 400);
-            });
-            $('#ruangAssetPerPage').on('change', () => {
-                this._loadRuangSarprasTable(ruangId, 1, $('#ruangAssetLiveSearch').val() || '');
+                }, 350);
             });
             
             this._loadRuangSarprasTable(ruangId, 1, '');
         });
     },
 
-    _loadRuangSarprasTable(ruangId, page, searchKeyword = '') {
+    _renderServerPagination($container, opts) {
+        const page = Math.max(1, parseInt(opts.page || 1, 10));
+        const perPage = Math.max(1, parseInt(opts.perPage || 50, 10));
+        const total = Math.max(0, parseInt(opts.total || 0, 10));
+        const totalPages = Math.max(1, parseInt(opts.totalPages || Math.ceil(total / perPage) || 1, 10));
+        if (total === 0) return;
+
+        const startIdx = (page - 1) * perPage + 1;
+        const endIdx = Math.min(page * perPage, total);
+
+        let pageButtonsHtml = '';
+        const maxVisible = 5;
+        let startP = Math.max(1, page - 2);
+        let endP = Math.min(totalPages, startP + maxVisible - 1);
+        if (endP - startP < maxVisible - 1) startP = Math.max(1, endP - maxVisible + 1);
+
+        if (startP > 1) {
+            pageButtonsHtml += `<button type="button" class="table-page-number-btn" data-page="1">1</button>`;
+            if (startP > 2) pageButtonsHtml += `<span class="table-page-ellipsis">&hellip;</span>`;
+        }
+        for (let p = startP; p <= endP; p++) {
+            pageButtonsHtml += `<button type="button" class="table-page-number-btn ${p === page ? 'active' : ''}" data-page="${p}">${p}</button>`;
+        }
+        if (endP < totalPages) {
+            if (endP < totalPages - 1) pageButtonsHtml += `<span class="table-page-ellipsis">&hellip;</span>`;
+            pageButtonsHtml += `<button type="button" class="table-page-number-btn" data-page="${totalPages}">${totalPages}</button>`;
+        }
+
+        const $pg = $(`
+            <div class="table-pagination-wrapper sp-server-pagination">
+                <div class="table-pagination-left">
+                    <span>Tampilkan</span>
+                    <select class="table-page-size-select" aria-label="Jumlah baris per halaman">
+                        <option value="10" ${perPage === 10 ? 'selected' : ''}>10</option>
+                        <option value="25" ${perPage === 25 ? 'selected' : ''}>25</option>
+                        <option value="50" ${perPage === 50 ? 'selected' : ''}>50</option>
+                        <option value="100" ${perPage === 100 ? 'selected' : ''}>100</option>
+                        <option value="5000" ${perPage >= 500 ? 'selected' : ''}>Semua</option>
+                    </select>
+                    <span>baris &bull; Menampilkan <strong>${startIdx}</strong>&ndash;<strong>${endIdx}</strong> dari <strong>${total}</strong> data</span>
+                </div>
+                <div class="table-pagination-right">
+                    <button type="button" class="table-page-btn btn-prev" ${page <= 1 ? 'disabled' : ''}>
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align:middle;margin-right:4px;"><polyline points="15 18 9 12 15 6"></polyline></svg>Sebelumnya
+                    </button>
+                    <div class="table-page-numbers">${pageButtonsHtml}</div>
+                    <button type="button" class="table-page-btn btn-next" ${page >= totalPages ? 'disabled' : ''}>
+                        Berikutnya<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align:middle;margin-left:4px;"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                    </button>
+                </div>
+            </div>
+        `);
+
+        $pg.find('.table-page-size-select').on('change', function() {
+            const newSize = parseInt($(this).val(), 10) || 50;
+            if (typeof opts.onChange === 'function') opts.onChange(1, newSize);
+        });
+        $pg.find('.btn-prev').on('click', function() {
+            if (page > 1 && typeof opts.onChange === 'function') opts.onChange(page - 1, perPage);
+        });
+        $pg.find('.btn-next').on('click', function() {
+            if (page < totalPages && typeof opts.onChange === 'function') opts.onChange(page + 1, perPage);
+        });
+        $pg.find('.table-page-number-btn').on('click', function() {
+            const targetP = parseInt($(this).attr('data-page'), 10);
+            if (targetP && targetP !== page && typeof opts.onChange === 'function') opts.onChange(targetP, perPage);
+        });
+
+        $container.append($pg);
+    },
+
+    _loadRuangSarprasTable(ruangId, page, searchKeyword = '', customPerPage = null) {
         $('#sarprasTable').html('<div class="skeleton" style="height:200px"></div>');
-        const perPage = parseInt($('#ruangAssetPerPage').val() || 100, 10) || 100;
+        if (customPerPage !== null) this.state.ruangPerPage = parseInt(customPerPage, 10) || 100;
+        const perPage = this.state.ruangPerPage || 100;
         let apiEndpoint = `sarpras.php?action=list&ruang_id=${ruangId}&per_page=${perPage}&page=${page}`;
         if (searchKeyword) {
-            apiEndpoint += `&search=${encodeURIComponent(searchKeyword)}`;
+            apiEndpoint += `&search=${encodeURIComponent(searchKeyword.trim())}`;
         }
 
         this.api(apiEndpoint).done(res => {
@@ -2052,28 +2115,17 @@ const Sarpras = {
             `;
             }).join('');
             
-            $('#sarprasTable').html(`<table class="sp-table" id="sarprasTableData"><thead><tr><th>Nama / Kode</th><th>Kategori</th><th>Jml</th><th>Kondisi</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
+            $('#sarprasTable').html(`<table class="sp-table no-pagination" data-no-paginate="true" id="sarprasTableData"><thead><tr><th>Nama / Kode</th><th>Kategori</th><th>Jml</th><th>Kondisi</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
             
-            // Pagination UI
-            if (res.data.total_pages > 1) {
-                let safeSearch = searchKeyword ? searchKeyword.replace(/'/g, "\\'") : '';
-                let paginationHtml = '<div style="display:flex; justify-content:center; align-items:center; gap:5px; margin-top:20px; padding-top:15px; border-top:1px solid var(--border-color);">';
-                if (res.data.page > 1) {
-                    paginationHtml += `<button class="btn btn-outline btn-sm" onclick="Sarpras._loadRuangSarprasTable(${ruangId}, ${res.data.page - 1}, '${safeSearch}')">&laquo; Prev</button>`;
+            this._renderServerPagination($('#sarprasTable'), {
+                page: res.data.page,
+                perPage: perPage,
+                total: res.data.total,
+                totalPages: res.data.total_pages,
+                onChange: (newPage, newSize) => {
+                    this._loadRuangSarprasTable(ruangId, newPage, $('#ruangAssetLiveSearch').val() || '', newSize);
                 }
-                
-                let startP = Math.max(1, res.data.page - 2);
-                let endP = Math.min(res.data.total_pages, res.data.page + 2);
-                for(let p = startP; p <= endP; p++) {
-                    paginationHtml += `<button class="btn ${p === res.data.page ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="Sarpras._loadRuangSarprasTable(${ruangId}, ${p}, '${safeSearch}')">${p}</button>`;
-                }
-                
-                if (res.data.page < res.data.total_pages) {
-                    paginationHtml += `<button class="btn btn-outline btn-sm" onclick="Sarpras._loadRuangSarprasTable(${ruangId}, ${res.data.page + 1}, '${safeSearch}')">Next &raquo;</button>`;
-                }
-                paginationHtml += '</div>';
-                $('#sarprasTable').append(paginationHtml);
-            }
+            });
         });
     },
 
@@ -2120,9 +2172,9 @@ const Sarpras = {
                 <div class="sp-card">
                     <div class="sp-card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                         <h3 style="margin:0">${title}</h3>
-                        <div class="sp-toolbar" style="display:flex; align-items:center; gap:10px;">
+                        <div class="sp-toolbar" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                             <div class="sp-search-box" style="position:relative;">
-                                <input type="text" id="assetLiveSearch" placeholder="Pencarian server..." style="padding:6px 12px 6px 30px; border-radius:20px; border:1px solid #cbd5e1; font-size:13px; width:220px; outline:none; transition: border-color 0.2s;">
+                                <input type="text" id="assetLiveSearch" placeholder="Cari nama / kode / merk..." style="padding:6px 12px 6px 30px; border-radius:20px; border:1px solid #cbd5e1; font-size:13px; width:220px; outline:none; transition: border-color 0.2s;">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="position:absolute; left:10px; top:8px; width:14px; height:14px; color:#94a3b8;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                             </div>
                             ${extraBtn}
@@ -2136,26 +2188,28 @@ const Sarpras = {
             `);
 
             let searchTimer;
-            $('#assetLiveSearch').on('keyup', (e) => {
+            $('#assetLiveSearch').on('input', (e) => {
                 clearTimeout(searchTimer);
                 searchTimer = setTimeout(() => {
                     this._loadAssetGroupData(route, 1, $(e.target).val());
-                }, 500);
+                }, 350);
             });
         }
 
         this._loadAssetGroupData(route, page, $('#assetLiveSearch').val() || '');
     },
 
-    _loadAssetGroupData(route, page, searchKeyword) {
+    _loadAssetGroupData(route, page, searchKeyword, customPerPage = null) {
         const isAngkutan = route === 'angkutan';
         const isBuku = route === 'buku';
+        if (customPerPage !== null) this.state.groupPerPage = parseInt(customPerPage, 10) || 50;
+        const perPage = this.state.groupPerPage || 50;
 
         $('#groupTable').html('<div class="skeleton" style="height:200px"></div>');
         
-        let apiEndpoint = `sarpras.php?action=list&grup=${route}&per_page=15&page=${page}`;
+        let apiEndpoint = `sarpras.php?action=list&ruang_id=0&grup=${encodeURIComponent(route)}&per_page=${perPage}&page=${page}`;
         if (searchKeyword) {
-            apiEndpoint += `&search=${encodeURIComponent(searchKeyword)}`;
+            apiEndpoint += `&search=${encodeURIComponent(searchKeyword.trim())}`;
         }
 
         this.api(apiEndpoint).done(res => {
@@ -2204,7 +2258,7 @@ const Sarpras = {
                         </td>
                     </tr>
                 `).join('');
-                $('#groupTable').html(`<table class="sp-table"><thead><tr><th>Nama / Kode</th><th>Jenis</th><th>Merk</th><th style="text-align:center">No. Polisi</th><th style="text-align:center">Total (Gudang+Ruang)</th><th style="text-align:center">Didistribusi</th><th style="text-align:center">Sisa Gudang</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
+                $('#groupTable').html(`<table class="sp-table no-pagination" data-no-paginate="true"><thead><tr><th>Nama / Kode</th><th>Jenis</th><th>Merk</th><th style="text-align:center">No. Polisi</th><th style="text-align:center">Total (Gudang+Ruang)</th><th style="text-align:center">Didistribusi</th><th style="text-align:center">Sisa Gudang</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
             } else if (isBuku) {
                 // === BUKU TABLE ===
                 const rows = items.map(s => `
@@ -2241,7 +2295,7 @@ const Sarpras = {
                         </td>
                     </tr>
                 `).join('');
-                $('#groupTable').html(`<table class="sp-table"><thead><tr><th>Judul / Kode</th><th>Pengarang</th><th>Penerbit</th><th style="text-align:center">Total (Gudang+Ruang)</th><th style="text-align:center">Didistribusi</th><th style="text-align:center">Sisa Gudang</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
+                $('#groupTable').html(`<table class="sp-table no-pagination" data-no-paginate="true"><thead><tr><th>Judul / Kode</th><th>Pengarang</th><th>Penerbit</th><th style="text-align:center">Total (Gudang+Ruang)</th><th style="text-align:center">Didistribusi</th><th style="text-align:center">Sisa Gudang</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
             } else {
                 // === AHP/BHP TABLE ===
                 const rows = items.map(s => `
@@ -2281,29 +2335,18 @@ const Sarpras = {
                         </td>
                     </tr>
                 `).join('');
-                $('#groupTable').html(`<table class="sp-table"><thead><tr><th>Barang / Kode</th><th>Kategori</th><th>Merk</th><th style="text-align:center">Total (Gudang+Ruang)</th><th style="text-align:center">Didistribusi</th><th style="text-align:center">Sisa Gudang</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
+                $('#groupTable').html(`<table class="sp-table no-pagination" data-no-paginate="true"><thead><tr><th>Barang / Kode</th><th>Kategori</th><th>Merk</th><th style="text-align:center">Total (Gudang+Ruang)</th><th style="text-align:center">Didistribusi</th><th style="text-align:center">Sisa Gudang</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table>`);
             }
 
-            // Pagination UI
-            if (res.data.total_pages > 1) {
-                let safeSearch = searchKeyword ? searchKeyword.replace(/'/g, "\\'") : '';
-                let paginationHtml = '<div style="display:flex; justify-content:center; align-items:center; gap:5px; margin-top:20px; padding-top:15px; border-top:1px solid var(--border-color);">';
-                if (res.data.page > 1) {
-                    paginationHtml += `<button class="btn btn-outline btn-sm" onclick="Sarpras._loadAssetGroupData('${route}', ${res.data.page - 1}, '${safeSearch}')">&laquo; Prev</button>`;
+            this._renderServerPagination($('#groupTable'), {
+                page: res.data.page,
+                perPage: perPage,
+                total: res.data.total,
+                totalPages: res.data.total_pages,
+                onChange: (newPage, newSize) => {
+                    this._loadAssetGroupData(route, newPage, $('#assetLiveSearch').val() || '', newSize);
                 }
-                
-                let startP = Math.max(1, res.data.page - 2);
-                let endP = Math.min(res.data.total_pages, res.data.page + 2);
-                for(let p = startP; p <= endP; p++) {
-                    paginationHtml += `<button class="btn ${p === res.data.page ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="Sarpras._loadAssetGroupData('${route}', ${p}, '${safeSearch}')">${p}</button>`;
-                }
-                
-                if (res.data.page < res.data.total_pages) {
-                    paginationHtml += `<button class="btn btn-outline btn-sm" onclick="Sarpras._loadAssetGroupData('${route}', ${res.data.page + 1}, '${safeSearch}')">Next &raquo;</button>`;
-                }
-                paginationHtml += '</div>';
-                $('#groupTable').append(paginationHtml);
-            }
+            });
         });
     },
 
@@ -3237,7 +3280,7 @@ const Sarpras = {
             this.api('manage.php?entity=kategori&action=list'),
             this.api('master_sarpras.php?action=list' + (groupFilter && !isEdit ? `&grup=${encodeURIComponent(groupFilter)}` : '')),
             this.api('ruang.php?action=list'),
-            this.api('sarpras.php?action=list&ruang_id=0&per_page=500' + (groupFilter ? `&grup=${encodeURIComponent(groupFilter)}` : '')),
+            this.api('sarpras.php?action=list&ruang_id=0&per_page=5000' + (groupFilter ? `&grup=${encodeURIComponent(groupFilter)}` : '')),
             this.api('referensi.php?action=list&kategori=asal_dana')
         ];
 
@@ -3826,6 +3869,10 @@ const Sarpras = {
                             EModal.close(loader);
                             EModal.closeAll();
                             EModal.toast({ type: 'success', title: 'Berhasil', message: isEdit ? 'Data berhasil diperbarui' : 'Barang berhasil ditambahkan' });
+                            if (!isEdit) {
+                                $('#assetLiveSearch').val('');
+                                $('#ruangAssetLiveSearch').val('');
+                            }
                             if (ruangId) this.renderSarpras($('#mainContent'), ruangId);
                             else this.loadRouteFromHash(); // Refresh current global view
                             $(document).off('click.csDropdown');

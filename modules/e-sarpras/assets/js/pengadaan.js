@@ -322,57 +322,79 @@ const SarprasPengadaan = {
         load.done(res => {
             const pg = res.data;
             const me = this.meta.me || {};
-            const ruangOpts = (this.meta.ruang || []).map(r => `<option value="${r.id}" data-nama="${this.esc(r.nama)}" ${pg && Number(pg.ruang_id) === Number(r.id) ? 'selected' : ''}>${this.esc(r.nama)}${r.bangunan_nama ? ' (' + this.esc(r.bangunan_nama) + ')' : ''}</option>`).join('');
-            const items = (pg && pg.items && pg.items.length) ? pg.items : [{ nama_barang: '', spesifikasi: '', jumlah: 1, satuan: 'Unit', estimasi_harga: 0, keterangan: '', target_grup: '', kategori_id: '' }];
+            const asalList = (this.meta.asal_dana && this.meta.asal_dana.length) ? this.meta.asal_dana : ['Dana BOS', 'Komite', 'Dana Yayasan', 'APBD', 'Lainnya'];
+            const currentAsal = pg ? (pg.sumber_dana || asalList[0]) : asalList[0];
+            if (currentAsal && !asalList.includes(currentAsal)) asalList.unshift(currentAsal);
+
+            const items = (pg && pg.items && pg.items.length)
+                ? pg.items.map(it => Object.assign({}, it, {
+                    lokasi_penempatan: it.lokasi_penempatan || (pg ? pg.lokasi_penempatan : ''),
+                    ruang_id: it.ruang_id || (pg ? pg.ruang_id : '')
+                }))
+                : [{ lokasi_penempatan: '', ruang_id: '', nama_barang: '', spesifikasi: '', jumlah: 1, satuan: 'Unit', estimasi_harga: 0, keterangan: '' }];
 
             const modalId = 'emodal-fpb';
             $('#' + modalId).remove();
             const html = `
             <div class="emodal-overlay show" id="${modalId}" style="z-index:99990;">
-                <div class="emodal-card" style="max-width:1020px;width:96%;max-height:92vh;display:flex;flex-direction:column;background:#fff;border-radius:16px;overflow:hidden;">
+                <div class="emodal-card" style="max-width:860px;width:96%;max-height:92vh;display:flex;flex-direction:column;background:#fff;border-radius:16px;overflow:hidden;">
                     <div style="padding:16px 20px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;">
-                        <h3 style="margin:0;font-size:1.05rem;">${pg ? 'Edit' : 'Buat'} Formulir Permintaan Barang (FPB)</h3>
+                        <div>
+                            <h3 style="margin:0;font-size:1.05rem;">${pg ? 'Edit' : 'Buat'} Formulir Permintaan Barang (FPB)</h3>
+                            <div style="font-size:0.78rem;color:#64748b;margin-top:2px;">Isi rincian barang terlebih dahulu. Jika meminta lebih dari 1 barang, klik <strong>+ Tambah Barang Lagi?</strong> di bawah.</div>
+                        </div>
                         <button type="button" style="border:none;background:none;font-size:1.4rem;cursor:pointer;color:#64748b;" onclick="EModal.close(this.closest('.emodal-overlay'))">&times;</button>
                     </div>
                     <div style="padding:16px 20px;overflow-y:auto;flex:1;">
-                        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:14px;">
-                            <div class="form-group" style="margin:0;"><label>Nama Pengusul (Otomatis)</label><input class="form-input" value="${this.esc(pg ? pg.pengusul_nama : me.nama_lengkap)}" readonly></div>
-                            <div class="form-group" style="margin:0;"><label>Jabatan / Tupoksi</label><input class="form-input" value="${this.esc(pg ? pg.pengusul_jabatan : me.jabatan)}" readonly></div>
-                            <div class="form-group" style="margin:0;"><label>No. HP Pengusul</label><input class="form-input" id="fpbNoHp" value="${this.esc(pg ? pg.pengusul_no_hp : me.no_hp)}" placeholder="08xxxx"></div>
-                            <div class="form-group" style="margin:0;"><label>Sumber Dana</label><select class="form-input" id="fpbSumberDana">
-                                ${['BOS','Komite','Yayasan','APBD','Lainnya'].map(sd => `<option value="${sd}" ${(pg ? pg.sumber_dana : 'BOS') === sd ? 'selected' : ''}>${sd}</option>`).join('')}
-                            </select></div>
-                            <div class="form-group" style="margin:0;"><label>Pilih Ruang (Opsional)</label><select class="form-input" id="fpbRuangId" onchange="const n=$(this).find('option:selected').data('nama'); if(n) $('#fpbLokasi').val(n);"><option value="">-- Ketik Lokasi Manual --</option>${ruangOpts}</select></div>
-                            <div class="form-group" style="margin:0;"><label>Lokasi Penempatan Barang <span style="color:#dc2626">*</span></label><input class="form-input" id="fpbLokasi" value="${this.esc(pg ? pg.lokasi_penempatan : '')}" placeholder="Cth: Lab Komputer / Kelas X-1"></div>
+                        <datalist id="fpbSatuanList">
+                            <option value="Unit"><option value="Pcs"><option value="Set"><option value="Buah"><option value="Rim"><option value="Dus"><option value="Box"><option value="Pak"><option value="Meter"><option value="Lembar">
+                        </datalist>
+
+                        <!-- SKALA PEMBELIAN & TOTAL ESTIMASI (LIVE) -->
+                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:12px 16px;margin-bottom:14px;">
+                            <div>
+                                <div style="font-size:0.75rem;color:#1e40af;font-weight:700;text-transform:uppercase;letter-spacing:0.3px;">Skala Pembelian (Otomatis dari Total Estimasi)</div>
+                                <div style="margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                    <span id="fpbSkalaBadge">${this.skalaBadge(pg ? pg.skala : 'kecil')}</span>
+                                    <span style="font-size:0.74rem;color:#475569;">Kecil &le; 5 Jt &bull; Menengah &gt; 5–25 Jt &bull; Besar &gt; 25 Jt</span>
+                                </div>
+                            </div>
+                            <div style="text-align:right;">
+                                <div style="font-size:0.74rem;color:#475569;">Total Estimasi (<span id="fpbItemCount">${items.length}</span> barang)</div>
+                                <strong id="fpbGrandTotal" style="font-size:1.15rem;color:#1d4ed8;">${this.rp(pg ? pg.total_estimasi : 0)}</strong>
+                            </div>
                         </div>
 
-                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                            <strong style="font-size:0.9rem;">Rincian Barang yang Diminta</strong>
-                            <button type="button" class="btn btn-secondary btn-xs" onclick="SarprasPengadaan.addFpbRow()">+ Tambah Barang</button>
+                        <!-- STEP 1: DAFTAR KARTU BARANG YANG DIMINTA (ISI PER BARANG) -->
+                        <div id="fpbItemsBody">
+                            ${items.map((it, idx) => this._fpbCardHtml(it, idx + 1)).join('')}
                         </div>
-                        <div class="sp-table-wrapper">
-                            <table class="sp-table" id="fpbItemsTable" style="min-width:860px;">
-                                <thead><tr>
-                                    <th style="width:19%;">Nama Barang *</th>
-                                    <th style="width:19%;">Spesifikasi / Tipe / Merek</th>
-                                    <th style="width:8%;">Jml</th>
-                                    <th style="width:10%;">Satuan</th>
-                                    <th style="width:13%;">Est. Harga Satuan</th>
-                                    <th style="width:12%;">Total Est.</th>
-                                    <th style="width:15%;">Keterangan / Alasan</th>
-                                    <th style="width:4%;"></th>
-                                </tr></thead>
-                                <tbody id="fpbItemsBody">${items.map(it => this._fpbRowHtml(it)).join('')}</tbody>
-                            </table>
+
+                        <div style="margin:12px 0 18px;text-align:center;">
+                            <button type="button" class="btn btn-secondary btn-sm" style="width:100%;padding:10px 14px;border:1.5px dashed #3b82f6;background:#eff6ff;color:#1d4ed8;font-weight:700;" onclick="SarprasPengadaan.addFpbCard()">
+                                + Tambah Barang Lagi? (Isi Form Barang Berikutnya)
+                            </button>
                         </div>
-                        <div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:12px 16px;">
-                            <div>Skala Pembelian Otomatis: <span id="fpbSkalaBadge">${this.skalaBadge(pg ? pg.skala : 'kecil')}</span></div>
-                            <div style="font-size:1rem;">Total Estimasi: <strong id="fpbGrandTotal" style="color:#1d4ed8;">${this.rp(pg ? pg.total_estimasi : 0)}</strong></div>
+
+                        <!-- STEP 2: DATA PENGUSUL (OTOMATIS DARI LOGIN) & SUMBER DANA -->
+                        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;">
+                            <div style="font-weight:700;font-size:0.86rem;color:#0f172a;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+                                <span>Data Pengusul (Otomatis dari Akun Login)</span>
+                                <span style="font-size:0.74rem;font-weight:500;color:#64748b;">Tanggal permintaan otomatis saat disimpan</span>
+                            </div>
+                            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
+                                <div class="form-group" style="margin:0;"><label>Nama Pengusul</label><input class="form-input" value="${this.esc(pg ? pg.pengusul_nama : me.nama_lengkap)}" readonly style="background:#f1f5f9;"></div>
+                                <div class="form-group" style="margin:0;"><label>Jabatan / Tupoksi</label><input class="form-input" value="${this.esc(pg ? pg.pengusul_jabatan : me.jabatan)}" readonly style="background:#f1f5f9;"></div>
+                                <div class="form-group" style="margin:0;"><label>No. HP Pengusul</label><input class="form-input" id="fpbNoHp" value="${this.esc(pg ? pg.pengusul_no_hp : me.no_hp)}" placeholder="08xxxx"></div>
+                                <div class="form-group" style="margin:0;"><label>Sumber Dana</label><select class="form-input" id="fpbSumberDana">
+                                    ${asalList.map(sd => `<option value="${this.esc(sd)}" ${currentAsal === sd ? 'selected' : ''}>${this.esc(sd)}</option>`).join('')}
+                                </select></div>
+                            </div>
                         </div>
                     </div>
                     <div style="padding:12px 20px;border-top:1px solid #e2e8f0;display:flex;justify-content:flex-end;gap:8px;background:#f8fafc;">
                         <button type="button" class="btn btn-secondary btn-sm" onclick="EModal.close(this.closest('.emodal-overlay'))">Batal</button>
-                        <button type="button" class="btn btn-primary btn-sm" onclick="SarprasPengadaan.saveFpb(${id})">💾 Simpan Permintaan</button>
+                        <button type="button" class="btn btn-primary btn-sm" onclick="SarprasPengadaan.saveFpb(${id})">💾 Simpan &amp; Lanjut Tanda Tangan</button>
                     </div>
                 </div>
             </div>`;
@@ -381,32 +403,104 @@ const SarprasPengadaan = {
         });
     },
 
-    _fpbRowHtml(it = {}) {
-        return `<tr class="fpb-row">
-            <td><input class="form-input fpb-nama" value="${this.esc(it.nama_barang || '')}" placeholder="Nama barang"></td>
-            <td><input class="form-input fpb-spek" value="${this.esc(it.spesifikasi || '')}" placeholder="Ukuran, warna, tipe..."></td>
-            <td><input type="number" step="any" min="0.01" class="form-input fpb-jml" value="${this.esc(it.jumlah || 1)}" oninput="SarprasPengadaan.recalcFpb()"></td>
-            <td><input class="form-input fpb-sat" value="${this.esc(it.satuan || 'Unit')}" placeholder="pcs/unit/set"></td>
-            <td><input type="number" step="any" min="0" class="form-input fpb-hrg" value="${this.esc(it.estimasi_harga || 0)}" oninput="SarprasPengadaan.recalcFpb()"></td>
-            <td><div class="fpb-tot" style="font-weight:700;padding-top:8px;font-size:0.84rem;">Rp 0</div></td>
-            <td><input class="form-input fpb-ket" value="${this.esc(it.keterangan || '')}" placeholder="Alasan kebutuhan"></td>
-            <td style="text-align:center;"><button type="button" class="btn btn-xs btn-danger" onclick="$(this).closest('tr').remove();SarprasPengadaan.recalcFpb();">&times;</button></td>
-        </tr>`;
+    _fpbRoomOptions(selectedId = '') {
+        return '<option value="">-- Pilih Ruangan (atau ketik manual di sebelah) --</option>' +
+            (this.meta.ruang || []).map(r => `<option value="${r.id}" data-nama="${this.esc(r.nama)}" ${String(selectedId || '') === String(r.id) ? 'selected' : ''}>${this.esc(r.nama)}${r.bangunan_nama ? ' (' + this.esc(r.bangunan_nama) + ')' : ''}</option>`).join('');
+    },
+
+    _fpbCardHtml(it = {}, nomor = 1) {
+        return `<div class="fpb-row" style="border:1px solid #cbd5e1;border-radius:12px;padding:14px 16px;margin-bottom:12px;background:#ffffff;box-shadow:0 1px 3px rgba(15,23,42,0.04);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:8px;border-bottom:1px dashed #e2e8f0;">
+                <div style="font-weight:800;color:#1e3a8a;font-size:0.9rem;">Barang #<span class="fpb-card-no">${nomor}</span></div>
+                <button type="button" class="btn btn-xs btn-danger fpb-remove-btn" onclick="SarprasPengadaan.removeFpbCard(this)">✕ Hapus Barang</button>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-bottom:10px;">
+                <div class="form-group" style="margin:0;">
+                    <label>Pilih Ruang Penempatan (Opsional)</label>
+                    <select class="form-input fpb-ruang-id" onchange="const n=$(this).find('option:selected').data('nama'); if(n) $(this).closest('.fpb-row').find('.fpb-lokasi').val(n);">
+                        ${this._fpbRoomOptions(it.ruang_id || '')}
+                    </select>
+                </div>
+                <div class="form-group" style="margin:0;">
+                    <label>Lokasi Penempatan Barang <span style="color:#dc2626">*</span></label>
+                    <input class="form-input fpb-lokasi" value="${this.esc(it.lokasi_penempatan || '')}" placeholder="Cth: Lab Komputer / Kelas X-1">
+                </div>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-bottom:10px;">
+                <div class="form-group" style="margin:0;">
+                    <label>Nama Barang <span style="color:#dc2626">*</span></label>
+                    <input class="form-input fpb-nama" value="${this.esc(it.nama_barang || '')}" placeholder="Cth: Proyektor Epson / Kursi Siswa">
+                </div>
+                <div class="form-group" style="margin:0;">
+                    <label>Spesifikasi / Tipe / Merek</label>
+                    <input class="form-input fpb-spek" value="${this.esc(it.spesifikasi || '')}" placeholder="Ukuran, kapasitas, warna, tipe agar tepat guna...">
+                </div>
+            </div>
+            <div style="display:grid;grid-template-columns:100px 130px 1fr 1fr;gap:10px;margin-bottom:10px;">
+                <div class="form-group" style="margin:0;">
+                    <label>Jumlah <span style="color:#dc2626">*</span></label>
+                    <input type="number" step="any" min="0.01" class="form-input fpb-jml" value="${this.esc(it.jumlah || 1)}" oninput="SarprasPengadaan.recalcFpb()">
+                </div>
+                <div class="form-group" style="margin:0;">
+                    <label>Satuan</label>
+                    <input class="form-input fpb-sat" list="fpbSatuanList" value="${this.esc(it.satuan || 'Unit')}" placeholder="pcs/unit/set/rim">
+                </div>
+                <div class="form-group" style="margin:0;">
+                    <label>Perkiraan Harga Satuan (Rp)</label>
+                    <input type="number" step="any" min="0" class="form-input fpb-hrg" value="${this.esc(it.estimasi_harga || 0)}" oninput="SarprasPengadaan.recalcFpb()">
+                </div>
+                <div class="form-group" style="margin:0;">
+                    <label>Total Estimasi</label>
+                    <div class="fpb-tot" style="height:38px;display:flex;align-items:center;padding:0 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;font-weight:700;color:#1d4ed8;">Rp 0</div>
+                </div>
+            </div>
+            <div class="form-group" style="margin:0;">
+                <label>Keterangan (Alasan Kebutuhan)</label>
+                <input class="form-input fpb-ket" value="${this.esc(it.keterangan || '')}" placeholder="Jelaskan alasan pengadaan barang ini...">
+            </div>
+        </div>`;
+    },
+
+    addFpbCard() {
+        const $last = $('#fpbItemsBody .fpb-row').last();
+        const prevLoc = $last.length ? ($last.find('.fpb-lokasi').val() || '').trim() : '';
+        const prevRuang = $last.length ? ($last.find('.fpb-ruang-id').val() || '') : '';
+        const nextNo = $('#fpbItemsBody .fpb-row').length + 1;
+        $('#fpbItemsBody').append(this._fpbCardHtml({ lokasi_penempatan: prevLoc, ruang_id: prevRuang, jumlah: 1, satuan: 'Unit', estimasi_harga: 0 }, nextNo));
+        this.recalcFpb();
+        const $newCard = $('#fpbItemsBody .fpb-row').last();
+        if ($newCard.length) {
+            $newCard[0].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            $newCard.find('.fpb-nama').focus();
+        }
     },
 
     addFpbRow() {
-        $('#fpbItemsBody').append(this._fpbRowHtml());
+        this.addFpbCard();
+    },
+
+    removeFpbCard(btn) {
+        if ($('#fpbItemsBody .fpb-row').length <= 1) {
+            EModal.toast({ type: 'warning', title: 'Perhatian', message: 'Minimal harus ada 1 barang yang diminta.' });
+            return;
+        }
+        $(btn).closest('.fpb-row').remove();
+        this.recalcFpb();
     },
 
     recalcFpb() {
         let grand = 0;
-        $('#fpbItemsBody .fpb-row').each(function () {
+        const $rows = $('#fpbItemsBody .fpb-row');
+        $rows.each(function (idx) {
+            $(this).find('.fpb-card-no').text(idx + 1);
+            $(this).find('.fpb-remove-btn').toggle($rows.length > 1);
             const jml = parseFloat($(this).find('.fpb-jml').val()) || 0;
             const hrg = parseFloat($(this).find('.fpb-hrg').val()) || 0;
             const tot = jml * hrg;
             grand += tot;
             $(this).find('.fpb-tot').text(SarprasPengadaan.rp(tot));
         });
+        $('#fpbItemCount').text($rows.length);
         $('#fpbGrandTotal').text(this.rp(grand));
         const skala = grand > 25000000 ? 'besar' : (grand > 5000000 ? 'menengah' : 'kecil');
         $('#fpbSkalaBadge').html(this.skalaBadge(skala));
@@ -414,23 +508,42 @@ const SarprasPengadaan = {
 
     saveFpb(id) {
         const items = [];
-        $('#fpbItemsBody .fpb-row').each(function () {
-            const nama = $(this).find('.fpb-nama').val().trim();
+        let missingLocIdx = 0;
+        $('#fpbItemsBody .fpb-row').each(function (idx) {
+            const nama = ($(this).find('.fpb-nama').val() || '').trim();
+            const lokasi = ($(this).find('.fpb-lokasi').val() || '').trim();
+            const ruangId = $(this).find('.fpb-ruang-id').val() || null;
             if (!nama) return;
+            if (!lokasi && !missingLocIdx) missingLocIdx = idx + 1;
             items.push({
+                lokasi_penempatan: lokasi,
+                ruang_id: ruangId,
                 nama_barang: nama,
-                spesifikasi: $(this).find('.fpb-spek').val().trim(),
+                spesifikasi: ($(this).find('.fpb-spek').val() || '').trim(),
                 jumlah: parseFloat($(this).find('.fpb-jml').val()) || 1,
-                satuan: $(this).find('.fpb-sat').val().trim() || 'Unit',
+                satuan: ($(this).find('.fpb-sat').val() || '').trim() || 'Unit',
                 estimasi_harga: parseFloat($(this).find('.fpb-hrg').val()) || 0,
-                keterangan: $(this).find('.fpb-ket').val().trim(),
+                keterangan: ($(this).find('.fpb-ket').val() || '').trim(),
             });
         });
+
+        if (!items.length) {
+            EModal.toast({ type: 'error', title: 'Error', message: 'Nama barang wajib diisi minimal 1 barang.' });
+            return;
+        }
+        if (missingLocIdx > 0) {
+            EModal.toast({ type: 'error', title: 'Error', message: `Lokasi penempatan barang pada Barang #${missingLocIdx} wajib diisi.` });
+            return;
+        }
+
+        const uniqueLocs = [...new Set(items.map(x => x.lokasi_penempatan).filter(Boolean))];
+        const firstRuang = (items.find(x => x.ruang_id) || {}).ruang_id || null;
+
         const payload = {
             id,
-            ruang_id: $('#fpbRuangId').val() || null,
-            lokasi_penempatan: $('#fpbLokasi').val().trim(),
-            pengusul_no_hp: $('#fpbNoHp').val().trim(),
+            ruang_id: firstRuang,
+            lokasi_penempatan: uniqueLocs.join(', '),
+            pengusul_no_hp: ($('#fpbNoHp').val() || '').trim(),
             sumber_dana: $('#fpbSumberDana').val(),
             items,
         };

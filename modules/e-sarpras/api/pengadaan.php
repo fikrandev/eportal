@@ -87,6 +87,13 @@ switch ($action) {
                 : ($jab !== '' ? $jab : $tup);
         }
         unset($uRow);
+        $asalDana = [];
+        try {
+            $asalDana = $pdo->query("SELECT nama FROM sarpras_referensi WHERE kategori = 'asal_dana' ORDER BY id ASC")->fetchAll(PDO::FETCH_COLUMN);
+        } catch (Exception $e) {}
+        if (empty($asalDana)) {
+            $asalDana = ['Dana BOS', 'Komite', 'Dana Yayasan', 'APBD', 'Lainnya'];
+        }
         json_response(200, true, 'OK', [
             'me' => $me,
             'is_admin' => $isAdmin,
@@ -100,6 +107,7 @@ switch ($action) {
             'kota' => sp_pg_kota(),
             'ruang' => $ruang,
             'kategori' => $kategori,
+            'asal_dana' => $asalDana,
             'users' => $users,
         ]);
         break;
@@ -289,21 +297,33 @@ switch ($action) {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_response(405, false, 'Method not allowed.');
         $d = get_input();
         $id = (int) ($d['id'] ?? 0);
-        $lokasi = trim((string) ($d['lokasi_penempatan'] ?? ''));
-        $ruangId = !empty($d['ruang_id']) ? (int) $d['ruang_id'] : null;
-        $sumberDana = trim((string) ($d['sumber_dana'] ?? 'BOS')) ?: 'BOS';
+        $headerLokasi = trim((string) ($d['lokasi_penempatan'] ?? ''));
+        $headerRuangId = !empty($d['ruang_id']) ? (int) $d['ruang_id'] : null;
+        $sumberDana = trim((string) ($d['sumber_dana'] ?? 'Dana BOS')) ?: 'Dana BOS';
         $noHpInput = trim((string) ($d['pengusul_no_hp'] ?? ''));
         $alamatInput = trim((string) ($d['pengusul_alamat'] ?? ''));
         $items = is_array($d['items'] ?? null) ? $d['items'] : [];
 
-        if ($lokasi === '') json_response(400, false, 'Lokasi penempatan barang wajib diisi.');
         if (empty($items)) json_response(400, false, 'Minimal harus ada 1 barang yang diminta.');
 
         $cleanItems = [];
         $totalEstimasi = 0.0;
+        $uniqueLocations = [];
+        $firstItemRuangId = null;
+
         foreach ($items as $idx => $it) {
             $nama = trim((string) ($it['nama_barang'] ?? ''));
             if ($nama === '') continue;
+            $itemLoc = trim((string) ($it['lokasi_penempatan'] ?? ''));
+            if ($itemLoc === '') $itemLoc = $headerLokasi;
+            $itemRuangId = !empty($it['ruang_id']) ? (int) $it['ruang_id'] : $headerRuangId;
+            if ($itemLoc !== '' && !in_array($itemLoc, $uniqueLocations, true)) {
+                $uniqueLocations[] = $itemLoc;
+            }
+            if ($firstItemRuangId === null && $itemRuangId) {
+                $firstItemRuangId = $itemRuangId;
+            }
+
             $jml = max(0.01, (float) ($it['jumlah'] ?? 1));
             $sat = trim((string) ($it['satuan'] ?? 'Unit')) ?: 'Unit';
             $est = max(0, (float) str_replace(['Rp', '.', ' ', ','], ['', '', '', '.'], (string) ($it['estimasi_harga'] ?? 0)));
@@ -320,11 +340,16 @@ switch ($action) {
                 'keterangan' => trim((string) ($it['keterangan'] ?? '')),
                 'target_grup' => in_array($it['target_grup'] ?? '', ['', 'ahp-bhp', 'angkutan', 'buku'], true) ? $it['target_grup'] : '',
                 'kategori_id' => !empty($it['kategori_id']) ? (int) $it['kategori_id'] : null,
-                'ruang_id' => !empty($it['ruang_id']) ? (int) $it['ruang_id'] : $ruangId,
+                'ruang_id' => $itemRuangId,
+                'lokasi_penempatan' => $itemLoc,
                 'merk' => trim((string) ($it['merk'] ?? '')),
             ];
         }
-        if (empty($cleanItems)) json_response(400, false, 'Nama barang wajib diisi minimal 1 baris.');
+        if (empty($cleanItems)) json_response(400, false, 'Nama barang wajib diisi minimal 1 barang.');
+
+        $lokasi = !empty($uniqueLocations) ? implode(', ', $uniqueLocations) : $headerLokasi;
+        $ruangId = $firstItemRuangId ?: $headerRuangId;
+        if ($lokasi === '') json_response(400, false, 'Lokasi penempatan barang wajib diisi.');
 
         // Skala auto-calculated from total estimasi (user can't spoof smaller scale if > threshold)
         $skalaAuto = sp_pg_detect_skala($totalEstimasi);
@@ -397,14 +422,14 @@ switch ($action) {
             $insItem = $pdo->prepare("
                 INSERT INTO sp_pengadaan_items (
                     pengadaan_id, urutan, nama_barang, spesifikasi, jumlah, satuan,
-                    estimasi_harga, total_estimasi, keterangan, target_grup, kategori_id, ruang_id, merk
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    estimasi_harga, total_estimasi, keterangan, target_grup, kategori_id, ruang_id, lokasi_penempatan, merk
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ");
             foreach ($cleanItems as $ci) {
                 $insItem->execute([
                     $id, $ci['urutan'], $ci['nama_barang'], $ci['spesifikasi'], $ci['jumlah'], $ci['satuan'],
                     $ci['estimasi_harga'], $ci['total_estimasi'], $ci['keterangan'], $ci['target_grup'],
-                    $ci['kategori_id'], $ci['ruang_id'], $ci['merk'],
+                    $ci['kategori_id'], $ci['ruang_id'], $ci['lokasi_penempatan'], $ci['merk'],
                 ]);
             }
 

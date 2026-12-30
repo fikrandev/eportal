@@ -342,6 +342,7 @@ function sp_pg_ensure_schema($pdo = null): void {
             `target_grup` VARCHAR(30) NULL DEFAULT '',
             `kategori_id` INT(11) UNSIGNED NULL DEFAULT NULL,
             `ruang_id` INT(11) UNSIGNED NULL DEFAULT NULL,
+            `lokasi_penempatan` VARCHAR(200) NULL DEFAULT '',
             `merk` VARCHAR(100) NULL DEFAULT '',
             `judul_buku` VARCHAR(255) NULL DEFAULT NULL,
             `pengarang` VARCHAR(150) NULL DEFAULT NULL,
@@ -370,6 +371,13 @@ function sp_pg_ensure_schema($pdo = null): void {
     ");
 
     sp_pg_seed_default_sops($pdo);
+
+    try {
+        $chkLoc = $pdo->query("SHOW COLUMNS FROM `sp_pengadaan_items` LIKE 'lokasi_penempatan'");
+        if ($chkLoc && !$chkLoc->fetch()) {
+            $pdo->exec("ALTER TABLE `sp_pengadaan_items` ADD COLUMN `lokasi_penempatan` VARCHAR(200) NULL DEFAULT '' AFTER `ruang_id`");
+        }
+    } catch (Exception $e) {}
 }
 
 function sp_pg_seed_default_sops($pdo): void {

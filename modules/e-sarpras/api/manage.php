@@ -994,62 +994,65 @@ function handleLaporan($action) {
     $css = '
     <style>
         * { margin:0; padding:0; box-sizing:border-box; }
-        body { font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000; padding: 20px 30px; background: white; line-height: 1.3; }
+        body { font-family: "Times New Roman", Times, serif; font-size: 10.5pt; color: #000; padding: 16px 24px; background: white; line-height: 1.28; }
         
         /* Header Style */
-        .kop-surat { width: 100%; padding-bottom: 10px; margin-bottom: 20px; text-align: center; }
-        .kop-surat img { max-width: 100%; height: auto; }
+        .kop-surat { width: 100%; padding-bottom: 6px; margin-bottom: 10px; text-align: center; }
+        .kop-surat img { width: 100%; max-width: 100%; height: auto; max-height: 120px; object-fit: contain; display: block; margin: 0 auto; }
         
-        .school-title { text-align: center; margin-bottom: 20px; }
-        .school-title h2 { font-size: 14pt; font-weight: bold; text-transform: uppercase; margin: 0; }
-        .school-title p { font-size: 11pt; font-weight: bold; text-transform: uppercase; margin: 4px 0 0; }
+        .school-title { text-align: center; margin-bottom: 12px; }
+        .school-title h2 { font-size: 13pt; font-weight: bold; text-transform: uppercase; margin: 0; }
+        .school-title p { font-size: 10pt; font-weight: bold; text-transform: uppercase; margin: 3px 0 0; }
 
-        .identitas-section { margin-bottom: 15px; }
-        .identitas-section h3 { font-size: 11pt; font-weight: bold; text-transform: uppercase; margin-bottom: 8px; border-bottom: 1px solid #000; display: inline-block; }
-        .identitas-grid { display: grid; grid-template-columns: 140px 10px 1fr; gap: 4px; }
-        .identitas-grid div { font-size: 11pt; font-weight: bold; }
+        .identitas-section { margin-bottom: 10px; }
+        .identitas-section h3 { font-size: 10.5pt; font-weight: bold; text-transform: uppercase; margin-bottom: 5px; border-bottom: 1px solid #000; display: inline-block; }
+        .identitas-grid { display: grid; grid-template-columns: 140px 10px 1fr; gap: 2px 4px; }
+        .identitas-grid div { font-size: 10.5pt; font-weight: bold; }
 
-        .report-section-title { font-size: 12pt; font-weight: bold; text-transform: uppercase; margin: 15px 0 10px; text-decoration: underline; }
+        .report-section-title { font-size: 11.5pt; font-weight: bold; text-transform: uppercase; margin: 10px 0 8px; text-decoration: underline; }
 
-        table { width: 100%; border-collapse: collapse; border: 1.5px solid #000; margin-bottom: 20px; }
+        table { width: 100%; border-collapse: collapse; border: 1.5px solid #000; margin-bottom: 16px; }
+        thead { display: table-header-group; }
+        tfoot { display: table-row-group; }
+        tr { page-break-inside: avoid; break-inside: avoid; }
         th { 
             background: #f2f2f2; 
             border: 1px solid #000; 
-            padding: 6px 4px; 
-            font-size: 10pt; 
+            padding: 5px 4px; 
+            font-size: 9.5pt; 
             font-weight: bold; 
             text-align: center; 
             text-transform: uppercase;
         }
-        td { border: 1px solid #000; padding: 4px 6px; font-size: 10pt; vertical-align: middle; }
+        td { border: 1px solid #000; padding: 3.5px 6px; font-size: 9.5pt; vertical-align: middle; }
         
-        .sub-row { background: #f9f9f9; font-weight: bold; }
-        .group-row { background: #f2f2f2; font-weight: bold; font-size: 10pt; }
+        .sub-row { background: #f9f9f9; font-weight: bold; page-break-after: avoid; break-after: avoid; }
+        .group-row { background: #f2f2f2; font-weight: bold; font-size: 9.5pt; page-break-after: avoid; break-after: avoid; }
         
         .center { text-align: center; }
         .right { text-align: right; }
         .bold { font-weight: bold; }
         
         /* Signatures */
-        .ttd-wrapper { display: flex; justify-content: space-between; margin-top: 30px; page-break-inside: avoid; }
-        .ttd { text-align: center; width: 250px; }
-        .ttd .label { margin-bottom: 60px; font-weight: bold; }
+        .ttd-wrapper { display: flex; justify-content: space-between; margin-top: 22px; page-break-inside: avoid; break-inside: avoid; }
+        .ttd { text-align: center; width: 240px; }
+        .ttd .label { margin-bottom: 52px; font-weight: bold; }
         .ttd .nama { font-weight: bold; text-decoration: underline; }
         
-        .ttd-center { display: flex; justify-content: center; margin-top: 10px; page-break-inside: avoid; }
+        .ttd-center { display: flex; justify-content: center; margin-top: 10px; page-break-inside: avoid; break-inside: avoid; }
         
-        .sp-report-page { position: relative; min-height: 280mm; page-break-after: always; padding-bottom: 60px; box-sizing: border-box; }
-        .sp-report-page:last-of-type { page-break-after: auto; }
+        .sp-report-page { position: relative; page-break-after: always; break-after: page; padding-bottom: 30px; box-sizing: border-box; }
+        .sp-report-page:last-of-type { page-break-after: auto; break-after: auto; }
         
-        .footer-note { position: absolute; bottom: 10px; left: 0; right: 0; font-style: italic; font-size: 9pt; color: #666; border-top: 1px solid #f2f2f2; padding-top: 5px; }
+        .footer-note { margin-top: 20px; font-style: italic; font-size: 9pt; color: #666; border-top: 1px solid #e5e7eb; padding-top: 5px; page-break-inside: avoid; break-inside: avoid; }
         
         @media print { 
-            html, body { height: auto; }
-            body { padding: 0; } 
-            @page { size: 215mm 330mm; margin: 15mm; }
-            .sp-report-page { min-height: auto; page-break-after: always; padding-bottom: 0; }
-            .sp-report-page:last-of-type { page-break-after: auto; }
-            .footer-note { position: relative; margin-top: 30px; bottom: auto; page-break-inside: avoid; }
+            html, body { height: auto; width: 100%; }
+            body { padding: 0; margin: 0; } 
+            @page { size: A4 portrait; margin: 12mm 14mm 16mm 14mm; }
+            .sp-report-page { min-height: auto; page-break-after: always; break-after: page; padding-bottom: 0; }
+            .sp-report-page:last-of-type { page-break-after: auto; break-after: auto; }
+            .footer-note { position: relative; margin-top: 18px; bottom: auto; page-break-inside: avoid; break-inside: avoid; }
             .btn-print { display:none; }
         }
         .btn-print { position:fixed; top:15px; right:20px; background:#1e293b; color:white; border:none; padding:10px 22px; border-radius:8px; cursor:pointer; font-weight:600; font-size:13px; z-index:999; box-shadow:0 4px 12px rgba(0,0,0,0.2); }

@@ -138,16 +138,16 @@ function listSarpras() {
     $user = sp_auth();
     $ruangId = (int)($_GET['ruang_id'] ?? 0);
     $kategoriId = (int)($_GET['kategori_id'] ?? 0);
-    $search = $_GET['search'] ?? '';
+    $search = trim((string)($_GET['search'] ?? ''));
     $kondisi = $_GET['kondisi'] ?? '';
     $page = max(1,(int)($_GET['page'] ?? 1));
-    $perPage = min(1000,max(1,(int)($_GET['per_page'] ?? 20)));
+    $perPage = min(5000,max(1,(int)($_GET['per_page'] ?? 20)));
     $grup = $_GET['grup'] ?? '';
     $excludeGrup = $_GET['exclude_grup'] ?? '';
 
     $isWarehouseView = ((isset($_GET['ruang_id']) && (int)$_GET['ruang_id'] === 0) || ($grup && $ruangId === 0));
     if ($isWarehouseView) {
-        // Fix misclassified non-vehicle items (e.g., Perlengkapan Kelas) accidentally tagged as 'angkutan'
+        // Fix legacy misclassified non-vehicle items (e.g., Perlengkapan Kelas) accidentally tagged as 'angkutan'
         if ($grup === 'angkutan') {
             try {
                 db()->exec("
@@ -158,9 +158,9 @@ function listSarpras() {
                       AND s.is_hapus = 0
                       AND (s.no_polisi IS NULL OR TRIM(s.no_polisi) = '')
                       AND (s.no_bpkb IS NULL OR TRIM(s.no_bpkb) = '')
+                      AND (s.jenis_sarana IS NULL OR TRIM(s.jenis_sarana) = '')
                       AND LOWER(k.nama) NOT LIKE '%kendaraan%'
                       AND LOWER(k.nama) NOT LIKE '%angkut%'
-                      AND LOWER(COALESCE(s.jenis_sarana, '')) NOT IN ('bis sekolah','mobil bak terbuka','mobil dinas','mobil truk','motor','perahu','sepeda')
                 ");
             } catch (Exception $e) {}
         }
@@ -172,15 +172,15 @@ function listSarpras() {
     
     $where = "WHERE s.is_hapus = 0";
     
-    // Enforcement for PJ
-    $allowNull = (isset($_GET['ruang_id']) && (int)$_GET['ruang_id'] === 0);
+    // Enforcement for PJ: always allow NULL (warehouse) when viewing warehouse / Alat / Angkutan / Buku
+    $allowNull = $isWarehouseView;
     $where .= sp_scope_where($user, 's', 'ruang_id', $allowNull);
 
     $params = [];
     if ($ruangId > 0) { 
         $where .= " AND s.ruang_id=?"; 
         $params[] = $ruangId; 
-    } elseif (isset($_GET['ruang_id']) && (int)$_GET['ruang_id'] === 0) {
+    } elseif ($isWarehouseView) {
         $where .= " AND s.ruang_id IS NULL";
     }
 
@@ -197,17 +197,16 @@ function listSarpras() {
             $params = array_merge($params, $ids);
         }
     }
-    if ($search) { $where .= " AND (s.nama LIKE ? OR s.kode_inventaris LIKE ? OR s.merk LIKE ?)"; $params[] = "%$search%"; $params[] = "%$search%"; $params[] = "%$search%"; }
+    if ($search !== '') {
+        $where .= " AND (s.nama LIKE ? OR s.kode_inventaris LIKE ? OR s.merk LIKE ? OR s.spesifikasi LIKE ? OR s.judul_buku LIKE ? OR s.pengarang LIKE ? OR s.penerbit LIKE ? OR s.no_polisi LIKE ?)";
+        $like = "%$search%";
+        array_push($params, $like, $like, $like, $like, $like, $like, $like, $like);
+    }
     if ($kondisi === 'baik') { $where .= " AND s.kondisi_baik > 0"; }
     elseif ($kondisi === 'rusak_ringan') { $where .= " AND s.kondisi_rusak_ringan > 0"; }
     elseif ($kondisi === 'rusak_berat') { $where .= " AND s.kondisi_rusak_berat > 0"; }
     
-    $countWhere = $where;
-    if ($grup && $ruangId == 0) {
-        $countWhere .= " AND s.ruang_id IS NULL";
-    }
-
-    $countStmt = db()->prepare("SELECT COUNT(*) as total FROM sarpras s $countWhere");
+    $countStmt = db()->prepare("SELECT COUNT(*) as total FROM sarpras s $where");
     $countStmt->execute($params);
     $total = $countStmt->fetch()['total'];
     
@@ -215,25 +214,25 @@ function listSarpras() {
     
     // Custom query for warehouse view to include Terpakai/Sisa calculations (sorted A-Z by nama)
     if ($isWarehouseView) {
-        $stmt = db()->prepare("SELECT s.*, k.nama as kategori_nama, k.kode as kategori_kode, 
+        $stmt = db()->prepare("SELECT s.*, COALESCE(k.nama, 'Lainnya') as kategori_nama, COALESCE(k.kode, '-') as kategori_kode, 
             (SELECT SUM(jumlah) FROM sarpras WHERE kode_inventaris = s.kode_inventaris AND is_hapus=0) as total_batch,
             (SELECT SUM(jumlah) FROM sarpras WHERE kode_inventaris = s.kode_inventaris AND ruang_id IS NOT NULL AND is_hapus=0) as terpakai_batch,
             (SELECT COUNT(*) FROM sarpras_foto WHERE sarpras_id=s.id) as jumlah_foto,
             (SELECT foto_path FROM sarpras_foto WHERE sarpras_id=s.id ORDER BY urutan ASC, id ASC LIMIT 1) as foto_utama
             FROM sarpras s 
-            JOIN kategori_sarpras k ON s.kategori_id=k.id 
-            $where AND s.ruang_id IS NULL
-            ORDER BY s.nama ASC, k.kode ASC LIMIT $perPage OFFSET $offset");
+            LEFT JOIN kategori_sarpras k ON s.kategori_id=k.id 
+            $where
+            ORDER BY s.nama ASC, COALESCE(k.kode, '') ASC LIMIT $perPage OFFSET $offset");
     } else {
-        $stmt = db()->prepare("SELECT s.*, k.nama as kategori_nama, k.kode as kategori_kode, k.nama as jenis_kategori, r.nama as ruang_nama, r.kode_ruang, b.nama as bangunan_nama, t.nama as tanah_nama,
+        $stmt = db()->prepare("SELECT s.*, COALESCE(k.nama, 'Lainnya') as kategori_nama, COALESCE(k.kode, '-') as kategori_kode, COALESCE(k.nama, 'Lainnya') as jenis_kategori, r.nama as ruang_nama, r.kode_ruang, b.nama as bangunan_nama, t.nama as tanah_nama,
             (SELECT COUNT(*) FROM sarpras_foto WHERE sarpras_id=s.id) as jumlah_foto,
             (SELECT foto_path FROM sarpras_foto WHERE sarpras_id=s.id ORDER BY urutan ASC, id ASC LIMIT 1) as foto_utama
             FROM sarpras s 
-            JOIN kategori_sarpras k ON s.kategori_id=k.id 
+            LEFT JOIN kategori_sarpras k ON s.kategori_id=k.id 
             LEFT JOIN ruang r ON s.ruang_id=r.id 
             LEFT JOIN bangunan b ON r.bangunan_id=b.id 
             LEFT JOIN tanah t ON b.tanah_id=t.id 
-            $where ORDER BY s.nama ASC, k.kode ASC LIMIT $perPage OFFSET $offset");
+            $where ORDER BY s.nama ASC, COALESCE(k.kode, '') ASC LIMIT $perPage OFFSET $offset");
     }
     $stmt->execute($params);
     
@@ -479,6 +478,23 @@ function createSarpras() {
     if ($kategori_id <= 0) {
         $firstKat = db()->query("SELECT id FROM kategori_sarpras ORDER BY id ASC LIMIT 1")->fetchColumn();
         if ($firstKat) $kategori_id = (int)$firstKat;
+    }
+
+    // Auto-assign grup_pintasan if omitted so newly added items always appear in Alat / Angkutan / Buku search
+    if (empty($d['grup_pintasan'])) {
+        $katNameLower = '';
+        try {
+            $stKn = db()->prepare("SELECT LOWER(nama) FROM kategori_sarpras WHERE id = ? LIMIT 1");
+            $stKn->execute([$kategori_id]);
+            $katNameLower = (string)($stKn->fetchColumn() ?: '');
+        } catch (Exception $e) {}
+        if (strpos($katNameLower, 'buku') !== false || strpos($katNameLower, 'pustaka') !== false || !empty($d['judul_buku'])) {
+            $d['grup_pintasan'] = 'buku';
+        } elseif (strpos($katNameLower, 'kendaraan') !== false || strpos($katNameLower, 'angkut') !== false || !empty($d['no_polisi']) || !empty($d['no_bpkb'])) {
+            $d['grup_pintasan'] = 'angkutan';
+        } else {
+            $d['grup_pintasan'] = 'ahp-bhp';
+        }
     }
     
     $nama = sanitize($d['nama'] ?? ($d['judul_buku'] ?? ''));
