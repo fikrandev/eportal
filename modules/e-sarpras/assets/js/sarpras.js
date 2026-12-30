@@ -3298,7 +3298,10 @@ const Sarpras = {
             
             let customSelectOptions = '';
             if (wData.length > 0) {
-                customSelectOptions += `<div style="font-size:0.75rem; font-weight:700; color:#1d4ed8; padding:8px 12px; background:#eff6ff; border-bottom:1px solid #bfdbfe; letter-spacing:0.5px;">STOK GUDANG (DISTRIBUSI KE RUANGAN)</div>`;
+                const whSectionTitle = ruangId
+                    ? 'STOK GUDANG (DISTRIBUSI KE RUANGAN)'
+                    : 'STOK GUDANG YANG SUDAH ADA (TAMBAH STOK / RESTOCK)';
+                customSelectOptions += `<div style="font-size:0.75rem; font-weight:700; color:#1d4ed8; padding:8px 12px; background:#eff6ff; border-bottom:1px solid #bfdbfe; letter-spacing:0.5px;">${whSectionTitle}</div>`;
                 customSelectOptions += wData.map(w => `
                     <div class="sp-cs-option" data-id="${w.id}" data-nama="${this.escapeHtml(w.nama)}" data-source-id="${w.id}" data-kat="${w.kategori_id}" data-kode="${this.escapeHtml(w.kode_inventaris || '')}" data-merk="${this.escapeHtml(w.merk||'')}" data-manfaat="${w.masa_manfaat_tahun||5}" data-harga="${w.harga_perolehan||0}" data-tgl="${w.tanggal_perolehan||''}" data-asal="${this.escapeHtml(w.asal_perolehan||'')}" data-available="${w.jumlah}">
                         <div class="cs-opt-m">${this.escapeHtml(w.nama)}</div>
@@ -3370,6 +3373,8 @@ const Sarpras = {
                         <input type="hidden" id="f_sNamaHidden" value="">
                         <input type="hidden" id="f_sMaster" value="">
                         <input type="hidden" id="f_sSourceId" value="">
+                        <input type="hidden" id="f_sSourceNama" value="">
+                        <input type="hidden" id="f_sSourceKode" value="">
                         <input type="hidden" id="f_sAvailable" value="">
                         
                         <!-- SECTION 1: IDENTITAS BARANG -->
@@ -3380,25 +3385,34 @@ const Sarpras = {
                             </div>
                             
                             <div class="form-group">
-                                <label>Pilih Barang dari Katalog atau Ketik Baru</label>
-                                <div class="sp-cs-container" id="customSelectContainer">
+                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                                    <label style="margin:0;">Pilih dari Stok Gudang / Katalog Master <small style="color:#64748b; font-weight:400;">(Opsional — atau langsung ketik Nama Barang di bawah)</small></label>
+                                    <button type="button" id="btnResetPicker" style="display:none; border:none; background:#fee2e2; color:#b91c1c; font-size:0.75rem; font-weight:600; padding:3px 10px; border-radius:6px; cursor:pointer;">Reset / Barang Baru</button>
+                                </div>
+                                <div class="sp-cs-container" id="customSelectContainer" style="margin-bottom:12px;">
                                     <div class="sp-cs-btn" id="customSelectBtn">
-                                        <span id="csSelectedText" style="color:#64748b; font-size:0.95rem;">-- Klik untuk Cari / Pilih Barang --</span>
+                                        <span id="csSelectedText" style="color:#64748b; font-size:0.95rem;">-- Opsional: Cari dari Stok Gudang / Katalog --</span>
                                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                     </div>
                                     <div class="sp-cs-dropdown" id="customSelectDropdown">
                                         <div style="padding:12px; border-bottom:1px solid #e2e8f0; background:#f8fafc;">
-                                            <input type="text" id="csSearchInput" class="form-input" placeholder="Ketik nama barang... tekan Enter untuk gunakan langsung" style="width:100%; padding:10px 14px; height:42px; border-radius:8px; border:1px solid #cbd5e1; outline:none;" autocomplete="off">
+                                            <input type="text" id="csSearchInput" class="form-input" placeholder="Cari katalog/gudang atau ketik nama baru..." style="width:100%; padding:10px 14px; height:42px; border-radius:8px; border:1px solid #cbd5e1; outline:none;" autocomplete="off">
                                         </div>
                                         <div id="csOptionsList" style="max-height:250px; overflow-y:auto; padding:5px 0;">
                                             ${csFallback}
                                         </div>
                                     </div>
                                 </div>
-                                <div id="csStockLabel" style="display:none; margin-top: 5px; margin-bottom: 20px; font-size: 0.8rem; color: var(--primary); font-weight: 600; background: #eff6ff; padding: 8px 12px; border-radius: 8px; border: 1px solid #bfdbfe; align-items: center; gap: 6px;">
+                                <div id="csStockLabel" style="display:none; margin-top: 4px; margin-bottom: 12px; font-size: 0.8rem; color: var(--primary); font-weight: 600; background: #eff6ff; padding: 8px 12px; border-radius: 8px; border: 1px solid #bfdbfe; align-items: center; gap: 6px;">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
                                     Stok Gudang Tersedia: <span id="csStockValue">0</span>
                                 </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label>Nama Barang <span style="color:var(--danger)">*</span></label>
+                                <input type="text" class="form-input" id="f_sNama" placeholder="Ketik langsung nama barang, misal: Kursi Murid - Biologi" autocomplete="off" required>
+                                <small id="f_sNamaHint" style="color:#64748b; font-size:0.76rem; display:block; margin-top:4px;">Jika menambah barang baru, cukup ketik langsung di sini. Mengubah nama akan otomatis membuat barang baru (bukan menambah stok barang lama).</small>
                             </div>
 
                             <div class="sp-form-grid-2">
@@ -3531,6 +3545,61 @@ const Sarpras = {
                             $('#f_sAsal').val(val);
                         };
                         
+                        const resetWarehouseLink = (keepTypedName = true) => {
+                            const prevKode = ($('#f_sSourceKode').val() || '').trim();
+                            $('#f_sSourceId').val('');
+                            $('#f_sSourceNama').val('');
+                            $('#f_sSourceKode').val('');
+                            $('#f_sAvailable').val('');
+                            $('#f_sMaster').val('custom');
+                            $('#csStockLabel').hide();
+                            $('#sJmlStockWarning').hide();
+                            $('#btnResetPicker').hide();
+                            if (!isEdit && (prevKode && ($('#f_sKode').val() || '').trim() === prevKode)) {
+                                $('#f_sKode').val('Otomatis');
+                            }
+                            if (!keepTypedName) {
+                                $('#f_sNama').val('');
+                                $('#f_sNamaHidden').val('');
+                                $('#csSelectedText').html('<span style="color:#64748b; font-size:0.95rem;">-- Opsional: Cari dari Stok Gudang / Katalog --</span>');
+                            } else {
+                                const typed = ($('#f_sNama').val() || '').trim();
+                                $('#f_sNamaHidden').val(typed);
+                                if (typed) {
+                                    $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${Sarpras.escapeHtml(typed)}</div><div style="font-size:0.75rem; color:#059669;">(Barang Baru)</div>`);
+                                } else {
+                                    $('#csSelectedText').html('<span style="color:#64748b; font-size:0.95rem;">-- Opsional: Cari dari Stok Gudang / Katalog --</span>');
+                                }
+                            }
+                        };
+
+                        $('#btnResetPicker').on('click', () => {
+                            resetWarehouseLink(false);
+                            $('#f_sKode').val('Otomatis');
+                            $('#f_sNama').focus();
+                        });
+
+                        // Direct typing in Nama Barang input: always authoritative & automatically unlinks old warehouse source if name changed
+                        $('#f_sNama').on('input', function() {
+                            const val = $(this).val();
+                            const trimmed = val.trim();
+                            $('#f_sNamaHidden').val(trimmed);
+                            const linkedName = ($('#f_sSourceNama').val() || '').trim().toLowerCase();
+                            if ($('#f_sSourceId').val() && trimmed.toLowerCase() !== linkedName) {
+                                resetWarehouseLink(true);
+                            } else if (!$('#f_sSourceId').val()) {
+                                $('#f_sMaster').val('custom');
+                                if (!isEdit && (!$('#f_sKode').val() || $('#f_sKode').val() === 'Pilih katalog dlu')) {
+                                    $('#f_sKode').val('Otomatis');
+                                }
+                                if (trimmed) {
+                                    $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${Sarpras.escapeHtml(trimmed)}</div><div style="font-size:0.75rem; color:#059669;">(Barang Baru)</div>`);
+                                } else {
+                                    $('#csSelectedText').html('<span style="color:#64748b; font-size:0.95rem;">-- Opsional: Cari dari Stok Gudang / Katalog --</span>');
+                                }
+                            }
+                        });
+
                         // Custom dropdown logic
                         $('#customSelectBtn').on('click', function(e) {
                             e.stopPropagation();
@@ -3557,13 +3626,6 @@ const Sarpras = {
                             });
                             if (term.length > 0) {
                                 $('#csCustomOption').show().find('.custom-name').text(term);
-                                if (!$('#f_sSourceId').val()) {
-                                    $('#f_sNamaHidden').val(term);
-                                    $('#f_sMaster').val('custom');
-                                    if (!$('#f_sKode').val() || $('#f_sKode').val() === 'Pilih katalog dlu') {
-                                        $('#f_sKode').val('Otomatis');
-                                    }
-                                }
                             } else {
                                 $('#csCustomOption').hide();
                             }
@@ -3572,34 +3634,38 @@ const Sarpras = {
                         $('#csSearchInput').on('keydown', function(e) {
                             if (e.key === 'Enter') {
                                 e.preventDefault();
-                                const visibleOpts = $('.sp-cs-option:visible:not(#csCustomOption)');
-                                if (visibleOpts.length === 1) {
-                                    visibleOpts.first().trigger('click');
-                                } else if ($('#csCustomOption').is(':visible')) {
+                                const typed = $(this).val().trim();
+                                const typedLower = typed.toLowerCase();
+                                const exactOpt = $('.sp-cs-option:visible:not(#csCustomOption)').filter(function() {
+                                    return String($(this).data('nama') || '').trim().toLowerCase() === typedLower;
+                                });
+                                if (exactOpt.length === 1) {
+                                    exactOpt.first().trigger('click');
+                                } else if (typed) {
                                     $('#csCustomOption').trigger('click');
-                                } else if ($(this).val().trim()) {
-                                    const val = $(this).val().trim();
-                                    $('#f_sNamaHidden').val(val);
-                                    $('#f_sMaster').val('custom');
-                                    if (!$('#f_sKode').val()) $('#f_sKode').val('Otomatis');
-                                    $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${Sarpras.escapeHtml(val)}</div><div style="font-size:0.75rem; color:#64748b;">(Input Manual)</div>`);
-                                    $('#customSelectDropdown').hide();
-                                    $('#customSelectBtn').removeClass('active');
                                 }
                             }
                         });
 
                         $('#csOptionsList').on('click', '.sp-cs-option:not(#csCustomOption)', function() {
                             const d = $(this).data();
-                            $('#f_sNamaHidden').val(d.nama);
+                            const pickedNama = String(d.nama || '').trim();
+                            $('#f_sNama').val(pickedNama);
+                            $('#f_sNamaHidden').val(pickedNama);
                             $('#f_sMaster').val(d.id);
                             
                             if (d.sourceId) {
                                 $('#f_sSourceId').val(d.sourceId);
-                                $('#f_sKode').val(d.kode); // Use existing code for distribution
+                                $('#f_sSourceNama').val(pickedNama);
+                                $('#f_sSourceKode').val(d.kode || '');
+                                $('#f_sKode').val(d.kode); // Use existing code for distribution / restock
+                                $('#btnResetPicker').show();
                             } else {
                                 $('#f_sSourceId').val('');
+                                $('#f_sSourceNama').val('');
+                                $('#f_sSourceKode').val('');
                                 $('#f_sKode').val('Otomatis'); // Let backend generate new code for new item
+                                $('#btnResetPicker').show();
                             }
 
                             if (d.available !== undefined) {
@@ -3609,7 +3675,7 @@ const Sarpras = {
                                 if (!currentTgtRuang) {
                                     $('#csStockLabel').html(`
                                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-                                        <span>Stok Gudang Saat Ini: <strong>${d.available}</strong> unit. Pembelian baru ini akan <strong>menambah</strong> stok gudang.</span>
+                                        <span>Mode Tambah Stok Gudang untuk <strong>${Sarpras.escapeHtml(pickedNama)}</strong> (Stok saat ini: <strong>${d.available}</strong> unit). Ubah <em>Nama Barang</em> di bawah jika ingin membuat barang baru.</span>
                                     `).css({'display': 'flex', 'background': '#eff6ff', 'color': '#1d4ed8', 'border-color': '#bfdbfe'}).show();
                                 } else {
                                     $('#csStockLabel').html(`
@@ -3624,7 +3690,7 @@ const Sarpras = {
                             if (d.merk) $('#f_sMerk').val(d.merk);
                             if (d.manfaat) $('#f_sManfaat').val(d.manfaat);
                             if (d.harga) $('#f_sHarga').val(Sarpras.formatNumber(d.harga));
-                            if (d.tgl) $('#f_sTglPerolehan').val(d.tgl);
+                            if (d.tgl && String(d.tgl) !== '0000-00-00') $('#f_sTglPerolehan').val(d.tgl);
                             if (d.asal) setAsalValue(String(d.asal));
                             
                             if (d.kat) {
@@ -3636,7 +3702,7 @@ const Sarpras = {
                             const currentRB = parseInt($('#f_sRB').val() || 0, 10);
                             $('#f_sBaik').val(Math.max(0, currentJml - currentRR - currentRB));
 
-                            $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${Sarpras.escapeHtml(d.nama)}</div><div style="font-size:0.75rem; color:#64748b;">${Sarpras.escapeHtml(d.kode || '')}</div>`);
+                            $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${Sarpras.escapeHtml(pickedNama)}</div><div style="font-size:0.75rem; color:#64748b;">${Sarpras.escapeHtml(d.kode || '')}</div>`);
                             $('#customSelectDropdown').hide();
                             $('#customSelectBtn').removeClass('active');
                         });
@@ -3644,18 +3710,23 @@ const Sarpras = {
                         $('#csOptionsList').on('click', '#csCustomOption', function() {
                             const term = $('#csSearchInput').val().trim();
                             if (!term) return;
+                            $('#f_sNama').val(term);
                             $('#f_sNamaHidden').val(term);
                             $('#f_sMaster').val('custom');
                             $('#f_sSourceId').val('');
+                            $('#f_sSourceNama').val('');
+                            $('#f_sSourceKode').val('');
+                            $('#f_sAvailable').val('');
                             $('#f_sKode').val('Otomatis');
                             $('#csStockLabel').hide();
+                            $('#btnResetPicker').hide();
 
                             const currentJml = parseInt($('#f_sJml').val() || 1, 10);
                             const currentRR = parseInt($('#f_sRR').val() || 0, 10);
                             const currentRB = parseInt($('#f_sRB').val() || 0, 10);
                             $('#f_sBaik').val(Math.max(0, currentJml - currentRR - currentRB));
 
-                            $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${Sarpras.escapeHtml(term)}</div><div style="font-size:0.75rem; color:#64748b;">(Input Manual)</div>`);
+                            $('#csSelectedText').html(`<div style="font-weight:600; font-size:0.9rem; color:#1e293b;">${Sarpras.escapeHtml(term)}</div><div style="font-size:0.75rem; color:#059669;">(Barang Baru)</div>`);
                             $('#customSelectDropdown').hide();
                             $('#customSelectBtn').removeClass('active');
                         });
@@ -3710,7 +3781,8 @@ const Sarpras = {
                                 }
                                 
                                 $('#f_sKat').val(d.kategori_id).trigger('change');
-                                $('#f_sNamaHidden').val(d.nama); 
+                                $('#f_sNama').val(d.nama || d.judul_buku || '');
+                                $('#f_sNamaHidden').val(d.nama || d.judul_buku || ''); 
                                 $('#f_sKode').val(d.kode_inventaris);
                                 $('#f_sJudulBuku').val(d.judul_buku);
                                 $('#f_sPengarang').val(d.pengarang);
@@ -3723,7 +3795,7 @@ const Sarpras = {
                                     $('#f_sBaik').val(d.kondisi_baik);
                                     $('#f_sRR').val(d.kondisi_rusak_ringan).prop('disabled', true); 
                                     $('#f_sRB').val(d.kondisi_rusak_berat).prop('disabled', true);
-                                    $('#f_sTglPerolehan').val(d.tanggal_perolehan);
+                                    $('#f_sTglPerolehan').val((d.tanggal_perolehan && d.tanggal_perolehan !== '0000-00-00') ? d.tanggal_perolehan : new Date().toISOString().split('T')[0]);
                                     $('#f_sHarga').val(this.formatNumber(d.harga_perolehan));
                                 } else {
                                     $('#f_sJml').val(1);
@@ -3762,17 +3834,26 @@ const Sarpras = {
                         });
                     },
                     onConfirm: () => {
-                        let finalNama = ($('#f_sNamaHidden').val() || '').trim();
+                        let finalNama = ($('#f_sNama').val() || '').trim();
+                        if (!finalNama) finalNama = ($('#f_sNamaHidden').val() || '').trim();
                         if (!finalNama && $('#csSearchInput').val()) {
                             finalNama = $('#csSearchInput').val().trim();
                         }
                         if ($('#f_sKat option:selected').text().toLowerCase().includes('buku')) {
-                            finalNama = $('#f_sJudulBuku').val() || finalNama;
+                            finalNama = ($('#f_sJudulBuku').val() || '').trim() || finalNama;
                         }
 
-                        if (!finalNama && !$('#f_sMaster').val()) {
-                            EModal.toast({type:'error', title:'Error', message:'Silakan pilih barang dari katalog atau isi nama barang'});
+                        if (!finalNama) {
+                            EModal.toast({type:'error', title:'Error', message:'Nama barang wajib diisi'});
+                            $('#f_sNama').focus();
                             return false;
+                        }
+
+                        // Ensure source_id is cleared if finalNama differs from linked warehouse item
+                        const linkedSourceNama = ($('#f_sSourceNama').val() || '').trim().toLowerCase();
+                        let sourceId = $('#f_sSourceId').val();
+                        if (sourceId && linkedSourceNama && finalNama.toLowerCase() !== linkedSourceNama) {
+                            sourceId = '';
                         }
 
                         const asalDana = ($('#f_sAsal').val() || '').trim();
@@ -3788,7 +3869,6 @@ const Sarpras = {
                             targetRuangId = $('#f_sRuangIdSelect').val() || $('#f_sRuangId').val() || '';
                         }
 
-                        const sourceId = $('#f_sSourceId').val();
                         const available = parseInt($('#f_sAvailable').val() || 0, 10);
                         const jml = parseInt($('#f_sJml').val() || 0, 10);
                         const rawBaik = ($('#f_sBaik').val() || '').toString().trim();
@@ -3865,16 +3945,30 @@ const Sarpras = {
                         if (fileInput && fileInput.files && fileInput.files.length > 0) fd.append('foto', fileInput.files[0]);
 
                         const loader = EModal.loading(isEdit ? 'Memperbarui data...' : 'Menambahkan data sarpras...');
-                        this.api(`sarpras.php?action=${isEdit?'update':'create'}`, { method: 'POST', data: fd }).done(() => {
+                        this.api(`sarpras.php?action=${isEdit?'update':'create'}`, { method: 'POST', data: fd }).done((res) => {
                             EModal.close(loader);
+                            if (!res || res.success === false) {
+                                EModal.toast({ type: 'error', title: 'Gagal', message: (res && res.message) ? res.message : 'Gagal menyimpan data barang.' });
+                                return;
+                            }
                             EModal.closeAll();
-                            EModal.toast({ type: 'success', title: 'Berhasil', message: isEdit ? 'Data berhasil diperbarui' : 'Barang berhasil ditambahkan' });
+                            EModal.toast({
+                                type: 'success',
+                                title: 'Berhasil',
+                                message: res.message || (isEdit ? 'Data berhasil diperbarui' : 'Barang berhasil ditambahkan'),
+                                duration: 4000
+                            });
                             if (!isEdit) {
                                 $('#assetLiveSearch').val('');
                                 $('#ruangAssetLiveSearch').val('');
                             }
-                            if (ruangId) this.renderSarpras($('#mainContent'), ruangId);
-                            else this.loadRouteFromHash(); // Refresh current global view
+                            if (ruangId) {
+                                this.renderSarpras($('#mainContent'), ruangId);
+                            } else if (['ahp-bhp', 'angkutan', 'buku'].includes(this.state.currentRoute)) {
+                                this._loadAssetGroupData(this.state.currentRoute, 1, '');
+                            } else {
+                                this.loadRouteFromHash(); // Refresh current global view
+                            }
                             $(document).off('click.csDropdown');
                         }).fail(xhr => {
                             EModal.close(loader);

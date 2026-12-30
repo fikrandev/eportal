@@ -164,6 +164,25 @@ function listSarpras() {
                 ");
             } catch (Exception $e) {}
         }
+        if ($grup === 'ahp-bhp') {
+            try {
+                db()->exec("
+                    UPDATE sarpras s
+                    LEFT JOIN kategori_sarpras k ON s.kategori_id = k.id
+                    SET s.grup_pintasan = 'ahp-bhp'
+                    WHERE s.ruang_id IS NULL
+                      AND s.is_hapus = 0
+                      AND (s.grup_pintasan IS NULL OR TRIM(s.grup_pintasan) = '')
+                      AND (s.judul_buku IS NULL OR TRIM(s.judul_buku) = '')
+                      AND (s.no_polisi IS NULL OR TRIM(s.no_polisi) = '')
+                      AND (s.no_bpkb IS NULL OR TRIM(s.no_bpkb) = '')
+                      AND LOWER(COALESCE(k.nama, '')) NOT LIKE '%buku%'
+                      AND LOWER(COALESCE(k.nama, '')) NOT LIKE '%pustaka%'
+                      AND LOWER(COALESCE(k.nama, '')) NOT LIKE '%kendaraan%'
+                      AND LOWER(COALESCE(k.nama, '')) NOT LIKE '%angkut%'
+                ");
+            } catch (Exception $e) {}
+        }
         consolidateDuplicateSarpras($grup ?: null);
         if ($grup) {
             syncWarehouseRecords($grup);
@@ -198,15 +217,15 @@ function listSarpras() {
         }
     }
     if ($search !== '') {
-        $where .= " AND (s.nama LIKE ? OR s.kode_inventaris LIKE ? OR s.merk LIKE ? OR s.spesifikasi LIKE ? OR s.judul_buku LIKE ? OR s.pengarang LIKE ? OR s.penerbit LIKE ? OR s.no_polisi LIKE ?)";
+        $where .= " AND (s.nama LIKE ? OR s.kode_inventaris LIKE ? OR s.merk LIKE ? OR s.spesifikasi LIKE ? OR s.judul_buku LIKE ? OR s.pengarang LIKE ? OR s.penerbit LIKE ? OR s.no_polisi LIKE ? OR k.nama LIKE ?)";
         $like = "%$search%";
-        array_push($params, $like, $like, $like, $like, $like, $like, $like, $like);
+        array_push($params, $like, $like, $like, $like, $like, $like, $like, $like, $like);
     }
     if ($kondisi === 'baik') { $where .= " AND s.kondisi_baik > 0"; }
     elseif ($kondisi === 'rusak_ringan') { $where .= " AND s.kondisi_rusak_ringan > 0"; }
     elseif ($kondisi === 'rusak_berat') { $where .= " AND s.kondisi_rusak_berat > 0"; }
     
-    $countStmt = db()->prepare("SELECT COUNT(*) as total FROM sarpras s $where");
+    $countStmt = db()->prepare("SELECT COUNT(*) as total FROM sarpras s LEFT JOIN kategori_sarpras k ON s.kategori_id=k.id $where");
     $countStmt->execute($params);
     $total = $countStmt->fetch()['total'];
     
@@ -500,20 +519,40 @@ function createSarpras() {
     $nama = sanitize($d['nama'] ?? ($d['judul_buku'] ?? ''));
 
     // GUDANG RESTOCK / PURCHASING EXISTING ITEM LOGIC
-    // When target is warehouse (ruang_id is null or 0), check if item already exists in warehouse
+    // When target is warehouse (ruang_id is null or 0), only restock if the item truly matches the requested name & category.
+    // Never silently merge a new item with a different name (e.g. "Kursi Murid - Biologi") into an old item (e.g. "Kursi murid").
     if (empty($ruang_id)) {
         $existingWarehouse = null;
+        $normReqNama = strtolower(trim($nama));
         if ($source_id > 0) {
             $stmt = db()->prepare("SELECT * FROM sarpras WHERE id = ? AND ruang_id IS NULL AND is_hapus = 0");
             $stmt->execute([$source_id]);
-            $existingWarehouse = $stmt->fetch();
+            $cand = $stmt->fetch();
+            if ($cand && ($normReqNama === '' || strtolower(trim((string)$cand['nama'])) === $normReqNama)) {
+                $existingWarehouse = $cand;
+                if ($nama === '') $nama = $cand['nama'];
+            } else {
+                // User changed the name away from the picked warehouse item -> treat as brand-new item
+                $source_id = 0;
+                if ($cand && !empty($d['kode_inventaris']) && trim((string)$d['kode_inventaris']) === trim((string)$cand['kode_inventaris'])) {
+                    $d['kode_inventaris'] = 'Otomatis';
+                }
+            }
         }
         
         $reqKode = trim((string)($d['kode_inventaris'] ?? ''));
         if (!$existingWarehouse && !empty($reqKode) && !in_array(strtolower($reqKode), ['otomatis', 'pilih katalog dlu', '-'])) {
             $stmt = db()->prepare("SELECT * FROM sarpras WHERE kode_inventaris = ? AND ruang_id IS NULL AND is_hapus = 0 ORDER BY id ASC LIMIT 1");
             $stmt->execute([$reqKode]);
-            $existingWarehouse = $stmt->fetch();
+            $candKode = $stmt->fetch();
+            if ($candKode) {
+                if ($normReqNama === '' || strtolower(trim((string)$candKode['nama'])) === $normReqNama) {
+                    $existingWarehouse = $candKode;
+                } else {
+                    // Code belongs to another item name -> generate a fresh code instead of hijacking old item
+                    $d['kode_inventaris'] = 'Otomatis';
+                }
+            }
         }
         
         if (!$existingWarehouse && !empty($nama)) {
@@ -522,8 +561,7 @@ function createSarpras() {
                 $stmt = db()->prepare("SELECT * FROM sarpras WHERE LOWER(TRIM(nama)) = LOWER(TRIM(?)) AND kategori_id = ? AND COALESCE(grup_pintasan, '') = ? AND ruang_id IS NULL AND is_hapus = 0 ORDER BY id ASC LIMIT 1");
                 $stmt->execute([$nama, $kategori_id, $reqGrup]);
                 $existingWarehouse = $stmt->fetch();
-            }
-            if (!$existingWarehouse) {
+            } else {
                 $stmt = db()->prepare("SELECT * FROM sarpras WHERE LOWER(TRIM(nama)) = LOWER(TRIM(?)) AND COALESCE(grup_pintasan, '') = ? AND ruang_id IS NULL AND is_hapus = 0 ORDER BY id ASC LIMIT 1");
                 $stmt->execute([$nama, $reqGrup]);
                 $existingWarehouse = $stmt->fetch();
@@ -593,9 +631,12 @@ function createSarpras() {
     }
 
     $rawDate = trim((string)($d['tanggal_perolehan'] ?? ''));
-    $tahun_perolehan = !empty($rawDate) ? sanitize($rawDate) : date('Y-m-d');
+    if ($rawDate === '' || $rawDate === '0000-00-00') {
+        $rawDate = date('Y-m-d');
+    }
+    $tahun_perolehan = sanitize($rawDate);
     $tahun_str = explode('-', $tahun_perolehan)[0];
-    if (strlen($tahun_str) !== 4 || !is_numeric($tahun_str)) {
+    if (strlen($tahun_str) !== 4 || !is_numeric($tahun_str) || (int)$tahun_str < 1900) {
         $tahun_str = date('Y');
         $tahun_perolehan = date('Y-m-d');
     }
@@ -650,7 +691,7 @@ function createSarpras() {
             'created_by' => $user['user_id'] ?? null
         ]);
 
-        json_response(201, true, 'Sarpras berhasil ditambahkan', ['id' => $newId, 'kode_inventaris' => $kode]);
+        json_response(201, true, "Barang '{$nama}' ({$kode}) berhasil ditambahkan", ['id' => $newId, 'kode_inventaris' => $kode, 'nama' => $nama, 'grup_pintasan' => $d['grup_pintasan'] ?? null]);
     } catch (PDOException $e) {
         json_response(500, false, 'Error: '.$e->getMessage());
     }
